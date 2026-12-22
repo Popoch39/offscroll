@@ -1232,7 +1232,7 @@ fn resolve_grabs(
         if caught || beaten || mutual(vi) {
             continue;
         }
-        seize(data, state, a, vi);
+        seize(data, state, events, a, vi);
         let f = &state.fighters[vi];
         let at = f.pos + vec2(0.0, body(f, &data.fighters[usize::from(f.def)]).height * 0.6);
         events.push(Event::Grabbed { attacker: a as u8, victim: v, at });
@@ -1240,10 +1240,18 @@ fn resolve_grabs(
     hold(data, state, events);
 }
 
-/// Fighter `a` takes hold of fighter `v`.
-fn seize(data: &GameData, state: &mut MatchState, a: usize, v: usize) {
+/// Fighter `a` takes hold of fighter `v`. A command grab goes straight on to its own throw.
+fn seize(data: &GameData, state: &mut MatchState, events: &mut Events, a: usize, v: usize) {
+    let apart = (state.fighters[v].pos.x - state.fighters[a].pos.x) * state.fighters[a].facing;
     let holder = &mut state.fighters[a];
-    holder.start_late(Action::GrabHold, 0);
+    let def = &data.fighters[usize::from(holder.def)];
+    let follow_up = def.moves.get(usize::from(holder.mv)).and_then(|m| m.follow_up);
+    if let Some(next) = follow_up.filter(|f| f.trigger == Trigger::Hit) {
+        holder.chain_move(next.next, def, a, events);
+        holder.frame = def.moves.get(usize::from(next.next)).map_or(0, |throw| reeled_from(throw, apart));
+    } else {
+        holder.start_late(Action::GrabHold, 0);
+    }
     holder.partner = v as u8;
     holder.vel = Vec2::ZERO;
     let facing = holder.facing;
@@ -1262,6 +1270,17 @@ fn seize(data: &GameData, state: &mut MatchState, a: usize, v: usize) {
     f.mash_jumps = 0;
     f.mash_lock = 0;
     f.restore_air_options(&data.fighters[usize::from(f.def)]);
+}
+
+/// Frames of a command throw to skip, so that it takes its victim from where it was caught: a short cast is reeled in
+/// sooner than a long one. Never past the first thing the throw does to the victim.
+fn reeled_from(throw: &MoveDef, apart: f32) -> u16 {
+    let acts = |e: &&MoveEvent| matches!(e.kind, EventKind::Blow(_) | EventKind::Release);
+    let first = throw.events.iter().find(acts).map_or(0, |e| e.frame);
+    let off = |c: &Carry| (c.at.x - apart).abs();
+    // `carry` starts on frame 1. A cast at full length skips nothing, not even what happens on that frame.
+    let reel = (1..first).zip(&throw.carry);
+    reel.min_by(|a, b| off(a.1).total_cmp(&off(b.1))).map_or(0, |(frame, _)| if frame == 1 { 0 } else { frame })
 }
 
 fn can_be_grabbed(f: &Fighter) -> bool {

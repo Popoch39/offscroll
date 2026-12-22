@@ -146,6 +146,17 @@ fn special(name: &'static str, airborne: bool, stick: [f32; 2]) -> Scene {
     }
 }
 
+/// Ghanta uses a special on a victim that stands close, or at the end of her rope.
+fn ferry(name: &'static str, far: bool, stick: [f32; 2]) -> Scene {
+    let prepare: fn(&mut MatchState) =
+        if far { |s| place(s, &[(-30.0, 1.0), (22.0, -1.0)]) } else { |s| place(s, &[(-12.0, 1.0), (6.0, -1.0)]) };
+    Scene {
+        script: vec![Hold(0, 3, 4, stick, SPECIAL)],
+        shots: (4..=76).step_by(2).collect(),
+        ..crash(name, &[1, 0], prepare)
+    }
+}
+
 /// The first fighter closes its hands on nothing: standing, out of a run, then out of a turnaround.
 fn grabs(name: &'static str, fighters: &'static [u8]) -> Scene {
     Scene {
@@ -341,6 +352,10 @@ fn scenes() -> Vec<Scene> {
         special("up_air", true, U),
         special("down_ground", false, D),
         special("down_air", true, D),
+        ferry("ghanta_toll", true, N),
+        ferry("ghanta_mooring", true, R),
+        ferry("ghanta_mooring_close", false, R),
+        ferry("ghanta_maelstrom", false, D),
         Scene {
             script: vec![Hold(0, 3, 4, N, ATTACK)],
             shots: (4..=60).step_by(2).collect(),
@@ -412,7 +427,7 @@ fn scenes() -> Vec<Scene> {
         Scene {
             fighters: &[1, 0],
             ..versus(
-                "counter",
+                "armor",
                 |s| place(s, &[(-8.0, 1.0), (10.0, -1.0)]),
                 vec![Hold(0, 5, 6, D, SPECIAL), Hold(1, 5, 6, L, ATTACK)],
             )

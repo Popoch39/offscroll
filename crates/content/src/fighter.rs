@@ -52,6 +52,12 @@ pub(crate) fn build(
         timelines.push(timeline);
     }
 
+    for (mv, id) in defs.iter().zip(&names.moves) {
+        let grabs = mv.kind == MoveKind::Special && mv.hitboxes.iter().any(|h| h.kind == HitKind::Grab);
+        let throws = mv.follow_up.is_some_and(|f| defs[usize::from(f.next)].kind == MoveKind::Throw);
+        report.check(!grabs || throws, format!("moves.{id}.follow_up"), "a command grab must lead to a throw")?;
+    }
+
     let mut projectiles = Vec::with_capacity(file.projectiles.len());
     for p in &file.projectiles {
         projectiles.push(build_projectile(p, report)?);
@@ -436,8 +442,14 @@ fn check_move(def: &MoveDef, m: &MoveFile, field: &impl Fn(&str) -> String, repo
     let kind = def.kind;
     let grabs = def.hitboxes.iter().filter(|h| h.kind == HitKind::Grab).count();
     let all_grab = grabs == def.hitboxes.len() && grabs > 0;
-    let only_grab = if kind == MoveKind::Grab { all_grab } else { grabs == 0 };
-    report.check(only_grab, field("hits"), "grab hitboxes belong to grabs, and grabs have nothing else")?;
+    let throws = def.follow_up.is_some_and(|f| f.trigger == Trigger::Hit);
+    let only_grab = match kind {
+        MoveKind::Grab => all_grab,
+        MoveKind::Special => grabs == 0 || (all_grab && throws),
+        _ => grabs == 0,
+    };
+    let rule = "grab hitboxes belong to grabs, and to specials that follow up with a throw on a hit, with nothing else";
+    report.check(only_grab, field("hits"), rule)?;
     report.check(
         (kind == MoveKind::Throw) == m.throw.is_some(),
         field("throw"),

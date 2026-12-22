@@ -153,6 +153,7 @@ sounds! {
     FerrySwing: Effects 4 0.10 5,
     FerrySwingHeavy: Effects 5 0.14 4,
     FerryBlow: Effects 6 0.12 5,
+    FerryClang: Effects 6 0.26 4,
     FerryCharge: Effects 5 0.12 2,
     FerryRelease: Effects 4 0.10 3,
     FerryCast: Effects 5 0.14 3,
@@ -198,7 +199,7 @@ impl Sound {
             // Bodies vary enough from take to take. More would change who is speaking.
             Sound::ScribeEffort | Sound::ScribeShout | Sound::ScribeHurt | Sound::ScribeCry | Sound::ScribeFall => 0.02,
             Sound::FerryEffort | Sound::FerryShout | Sound::FerryHurt | Sound::FerryCry | Sound::FerryFall => 0.02,
-            Sound::FerryTaunt | Sound::FerryEcho | Sound::FerrySlam => 0.002,
+            Sound::FerryTaunt | Sound::FerryEcho | Sound::FerrySlam | Sound::FerryClang => 0.002,
             _ => 0.035,
         }
     }
@@ -219,9 +220,9 @@ impl Sound {
     /// underscores.
     pub fn named(name: &str) -> Option<Sound> {
         match name {
-            "flick" | "cast" => return Some(Sound::Release),
+            "flick" | "cast" | "reel" => return Some(Sound::Release),
             "vanish" | "spill" => return Some(Sound::Puddle),
-            "spin" | "hurl" => return Some(Sound::Gust),
+            "spin" | "hurl" | "whirl" => return Some(Sound::Gust),
             "slam" | "plant" => return Some(Sound::Stomp),
             "final" => return Some(Sound::Go),
             "toll" => return Some(Sound::GreatToll),

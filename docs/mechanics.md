@@ -414,6 +414,7 @@ Active and total frames (Mario, UFD), for scale:
 
 - Grabs ignore shields. Grabs miss fighters lying down after a knockdown, and reach airborne targets with a much smaller box: half the radius.
 - Grab meets hitbox on the same frame: the attack wins; the grabber takes the full hit, the attacker is released and takes 3%.
+- **Command grab**: a special whose hitboxes are grabs, followed by its own throw instead of a hold, so there is no pummel, no choice of throw and no mashing. All the rules above apply. A long one reels its victim in: the throw starts from the frame where it holds a victim that far away, so a close catch comes sooner and nobody is teleported (ours).
 - Grab meets grab: both take 1% and bounce apart. Freeze 10 + rebound 15 frames (parameter names) **(unverified) [U6]**.
 
 ### Hold time and mashing

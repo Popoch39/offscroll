@@ -872,28 +872,69 @@
                 (52, (like: "limp")),
             ],
         ),
-        "special_down": (
-            len: 56, active: [(5, 5)], fx: [(5, "dust", 1.6), (5, "ring", 0.4)],
+        // A gong: the near hand holds the bell up by its rope, the far fist goes through it.
+        "special_neutral": (
+            len: 50, active: [(16, 19)], boxes: [("bell", 330)], fx: [(15, "dust", 1.2), (15.1, "toll", 1)], trail: [(pt: "far", t: (12.6, 16.5), w: 64, ink: true, rate: 3)],
             keys: [
-                (2, (py: -352, body: -78, headAng: 6, by: -340, bx: 350, nA: 20, nR: 0.56, fg: 1, sy: 1.03, face: "headGrit"), out),
-                (5, (like: "brace", py: -226, cape: 66, sy: 0.91, sx: 1.04), in2),
-                (9, (py: -238, cape: 42, sy: 1, sx: 1)),
-                (19, (py: -234, cape: 48, headAng: 54)),
-                (29, (py: -238, cape: 42, headAng: 52)),
-                (40, (px: -86, py: -290, body: -58, nx: 126, ny: 6, headAng: 32, nA: 44, nR: 0.46, fg: 0, cape: 8)),
-                (56, (like: "stand")),
+                (0, ()),
+                (5, (px: -90, py: -288, body: -58, headAng: 30, nA: 40, nR: 0.6, bA: 90, rl: 50, bp: 0.4, sy: 0.96, cape: 10, face: "headGrit"), out),
+                (11, (px: -140, py: -346, body: -100, nx: 104, ny: -44, headAng: -8, nA: -14, nR: 0.94, nH: 0, bp: 0, bA: 74, rl: 60, fA: 196, fR: 0.84, fH: 0, lx: -240, rx: 96, cape: -14, tail: 74, sy: 1.04)),
+                (13, (px: -146, nA: -16, bA: 80, fA: 202)),
+                (15, (px: 16, py: -286, body: -44, nx: 126, ny: -20, headAng: 26, nA: -6, nR: 0.86, bA: 40, fA: 2, fR: 1.04, rx: 200, cape: 70, tail: 170, sy: 0.95, sx: 1.05, face: "headRoar"), in),
+                (19, (px: 24, bA: -8, fA: 6, cape: 44, sy: 1, sx: 1), out),
+                (26, (px: 10, bA: 104, fA: 20, fR: 0.9, cape: 10), io),
+                (33, (px: -20, py: -310, body: -58, bA: 76, nA: 24, nR: 0.72, fA: 50, fR: 0.72, headAng: 24, rx: 140, face: "headGrit")),
+                (43, (nA: 54, bA: 90, bp: 1)),
+                (50, (like: "stand")),
             ],
         ),
-        // The answer: brow against bronze.
-        "anchor_toll": (
-            len: 42, active: [(5, 8)], fx: [(5, "ring", 1), (5, "dust", 1.4)], trail: [(pt: "horn", t: (2, 5.5), w: 60, rate: 3)],
+        // One full turn of the bell over her head, then the whole rope goes out.
+        "special_side": (
+            len: 68, active: [(18, 27)], boxes: [("bell", 170)], trail: [(pt: "bell", t: (6, 27.5), w: 104, dry: 0.18)], fx: [(17, "dust", 1.4), (27, "ring", 1), (46, "dust", 0.9)],
             keys: [
-                (0, (like: "brace")),
-                (2, (px: -140, py: -290, body: -82, nx: 100, ny: -56, headAng: -14, nA: 36, nR: 0.66, fg: 0, fA: 170, fR: 0.7, cape: 6), out),
-                (5, (px: -70, py: -250, body: -34, nx: 112, ny: 30, headAng: 74, nA: 60, nR: 0.3, fA: 190, fR: 0.9, bx: 352, cape: 84, tail: 180, sx: 1.05, sy: 0.96, face: "headRoar"), in),
-                (9, (px: -86, headAng: 56, cape: 54, sx: 1, sy: 1), out),
-                (22, (px: -90, py: -280, body: -54, headAng: 38, ny: 4, fA: 70, fR: 0.7, cape: 10, face: "headGrit")),
-                (42, (like: "stand")),
+                (0, (bA: 90)),
+                (5, (px: -120, py: -318, body: -90, nx: 110, ny: -40, headAng: 14, nA: 196, nR: 0.86, nB: -1, fA: -10, fR: 0.9, fh: "open", fH: -10, bp: 0, bA: 170, rl: 90, lx: -240, cape: 8, face: "headGrit")),
+                (13.5, (px: -156, py: -330, body: -100, nA: 232, nR: 0.94, bA: 548, rl: 170, lx: -250, cape: 20, tail: 140), lin),
+                (17.5, (px: 14, py: -288, body: -36, nx: 96, ny: -84, headAng: 10, nA: 356, nR: 1.06, nB: 1, bA: 712, rl: 420, fA: 70, fR: 0.5, rx: 236, cape: 60, tail: 172, sx: 1.04, sy: 0.96, face: "headRoar"), in2),
+                (26, (px: 30, rl: 1250, bA: 720, nA: 359, sx: 1, sy: 1), out),
+                (31, (rl: 1230, bA: 724, cape: 20)),
+                (35, (px: -30, body: -60, nA: 354, nR: 1, rl: 1120, face: "headGrit")),
+                (47, (px: -180, py: -300, body: -104, nx: 104, ny: -40, headAng: 10, nA: 384, nR: 0.5, fA: 12, fR: 0.7, fg: 1, rl: 210, bA: 738, cape: -30, sy: 0.98, lx: -290, rx: 120), in2),
+                (54, (px: -160, rl: 120, bA: 792, cape: 14), out),
+                (68, (like: "stand", nA: 419, bA: 810)),
+            ],
+        ),
+        // Caught: hand over hand, held at arm's length, and the bell comes round on top.
+        "mooring_pull": (
+            len: 60, active: [(27, 27)], fx: [(4, "dust", 0.8), (10, "dust", 1), (25, "dust", 2.2), (25.1, "toll", 1)], trail: [(pt: "bell", t: (18, 27), w: 128, dry: 0.1)],
+            keys: [
+                (0, (px: 30, py: -288, body: -36, nx: 96, ny: -84, headAng: 10, nA: -1, nR: 1.06, nB: 1, bp: 0, bA: 0, rl: 1250, fA: 70, fR: 0.5, fg: 0, lx: -250, rx: 236, cape: 20, tail: 172, face: "headGrit")),
+                (4, (px: -70, py: -300, body: -80, nA: 6, nR: 0.7, rl: 1000, bA: 2, cape: -20, face: "headRoar"), out),
+                (8, (px: -20, body: -56, nR: 0.98, rl: 640, bA: 0, cape: 10)),
+                (14, (px: -150, py: -304, body: -98, nx: 104, ny: -40, nA: 14, nR: 0.6, rl: 130, bA: 4, fA: 6, fR: 0.94, fH: 0, fh: "open", lx: -280, rx: 130, cape: -30, tail: 90), in2),
+                (18, (px: -120, py: -330, body: -92, fA: 10, fR: 0.96, nA: 90, nR: 0.8, bA: 110, rl: 90, cape: 10, face: "headGrit"), io),
+                (22, (px: -140, py: -356, body: -102, headAng: -14, nA: 230, nR: 0.96, bA: 236, rl: 100, sy: 1.06, cape: 16, tail: 70)),
+                (25, (px: 30, py: -262, body: -30, nx: 112, ny: -20, headAng: 38, nA: 354, nR: 1, bA: 356, rl: 60, fA: 24, fR: 0.92, rx: 210, cape: 90, tail: 178, sy: 0.92, sx: 1.07, face: "headRoar"), in),
+                (31, (px: 36, nA: 376, bA: 392, cape: 40, sy: 0.98, sx: 1.01), out),
+                (42, (px: 10, py: -284, body: -44, nA: 384, bA: 426, headAng: 32, cape: 8, face: "headGrit")),
+                (53, (px: -50, py: -322, body: -62, nA: 410, nR: 0.6, bA: 450, bp: 1, fA: 50, fR: 0.7, rx: 110, lx: -190)),
+                (60, (like: "stand", nA: 419, bA: 450)),
+            ],
+        ),
+        // Two turns of the bell all around her, then everything into the floor.
+        "special_down": (
+            len: 64, active: [(9, 26), (31, 34)], boxes: [("bell", 200)], fx: [(8, "dust", 1), (18, "dust", 1), (30, "dust", 2.6), (30.1, "toll", 1)], trail: [(pt: "bell", t: (6, 32), w: 120, dry: 0.12)],
+            keys: [
+                (0, (bA: 90)),
+                (4, (px: -80, py: -270, body: -52, headAng: 34, nA: 70, nR: 0.6, bp: 0, bA: 110, rl: 60, sy: 0.94, cape: 20, face: "headGrit"), out),
+                (8, (px: -100, py: -330, body: -88, nx: 108, ny: -40, headAng: 0, nA: 196, nR: 0.9, bA: 190, rl: 130, fA: 10, fR: 0.92, fh: "open", lx: -230, rx: 130, sy: 1.02)),
+                (17, (px: -60, py: -318, body: -78, nA: 262, nR: 0.98, bA: 540, rl: 230, cape: 30, tail: 150, face: "headRoar"), lin),
+                (26, (px: -90, py: -334, body: -92, nA: 268, bA: 900, rl: 230, cape: 40), lin),
+                (28.4, (px: -70, py: -384, body: -86, headAng: -16, nA: 280, nR: 1.02, bA: 984, rl: 110, sy: 1.08, sx: 0.95), out),
+                (30, (px: 0, py: -246, body: -28, nx: 118, ny: 4, headAng: 46, nA: 386, nR: 0.6, bA: 1170, bp: 1, bx: 430, fA: 60, fR: 0.5, fh: "fist", lx: -240, rx: 170, cape: 86, tail: 178, sy: 0.88, sx: 1.08), in),
+                (37, (py: -258, sy: 0.98, sx: 1, cape: 34), out),
+                (48, (px: -20, py: -266, body: -36, cape: 8, headAng: 40, face: "headGrit")),
+                (64, (like: "stand", nA: 419, bA: 1170)),
             ],
         ),
         // ------------------------------------------------------------ getting up fighting
@@ -964,7 +1005,5 @@
         "hurt_light": (clip: "flinch"),
         "smash_forward": (clip: "fsmash"),
         "smash_up": (clip: "usmash"),
-        "special_neutral": (clip: "toll"),
-        "special_side": (clip: "mooring"),
     },
 )

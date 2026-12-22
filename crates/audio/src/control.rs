@@ -462,9 +462,9 @@ impl Control {
     fn hit(&mut self, shape: Shape, power: f32, effect: Effect, lethal: bool, touch: Touch, bell: Option<Bell>) {
         let shape = Shape { lethal, ..shape };
         let size = shape.pitch;
-        let (blow, edge, own) = match touch {
-            Touch::Body(kit) => (kit.blow, kit.edge, kit.tailored),
-            Touch::Shot(sound) => (sound, sound, true),
+        let (blow, edge, clang, own) = match touch {
+            Touch::Body(kit) => (kit.blow, kit.edge, kit.clang, kit.tailored),
+            Touch::Shot(sound) => (sound, sound, sound, true),
         };
         // Under a bell the body steps back, or its thump covers the bronze.
         let room = if bell.is_some() { 0.7 } else { 1.0 };
@@ -492,7 +492,8 @@ impl Control {
                 choke = bell_group(bell.owner, great);
                 if great { Sound::GreatToll } else { Sound::Toll }
             }
-            (None, Effect::Normal | Effect::Toll) => blow,
+            (None, Effect::Normal) => blow,
+            (None, Effect::Toll) => clang,
             (None, Effect::Slash) => edge,
             (None, Effect::Electric) => Sound::Spark,
         };

@@ -385,6 +385,17 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             straw(&mut t, 0.01, 0.12, 0.35);
             t.finish(-16.0)
         }
+        Sound::FerryClang => {
+            // The bell used as a hammer: bronze that sings for a moment under a heavy knock, and stops before it tires.
+            let mut t = make(1.1);
+            taiko(&mut t, 0.0, 88.0 + 3.0 * n, 0.09, 0.2, 1.0);
+            sub(&mut t, 0.0, 150.0, 48.0, 0.1, 0.5);
+            t.drive(1.6);
+            crack(&mut t, 0.0, 1050.0, 1.0);
+            clonk(&mut t, 0.0, 0.9);
+            bell(&mut t, 0.0, D4 * [1.0, 1.5, 1.0, 2.0][take % 4], 0.16, 0.8);
+            t.finish(-14.0)
+        }
         // ---------------------------------------------------------------- moves
         Sound::FerryCharge => {
             // The rope winds up, the bell turns faster.

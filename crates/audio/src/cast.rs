@@ -30,6 +30,8 @@ pub(crate) struct Kit {
     /// What a limb and an edge add to the body of a hit.
     pub blow: Sound,
     pub edge: Sound,
+    /// The same for a bell that hits without tolling.
+    pub clang: Sound,
     /// The bell answers every smash, even one made without it.
     pub smashes_ring: bool,
     /// What a projectile adds instead.
@@ -112,6 +114,7 @@ static SHARED: Kit = Kit {
     weapon: WHOOSHES,
     blow: Sound::Splat,
     edge: Sound::Slash,
+    clang: Sound::Splat,
     smashes_ring: false,
     shot_hit: None,
     charge: Sound::Charge,
@@ -149,6 +152,7 @@ static SCRIBE: Kit = Kit {
     weapon: [(Sound::ScribeSwishLight, 1.0), (Sound::ScribeSwish, 1.0), (Sound::ScribeSwishHeavy, 1.0)],
     blow: Sound::ScribePat,
     edge: Sound::ScribeEdge,
+    clang: Sound::ScribePat,
     smashes_ring: false,
     shot_hit: Some(Sound::ScribeSplash),
     charge: Sound::ScribeCharge,
@@ -196,15 +200,18 @@ static FERRY: Kit = Kit {
     weapon: [(Sound::FerrySwingLight, 1.0), (Sound::FerrySwing, 1.0), (Sound::FerrySwingHeavy, 1.0)],
     blow: Sound::FerryBlow,
     edge: Sound::FerryBlow,
+    clang: Sound::FerryClang,
     smashes_ring: true,
     shot_hit: Some(Sound::ShotToll),
     charge: Sound::FerryCharge,
     release: Sound::FerryRelease,
-    // The echo fades by itself.
-    shots: &[(None, None)],
+    // The echo and the wave fade by themselves, and the bell has already been heard.
+    shots: &[(None, None), (None, None)],
     waiting: Some((0, Sound::FerryEcho)),
     cues: &[
         ("cast", Sound::FerryCast),
+        ("reel", Sound::FerryReel),
+        ("whirl", Sound::FerrySwingHeavy),
         ("hurl", Sound::FerryHurl),
         ("plant", Sound::FerryPlant),
         ("slam", Sound::FerrySlam),
