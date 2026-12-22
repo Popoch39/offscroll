@@ -15,6 +15,7 @@ for scene in "$frames"/*${2:-}*/; do
     name="$(basename "$scene")"
     ffmpeg -loglevel error -y -framerate 60 -i "$scene%03d.png" -c:v libx264 -crf 14 -pix_fmt yuv420p \
         "target/fx/$take/$name.mp4" </dev/null
+    # Only its own pictures: another scene may be filming next to this one.
+    rm -r "$scene"
 done
-rm -r "$frames"
 date +%s >"target/fx/stamp"

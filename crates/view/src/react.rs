@@ -1,7 +1,7 @@
 //! What each event of the simulation looks like.
 
 use crate::View;
-use crate::effects::{Impact, Spray};
+use crate::effects::{Force, Impact, Slam, Spray};
 use crate::math::*;
 use content::{Content, ProjectileLook};
 use sim::data::Grip;
@@ -11,6 +11,11 @@ use sim::{Event, MAX_FIGHTERS, TICKS_PER_SECOND};
 /// 0 for a jab, 1 for a finishing smash.
 fn power(knockback: f32) -> f32 {
     ((knockback - 30.0) / 170.0).clamp(0.0, 1.0)
+}
+
+/// What a launch adds past full strength. `calm` and `wild` are the speeds where it starts and stops growing.
+fn force(speed: f32, (calm, wild): (f32, f32), percent: f32) -> Force {
+    Force { surge: ((speed - calm) / (wild - calm)).clamp(0.0, 1.0), heat: (percent / 150.0).clamp(0.0, 1.0) }
 }
 
 /// How much dust a fighter of this weight moves, 1 for a light one.
@@ -40,8 +45,17 @@ impl View {
                 let angle = -angle;
                 let freeze = f32::from(hitlag) / TICKS_PER_SECOND as f32;
                 let by = slot(attacker, victim);
-                self.effects.impact(Impact { at, angle, power, slot: by, effect, freeze });
-                self.camera.shake(angle, 900.0 + power * 5200.0);
+                let struck = self.now.fighters[usize::from(victim)];
+                // A throw that keeps its hold launches nobody.
+                let force =
+                    if held.is_some() { Force::default() } else { force(knockback, (200.0, 400.0), struck.percent) };
+                self.effects.impact(Impact { at, angle, power, slot: by, effect, freeze, force });
+                self.camera.shake(angle, 900.0 + power * 5200.0 + force.surge * 2400.0);
+                // Spiked while standing: the floor takes the blow first.
+                if struck.untechable && held.is_none() && sim::knockback::causes_tumble(knockback) {
+                    let (at, strength) = (paint(struck.pos), 0.5 + 0.7 * power);
+                    self.effects.slam(Slam { at, away: -90.0, lean: 0.0, strength, slot: victim, freeze, force });
+                }
                 let hurt = &mut self.actors[usize::from(victim)];
                 hurt.hit(10.0 + power * 26.0);
                 hurt.ring(power);
@@ -52,7 +66,15 @@ impl View {
                 // Thrown to the floor: the ink splashes along it.
                 if let Some(v) = held.filter(|v| v.grip == Grip::Crushed) {
                     let floor = paint(v.pos);
-                    self.effects.slam(floor, -90.0, 0.5 + power, victim);
+                    self.effects.slam(Slam {
+                        at: floor,
+                        away: -90.0,
+                        lean: 0.0,
+                        strength: 0.5 + power,
+                        slot: victim,
+                        freeze,
+                        force: Force::default(),
+                    });
                     self.effects.dust(floor, 1.0 + 1.6 * power, 0.0);
                     self.actors[usize::from(victim)].squash(0.12 + 0.2 * power);
                     self.camera.shake(90.0, 1400.0 + power * 3600.0);
@@ -97,13 +119,13 @@ impl View {
                 if in_air {
                     self.effects.puddle(paint(at), fighter);
                 } else {
-                    self.effects.dust(paint(at), 0.9 * self.bulk_of(content, fighter), 0.0);
+                    self.effects.kick(paint(at), 0.8, 0.0);
                 }
                 self.actors[usize::from(fighter)].squash(-0.05);
             }
             Event::WallJumped { fighter, at } => {
                 let lean = self.now.fighters[usize::from(fighter)].facing;
-                self.effects.dust(paint(at), 0.9, lean);
+                self.effects.kick(paint(at), 0.8, lean);
             }
             Event::Footstooled { fighter, victim, at } => {
                 self.effects.puddle(paint(at), fighter);
@@ -114,7 +136,7 @@ impl View {
                 if hard {
                     self.effects.thud(paint(at), 1.1 * bulk);
                 } else {
-                    self.effects.dust(paint(at), 0.6 * bulk, 0.0);
+                    self.effects.kick(paint(at), 0.6, 0.0);
                 }
                 self.actors[usize::from(fighter)].squash(if hard { 0.11 } else { 0.05 });
                 if hard && bulk > 1.4 {
@@ -123,21 +145,22 @@ impl View {
             }
             Event::Dashed { fighter, at } => {
                 let lean = -self.now.fighters[usize::from(fighter)].facing;
-                self.effects.dash(paint(at), 0.75, lean);
+                self.effects.dash(paint(at), 0.8, lean);
             }
             Event::Skidded { fighter, at } => {
                 let lean = self.now.fighters[usize::from(fighter)].facing;
-                self.effects.dust(paint(at), 1.1 * self.bulk_of(content, fighter), lean);
+                self.effects.kick(paint(at), 1.0, lean);
             }
-            Event::Dodged { fighter, at } => self.effects.dust(paint(at), 0.5 * self.bulk_of(content, fighter), 0.0),
+            Event::Dodged { at, .. } => self.effects.kick(paint(at), 0.6, 0.0),
             Event::Teched { fighter, at } => {
                 self.effects.glint(paint(at), fighter);
                 self.effects.dust(paint(at), 1.0, 0.0);
             }
             Event::Bounced { fighter, at, speed } => {
-                let strength = (speed / 3.0).clamp(0.4, 1.0);
+                let strength = (speed / 4.5).clamp(0.35, 1.0);
                 let bulk = self.bulk_of(content, fighter);
                 let i = usize::from(fighter);
+                let force = force(speed, (3.0, 6.5), self.now.fighters[i].percent);
                 let (before, now) = (self.before.fighters[i].launch, self.now.fighters[i].launch);
                 // The launch goes the other way after a wall or a ceiling. The angle points out of the surface.
                 let wall = before.x * now.x < 0.0;
@@ -152,12 +175,22 @@ impl View {
                 self.actors[i].ring(strength);
                 if self.now.fighters[i].action == sim::Action::Hitstun {
                     self.actors[i].hit(12.0 * strength);
-                    self.effects.slam(paint(at), away, strength * bulk.min(1.4), fighter);
+                    let along = polar(away + 90.0, 1.0);
+                    let slide = (before.x * along[0] - before.y * along[1]) / before.length().max(0.01);
+                    self.effects.slam(Slam {
+                        at: paint(at),
+                        away,
+                        lean: slide * 40.0,
+                        strength: strength * bulk.min(1.4),
+                        slot: fighter,
+                        freeze: f32::from(self.now.fighters[i].hitlag) / TICKS_PER_SECOND as f32,
+                        force,
+                    });
                 }
                 if away == -90.0 {
-                    self.effects.dust(paint(at), 1.6 * strength * bulk, 0.0);
+                    self.effects.dust(paint(at), 0.7 * strength * bulk, 0.0);
                 }
-                self.camera.shake(away, 2600.0 * strength);
+                self.camera.shake(away, 2600.0 * strength + 4200.0 * force.surge);
             }
             Event::LedgeGrabbed { fighter, at } => self.effects.glint(paint(at), fighter),
             Event::Grabbed { attacker, at, .. } => self.effects.glint(paint(at), attacker),
@@ -214,8 +247,11 @@ impl View {
         };
         // Sized on the visible height, so it looks as big from afar.
         let size = (half[1] / 1440.0).clamp(0.6, 1.8);
-        self.effects.blast(from, straight, size, fighter);
-        self.camera.shake(straight, 9000.0);
+        // As it was before the blast line took it.
+        let lost = &self.before.fighters[usize::from(fighter)];
+        let force = force(lost.launch.length(), (2.0, 7.0), lost.percent);
+        self.effects.blast(from, straight, size, fighter, force);
+        self.camera.shake(straight, 8000.0 + 3000.0 * force.surge);
     }
 }
 
@@ -228,6 +264,14 @@ mod tests {
         assert_eq!(power(10.0), 0.0);
         assert_eq!(power(115.0), 0.5);
         assert_eq!(power(400.0), 1.0);
+    }
+
+    #[test]
+    fn force_starts_where_the_marks_stop_growing() {
+        assert_eq!(force(3.0, (3.0, 7.0), 0.0).surge, 0.0);
+        assert_eq!(force(5.0, (3.0, 7.0), 75.0).surge, 0.5);
+        assert_eq!(force(5.0, (3.0, 7.0), 75.0).heat, 0.5);
+        assert_eq!(force(20.0, (3.0, 7.0), 999.0).surge, 1.0);
     }
 
     #[test]

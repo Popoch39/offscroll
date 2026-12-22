@@ -34,7 +34,6 @@ pub struct Actor {
     limbs: [Option<TrailId>; LIMBS],
     launch: Option<TrailId>,
     launch_tint: u8,
-    since_smoke: f32,
     /// Way flown since the last billow left behind, in launch speed times seconds.
     since_wake: f32,
     since_charge: f32,
@@ -140,7 +139,6 @@ impl Actor {
             limbs: [None; LIMBS],
             launch: None,
             launch_tint: slot,
-            since_smoke: 0.0,
             since_wake: 0.0,
             since_charge: 0.0,
             squash: Wobble::default(),
@@ -517,12 +515,6 @@ impl Actor {
         if self.since_wake > 0.08 {
             self.since_wake = 0.0;
             fx.wake(at, -sim::math::angle_of(f.launch), speed, self.launch_tint);
-        }
-        self.since_smoke += dt;
-        if speed > 3.2 && self.since_smoke > 0.055 {
-            self.since_smoke = 0.0;
-            let angle = -sim::math::angle_of(f.launch);
-            fx.loop_of_smoke(at, angle, 70.0 + speed * 16.0, self.slot);
         }
     }
 

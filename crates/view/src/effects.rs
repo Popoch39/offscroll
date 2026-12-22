@@ -355,6 +355,43 @@ pub struct Impact {
     pub effect: Effect,
     /// Seconds of hitlag.
     pub freeze: f32,
+    pub force: Force,
+}
+
+/// What a launch adds to an effect that is already at full strength. The marks around the fighters keep their size:
+/// only what flies away from them grows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Force {
+    /// Launch speed past that of a finishing smash, 0 to 1. Throws the ink further, and more of it.
+    pub surge: f32,
+    /// Percent of the victim, 0 when fresh to 1. More ink.
+    pub heat: f32,
+}
+
+impl Force {
+    fn count(self, base: f32) -> usize {
+        (base * (1.0 + 0.7 * self.surge + 0.5 * self.heat)) as usize
+    }
+
+    fn speed(self, base: f32) -> f32 {
+        base * (1.0 + 0.7 * self.surge)
+    }
+}
+
+/// A body thrown into a surface.
+#[derive(Clone, Copy, Debug)]
+pub struct Slam {
+    pub at: P2,
+    /// Out of the surface, in paint space.
+    pub away: f32,
+    /// Degrees the ink leans, in the direction the body was sliding.
+    pub lean: f32,
+    /// Size of the marks, 1 for a strong one.
+    pub strength: f32,
+    pub slot: u8,
+    /// Seconds the body stays stuck.
+    pub freeze: f32,
+    pub force: Force,
 }
 
 impl Effects {
@@ -714,7 +751,7 @@ impl Effects {
     // ------------------------------------------------------------ what happens in a match
 
     pub fn impact(&mut self, hit: Impact) {
-        let Impact { at, angle, power, slot, effect, freeze } = hit;
+        let Impact { at, angle, power, slot, effect, freeze, force } = hit;
         let radius = 170.0 + power * 400.0;
         let pigment = Tint::pigment(slot);
         let held = Timing { beat: Beat::frozen(freeze), delay: 0.0 };
@@ -731,8 +768,8 @@ impl Effects {
             Burst { count: (10.0 + power * 18.0) as usize, radius, power, slot, hold: freeze * 0.7 },
         );
         let forward = Spray {
-            count: (14.0 + power * 34.0) as usize,
-            speed: 1400.0 + power * 2700.0,
+            count: force.count(14.0 + power * 34.0),
+            speed: force.speed(1400.0 + power * 2700.0),
             spread: 62.0,
             radius: 11.0 + power * 13.0,
             tint: None,
@@ -743,33 +780,25 @@ impl Effects {
             Spray { count: (5.0 + power * 12.0) as usize, speed: 1100.0, spread: 90.0, radius: 9.0, tint: None, slot };
         self.spray_in(at, angle + 180.0, backward, held);
         let flecks = Cloud {
-            count: (8.0 + power * 30.0) as usize,
-            speed: 1500.0 + power * 2400.0,
+            count: force.count(8.0 + power * 30.0),
+            speed: force.speed(1500.0 + power * 2400.0),
             spread: 180.0,
             radius: 5.0 + power * 3.0,
             life: 0.6 + power * 0.7,
             slot,
         };
         self.motes(at, angle, flecks, held);
-        self.shock(
-            at,
-            angle,
-            Front {
-                radius: (40.0, radius * 0.95),
-                thickness: 0.3,
-                squash: 0.5,
-                life: 0.26 + power * 0.12,
-                delay: 0.0,
-                tint: Tint::ink(slot),
-                layer: Layer::Front,
-            },
-        );
         if power > 0.25 {
             self.let_go(hit);
         }
         if power > 0.35 {
-            let ahead = add(at, polar(angle, 90.0));
-            self.bloom(ahead, 280.0 + power * 400.0, 0.28 + power * 0.12, 0.7 + power * 0.6, pigment);
+            // A stain dragged along the launch, never a round one.
+            for i in 0..3 {
+                let i = i as f32;
+                let ahead = add(at, polar(angle + self.dice.spread() * 14.0, 60.0 + i * (90.0 + power * 110.0)));
+                let radius = (150.0 + power * 170.0) * (1.0 - i * 0.24);
+                self.bloom(ahead, radius, 0.2 + power * 0.08, 0.6 + power * 0.5, pigment);
+            }
         }
         match effect {
             Effect::Normal => {}
@@ -808,53 +837,35 @@ impl Effects {
                 }
             }
             Effect::Toll => {
+                // The bell shakes the ink off the victim, in three beats.
                 for i in 0..3 {
                     let i = i as f32;
-                    let to = radius * (1.1 + i * 0.45);
-                    let seed = self.dice.range(0.0, 5.0);
-                    self.rings.push(Ring {
-                        at,
-                        from: 70.0,
-                        to,
-                        width: 30.0 - i * 8.0,
-                        angle: 0.0,
-                        squash: 1.0,
-                        tint: pigment,
-                        layer: Layer::Behind,
-                        seed,
-                        age: -i * 0.06,
-                        life: 0.5 + i * 0.1,
-                    });
+                    let cloud = Cloud {
+                        count: (10.0 + power * 12.0) as usize,
+                        speed: 2300.0 + i * 700.0,
+                        spread: 180.0,
+                        radius: 9.0 - i * 1.5,
+                        life: 0.5,
+                        slot,
+                    };
+                    self.motes(at, angle, cloud, Timing::after(i * 0.07));
+                    // Upwards, or they would run through the floor.
+                    let across = -90.0 + (i - 1.0) * 55.0;
+                    self.streaks(at, across, 34.0, 0.3, slot, i * 0.07);
                 }
             }
         }
     }
 
     /// The end of the freeze: the victim leaves, and drags the ink along.
-    fn let_go(&mut self, Impact { at, angle, power, slot, freeze, .. }: Impact) {
-        let radius = 170.0 + power * 400.0;
-        for (reach, squash, delay, ink) in [(1.5, 0.42, 0.0, false), (1.05, 0.3, 0.05, true)] {
-            self.shock(
-                add(at, polar(angle, 60.0)),
-                angle,
-                Front {
-                    radius: (radius * 0.25, radius * reach),
-                    thickness: 0.2,
-                    squash,
-                    life: 0.34 + power * 0.14,
-                    delay: freeze + delay,
-                    tint: Tint { slot, ink },
-                    layer: Layer::Behind,
-                },
-            );
-        }
-        let count = (2.0 + power * 6.0) as usize;
+    fn let_go(&mut self, Impact { at, angle, power, slot, freeze, force, .. }: Impact) {
+        let count = force.count(2.0 + power * 6.0);
         for i in 0..count {
             let along = i as f32 / count as f32;
             let toward = angle + self.dice.spread() * (46.0 - 26.0 * along);
             let billow = Billow {
                 radius: (40.0 + power * 60.0, (150.0 + power * 170.0) * (1.0 - 0.4 * along)),
-                speed: (500.0 + 2900.0 * along) * (0.4 + power),
+                speed: force.speed((500.0 + 2900.0 * along) * (0.4 + power)),
                 stretch: 1.0 + along * 0.8,
                 density: 0.75,
                 life: 0.5 + power * 0.35,
@@ -863,24 +874,43 @@ impl Effects {
             self.smoke(at, toward, billow, freeze + along * 0.03);
         }
         let jet = Spray {
-            count: (8.0 + power * 26.0) as usize,
-            speed: 2200.0 + power * 3400.0,
-            spread: 24.0,
+            count: force.count(8.0 + power * 26.0),
+            speed: force.speed(2200.0 + power * 3400.0),
+            // The faster the launch, the tighter the jet.
+            spread: 24.0 - 9.0 * force.surge,
             radius: 10.0 + power * 9.0,
             tint: None,
             slot,
         };
         self.spray_in(at, angle, jet, Timing::after(freeze));
+        self.streaks(at, angle, 30.0, 0.2 + 0.4 * power + 0.4 * force.surge, slot, freeze);
+    }
+
+    /// Brush strokes that shoot out of a point, more of them and longer as `force` goes from 0 to 1.
+    fn streaks(&mut self, at: P2, angle: f32, spread: f32, force: f32, slot: u8, delay: f32) {
+        let count = (force * 7.0).ceil() as usize;
+        for i in 0..count {
+            let d = &mut self.dice;
+            let toward = angle + d.spread() * spread;
+            let reach = d.range(800.0, 1500.0) * (0.4 + force);
+            let (width, bow) = (d.range(16.0, 38.0) * (0.6 + 0.4 * force), d.spread() * 0.06 * reach);
+            let (seed, life) = (d.range(0.0, 5.0), d.range(0.26, 0.42));
+            let (from, to) = (add(at, polar(toward, 90.0)), add(at, polar(toward, reach)));
+            let (tint, age) = (Tint { slot, ink: i % 3 == 1 }, -delay - d.unit() * 0.04);
+            self.slashes.push(Slash { from, to, bow, jag: 0.0, flick: true, width, tint, seed, age, life });
+        }
     }
 
     /// The column of ink where a fighter crossed the blast line. `angle` points back into the stage.
-    pub fn blast(&mut self, at: P2, angle: f32, size: f32, slot: u8) {
+    pub fn blast(&mut self, at: P2, angle: f32, size: f32, slot: u8, force: Force) {
+        // How far it reaches into the stage.
+        let far = 0.7 + 0.7 * force.surge;
         // Broad strokes first, then a few thin ones that outrun them.
         for i in 0..7 {
             let d = &mut self.dice;
             let across = i as f32 - 3.0;
             let toward = angle + across * 10.0 + d.spread() * 6.0;
-            let reach = d.range(1300.0, 2700.0) * size;
+            let reach = d.range(1300.0, 2700.0) * size * far;
             let (width, seed) = (d.range(40.0, 100.0) * size, d.range(0.0, 5.0));
             // The outer ones curl away from the column.
             let bow = (d.spread() * 0.06 - across * 0.05) * reach;
@@ -892,7 +922,7 @@ impl Effects {
         for i in 0..12 {
             let d = &mut self.dice;
             let a = angle + d.spread() * 44.0;
-            let (reach, width) = (d.range(1000.0, 2900.0) * size, d.range(0.9, 2.6) * size);
+            let (reach, width) = (d.range(1000.0, 2900.0) * size * far, d.range(0.9, 2.6) * size);
             let (age, life) = (-d.unit() * 0.04, d.range(0.26, 0.5));
             let tint = Tint { slot, ink: i % 3 == 0 };
             let (inner, kind) = (30.0 * size, (i % 4) as u8);
@@ -905,7 +935,7 @@ impl Effects {
             let toward = angle + self.dice.spread() * (34.0 - 22.0 * along);
             let billow = Billow {
                 radius: ((90.0 + 60.0 * (1.0 - along)) * size, (420.0 - 210.0 * along) * size),
-                speed: (900.0 + 9200.0 * along) * size,
+                speed: (900.0 + 9200.0 * along) * size * far,
                 stretch: 1.0 + 0.9 * along,
                 density: 0.95,
                 life: 0.95 + 0.35 * (1.0 - along),
@@ -934,10 +964,24 @@ impl Effects {
         self.spray(
             at,
             angle,
-            Spray { count: 90, speed: 6200.0 * size, spread: 40.0, radius: 21.0 * size, tint: None, slot },
+            Spray {
+                count: force.count(80.0),
+                speed: 6200.0 * size * far,
+                spread: 40.0 - 8.0 * force.surge,
+                radius: 21.0 * size,
+                tint: None,
+                slot,
+            },
         );
         // What is left of the fighter rains down on the stage.
-        let ashes = Cloud { count: 110, speed: 7600.0 * size, spread: 52.0, radius: 9.0 * size, life: 2.2, slot };
+        let ashes = Cloud {
+            count: force.count(95.0),
+            speed: 7600.0 * size * far,
+            spread: 52.0,
+            radius: 9.0 * size,
+            life: 2.2,
+            slot,
+        };
         self.motes(at, angle, ashes, Timing::default());
     }
 
@@ -998,18 +1042,9 @@ impl Effects {
         }
     }
 
-    /// One stride of a run: a pale puff left behind the foot. It comes back several times a second, so it stays
-    /// far lighter than a landing. `lean` is -1 or 1, away from the run.
+    /// One stride of a run: two specks off the foot, and no smoke, as it comes back several times a second.
+    /// `lean` is -1 or 1, away from the run.
     pub fn stride(&mut self, at: P2, strength: f32, lean: f32) {
-        let billow = Billow {
-            radius: (24.0 * strength, self.dice.range(60.0, 85.0) * strength),
-            speed: self.dice.range(500.0, 800.0) * strength,
-            stretch: 1.6,
-            density: 0.2,
-            life: 0.26,
-            tint: Tint::ink(0),
-        };
-        self.smoke([at[0] + lean * 30.0, at[1] - 20.0 * strength], if lean < 0.0 { 188.0 } else { -8.0 }, billow, 0.0);
         self.spray(
             [at[0], at[1] - 4.0],
             -90.0 + lean * 55.0,
@@ -1017,9 +1052,30 @@ impl Effects {
         );
     }
 
+    /// What a foot leaves when a fighter jumps, lands, turns or dodges: specks and one faint wisp. A fighter moves all
+    /// the time, so this stays far lighter than the `dust` of an attack. `lean` pushes it sideways, -1 to 1.
+    pub fn kick(&mut self, at: P2, strength: f32, lean: f32) {
+        let side = if lean == 0.0 { self.dice.spread().signum() } else { lean.signum() };
+        let wisp = Billow {
+            radius: (20.0 * strength, 70.0 * strength),
+            speed: 600.0 * strength,
+            stretch: 1.7,
+            density: 0.13,
+            life: 0.24,
+            tint: Tint::ink(0),
+        };
+        self.smoke([at[0] + side * 20.0, at[1] - 16.0 * strength], if side < 0.0 { 188.0 } else { -8.0 }, wisp, 0.0);
+        let angle = -90.0 + lean * 50.0;
+        self.spray(
+            [at[0], at[1] - 4.0],
+            angle,
+            Spray { count: 5, speed: 420.0 * strength, spread: 70.0, radius: 6.0, tint: Some(Tint::ink(0)), slot: 0 },
+        );
+    }
+
     /// The start of a run: dust thrown back, and the air drawn in thin lines. `lean` is -1 or 1, away from the run.
     pub fn dash(&mut self, at: P2, strength: f32, lean: f32) {
-        self.dust(at, strength, lean);
+        self.kick(at, strength, lean);
         for height in [90.0, 210.0, 330.0] {
             let d = &mut self.dice;
             let from = [at[0] + lean * d.range(120.0, 220.0), at[1] - height - d.range(0.0, 70.0)];
@@ -1032,31 +1088,21 @@ impl Effects {
     /// A landing hard enough to send a wave along the floor.
     pub fn thud(&mut self, at: P2, strength: f32) {
         self.ripple(at, 640.0 * strength, 0.38, Tint::ink(0));
-        self.dust(at, strength, 0.0);
+        self.kick(at, strength, 0.0);
     }
 
     /// A body thrown into a surface splashes ink along it. `away` points out of the surface.
-    pub fn slam(&mut self, at: P2, away: f32, strength: f32, slot: u8) {
-        let hoop =
-            |radius, width, life, tint, layer| Hoop { radius, width, life, tint, angle: away, squash: 0.18, layer };
-        self.oval(at, hoop((50.0, 480.0 * strength), 26.0 * strength, 0.42, Tint::ink(slot), Layer::Behind));
-        self.oval(at, hoop((30.0, 300.0 * strength), 12.0 * strength, 0.34, Tint::pigment(slot), Layer::Front));
+    pub fn slam(&mut self, slam: Slam) {
+        let Slam { at, away, lean, strength, slot, force, .. } = slam;
         for side in [-1.0, 1.0] {
-            let count = (6.0 + 12.0 * strength) as usize;
-            let (speed, radius) = (1900.0 * strength, 13.0 * strength);
-            self.spray(at, away + side * 62.0, Spray { count, speed, spread: 22.0, radius, tint: None, slot });
+            let count = force.count(6.0 + 12.0 * strength);
+            let (speed, radius) = (force.speed(1900.0 * strength), 13.0 * strength);
+            self.spray(at, away + side * 62.0 + lean, Spray { count, speed, spread: 22.0, radius, tint: None, slot });
         }
-        let wave = |reach, delay, tint| Front {
-            radius: (60.0, reach * strength),
-            thickness: 0.2,
-            squash: 0.55,
-            life: 0.36,
-            delay,
-            tint,
-            layer: Layer::Behind,
-        };
-        self.shock(at, away, wave(430.0, 0.0, Tint::pigment(slot)));
-        self.shock(at, away, wave(620.0, 0.05, Tint::ink(slot)));
+        // Strokes that skim the surface, both ways.
+        for side in [-1.0, 1.0] {
+            self.streaks(at, away + side * 78.0, 9.0, 0.3 * strength + 0.3 * force.surge, slot, 0.0);
+        }
         for side in [-1.0, -0.4, 0.4, 1.0_f32] {
             let billow = Billow {
                 radius: (50.0 * strength, 190.0 * strength),
@@ -1068,10 +1114,70 @@ impl Effects {
             };
             self.smoke(at, away + side * 74.0, billow, 0.0);
         }
-        let flecks = Cloud { count: 26, speed: 2300.0 * strength, spread: 85.0, radius: 7.0, life: 1.0, slot };
-        self.motes(at, away, flecks, Timing::default());
+        let flecks = Cloud {
+            count: force.count(26.0),
+            speed: force.speed(2300.0 * strength),
+            spread: 85.0,
+            radius: 7.0,
+            life: 1.0,
+            slot,
+        };
+        self.motes(at, away + lean, flecks, Timing::default());
         let power = 0.5 * strength;
         self.spikes_around(at, away, Burst { count: 9, radius: 230.0 * strength, power, slot, hold: 0.05 });
+        if force.surge > 0.0 {
+            self.erupt(slam);
+        }
+    }
+
+    /// A body thrown faster than any smash: the surface gives, and the ink gushes out of it once the body lets go.
+    fn erupt(&mut self, slam: Slam) {
+        let Slam { at, away, lean, strength, slot, freeze, force } = slam;
+        let surge = force.surge;
+        let up = away + lean;
+        // Flat along the surface, under the body.
+        let half = [(260.0 + 420.0 * surge) * strength, (60.0 + 70.0 * surge) * strength];
+        self.splat(at, half, away + 90.0, freeze + 0.4, Tint::pigment(slot));
+        // Waves that race along the surface, both ways.
+        for side in [-1.0, 1.0] {
+            for i in 0..3 {
+                let along = (i + 1) as f32 / 3.0;
+                let billow = Billow {
+                    radius: (50.0, (210.0 - 60.0 * along) * strength),
+                    speed: (1600.0 + 5600.0 * surge) * along,
+                    stretch: 1.7,
+                    density: 0.6,
+                    life: 0.5 + 0.2 * surge,
+                    tint: Tint { slot, ink: i == 1 },
+                };
+                self.smoke(at, away + side * 84.0, billow, 0.0);
+            }
+        }
+        // The gush, thin at the top.
+        let count = 3 + (surge * 5.0) as usize;
+        for i in 0..count {
+            let along = (i + 1) as f32 / count as f32;
+            let billow = Billow {
+                radius: (60.0, (230.0 - 110.0 * along) * strength),
+                speed: (1400.0 + 9000.0 * surge) * along,
+                stretch: 1.2 + 0.8 * along,
+                density: 0.8,
+                life: 0.55 + 0.25 * surge,
+                tint: Tint { slot, ink: i % 3 == 1 },
+            };
+            let toward = up + self.dice.spread() * 12.0;
+            self.smoke(at, toward, billow, freeze + 0.03 * (1.0 - along));
+        }
+        let gush = Spray {
+            count: force.count(14.0 + 16.0 * surge),
+            speed: 2800.0 + 4800.0 * surge,
+            spread: 26.0,
+            radius: 15.0,
+            tint: None,
+            slot,
+        };
+        self.spray_in(at, up, gush, Timing::after(freeze));
+        self.streaks(at, up, 52.0, surge, slot, freeze);
     }
 
     /// A jump in mid-air pushes off a puddle of ink.
@@ -1099,7 +1205,7 @@ impl Effects {
                 radius: (50.0, 200.0),
                 speed: 1500.0,
                 stretch: 1.4,
-                density: 0.5,
+                density: 0.14,
                 life: 0.42,
                 tint: Tint::ink(slot),
             };
@@ -1278,22 +1384,6 @@ impl Effects {
         self.shine(at, [330.0 * size; 2], 0.0, 0.75, slot);
         let flecks = Cloud { count: 34, speed: 1500.0 * size, spread: 180.0, radius: 6.0 * size, life: 1.3, slot };
         self.motes(at, 0.0, flecks, Timing::default());
-    }
-
-    /// A curl of ink left behind by a fast launch.
-    pub fn loop_of_smoke(&mut self, at: P2, angle: f32, radius: f32, slot: u8) {
-        self.oval(
-            at,
-            Hoop {
-                radius: (radius * 0.7, radius * 1.25),
-                width: 9.0,
-                life: 0.34,
-                tint: Tint::ink(slot),
-                angle,
-                squash: 0.32,
-                layer: Layer::Behind,
-            },
-        );
     }
 
     /// What a body sheds while it flies: smoke that stays behind, flecks, and a few drops.
@@ -1548,10 +1638,15 @@ fn crossed(floors: &[Floor], from: P2, to: P2) -> Option<f32> {
 mod tests {
     use super::*;
 
+    const FULL: Force = Force { surge: 1.0, heat: 1.0 };
     const FLOOR: Floor = Floor { x0: -80.0, x1: 80.0, y: 0.0, soft: false };
 
     fn hit(power: f32, effect: Effect) -> Impact {
-        Impact { at: [0.0, -300.0], angle: -40.0, power, slot: 1, effect, freeze: 0.2 }
+        Impact { at: [0.0, -300.0], angle: -40.0, power, slot: 1, effect, freeze: 0.2, force: FULL }
+    }
+
+    fn slam() -> Slam {
+        Slam { at: [0.0, 0.0], away: -90.0, lean: 20.0, strength: 1.4, slot: 0, freeze: 0.1, force: FULL }
     }
 
     #[test]
@@ -1581,7 +1676,8 @@ mod tests {
             for effect in [Effect::Normal, Effect::Slash, Effect::Electric, Effect::Toll] {
                 fx.impact(hit(1.0, effect));
             }
-            fx.blast([0.0, 0.0], 0.0, 1.0, 0);
+            fx.blast([0.0, 0.0], 0.0, 1.0, 0, FULL);
+            fx.slam(slam());
             fx.dust([0.0, 0.0], 1.0, 0.0);
             if i % 10 == 0 {
                 trails.push(fx.start_trail(TrailStyle {
@@ -1601,9 +1697,23 @@ mod tests {
     }
 
     #[test]
+    fn a_faster_slam_throws_more_ink_further() {
+        let thrown = |force: Force| {
+            let mut fx = Effects::new();
+            fx.slam(Slam { force, ..slam() });
+            let fastest = fx.drops.iter().map(|d| length(d.velocity)).fold(0.0, f32::max);
+            (fx.drops.items.len(), fastest)
+        };
+        let (calm, fast) = (thrown(Force::default()), thrown(Force { surge: 1.0, heat: 0.0 }));
+        assert!(fast.0 > calm.0 && fast.1 > calm.1 * 1.4, "{calm:?} {fast:?}");
+        assert!(thrown(Force { surge: 0.0, heat: 1.0 }).0 > calm.0);
+    }
+
+    #[test]
     fn everything_fades_away() {
         let mut fx = Effects::new();
         fx.impact(hit(1.0, Effect::Toll));
+        fx.slam(slam());
         fx.shield_break([0.0, -200.0], 0);
         fx.clank([0.0, -200.0], 1.0);
         fx.dust([0.0, 0.0], 1.0, 1.0);

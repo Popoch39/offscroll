@@ -11,7 +11,7 @@ use draw::DrawList;
 use render::{AtlasImage, Renderer};
 use sim::data::Effect;
 use sim::events::{Events, Knockout};
-use sim::{Action, Entrant, Event, Fighter, Input, MatchSetup, MatchState, Phase, Rules, vec2};
+use sim::{Action, Entrant, Event, Fighter, Input, MatchSetup, MatchState, Phase, Rules, Vec2, vec2};
 use view::{Overlay, PlayerLook, View};
 
 const SIZE: [u32; 2] = [1280, 720];
@@ -22,7 +22,7 @@ const START: u32 = 6;
 /// Changes the match on each tick, counted from the start of the effect, and says what happened.
 type Script = fn(u32, &mut MatchState, &mut Events);
 
-const SCENES: [(&str, Script); 21] = [
+const SCENES: [(&str, Script); 26] = [
     ("hit-light", |t, s, e| hit(t, s, e, Blow { knockback: 40.0, damage: 4.0, ..Blow::default() })),
     ("hit-medium", |t, s, e| hit(t, s, e, Blow { knockback: 95.0, damage: 11.0, ..Blow::default() })),
     ("hit-strong", |t, s, e| hit(t, s, e, Blow { knockback: 160.0, damage: 18.0, ..Blow::default() })),
@@ -48,6 +48,15 @@ const SCENES: [(&str, Script); 21] = [
     ("landing", |t, _, e| once(t, e, Event::Landed { fighter: 0, at: vec2(-10.0, 0.0), hard: true })),
     ("dash", |t, _, e| once(t, e, Event::Dashed { fighter: 0, at: vec2(-10.0, 0.0) })),
     ("air-jump", |t, _, e| once(t, e, Event::Jumped { fighter: 0, at: vec2(-10.0, 12.0), in_air: true })),
+    ("hit-monster", |t, s, e| {
+        s.fighters[1].percent = 160.0;
+        hit(t, s, e, Blow { knockback: 380.0, damage: 24.0, ..Blow::default() });
+    }),
+    // The simulation plays these: slow and fresh, then fast and battered.
+    ("spike-slow", |t, s, _| throw(t, s, vec2(10.0, 40.0), vec2(0.3, -3.2), 10.0)),
+    ("spike-fast", |t, s, _| throw(t, s, vec2(4.0, 40.0), vec2(2.0, -8.0), 150.0)),
+    ("ko-slow", |t, s, _| throw(t, s, vec2(215.0, 40.0), vec2(3.0, 0.5), 20.0)),
+    ("ko-fast", |t, s, _| throw(t, s, vec2(170.0, 40.0), vec2(10.0, 0.5), 170.0)),
     // Played with the stick: see `main`.
     ("run", |_, _, _| {}),
 ];
@@ -100,6 +109,18 @@ fn hit(t: u32, state: &mut MatchState, events: &mut Events, blow: Blow) {
         lethal,
         signed: false,
     });
+}
+
+/// Launches the second fighter from a place, and lets the simulation do the rest.
+fn throw(t: u32, state: &mut MatchState, from: Vec2, launch: Vec2, percent: f32) {
+    if t > 0 {
+        return;
+    }
+    let f: &mut Fighter = &mut state.fighters[1];
+    f.start_late(Action::Hitstun, 90);
+    (f.pos, f.last_pos, f.floor, f.tumble, f.percent) = (from, from, sim::NONE, true, percent);
+    (f.launch, f.launch_speed) = (launch, launch.length());
+    f.launch_decay = sim::knockback::launch_decay(launch);
 }
 
 fn knock_out(t: u32, state: &mut MatchState, events: &mut Events, kind: Knockout) {
