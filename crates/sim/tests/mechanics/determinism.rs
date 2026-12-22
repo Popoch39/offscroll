@@ -2,6 +2,7 @@
 
 use crate::fixture;
 use crate::harness::*;
+use crate::slopes::underside;
 use sim::data::*;
 use sim::rng::Rng;
 use sim::*;
@@ -120,9 +121,12 @@ impl Players {
     }
 }
 
-/// The fixture with what a short run would seldom meet.
-fn busy_data() -> GameData {
+/// The fixture with what a short run would seldom meet, and a sloped underside every other time.
+fn busy_data(seed: u64) -> GameData {
     let mut data = fixture::data();
+    if seed % 2 == 1 {
+        data.stages[0].solids = vec![underside()];
+    }
     for f in &mut data.fighters {
         let jab = &mut f.moves[Slot::Jab as usize].hitboxes[0].hit;
         (jab.angle, jab.base, jab.trip) = (0, 60.0, 40);
@@ -141,7 +145,7 @@ fn busy_data() -> GameData {
 }
 
 fn random_match(seed: u64) -> (GameData, MatchState) {
-    let data = busy_data();
+    let data = busy_data(seed);
     let mut entrants = [None; MAX_FIGHTERS];
     let players = 2 + seed as usize % 3;
     for (i, slot) in entrants.iter_mut().take(players).enumerate() {
@@ -415,7 +419,7 @@ fn flip(input: Input) -> Input {
 #[test]
 fn neither_player_slot_nor_side_has_an_advantage() {
     for seed in 0..100u64 {
-        let data = busy_data();
+        let data = busy_data(seed);
         let fighter = |id: u64| Some(Entrant { fighter: (id % 3) as u8, ..Entrant::default() });
         let (a, b) = (fighter(seed), fighter(seed / 3));
         let rules = Rules { time: 0, stocks: 99, ..Rules::default() };
@@ -499,8 +503,8 @@ fn apart(state: &MatchState, twin: &MatchState, slots: [usize; MAX_FIGHTERS]) ->
 /// may only differ by an exact tie, so it must come out the same on a tick of the other parity.
 fn seats_matter(seed: u64, slots: [usize; MAX_FIGHTERS], players: usize, ticks: u32) -> Option<(u32, String)> {
     let reversed = (0..players).all(|i| slots[i] == players - 1 - i);
-    let data = busy_data();
-    let mut other = busy_data();
+    let data = busy_data(seed);
+    let mut other = busy_data(seed);
     let mut entrants = [None; MAX_FIGHTERS];
     let mut moved = [None; MAX_FIGHTERS];
     for i in 0..players {

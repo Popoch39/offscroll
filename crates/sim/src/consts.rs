@@ -33,6 +33,8 @@ pub const LSI_UP: f32 = 0.095;
 pub const LSI_DOWN: f32 = 0.08;
 pub const SDI_DISTANCE: f32 = 2.0;
 pub const SDI_THRESHOLD: f32 = 0.7;
+/// Sine of 22.5 degrees: the share of a push that an axis needs, for eight directions of the same size.
+pub const OCTANT: f32 = 0.382_683_43;
 pub const SDI_FLICK: u8 = 4;
 pub const SDI_INTERVAL: u8 = 4;
 pub const SDI_MAX: u8 = 16;
@@ -320,8 +322,8 @@ pub const TURNAROUND_SPECIAL: u8 = 9;
 pub const CLANK_DIFFERENCE: f32 = 9.0;
 pub const CLANK_REBOUND_CAP: f32 = 58.0;
 pub const CLANK_RECOIL: f32 = 0.6;
-/// Autolink angle: speed per unit of distance to the center of the hitbox, share of the attacker's speed, and the
-/// knockback this can make.
+/// Autolink angle: speed per unit of distance to the center of the hitbox, share of what the attacker
+/// covered on this tick, and the knockback this can make.
 pub const AUTOLINK_PULL: f32 = 0.12;
 pub const AUTOLINK_FOLLOW: f32 = 0.9;
 pub const AUTOLINK_KNOCKBACK: (f32, f32) = (12.0, 75.0);

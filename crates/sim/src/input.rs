@@ -154,12 +154,16 @@ state! {
         pub fresh: u8 = 0,
         pub press_stick: [Vec2; 2] = [Vec2::ZERO; 2],
         pub press_smash: bool = false,
+        /// The last attack or special came from the C-stick, which holds it like a button.
+        pub press_cstick: bool = false,
         /// Buttons that went down on this tick.
         pub pressed: u16 = 0,
         /// Ticks since attack, special and shield went down, whatever has used them since.
         pub down_age: [u8; 3] = [NEVER; 3],
         /// The stick was pushed in a new direction on this tick. Going back from a diagonal does not count.
         pub stick_moved: bool = false,
+        /// The stick has just gone down far enough to drop through a platform, in one tap.
+        pub drop_tap: bool = false,
         pub double_jump_press: bool = false,
         /// The last jump came from the stick, so up + attack is still an up smash.
         pub tap_jumped: bool = false,
@@ -227,11 +231,18 @@ impl InputBuffer {
             }
         }
 
+        let old_y = old_stick.y;
+        self.drop_tap = old_y > PLATFORM_DROP_STICK && self.tapped_down(PLATFORM_DROP_STICK, PLATFORM_DROP_FLICK);
+
+        let aims = |c: Vec2| c.length_squared() >= 0.25;
+        let by_cstick = if controls.cstick == CStick::Special { Command::Special } else { Command::Attack };
         for (command, mask) in BUTTONS {
             if self.pressed & mask != 0 {
                 self.press(command);
+                self.press_cstick &= command != by_cstick;
             } else if input.buttons & mask == 0 {
-                self.fresh &= !(1 << command as u8);
+                let held = command == by_cstick && self.press_cstick && aims(self.cstick);
+                self.fresh &= !(u8::from(!held) << command as u8);
             }
         }
         if self.pressed & (button::JUMP | button::JUMP_ALT) != 0 {
@@ -269,8 +280,9 @@ impl InputBuffer {
         }
 
         let c = self.cstick;
-        if c.length_squared() >= 0.25 && old_c.length_squared() < 0.25 {
+        if aims(c) && !aims(old_c) {
             let main = if c.x.abs() >= c.y.abs() { vec2(c.x.signum(), 0.0) } else { vec2(0.0, c.y.signum()) };
+            self.press_cstick = true;
             match controls.cstick {
                 CStick::Special => {
                     self.press(Command::Special);
@@ -404,20 +416,14 @@ impl InputBuffer {
     }
 }
 
+/// Which of the eight directions the stick is pushed in, as a sign on each axis. Zero under the SDI threshold.
 fn direction(v: Vec2) -> (i8, i8) {
-    let d = |x: f32| {
-        if x >= SDI_THRESHOLD {
-            1
-        } else if x <= -SDI_THRESHOLD {
-            -1
-        } else {
-            0
-        }
-    };
+    let length = v.length();
+    let d = |x: f32| if length < SDI_THRESHOLD || x.abs() < OCTANT * length { 0 } else { x.signum() as i8 };
     (d(v.x), d(v.y))
 }
 
-/// Direction of the stick once past the SDI threshold, or zero. Diagonals use a lower threshold per axis.
+/// Direction of the stick once past the SDI threshold, or zero.
 pub fn sdi_direction(stick: Vec2) -> Vec2 {
     if stick.length() < SDI_THRESHOLD { Vec2::ZERO } else { stick.normalized() }
 }

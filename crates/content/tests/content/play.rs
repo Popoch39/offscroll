@@ -328,3 +328,117 @@ fn two_minutes_of_random_play_stay_sound_and_repeat_exactly() {
     }
     assert!(total > 300, "only {total} hits, too few to prove anything");
 }
+
+/// The underside of a stage carries a recovery outward, up to the ledge, instead of ending it.
+#[test]
+fn a_recovery_under_the_stage_slides_to_the_ledge() {
+    let content = load();
+    let stage = flat(&content);
+    let corner = content.game.stages[usize::from(stage)].ledges[0].corner;
+    let mut failed = Vec::new();
+    for (i, def) in content.game.fighters.iter().enumerate() {
+        for side in [-1.0, 1.0] {
+            // Holding outward helps: from deeper under the stage, the rise runs out without it.
+            for (under, lean) in [(4.0, 0.0), (4.0, 1.0), (10.0, 0.0), (10.0, 1.0), (20.0, 1.0)] {
+                let mut sim = Sim::new(&content, arena(&content, i, i, 0.0, 20.0));
+                sim.lift(0, vec2(side * (corner.x.abs() - under), -45.0));
+                sim.state.fighters[0].facing = -side;
+                sim.start(0, Slot::SpecialUp as u8);
+                let caught = (0..60).any(|_| {
+                    sim.tick(Input::new(vec2(side * lean, 0.0), 0), IDLE);
+                    sim.state.fighters[0].action == Action::LedgeSnap
+                });
+                if !caught {
+                    failed.push(format!("{} from {under} under side {side}, stick {lean}", def.name));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "no ledge for {failed:#?}");
+}
+
+/// Whoever is caught in a rise stays in it when the underside turns it into a slide.
+#[test]
+fn a_slide_under_the_stage_keeps_its_victim_to_the_last_hit() {
+    let content = load();
+    let stage = flat(&content);
+    let corner = content.game.stages[usize::from(stage)].ledges[0].corner;
+    let slot = Slot::SpecialUp as u8;
+    for (i, def) in content.game.fighters.iter().enumerate() {
+        let hitboxes = &def.moves[usize::from(slot)].hitboxes;
+        if !hitboxes.iter().any(|h| (363..=368).contains(&h.hit.angle)) {
+            continue;
+        }
+        let last = hitboxes.iter().map(|h| h.frames.0).max().expect("a hitbox");
+        for side in [-1.0, 1.0] {
+            for under in [35.0, 20.0] {
+                for (ahead, above) in [(0.0, 0.0), (3.0, 2.0), (3.0, -2.0)] {
+                    let mut sim = Sim::new(&content, arena(&content, i, i, 0.0, 20.0));
+                    let x = side * (corner.x.abs() - under);
+                    sim.lift(0, vec2(x, -45.0));
+                    sim.lift(1, vec2(x + ahead * side, -45.0 + above));
+                    sim.state.fighters[0].facing = side;
+                    sim.start(0, slot);
+                    let mut hits = Vec::new();
+                    for _ in 0..90 {
+                        sim.tick(IDLE, IDLE);
+                        if sim.hit() {
+                            hits.push(sim.state.fighters[0].frame);
+                        }
+                    }
+                    assert_eq!(hits.last(), Some(&last), "{} from {under} under, side {side}: {hits:?}", def.name);
+                }
+            }
+        }
+    }
+}
+
+/// Sliding turns the rise outward. It adds no height, treats both sides alike, and is only for recoveries on a slope.
+#[test]
+fn a_slide_under_the_stage_is_fair() {
+    let content = load();
+    let play = |fighter: usize, slot: Slot, x: f32, y: f32, facing: f32| {
+        // The other fighter stands out of reach, at the same distance from both sides.
+        let away = if x == 0.0 { 60.0 } else { 0.0 };
+        let mut sim = Sim::new(&content, arena(&content, fighter, fighter, 0.0, away));
+        sim.lift(0, vec2(x, y));
+        sim.state.fighters[0].facing = facing;
+        sim.start(0, slot as u8);
+        if slot != Slot::SpecialUp {
+            sim.state.fighters[0].vel.y = 3.0;
+        }
+        let mut path = Vec::new();
+        for _ in 0..60 {
+            sim.tick(IDLE, IDLE);
+            if sim.state.fighters[0].action == Action::LedgeSnap {
+                break;
+            }
+            path.push((sim.state.fighters[0].pos, sim.state.fighters[0].vel));
+        }
+        path
+    };
+    for (i, def) in content.game.fighters.iter().enumerate() {
+        for x in [30.0, 50.0, 60.0, 70.0, 76.0] {
+            let (left, right) = (play(i, Slot::SpecialUp, -x, -45.0, 1.0), play(i, Slot::SpecialUp, x, -45.0, -1.0));
+            assert_eq!(left.len(), right.len(), "{} from {x}", def.name);
+            for (a, b) in left.iter().zip(&right) {
+                assert!((a.0 - b.0.faced(-1.0)).length() < 1e-3, "{} from {x}: {a:?} and {b:?}", def.name);
+            }
+            let free = play(i, Slot::SpecialUp, -120.0, -45.0, 1.0);
+            for (slid, free) in left.iter().zip(&free) {
+                assert!(slid.0.y <= free.0.y + 1e-3, "{} from {x} gains height: {slid:?} for {free:?}", def.name);
+                assert!(slid.1.length() <= free.1.length() + 1e-3, "{} from {x} gains speed", def.name);
+            }
+        }
+        let head = -17.0 - def.attributes.height;
+        let stopped = |path: &[(sim::Vec2, sim::Vec2)]| {
+            let touch = path.iter().position(|(_, v)| v.y > 1.0).expect("a rise");
+            let still = path[touch..].iter().filter(|(_, v)| v.y > 0.0).count();
+            assert!(still < 6, "{} keeps rising for {still} frames", def.name);
+        };
+        stopped(&play(i, Slot::SpecialUp, 0.0, head - 5.0, 1.0));
+        let aerial = play(i, Slot::AirNeutral, -40.0, head - 5.0, 1.0);
+        stopped(&aerial);
+        assert!(aerial.iter().all(|(at, _)| (at.x + 40.0).abs() < 2.0), "{} slides with an aerial", def.name);
+    }
+}

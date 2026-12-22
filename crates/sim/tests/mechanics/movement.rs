@@ -300,6 +300,30 @@ fn a_tap_down_drops_through_a_platform() {
 }
 
 #[test]
+fn a_tap_down_drops_even_when_the_stick_is_seen_on_its_way() {
+    // Between the crouch and the drop thresholds on one tick, then on two.
+    for way in [&[-80][..], &[-80, -82], &[-40, -80]] {
+        let mut g = Game::new();
+        g.stand(0, 40.0, 24.1, 1.0);
+        for &y in way {
+            g.tap(0, tilt(0, y));
+        }
+        g.held[0] = DOWN;
+        g.step();
+        assert_eq!(g.f(0).action, Action::PlatformDrop, "by {way:?}");
+    }
+    // A tap that has already become a crouch drops nobody.
+    let mut g = Game::new();
+    g.stand(0, 40.0, 24.1, 1.0);
+    g.held[0] = RIGHT;
+    g.f_mut(0).start_late(Action::Run, 0);
+    g.step();
+    g.held[0] = DOWN;
+    g.run(10);
+    assert_eq!((g.f(0).action, g.f(0).floor), (Action::Crouch, 2));
+}
+
+#[test]
 fn a_slow_push_down_crouches_instead() {
     let mut g = Game::new();
     g.stand(0, 40.0, 24.1, 1.0);
@@ -338,6 +362,29 @@ fn running_off_an_edge_falls_and_a_walk_stops() {
     g.held[0] = tilt(60, 0);
     g.run(60);
     assert_eq!((g.f(0).pos.x, g.f(0).grounded()), (80.0, true));
+}
+
+#[test]
+fn a_jump_started_near_an_edge_keeps_its_speed() {
+    let take_off = |x: f32, y: f32, side: f32| {
+        let mut g = Game::new();
+        g.stand(0, x, y, side);
+        g.f_mut(0).vel.x = 2.0 * side;
+        g.f_mut(0).start_late(Action::Run, 0);
+        g.held[0] = with(tilt(120 * side as i8, 0), JUMP);
+        g.until_action(0, Action::Air);
+        g.f(0).vel.x * side
+    };
+    // The main floor, then a soft platform, on both sides.
+    for (edge, y) in [(80.0, 0.0), (17.3, 47.2)] {
+        let far = take_off(0.0, y, 1.0);
+        for side in [1.0, -1.0] {
+            for before in 0..30 {
+                let speed = take_off((edge - before as f32 / 4.0) * side, y, side);
+                assert_eq!(speed, far, "{before} quarters before {edge} on side {side}");
+            }
+        }
+    }
 }
 
 #[test]

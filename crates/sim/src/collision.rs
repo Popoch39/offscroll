@@ -7,6 +7,8 @@ use crate::math::{Vec2, vec2};
 const STEP: f32 = 1.5;
 /// Distances closer than this are equal, whatever the rounding.
 const TIE: f32 = 1e-3;
+/// Sine of the angle under which a ceiling counts as flat.
+const FLAT: f32 = 0.05;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Body {
@@ -21,6 +23,8 @@ pub struct Contact {
     /// Outward direction of the wall: 1 when it pushes right.
     pub wall: Option<f32>,
     pub ceiling: bool,
+    /// Way up along an underside, whether it counts as a ceiling or a wall. Zero when flat.
+    pub slope: Vec2,
 }
 
 /// Moves an airborne body and stops at the first floor. `passes` tells which floors it ignores.
@@ -93,10 +97,11 @@ pub fn push_out(stage: &StageDef, pos: &mut Vec2, body: Body, contact: &mut Cont
                 * body.half_width;
             let dx = pos.x - corner.x;
             if dx.abs() < width && !inside(solid, vec2(pos.x, corner.y)) {
-                // A body that a wall has just pushed is right on the corner: it goes on the same way, outward.
-                let level = dx.abs() < TIE;
+                // A body that a wall has just pushed is right on the corner: it goes on the same way, outward. So does
+                // one that the thin tip of a stage runs through, or the next corner would push it back.
+                let outward = dx.abs() < TIE || solid.iter().all(|c| c.y <= corner.y);
                 let side =
-                    if level { corner.x - solid.iter().map(|c| c.x).sum::<f32>() / solid.len() as f32 } else { dx };
+                    if outward { corner.x - solid.iter().map(|c| c.x).sum::<f32>() / solid.len() as f32 } else { dx };
                 let push = if side < 0.0 { -width - dx } else { width - dx };
                 pos.x += push;
                 note(vec2(push, 0.0), contact);
@@ -106,6 +111,10 @@ pub fn push_out(stage: &StageDef, pos: &mut Vec2, body: Body, contact: &mut Cont
 }
 
 fn note(push: Vec2, contact: &mut Contact) {
+    if push.y < 0.0 {
+        let along = vec2(push.y, -push.x).normalized();
+        contact.slope = if along.y.abs() < FLAT { Vec2::ZERO } else { along * along.y.signum() };
+    }
     if push.x.abs() >= push.y.abs() {
         contact.wall = Some(push.x.signum());
     } else if push.y < 0.0 {
@@ -122,7 +131,12 @@ fn edges(solid: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
 }
 
 fn inside(solid: &[Vec2], p: Vec2) -> bool {
-    edges(solid).all(|(a, b)| (b - a).cross(p - a) > 0.0)
+    edges(solid).all(|(a, b)| (b - a).cross(p - upper(a, b)) > 0.0)
+}
+
+/// The end of an edge to measure from. The first one would be another point in the mirror, rounded another way.
+fn upper(a: Vec2, b: Vec2) -> Vec2 {
+    if a.y >= b.y { a } else { b }
 }
 
 /// Shortest way out of a convex counter-clockwise polygon, never through its top.
@@ -131,7 +145,7 @@ fn exit(solid: &[Vec2], p: Vec2) -> Option<Vec2> {
     for (a, b) in edges(solid) {
         let along = (b - a).normalized();
         let outward = vec2(along.y, -along.x);
-        let depth = -(p - a).dot(outward);
+        let depth = -(p - upper(a, b)).dot(outward);
         if depth <= 0.0 {
             return None;
         }

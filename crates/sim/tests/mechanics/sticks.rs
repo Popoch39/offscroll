@@ -160,6 +160,78 @@ fn the_cstick_gives_a_dash_attack_out_of_a_run_and_an_up_smash_in_smash_mode() {
     }
 }
 
+#[test]
+fn a_held_cstick_runs_however_early_it_was_pushed() {
+    let way = NEUTRAL.with_cstick(vec2(1.0, 0.0));
+    for (mode, slot) in
+        [(CStick::Tilt, Slot::TiltForward), (CStick::Smash, Slot::SmashForward), (CStick::Special, Slot::SpecialSide)]
+    {
+        let landing = |g: &mut Game| {
+            g.f_mut(0).controls.cstick = mode;
+            g.f_mut(0).start_late(Action::Land, 40);
+        };
+        let mut g = Game::new();
+        g.run(1);
+        landing(&mut g);
+        g.held[0] = way;
+        g.run(41);
+        assert_eq!((g.f(0).action, g.f(0).mv), (Action::Move, slot as u8), "{mode:?}");
+        // One push is one attack.
+        let serial = g.f(0).action_serial;
+        g.until_action(0, Action::Idle);
+        g.run(5);
+        assert_eq!((g.f(0).action, g.f(0).action_serial), (Action::Idle, serial.wrapping_add(1)), "{mode:?}");
+
+        // Let go, it lasts nine frames like a button.
+        let mut g = Game::new();
+        g.run(1);
+        landing(&mut g);
+        g.tap(0, way);
+        g.run(40);
+        assert_eq!(g.f(0).action, Action::Idle, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_cstick_that_has_attacked_does_not_hold_a_later_button_press() {
+    let way = NEUTRAL.with_cstick(vec2(1.0, 0.0));
+    let mut g = Game::new();
+    g.f_mut(0).controls.cstick = CStick::Tilt;
+    g.run(1);
+    g.held[0] = way;
+    g.step();
+    assert_eq!(g.f(0).mv, Slot::TiltForward as u8);
+    // The tilt lasts 25 frames: this press is over long before.
+    g.tap(0, Input { buttons: ATTACK.buttons, ..way });
+    g.until_action(0, Action::Idle);
+}
+
+#[test]
+fn every_new_octant_of_the_stick_is_an_input() {
+    let push = |degrees: f32, length: f32| Input::new(sim::math::polar(degrees, length), 0);
+    let moved = |from: Input, to: Input| {
+        let mut buffer = read(from);
+        buffer.read(to, &Controls::default(), false);
+        buffer.stick_moved
+    };
+    for quarter in 0..4 {
+        let turn = 90.0 * quarter as f32;
+        for side in [1.0, -1.0] {
+            let to = |degrees: f32| push(turn + side * degrees, 1.0);
+            assert!(moved(NEUTRAL, to(0.0)) && moved(NEUTRAL, to(26.0)) && moved(NEUTRAL, to(45.0)));
+            // A shallow diagonal, off either direction next to it, is as good as a full one.
+            for diagonal in [26.0, 45.0, 64.0] {
+                assert!(moved(to(0.0), to(diagonal)), "from {turn}, {diagonal} degrees to side {side}");
+                assert!(!moved(to(diagonal), to(0.0)), "back to {turn} from {diagonal} degrees");
+            }
+            assert!(!moved(to(0.0), to(18.0)), "still the same direction");
+        }
+        for degrees in [0.0, 26.0, 45.0] {
+            assert!(!moved(NEUTRAL, push(turn + degrees, 0.68)), "not pushed far enough");
+        }
+    }
+}
+
 fn read(input: Input) -> InputBuffer {
     let mut buffer = InputBuffer::default();
     buffer.read(input, &Controls::default(), false);

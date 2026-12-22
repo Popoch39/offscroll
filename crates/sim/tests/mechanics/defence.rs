@@ -560,6 +560,69 @@ fn air_dodge_landings() {
 }
 
 #[test]
+fn landing_ends_the_protection_of_an_air_dodge() {
+    let wavedash = with(Input::new(vec2(DIAGONAL, -DIAGONAL), 0), SHIELD);
+    for (input, height) in [(SHIELD, 1.0), (wavedash, 5.0)] {
+        let mut g = Game::new();
+        g.float(0, 0.0, height, 1.0);
+        g.tap(0, input);
+        let mut protected = false;
+        while !g.f(0).grounded() {
+            protected = g.f(0).intangible > 0;
+            g.step();
+        }
+        assert!(protected, "lands during the intangible frames");
+        assert_eq!((g.f(0).action, g.f(0).intangible), (Action::Land, 0));
+    }
+}
+
+#[test]
+fn a_tech_out_of_an_air_dodge_protects_no_longer_than_another() {
+    let mut g = Game::new();
+    g.float(0, 0.0, 3.0, 1.0);
+    g.f_mut(0).start_late(Action::Tumble, 0);
+    g.f_mut(0).tumble = true;
+    g.f_mut(0).vel.y = -0.6;
+    g.tap(0, SHIELD);
+    g.until_action(0, Action::TechPlace);
+    // Counted down once before the first frame.
+    assert_eq!(g.f(0).intangible, consts::TECH_INTANGIBLE + 1);
+}
+
+/// Ticks between the end of a dodge, `ends` ticks from now, and the level it gives back for being over.
+fn level_back_after(g: &mut Game, ends: u16) -> u32 {
+    g.f_mut(0).dodge_stale = 3;
+    g.f_mut(0).dodge_clock = 0;
+    g.held[0] = NEUTRAL;
+    g.until("the level given back", |g| g.f(0).dodge_stale == 2) - u32::from(ends)
+}
+
+#[test]
+fn a_dodge_cut_short_by_a_ledge_or_a_tech_recovers_like_any_other() {
+    let mut g = Game::new();
+    g.float(0, -85.0, -10.0, 1.0);
+    g.tap(0, with(LEFT, SHIELD));
+    g.f_mut(0).frame = consts::AIR_DODGE_LEDGE;
+    g.f_mut(0).pos = vec2(-85.0, -10.0);
+    g.until_action(0, Action::LedgeSnap);
+    let snap = g.f(0).length;
+    assert_eq!(level_back_after(&mut g, snap), 60);
+
+    for (stick, tech) in [(NEUTRAL, Action::TechPlace), (RIGHT, Action::TechRoll)] {
+        let mut g = Game::new();
+        g.float(0, 0.0, 3.0, 1.0);
+        g.f_mut(0).start_late(Action::Tumble, 0);
+        g.f_mut(0).tumble = true;
+        g.f_mut(0).vel.y = -1.0;
+        g.tap(0, SHIELD);
+        g.held[0] = stick;
+        g.until_action(0, tech);
+        let length = g.f(0).length;
+        assert_eq!(level_back_after(&mut g, length), 60, "{tech:?}");
+    }
+}
+
+#[test]
 fn a_wavedash_lands_on_a_soft_platform() {
     let mut g = Game::new();
     g.stand(0, 0.0, 47.2, 1.0);

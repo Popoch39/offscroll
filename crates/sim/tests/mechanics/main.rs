@@ -15,5 +15,6 @@ mod launched;
 mod ledge;
 mod movement;
 mod rules;
+mod slopes;
 mod sticks;
 mod turning;

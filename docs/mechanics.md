@@ -242,7 +242,7 @@ Stick input: deadzone 24/128, saturates at 120, normalised to X, Y in -1..1.
 | Between inputs | 4 frames; the latest input in between is buffered |
 | Maximum | 16 inputs per hit |
 | Long multi-hits | distance * 1.15 for each 5 consecutive hits taken |
-| What counts as a new input | neutral to a direction, or orthogonal to diagonal. Diagonal to orthogonal does not count |
+| What counts as a new input | neutral to a direction, or orthogonal to diagonal. Diagonal to orthogonal does not count. The eight directions share the circle equally, 45 degrees each |
 | Grounded target | horizontal only. Upward allowed if the first input is upward on exactly hitlag frame 2 of a launching hit, for electric hits, or after 20 hits |
 
 - ASDI (holding the stick when hitlag ends): 1.3 units (2 * 0.65), only for electric, paralyze and crumple hits. The sheet notes it is applied twice **(unverified) [U3]**.
@@ -392,6 +392,8 @@ One per airtime. Restored by landing, being hit, or grabbing the ledge. The figh
 | Directional total, diagonal up / down | 70 / 59 | 102 / 77 | 88 / 67 |
 
 - Neutral keeps current momentum and has no drift until it ends. Landing lag 10.
+- Landing ends the intangibility of the dodge, wavedashes included. So it does for a move that the ground cuts short.
+- A dodge cut short by a ledge or a tech becomes interruptible, for staling, when the snap or the tech ends.
 - Directional (stick >= 0.66): short reverse wind-up, then a burst of 20 units. Landing lag 11 to 19, longer the earlier the landing.
 - **Wavedash** (ours, freer than the reference): touching the ground during the burst keeps its horizontal speed, which traction then stops. Landing within the first 8 frames of the dodge costs 10 frames of lag. A diagonal air dodge lands on soft platforms even though the stick is down.
 - Shield pressed up to 3 frames before the jump still air dodges at takeoff if the stick points down by then (ours).
@@ -542,6 +544,8 @@ After 6 grabs the ledge cannot be grabbed until the fighter lands or is hit.
 
 Mario: getup 1-33/34, attack 1-26/55 (9%, hits 24-26), roll 1-25/45, jump 1-12/14. Percent does not slow any option.
 
+Up jumps however slowly it is pushed, and a push during the snap counts when the snap ends. A stick already up when the ledge is grabbed has to be pushed again, or every recovery aimed up would jump at once (ours).
+
 ### Trump
 
 - Grabbing an occupied ledge throws the holder off with no control for **28 frames**, horizontal speed 0.9.
@@ -586,7 +590,7 @@ There is **no perfect pivot**: turning out of a dash does not give a sliding sta
 
 ### Soft platforms
 
-- Passable from below. Tap down (stick y <= -0.6875 within 6 frames) while standing or walking to drop at 0.5 units per frame downward.
+- Passable from below. Tap down (stick y <= -0.6875 within 6 frames) while standing or walking to drop at 0.5 units per frame downward. A tap that is seen on its way, already past the crouch threshold, still drops.
 - No drop while running, attacking, crouching or shielding. Duration of the drop before acting: about 2 frames (parameter name) **(unverified) [U13]**.
 - A falling fighter holding down passes through. Tumbling fighters land on them.
 
@@ -773,7 +777,7 @@ Sources: https://www.ssbwiki.com/Blast_line Â· https://www.ssbwiki.com/Star_KO Â
 | Rule | Value |
 |---|---|
 | Buffer | a press up to 9 frames before the fighter can act runs on the first actionable frame |
-| Held buffer | an input held into the 9-frame window also runs, however early it was pressed |
+| Held buffer | an input held into the 9-frame window also runs, however early it was pressed. A C-stick counts like a button |
 | Not bufferable | full-hop aerial; neutral getup and drop from the ledge |
 | Buffer priority | special > shield > attack > jump > stick; on the ledge jump > attack > roll. Documented for the previous game's identical system **(unverified) [U18]** |
 | Smash flick window, forward | 6 frames (sensitivity low 5, high 7) |
@@ -830,15 +834,16 @@ No source gives these values. They are ours: tune them by feel, here first, then
 | Screen KO instead of Star KO | 25% (see U16) |
 | Countdown, end of match | 180 and 150 frames |
 | Signature | at most 16 strokes. Every hit of a chain counts as the move that started it |
-| Ground jump | keeps 0.85 of the ground speed, plus 0.25 * stick, limited to max(air speed, 0.85 * run speed) |
+| Ground jump | keeps 0.85 of the ground speed, plus 0.25 * stick, limited to max(air speed, 0.85 * run speed). A squat that reaches an edge stops there and keeps the speed for the jump |
 | Air jump | horizontal speed 0.9 * air speed * stick. Keeps 0.5 of the speed with a neutral stick |
+| Recovery under a stage | a rising move that can grab the ledge follows a sloped underside outward at its full speed. A flat one stops it, like any other move |
 | Hitting a surface in tumble | freeze `2 + 2 * speed`, at most 20 frames. A knockdown keeps 0.4 of the speed |
 | Body height, for ceilings and footstools | 0.65 crouching, 0.35 lying |
 | Distances | tech roll 0.9 * roll, ledge roll 34, ledge getup 7. Defaults that a fighter can replace: roll 32, hold 9 |
 | Counter | 12 frames of hitlag, then 8 intangible |
 | Clank recoil speed | 0.6 |
 | Projectile bounce | keeps 0.8 of the vertical speed |
-| Autolink angle | 0.12 of the distance to the hitbox centre, plus 0.9 of the attacker's speed. Knockback limited to 12 to 75 |
+| Autolink angle | 0.12 of the distance to the hitbox centre, plus 0.9 of the distance the attacker covered on this tick (not its speed: a slide under a stage turns it). Knockback limited to 12 to 75 |
 | Launched body | turns 11 degrees per frame toward its flight, leans 0.9, spins from a launch speed of 4.2 |
 
 ## Unverified values

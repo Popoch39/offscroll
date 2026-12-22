@@ -492,7 +492,9 @@ fn held_by(f: &Fighter) -> u8 {
 
 /// Angle and speed that carry the victim along with a moving multi-hit.
 fn autolink(mut hit: HitDef, attacker: &Fighter, center: Vec2, victim: Vec2) -> (HitDef, f32) {
-    let pull = (center - victim) * AUTOLINK_PULL + attacker.vel * AUTOLINK_FOLLOW;
+    // What it covered on this tick: along an underside, the speed still points up.
+    let moved = attacker.pos - attacker.last_pos;
+    let pull = (center - victim) * AUTOLINK_PULL + moved * AUTOLINK_FOLLOW;
     let speed = pull.length();
     let (angle, direction) = aimed(pull);
     hit.angle = angle;

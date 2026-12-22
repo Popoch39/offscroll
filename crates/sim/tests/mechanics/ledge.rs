@@ -145,6 +145,58 @@ fn a_stick_held_since_the_snap_does_not_climb() {
     assert_eq!(g.f(0).action, Action::LedgeGetup);
 }
 
+/// Hangs from the ledge with this stick since before the grab, and tap jump off: up is an option of the ledge itself.
+fn hanging(held: Input) -> Game {
+    let mut g = Game::new();
+    g.f_mut(0).controls.tap_jump = false;
+    g.float(0, -85.0, -10.0, 1.0);
+    g.held[0] = held;
+    g.run(10);
+    assert_eq!(g.f(0).action, Action::LedgeSnap);
+    g
+}
+
+#[test]
+fn up_jumps_from_the_ledge_however_it_is_pushed() {
+    // Slowly.
+    let mut g = hanging(NEUTRAL);
+    g.run(20);
+    for y in 1..=20 {
+        g.tap(0, tilt(0, 6 * y));
+    }
+    assert_eq!(g.f(0).action, Action::LedgeJump, "a slow push");
+
+    // During the snap, and held until its end.
+    let mut g = hanging(NEUTRAL);
+    g.held[0] = UP;
+    g.until_action(0, Action::LedgeJump);
+    assert_eq!(g.f(0).length, 14);
+
+    // Since before the grab, which would undo every recovery aimed up: it has to be pushed again.
+    let mut g = hanging(UP);
+    g.run(300);
+    assert_eq!(g.f(0).action, Action::LedgeHang);
+    g.tap(0, tilt(0, 60));
+    g.tap(0, UP);
+    assert_eq!(g.f(0).action, Action::LedgeJump, "pushed again");
+}
+
+#[test]
+fn a_stick_resting_slightly_tilted_does_not_block_the_ledge_options() {
+    for (rest, push, action) in [
+        (tilt(0, 40), UP, Action::LedgeJump),
+        (tilt(40, 0), RIGHT, Action::LedgeGetup),
+        (tilt(-40, 0), LEFT, Action::Air),
+        (tilt(0, -40), DOWN, Action::Air),
+    ] {
+        let mut g = hanging(rest);
+        g.run(290);
+        assert_eq!(g.f(0).action, Action::LedgeHang);
+        g.tap(0, push);
+        assert_eq!(g.f(0).action, action, "{push:?}");
+    }
+}
+
 #[test]
 fn a_hang_ends_in_a_tumble() {
     let mut g = grab_ledge(-10.0);

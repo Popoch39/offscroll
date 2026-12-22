@@ -780,7 +780,13 @@ fn steer(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
     let a = &def.attributes;
     let stick = f.input.stick;
     let soft = ctx.stage.floors.get(usize::from(f.floor)).is_some_and(|floor| floor.soft);
-    if soft && f.action != Action::Crouch && f.input.tapped_down(PLATFORM_DROP_STICK, PLATFORM_DROP_FLICK) {
+    // One tap may be seen on its way down, and begin a crouch.
+    let tapped = if f.action == Action::Crouch {
+        f.input.drop_tap
+    } else {
+        f.input.tapped_down(PLATFORM_DROP_STICK, PLATFORM_DROP_FLICK)
+    };
+    if soft && tapped {
         let floor = f.floor;
         f.leave_ground();
         f.start(Action::PlatformDrop, PLATFORM_DROP_FRAMES);
@@ -1571,6 +1577,7 @@ fn knocked_down(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, floor: u8, imp
 }
 
 fn tech_floor(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, floor: u8) {
+    let dodged = f.action == Action::AirDodge;
     f.touch_ground(floor, def);
     f.clear_launch();
     f.vel = Vec2::ZERO;
@@ -1583,6 +1590,10 @@ fn tech_floor(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, floor: u8) {
         f.start_late(Action::TechRoll, TECH_ROLL);
     } else {
         f.start_late(Action::TechPlace, TECH_IN_PLACE);
+    }
+    if dodged {
+        end_dodge(f, f.length);
+        f.intangible = 0;
     }
     // One more than the reference: the window opens now and is counted down before the first frame.
     f.set_intangible(TECH_INTANGIBLE + 1);
@@ -1676,13 +1687,18 @@ fn bounced(f: &mut Fighter, ctx: &mut Ctx, speed: f32) {
 
 // ---------------------------------------------------------------- ledge
 
+/// First frame of the current move that can grab a ledge, 0 for never.
+fn ledge_from(f: &Fighter, def: &FighterDef) -> u16 {
+    def.moves.get(usize::from(f.mv)).map_or(0, |m| m.ledge_from)
+}
+
 fn try_ledge(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
     let recovering = match f.action {
         Action::Air | Action::AirJump | Action::Helpless | Action::Tumble => f.total_y() <= 0.0,
         Action::WallJump => f.frame > WALL_JUMP_STARTUP && f.total_y() <= 0.0,
         Action::AirDodge => f.dodge_direction != Vec2::ZERO && f.frame >= AIR_DODGE_LEDGE,
         Action::Move => {
-            let from = def.moves.get(usize::from(f.mv)).map_or(0, |m| m.ledge_from);
+            let from = ledge_from(f, def);
             from > 0 && f.frame >= from
         }
         _ => false,
@@ -1710,10 +1726,18 @@ fn grab_ledge(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, index: usize, le
     let hang = ledge_point(ledge, a.ledge_hang);
     let from_below = f.pos.y < hang.y;
     let grabs = f.ledge_grabs;
+    let dodged = f.action == Action::AirDodge;
     f.ledge_grabs += 1;
     let speed = LEDGE_SNAP_SPEED[usize::from(f.ledge_grabs)];
     let intangible = if grabs == 0 && !f.trumped { kb::ledge_intangibility(f.airtime, f.percent) } else { 0 };
     f.start_late(Action::LedgeSnap, (f32::from(LEDGE_SNAP) / speed).round() as u16);
+    if dodged {
+        end_dodge(f, f.length);
+    }
+    if f.input.stick.y >= DODGE_STICK {
+        // Up was for the recovery: the ledge waits for another push.
+        f.input.tilt_age[1] = u8::MAX;
+    }
     f.restore_air_options(def);
     f.clear_launch();
     f.vel = Vec2::ZERO;
@@ -1831,10 +1855,16 @@ fn ledge_options(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, ledge: &Ledge
     let protect = |f: &mut Fighter, frames: u16| f.intangible = (f32::from(frames) * share) as u16;
     let stick = f.input.stick;
     let inward = stick.x * ledge.inward;
+    // Tilted for however long, a stick that is not fully pushed can begin a new push.
+    for (age, tilt) in f.input.tilt_age.iter_mut().zip([stick.x, stick.y]) {
+        if tilt.abs() < DODGE_STICK {
+            *age = 1;
+        }
+    }
     // Getting up and dropping cannot be buffered: the stick has to move once the fighter hangs.
     let (frame, age) = (f.frame, f.input.tilt_age);
     let fresh = |axis: usize| age[axis] < u8::MAX && u16::from(age[axis]) <= frame;
-    if f.input.wants(Command::Jump) || (stick.y >= DODGE_STICK && f.input.tilt_age[1] <= SMASH_FLICK_Y) {
+    if f.input.wants(Command::Jump) || (stick.y >= DODGE_STICK && age[1] < u8::MAX) {
         f.input.consume(Command::Jump);
         f.start(Action::LedgeJump, LEDGE_JUMP.1);
         protect(f, LEDGE_JUMP.0);
@@ -1933,7 +1963,10 @@ fn move_on_ground(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
             return;
         }
         x = x.clamp(floor.x0, floor.x1);
-        f.vel.x = 0.0;
+        // A jump about to leave the ground takes its speed along.
+        if f.action != Action::JumpSquat {
+            f.vel.x = 0.0;
+        }
         f.launch.x = 0.0;
     }
     // Shield pushback stops at the edge, whatever the fighter is doing.
@@ -2090,7 +2123,15 @@ fn fly(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, velocity: Vec2, dt: f32
     let (floors, drop) = (&ctx.stage.floors, f.drop_floor);
     let passes = |i: u8| i == drop || (holds_down && floors.get(usize::from(i)).is_some_and(|fl| fl.soft));
     let mut pos = f.pos;
-    let contact = collision::move_airborne(ctx.stage, &mut pos, velocity * dt, body(f, def), passes);
+    let mut contact = collision::move_airborne(ctx.stage, &mut pos, velocity * dt, body(f, def), passes);
+    // The underside of a stage carries a recovery up to the ledge instead of ending it.
+    let rides = f.vel.y > 0.0 && f.action == Action::Move && ledge_from(f, def) > 0;
+    let glides = rides && contact.slope.dot(velocity) > 0.0;
+    if glides {
+        let left = (velocity.length() * dt - (pos - f.pos).length()).max(0.0);
+        let next = collision::move_airborne(ctx.stage, &mut pos, contact.slope * left, body(f, def), passes);
+        contact.wall = next.wall.or(contact.wall);
+    }
     f.pos = pos;
     if contact.wall.is_some() || contact.ceiling {
         if matches!(f.action, Action::Hitstun | Action::Tumble) {
@@ -2105,7 +2146,7 @@ fn fly(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, velocity: Vec2, dt: f32
             {
                 f.vel.x = 0.0;
             }
-            if contact.ceiling && f.vel.y > 0.0 {
+            if contact.ceiling && f.vel.y > 0.0 && !glides {
                 f.vel.y = 0.0;
                 f.jump_rise = 0;
             }
@@ -2213,6 +2254,10 @@ fn land(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, floor: u8, velocity: V
     }
     f.clear_launch();
     f.vel.y = 0.0;
+    // The protection of a dodge or a move ends with it.
+    if matches!(f.action, Action::AirDodge | Action::Move) {
+        f.intangible = 0;
+    }
     f.start_late(Action::Land, lag.max(1));
     ctx.events.push(Event::Landed { fighter: ctx.id(), at, hard });
 }
