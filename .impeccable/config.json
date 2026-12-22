@@ -29,6 +29,15 @@
         ],
         "createdAt": "2026-12-22T15:25:27.917Z",
         "reason": "Claude: domain-appropriate. The page background is the painted paper of the Living ink art direction and matches PAPER in src/gl.js"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "design/brand/index.html"
+        ],
+        "createdAt": "2026-12-22T19:52:19.387Z",
+        "reason": "Claude: #F0E8D6 is the game's own paper colour, set in the ink-wash concept and PAPER in the renderer"
       }
     ]
   }

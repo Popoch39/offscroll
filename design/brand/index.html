@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offscroll brand guide</title>
+<link rel="icon" href="logo/favicon.svg">
+<style>
+  @font-face { font-family: Brush; src: url(fonts/OffscrollBrush.woff); }
+  @font-face { font-family: Text; src: url(fonts/AlegreyaSans-Regular.ttf); }
+  @font-face { font-family: Text; font-weight: 700; src: url(fonts/AlegreyaSans-Bold.ttf); }
+  :root { --paper: #f0e8d6; --ink: #141214; --cinnabar: #cc2a13; --malachite: #1c7a64; --side: clamp(20px, 5vw, 88px); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 20px/1.5 Text, sans-serif; }
+  img { display: block; width: 100%; height: auto; }
+  a { color: inherit; }
+  h1, h2 { font-family: Brush, sans-serif; font-weight: 400; line-height: .95; margin: 0; text-wrap: balance; }
+  h1 { font-size: clamp(56px, 9vw, 150px); } h2 { font-size: clamp(42px, 5.4vw, 84px); margin-bottom: 28px; }
+  h3 { font-size: 24px; line-height: 1.25; margin: 0 0 6px; }
+  p { margin: 0 0 16px; max-width: 62ch; }
+  section { padding: clamp(56px, 8vw, 120px) var(--side); }
+  .ink { background: var(--ink); color: var(--paper); }
+  .grid { display: grid; gap: 28px; grid-template-columns: repeat(12, 1fr); align-items: start; }
+  .grid > * { grid-column: span 4; margin: 0; } .grid > .half { grid-column: span 6; } .grid > .full { grid-column: 1 / -1; } .grid > .third { grid-column: span 3; }
+  figcaption { margin-top: 8px; font-size: 17px; }
+  .pad { padding: 9%; border: 1px solid #14121433; } .pad.dark { background: var(--ink); }
+  .swatch { padding: 110px 18px 14px; font-size: 17px; line-height: 1.35; } .swatch b { display: block; font-size: 21px; }
+  .type { font-family: Brush; font-size: clamp(34px, 5vw, 76px); line-height: 1.12; overflow-wrap: anywhere; }
+  ul { margin: 0; padding-left: 1.1em; max-width: 62ch; } li { margin-bottom: 8px; }
+  blockquote { margin: 0; font-family: Brush; font-size: clamp(34px, 4.4vw, 66px); line-height: 1; }
+  .copy { max-width: 66ch; }
+  @media (max-width: 800px) { .grid > *, .grid > .half, .grid > .third { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<header><a href="key-art/key-art-logo-3840x2160.png"><img src="key-art/key-art-logo-3840x2160.png" alt="Offscroll key art: Zibel hits Ghanta through the torn edge of the painted page"></a></header>
+
+<section class="grid">
+  <h1 class="full">Something always leaves the page</h1>
+  <p class="half">Offscroll is a platform fighter on a painted scroll. You lose when you are knocked off it. So every picture we make shows that moment: a sheet of paper, a torn edge, and something going over it.</p>
+  <p class="half">Left of the tear is ink on paper. Right of it is the same world in negative, exactly as the game does it on a knockout. This is what makes our pictures recognisable without the logo.</p>
+</section>
+
+<section class="ink">
+  <h2>Logo</h2>
+  <div class="grid">
+    <figure class="half"><div class="pad" style="background:var(--paper)"><img src="logo/offscroll-stacked-on-paper.svg" alt="Stacked logo on paper"></div><figcaption>Stacked. The main logo: use it whenever there is room.</figcaption></figure>
+    <figure class="half"><div class="pad dark" style="border-color:#f0e8d655"><img src="logo/offscroll-stacked-on-ink.svg" alt="Stacked logo on ink"></div><figcaption>On ink. Lighter red, so it keeps its strength on black.</figcaption></figure>
+    <figure class="half"><div class="pad" style="background:var(--paper)"><img src="logo/offscroll-horizontal-on-paper.svg" alt="Horizontal logo"></div><figcaption>Horizontal. For banners and narrow strips.</figcaption></figure>
+    <figure class="third"><div class="pad" style="background:var(--paper)"><img src="logo/offscroll-mark-on-paper.svg" alt="Mark"></div><figcaption>Mark. The O and the stroke that leaves it.</figcaption></figure>
+    <figure class="third"><div class="pad" style="background:var(--paper)"><img src="logo/offscroll-stacked-small-on-paper.svg" alt="Small logo" style="width:120px"></div><figcaption>Small cut. No dry bristles: use it under 200 pixels wide.</figcaption></figure>
+    <ul class="half"><li>Keep clear space around the logo equal to the width of one L.</li><li>Place it on the paper or on plain ink, never across the tear.</li><li>One-colour black and white versions exist for print and partners.</li></ul>
+    <ul class="half"><li>Do not recolour the stroke: it is always cinnabar.</li><li>Do not straighten, outline, shadow or stretch the letters.</li><li>Do not retype the name in Offscroll Brush. The logo is drawn.</li></ul>
+  </div>
+</section>
+
+<section>
+  <h2>Colour</h2>
+  <div class="grid">
+    <div class="swatch third" style="background:#f0e8d6;border:1px solid #14121433"><b>Paper</b>#F0E8D6<br>Most of the picture</div>
+    <div class="swatch third" style="background:#141214;color:#f0e8d6"><b>Ink</b>#141214<br>Letters, fighters, the far side</div>
+    <div class="swatch third" style="background:#cc2a13;color:#fff"><b>Cinnabar</b>#CC2A13, on ink #E23A20<br>The brand accent, and Zibel</div>
+    <div class="swatch third" style="background:#1c7a64;color:#fff"><b>Malachite</b>#1C7A64, in artwork #25947A<br>Ghanta only</div>
+  </div>
+  <p style="margin-top:28px">Paper, ink and one pigment per fighter. Pigment goes on what hits. A new fighter brings its own pigment and never borrows cinnabar for a poster of its own.</p>
+</section>
+
+<section class="ink">
+  <h2>Type</h2>
+  <div class="grid">
+    <div class="full type">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>0123456789 !?&amp;%+ ÀÇÉÊÎÔÜ</div>
+    <div class="half"><h3>Offscroll Brush</h3><p>Our own font, drawn with the same brush as the logo. Headlines, fighter names and slogans, 40 pixels or more. Each capital has two versions that alternate, so double letters never match.</p></div>
+    <div class="half"><h3>Alegreya Sans</h3><p>Everything that has to be read: descriptions, captions, patch notes. Regular and Bold. Free to use and embed under the Open Font License.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Voice</h2>
+  <div class="grid">
+    <blockquote class="full">Stay on the page.</blockquote>
+    <blockquote class="half">Hit them out of the picture.</blockquote>
+    <blockquote class="half">Every hit leaves a mark.</blockquote>
+    <p class="half">The first line is the tagline. The other two are for posts and trailers. Short, physical sentences. Talk about hits, ink and the edge of the page.</p>
+    <p class="half">Say what the game is in the first sentence: a platform fighter. Never name or imitate another game or its characters in our own material.</p>
+  </div>
+</section>
+
+<section class="ink">
+  <h2>Store text</h2>
+  <div class="copy">
+    <h3>Short description</h3>
+    <p>Offscroll is a hand-inked platform fighter for two to four players. Build up damage, read your opponent and launch them clean off the painted scroll. Every hit leaves its stroke in the air. Stay on the page.</p>
+    <h3>One line</h3>
+    <p>A platform fighter painted in ink, where losing means leaving the page.</p>
+    <h3>About the game</h3>
+    <p>A master painter died in the middle of a brushstroke, and everything already on the scroll woke up. Now the blank paper is swallowing the valley, and its fighters duel for the last wet ink.</p>
+    <p>Zibel, an ermine scribe, fights with a tail that is also her brush. Ghanta, a buffalo ferrywoman, swings a temple bell on her mooring rope. Damage makes you fly further. Cross the edge and the world turns to negative.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Key art</h2>
+  <div class="grid">
+    <figure class="full"><a href="key-art/key-art-3840x2160.png"><img src="key-art/key-art-3840x2160.png" alt="Key art without logo, 3840 x 2160" loading="lazy"></a><figcaption>Key art without logo, 3840 x 2160</figcaption></figure>
+    <figure><a href="key-art/poster-2400x3600.png"><img src="key-art/poster-2400x3600.png" alt="Poster, 2400 x 3600" loading="lazy"></a><figcaption>Poster, 2400 x 3600</figcaption></figure>
+    <figure><a href="social/fighter-zibel-1080x1350.png"><img src="social/fighter-zibel-1080x1350.png" alt="Fighter post, Zibel" loading="lazy"></a><figcaption>Fighter post, Zibel</figcaption></figure>
+    <figure><a href="social/fighter-ghanta-1080x1350.png"><img src="social/fighter-ghanta-1080x1350.png" alt="Fighter post, Ghanta" loading="lazy"></a><figcaption>Fighter post, Ghanta</figcaption></figure>
+    <figure><a href="social/slogan-page-1080x1350.png"><img src="social/slogan-page-1080x1350.png" alt="Slogan post" loading="lazy"></a><figcaption>Slogan post</figcaption></figure>
+    <figure><a href="social/slogan-picture-1080x1350.png"><img src="social/slogan-picture-1080x1350.png" alt="Slogan post" loading="lazy"></a><figcaption>Slogan post</figcaption></figure>
+    <figure><a href="social/story-1080x1920.png"><img src="social/story-1080x1920.png" alt="Story, 1080 x 1920" loading="lazy"></a><figcaption>Story, 1080 x 1920</figcaption></figure>
+  </div>
+</section>
+
+<section class="ink">
+  <h2>Steam</h2>
+  <p>Capsules carry the artwork and the name only. No tagline, no quotes, no awards.</p>
+  <div class="grid">
+    <figure class="full"><a href="steam/library-hero-3840x1240.png"><img src="steam/library-hero-3840x1240.png" alt="Library hero, 3840 x 1240" loading="lazy"></a><figcaption>Library hero, 3840 x 1240</figcaption></figure>
+    <figure class="half"><a href="steam/main-capsule-1232x706.png"><img src="steam/main-capsule-1232x706.png" alt="Main capsule, 1232 x 706" loading="lazy"></a><figcaption>Main capsule, 1232 x 706</figcaption></figure>
+    <figure class="half"><a href="steam/header-capsule-920x430.png"><img src="steam/header-capsule-920x430.png" alt="Header and library header, 920 x 430" loading="lazy"></a><figcaption>Header and library header, 920 x 430</figcaption></figure>
+    <figure><a href="steam/vertical-capsule-748x896.png"><img src="steam/vertical-capsule-748x896.png" alt="Vertical capsule, 748 x 896" loading="lazy"></a><figcaption>Vertical capsule, 748 x 896</figcaption></figure>
+    <figure><a href="steam/library-capsule-600x900.png"><img src="steam/library-capsule-600x900.png" alt="Library capsule, 600 x 900" loading="lazy"></a><figcaption>Library capsule, 600 x 900</figcaption></figure>
+    <figure><a href="steam/small-capsule-462x174.png"><img src="steam/small-capsule-462x174.png" alt="Small capsule, 462 x 174" loading="lazy"></a><figcaption>Small capsule, 462 x 174</figcaption></figure>
+    <figure><a href="steam/page-background-1438x810.png"><img src="steam/page-background-1438x810.png" alt="Page background, 1438 x 810" loading="lazy"></a><figcaption>Page background, 1438 x 810</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>Social and video</h2>
+  <div class="grid">
+    <figure class="half"><a href="social/youtube-banner-2560x1440.jpg"><img src="social/youtube-banner-2560x1440.jpg" alt="YouTube banner, 2560 x 1440" loading="lazy"></a><figcaption>YouTube banner, 2560 x 1440</figcaption></figure>
+    <figure class="half"><a href="social/x-header-1500x500.png"><img src="social/x-header-1500x500.png" alt="X header, 1500 x 500" loading="lazy"></a><figcaption>X header, 1500 x 500</figcaption></figure>
+    <figure class="half"><a href="social/link-preview-1200x630.png"><img src="social/link-preview-1200x630.png" alt="Link preview, 1200 x 630" loading="lazy"></a><figcaption>Link preview, 1200 x 630</figcaption></figure>
+    <figure class="half"><a href="social/discord-banner-960x540.png"><img src="social/discord-banner-960x540.png" alt="Discord banner, 960 x 540" loading="lazy"></a><figcaption>Discord banner, 960 x 540</figcaption></figure>
+    <figure class="half"><a href="video/end-card-1920x1080.png"><img src="video/end-card-1920x1080.png" alt="Trailer end card, 1920 x 1080" loading="lazy"></a><figcaption>Trailer end card, 1920 x 1080</figcaption></figure>
+    <figure class="third"><a href="social/avatar-paper-1024.png"><img src="social/avatar-paper-1024.png" alt="Avatar on paper" loading="lazy"></a><figcaption>Avatar on paper</figcaption></figure>
+    <figure class="third"><a href="social/avatar-ink-1024.png"><img src="social/avatar-ink-1024.png" alt="Avatar on ink" loading="lazy"></a><figcaption>Avatar on ink</figcaption></figure>
+  </div>
+</section>
+</body>
+</html>
