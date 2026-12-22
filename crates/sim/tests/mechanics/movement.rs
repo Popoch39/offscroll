@@ -1,0 +1,420 @@
+use crate::harness::*;
+use sim::data::Slot;
+use sim::input::button;
+use sim::*;
+
+/// Ticks spent in the air by a jump whose button is held for `hold` ticks.
+fn airtime(hold: u32, fast_fall: bool) -> u32 {
+    let mut g = Game::new();
+    g.stand(0, 0.0, 0.0, 1.0);
+    g.held[0] = JUMP;
+    g.run(hold);
+    g.held[0] = NEUTRAL;
+    while g.f(0).grounded() {
+        g.step();
+    }
+    let mut ticks = 1;
+    loop {
+        if fast_fall && g.f(0).vel.y <= 0.0 {
+            g.held[0] = DOWN;
+        }
+        g.step();
+        if g.f(0).grounded() {
+            return ticks;
+        }
+        ticks += 1;
+    }
+}
+
+#[test]
+fn nobody_acts_before_the_countdown_ends() {
+    let mut g = Game::new();
+    assert_eq!(g.f(0).action, Action::Idle);
+    g.held[0] = JUMP;
+    g.step();
+    assert_eq!((g.state.phase, g.f(0).action), (Phase::Fight, Action::JumpSquat));
+    assert!(g.saw(|e| *e == Event::Countdown(0)));
+}
+
+#[test]
+fn a_jump_leaves_the_ground_after_three_frames() {
+    let mut g = Game::new();
+    g.held[0] = JUMP;
+    for frame in 1..=3 {
+        g.step();
+        assert_eq!((g.f(0).action, g.f(0).frame, g.f(0).pos.y), (Action::JumpSquat, frame, 0.0));
+    }
+    g.step();
+    assert_eq!(g.f(0).action, Action::Air);
+    assert!(g.f(0).pos.y > 0.0 && !g.f(0).grounded());
+}
+
+#[test]
+fn air_times_match_the_reference_middleweight() {
+    // Mario in `docs/mechanics.md`: short hop, full hop, and both with a fast fall.
+    assert_eq!(airtime(1, false), 40);
+    assert_eq!(airtime(4, false), 56);
+    assert_eq!(airtime(1, true), 28);
+    assert_eq!(airtime(4, true), 39);
+}
+
+#[test]
+fn jump_heights_match_the_attributes() {
+    for (hold, height) in [(1, 17.54), (4, 36.33)] {
+        let mut g = Game::new();
+        g.held[0] = JUMP;
+        g.run(hold);
+        g.held[0] = NEUTRAL;
+        let mut top: f32 = 0.0;
+        for _ in 0..70 {
+            g.step();
+            top = top.max(g.f(0).pos.y);
+        }
+        close(top, height, 0.1);
+    }
+}
+
+#[test]
+fn a_full_hop_does_most_of_its_climb_in_four_frames() {
+    let mut g = Game::new();
+    g.held[0] = JUMP;
+    g.run(3 + 4);
+    close(g.f(0).pos.y, 0.55 * 36.33, 1e-3);
+}
+
+#[test]
+fn two_jump_buttons_make_a_single_short_hop() {
+    let mut g = Game::new();
+    g.held[0] = JUMP;
+    g.step();
+    g.held[0] = press(button::JUMP | button::JUMP_ALT);
+    g.run(4);
+    assert!(g.f(0).short_hop && g.f(0).jumps_left == 1);
+    assert_eq!(g.f(0).action, Action::Air);
+}
+
+#[test]
+fn the_midair_jump_works_once() {
+    let mut g = Game::new();
+    g.float(0, 0.0, 20.0, 1.0);
+    g.f_mut(0).jumps_left = 1;
+    g.tap(0, JUMP);
+    assert_eq!((g.f(0).action, g.f(0).jumps_left), (Action::AirJump, 0));
+    let start = 20.0;
+    let mut top: f32 = 0.0;
+    for _ in 0..40 {
+        g.step();
+        top = top.max(g.f(0).pos.y);
+    }
+    close(top - start, 36.33, 0.1);
+    let serial = g.f(0).action_serial;
+    g.tap(0, JUMP);
+    assert_eq!(g.f(0).action_serial, serial, "a second midair jump");
+    g.until("landing", |g| g.f(0).grounded());
+    assert_eq!(g.f(0).jumps_left, 1);
+}
+
+#[test]
+fn a_special_during_the_rise_of_a_full_hop_keeps_a_normal_height() {
+    let mut g = Game::new();
+    g.held[0] = JUMP;
+    g.run(4);
+    g.held[0] = SPECIAL;
+    let mut top: f32 = 0.0;
+    for _ in 0..60 {
+        g.step();
+        top = top.max(g.f(0).pos.y);
+    }
+    assert!(top < 37.0, "rose to {top}");
+}
+
+#[test]
+fn fast_fall_needs_a_tap_while_falling() {
+    let mut g = Game::new();
+    g.float(0, 0.0, 40.0, 1.0);
+    g.f_mut(0).vel.y = 1.0;
+    g.held[0] = DOWN;
+    g.step();
+    assert!(!g.f(0).fast_fall, "still rising");
+    g.run(20);
+    assert!(!g.f(0).fast_fall, "the stick was held, not tapped");
+    g.held[0] = NEUTRAL;
+    g.step();
+    g.held[0] = DOWN;
+    g.step();
+    assert!(g.f(0).fast_fall);
+    assert_eq!(g.f(0).vel.y, -2.4);
+}
+
+#[test]
+fn falling_stops_at_the_fall_speed() {
+    let mut g = Game::new();
+    g.float(0, 100.0, 100.0, 1.0);
+    g.run(17);
+    close(g.f(0).vel.y, -17.0 * 0.087, 1e-4);
+    g.run(10);
+    assert_eq!(g.f(0).vel.y, -1.5);
+}
+
+#[test]
+fn air_drift_and_friction_follow_the_attributes() {
+    let mut g = Game::new();
+    g.float(0, 0.0, 120.0, 1.0);
+    g.held[0] = RIGHT;
+    g.step();
+    close(g.f(0).vel.x, 0.08, 1e-5);
+    g.run(30);
+    close(g.f(0).vel.x, 1.208, 1e-5);
+    g.held[0] = NEUTRAL;
+    g.step();
+    close(g.f(0).vel.x, 1.208 - 0.015, 1e-5);
+}
+
+#[test]
+fn soft_and_hard_landings() {
+    for (height, lag) in [(2.0, 1), (60.0, 3)] {
+        let mut g = Game::new();
+        g.float(0, 70.0, height, 1.0);
+        g.until("landing", |g| g.f(0).grounded());
+        assert_eq!((g.f(0).action, g.f(0).length), (Action::Land, lag));
+        g.held[0] = SHIELD;
+        // The fighter acts on frame lag + 1.
+        assert_eq!(g.until_action(0, Action::Shield), u32::from(lag) + 1);
+    }
+}
+
+#[test]
+fn a_dash_starts_at_full_speed_then_becomes_a_run() {
+    let mut g = Game::new();
+    g.stand(0, -60.0, 0.0, 1.0);
+    g.held[0] = RIGHT;
+    for frame in 1..=10 {
+        g.step();
+        assert_eq!((g.f(0).action, g.f(0).frame, g.f(0).vel.x), (Action::Dash, frame, 1.936));
+    }
+    g.step();
+    assert_eq!(g.f(0).action, Action::Run);
+    g.run(10);
+    close(g.f(0).vel.x, 1.76, 1e-4);
+    g.held[0] = NEUTRAL;
+    g.step();
+    assert_eq!((g.f(0).action, g.f(0).length), (Action::RunStop, 19));
+    g.run(19);
+    assert_eq!(g.f(0).action, Action::Idle);
+}
+
+#[test]
+fn a_released_dash_ends_standing() {
+    let mut g = Game::new();
+    g.tap(0, RIGHT);
+    g.run(10);
+    assert_eq!(g.f(0).action, Action::Idle);
+}
+
+#[test]
+fn dash_dance_reverses_freely_on_the_first_five_frames() {
+    for shown in 1..=8 {
+        let mut g = Game::new();
+        g.held[0] = RIGHT;
+        g.run(shown);
+        g.held[0] = LEFT;
+        g.step();
+        let f = g.f(0);
+        if shown <= 5 {
+            // Two frames longer when reversing.
+            assert_eq!((f.action, f.facing, f.frame, f.length), (Action::Dash, -1.0, 1, 12), "after {shown}");
+        } else {
+            assert_eq!((f.facing, f.frame), (1.0, shown as u16 + 1), "after {shown}");
+            g.until("the reversal", |g| g.f(0).facing < 0.0);
+            assert_eq!((g.f(0).action, g.f(0).frame), (Action::Dash, 1));
+        }
+    }
+}
+
+#[test]
+fn a_run_turnaround_leads_back_to_a_run() {
+    let mut g = Game::new();
+    g.held[0] = RIGHT;
+    g.run(20);
+    g.held[0] = LEFT;
+    g.step();
+    assert_eq!((g.f(0).action, g.f(0).facing), (Action::RunTurn, -1.0));
+    let ticks = g.until("the end of the turn", |g| g.f(0).action != Action::RunTurn);
+    assert_eq!((ticks, g.f(0).action), (20, Action::Run));
+}
+
+#[test]
+fn a_run_turnaround_cancels_into_attacks_but_not_shield() {
+    let mut g = Game::new();
+    g.held[0] = RIGHT;
+    g.run(20);
+    g.held[0] = LEFT;
+    g.run(6);
+    g.held[0] = with(LEFT, SHIELD);
+    g.run(2);
+    assert_eq!(g.f(0).action, Action::RunTurn);
+    g.held[0] = with(LEFT, ATTACK);
+    g.step();
+    assert_eq!((g.f(0).action, g.f(0).mv), (Action::Move, Slot::TiltForward as u8));
+}
+
+#[test]
+fn walking_follows_the_stick() {
+    let mut g = Game::new();
+    for x in [30, 45, 60] {
+        g.tap(0, tilt(x, 0));
+    }
+    g.held[0] = tilt(60, 0);
+    g.run(20);
+    assert_eq!(g.f(0).action, Action::Walk);
+    close(g.f(0).vel.x, 1.155 * 0.5, 1e-4);
+}
+
+#[test]
+fn no_shield_during_a_dash_or_a_skid() {
+    let mut g = Game::new();
+    g.held[0] = RIGHT;
+    g.step();
+    g.held[0] = with(RIGHT, SHIELD);
+    g.run(9);
+    assert_eq!(g.f(0).action, Action::Dash);
+    g.step();
+    assert_eq!(g.f(0).action, Action::Shield, "a run can shield at once");
+}
+
+#[test]
+fn a_tap_down_drops_through_a_platform() {
+    let mut g = Game::new();
+    g.stand(0, 40.0, 24.1, 1.0);
+    g.held[0] = DOWN;
+    g.step();
+    assert_eq!(g.f(0).action, Action::PlatformDrop);
+    close(g.f(0).pos.y, 23.6, 1e-4);
+    g.step();
+    close(g.f(0).pos.y, 23.1, 1e-4);
+    g.step();
+    assert_eq!(g.f(0).action, Action::Air);
+    assert!(!g.f(0).fast_fall, "the same tap does not fast fall too");
+    g.until("the main floor", |g| g.f(0).grounded());
+    assert_eq!(g.f(0).floor, 0);
+}
+
+#[test]
+fn a_slow_push_down_crouches_instead() {
+    let mut g = Game::new();
+    g.stand(0, 40.0, 24.1, 1.0);
+    for y in [-30, -40, -50, -60, -70, -75, -78] {
+        g.tap(0, tilt(0, y));
+    }
+    g.held[0] = DOWN;
+    g.run(5);
+    assert_eq!((g.f(0).action, g.f(0).floor), (Action::Crouch, 2));
+}
+
+#[test]
+fn holding_down_falls_through_platforms_but_not_the_main_floor() {
+    for (held, floor) in [(NEUTRAL, 2), (DOWN, 0)] {
+        let mut g = Game::new();
+        g.float(0, 40.0, 40.0, 1.0);
+        g.held[0] = held;
+        g.until("landing", |g| g.f(0).grounded());
+        assert_eq!(g.f(0).floor, floor);
+    }
+}
+
+#[test]
+fn running_off_an_edge_falls_and_a_walk_stops() {
+    let mut g = Game::new();
+    g.stand(0, 70.0, 0.0, 1.0);
+    g.held[0] = RIGHT;
+    g.until_action(0, Action::Air);
+    assert_eq!(g.f(0).jumps_left, 1);
+
+    let mut g = Game::new();
+    g.stand(0, 78.0, 0.0, 1.0);
+    for x in [30, 40, 50] {
+        g.tap(0, tilt(x, 0));
+    }
+    g.held[0] = tilt(60, 0);
+    g.run(60);
+    assert_eq!((g.f(0).pos.x, g.f(0).grounded()), (80.0, true));
+}
+
+#[test]
+fn a_press_is_buffered_for_nine_frames() {
+    for (early, expected) in [(9, Action::JumpSquat), (10, Action::Idle)] {
+        let mut g = Game::new();
+        g.run(1);
+        g.f_mut(0).start_late(Action::Land, 20);
+        // Free on frame 21: the press happens `early` frames before.
+        g.run(20 - early);
+        g.tap(0, JUMP);
+        g.run(early);
+        assert_eq!(g.f(0).action, expected, "pressed {early} frames early");
+    }
+}
+
+#[test]
+fn a_held_button_runs_however_early_it_was_pressed() {
+    let mut g = Game::new();
+    g.run(1);
+    g.f_mut(0).start_late(Action::Land, 40);
+    g.held[0] = JUMP;
+    g.run(41);
+    assert_eq!(g.f(0).action, Action::JumpSquat);
+}
+
+#[test]
+fn a_wall_jump_leaps_after_five_frames() {
+    let mut g = Game::new();
+    // Against the left wall of the stage, below the reach of the ledge.
+    g.float(0, -83.6, -40.0, 1.0);
+    g.held[0] = LEFT;
+    g.step();
+    assert_eq!((g.f(0).action, g.f(0).facing), (Action::WallJump, -1.0));
+    g.held[0] = NEUTRAL;
+    g.run(4);
+    assert_eq!((g.f(0).frame, g.f(0).vel), (5, Vec2::ZERO));
+    g.step();
+    assert!(g.saw(|e| matches!(e, Event::WallJumped { fighter: 0, .. })));
+    close(g.f(0).vel.x, -1.3 + 0.015, 0.02);
+    close(g.f(0).vel.y, 2.3 - 0.087, 1e-4);
+    assert_eq!(g.f(0).jumps_left, 1, "the midair jump is not used");
+}
+
+#[test]
+fn a_footstool_jumps_off_a_head() {
+    let mut g = Game::new();
+    g.stand(1, 0.0, 0.0, -1.0);
+    g.float(0, 0.0, 16.0, 1.0);
+    g.f_mut(0).jumps_left = 1;
+    g.tap(0, JUMP);
+    assert!(g.saw(|e| matches!(e, Event::Footstooled { fighter: 0, victim: 1, .. })));
+    assert_eq!((g.f(1).action, g.f(1).length, g.f(1).percent), (Action::Hitstun, 20, 0.0));
+    assert_eq!(g.f(0).jumps_left, 1);
+    assert!(g.f(0).vel.y > 1.5);
+
+    let mut g = Game::new();
+    g.float(1, 0.0, 60.0, -1.0);
+    g.float(0, 0.0, 76.0, 1.0);
+    g.tap(0, JUMP);
+    assert_eq!(g.f(1).action, Action::Tumble);
+}
+
+#[test]
+fn fighters_meeting_on_the_same_spot_go_back_where_they_came_from_whatever_their_slot() {
+    for left in 0..2 {
+        let mut g = Game::new();
+        let right = 1 - left;
+        g.stand(left, 0.0, 0.0, 1.0);
+        g.stand(right, 0.0, 0.0, 1.0);
+        // Rolls and dodges go through each other, and can end like this.
+        for (i, from) in [(left, -3.0), (right, 3.0)] {
+            let f = g.f_mut(i);
+            f.last_pos.x = from;
+        }
+        let stage = g.data.stages[0].clone();
+        sim::combat::push_apart(&g.data, &stage, &mut g.state);
+        assert_eq!((g.f(left).pos.x, g.f(right).pos.x), (-0.45, 0.45), "slot {left} on the left");
+    }
+}
