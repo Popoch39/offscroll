@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "design/proposals/index.html"
+        ],
+        "createdAt": "2026-12-22T14:05:32.973Z",
+        "reason": "Claude: false positive, #aaa on #161616 is about 8:1 and #eee about 15:1"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "design/proposals/ink-wash/src/index.html"
+        ],
+        "createdAt": "2026-12-22T14:17:11.449Z",
+        "reason": "Claude: render harness, not a UI page; the background is the paper that the ink-wash art direction brief asks for"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "design/living-ink/index.html"
+        ],
+        "createdAt": "2026-12-22T15:25:27.917Z",
+        "reason": "Claude: domain-appropriate. The page background is the painted paper of the Living ink art direction and matches PAPER in src/gl.js"
+      }
+    ]
+  }
+}
