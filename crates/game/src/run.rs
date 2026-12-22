@@ -19,7 +19,7 @@ use sdl3::keyboard::{Keycode, Mod, Scancode};
 use sdl3::{EventPump, GamepadSubsystem};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const TITLE: &str = "Living Ink";
+pub const TITLE: &str = "Offscroll";
 
 /// What the window asked for since the last frame.
 #[derive(Debug, Default)]

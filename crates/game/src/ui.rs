@@ -36,7 +36,7 @@ pub struct Scenery {
     sun: Option<PartId>,
     temple: Option<PartId>,
     water: Option<PartId>,
-    plate: Option<PartId>,
+    logo: Option<PartId>,
 }
 
 impl Scenery {
@@ -48,7 +48,7 @@ impl Scenery {
             sun: part("w.sun"),
             temple: part("w.temple"),
             water: part("w.water"),
-            plate: part("w.plate"),
+            logo: part("logo"),
         }
     }
 }
@@ -200,14 +200,16 @@ impl<'a> Ui<'a> {
         self.list.reset();
     }
 
-    /// A wide dry-brush mark painted by hand, for the logo.
-    pub fn banner(&mut self, at: [f32; 2], size: [f32; 2], alpha: f32) {
-        let Some(id) = self.scenery.plate else { return };
+    /// The game's logo, centred on `at`.
+    pub fn logo(&mut self, at: [f32; 2], width: f32, alpha: f32) {
+        let Some(id) = self.scenery.logo else { return };
         let [x0, y0, x1, y1] = self.atlas.get(id).bounds;
-        let scale = [size[0] / (x1 - x0), size[1] / (y1 - y0)];
-        let middle = [(x0 + x1) * 0.5 * scale[0], (y0 + y1) * 0.5 * scale[1]];
+        let scale = width / (x1 - x0);
+        let middle = [(x0 + x1) * 0.5 * scale, (y0 + y1) * 0.5 * scale];
+        self.list.pigment = ACCENT;
         self.list.alpha = alpha;
-        self.list.sprite(self.atlas, id, [at[0] - middle[0], at[1] - middle[1]], 0.0, scale);
+        self.list.sprite(self.atlas, id, [at[0] - middle[0], at[1] - middle[1]], 0.0, [scale, scale]);
+        self.list.pigment = 0;
         self.list.reset();
     }
 

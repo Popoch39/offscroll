@@ -52,8 +52,7 @@ impl Page for Title {
             fighter.draw_centred(&shared.content, ui.list, [side * 700.0, 500.0], scale, -side, i as u8);
         }
         let p = ease_out(canvas.age / 0.5);
-        ui.banner([0.0, -545.0], [1560.0, 260.0], p);
-        ui.faded_text("LIVING INK", [-55.0, -473.0], 205.0, Align::Center, Tint::Paper, p);
+        ui.logo([0.0, -350.0], 960.0, p);
         // Breathes slowly, never disappears.
         let glow = 0.75 + 0.25 * (canvas.clock * 2.4).sin();
         let button = crate::devices::prompt(&shared.devices, shared.devices.last_used(), Menu::Confirm);

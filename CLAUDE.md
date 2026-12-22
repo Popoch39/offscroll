@@ -1,8 +1,8 @@
-# Platform Fighter
+# Offscroll
 
 An original platform fighter that plays like Super Smash Bros. Ultimate. Ultimate is the reference for rules, mechanics and feel: when a behaviour is unspecified, do what Ultimate does. Characters, stages, names, sounds and UI are our own creations, with no resemblance to Nintendo's or any other existing roster.
 
-**Art direction: Living ink**, 2D, brush-painted. "Living Ink" is also the working title. Sources and mock-ups are in `design/`.
+**Art direction: Living ink**, 2D, brush-painted. Sources and mock-ups are in `design/`. The game is called **Offscroll**: logo, font, colours and marketing art are in `design/brand/`.
 
 **Engine: our own, in Rust**, with wgpu for rendering, SDL3 for the window, audio device and gamepads, and GGRS for rollback. It targets PC first. A browser build stays possible because only `crates/game` touches SDL3. `docs/architecture.md` describes the crates and their boundaries: read it before adding a file or a dependency between crates.
 

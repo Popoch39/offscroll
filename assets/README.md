@@ -4,7 +4,7 @@ Everything here is generated. Do not edit it by hand: change the source, then ru
 
 | File | What it is | Source |
 | --- | --- | --- |
-| `atlas-0.png`, `atlas-1.png` | Every painted part of the game, as ink masks | `design/living-ink/src/bake/*.js`, `tools/bake/glyphs.js` |
+| `atlas-0.png`, `atlas-1.png` | Every painted part of the game, as ink masks | `design/living-ink/src/bake/*.js`, `tools/bake/glyphs.js`, `tools/bake/logo.js` |
 | `atlas.ron` | Where each part is, its scale, origin and, for a glyph, its advance | the same |
 
 ## Bake
@@ -18,7 +18,7 @@ and the same sources give the same bytes on the same browser. It never touches `
 written by hand.
 
 Names start with the owner of the part: `z.` Zibel, `g.` Ghanta, `w.` world, `f.` blots and dust, `d.` digits of
-the damage plates, `n.` names and seals, `t.` text. `SCALES` in `bake.mjs` sets the texels per unit of each family, so
+the damage plates, `n.` names and seals, `t.` text. `logo` is the Offscroll logo, from `design/brand`. `SCALES` in `bake.mjs` sets the texels per unit of each family, so
 that it stays sharp at 2560x1440 with the camera close.
 
 ## Origin and licence
