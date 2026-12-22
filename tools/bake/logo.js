@@ -9,6 +9,6 @@ const LOGO_PARTS = (() => {
     g.setTransform(P.s * k, 0, 0, P.s * k, P.tx - left * k * P.s, P.ty - top * k * P.s); g.fill(new Path2D(data));
     const d = g.getImageData(0, 0, P.W, P.H).data; return i => d[i * 4 + 3] / 255;
   };
-  const draw = P => { const ink = fill(P, paths.ink), red = fill(P, paths.red); for (let i = 0; i < P.K.length; i++) { P.K[i] = 1.7 * ink(i); P.V[i] = 1.15 * red(i); } };
+  const draw = P => { const ink = fill(P, paths.ink), red = fill(P, paths.red); for (let i = 0; i < P.K.length; i++) { P.K[i] = 1.7 * ink(i); P.V[i] = .85 * red(i); } };
   return [{ name: 'logo', ch: 'V', s: 1.4, x0: -4, y0: -4, x1: W + 4, y1: H + 4, draw }];
 })();
