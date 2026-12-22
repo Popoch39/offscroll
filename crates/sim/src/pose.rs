@@ -14,6 +14,7 @@ pub fn pose(f: &Fighter, def: &FighterDef) -> Pose {
         let length = f32::from(f.length.max(1));
         Pose::new(anim, (1.0 + (frame - 1.0) / length * frames_of(anim)).min(frames_of(anim)))
     };
+    let rolls_back = f.roll_direction * f.facing < 0.0;
     match f.action {
         Action::Idle | Action::Out | Action::Dead => once(Anim::Idle),
         Action::Walk => Pose::new(Anim::Walk, f.stride),
@@ -64,8 +65,10 @@ pub fn pose(f: &Fighter, def: &FighterDef) -> Pose {
             Pose::new(Anim::Trip, TRIP_SEATED + t * (frames_of(Anim::Trip) - TRIP_SEATED).max(0.0))
         }
         Action::GetupStand | Action::BreakStand => fitted(Anim::GetupStand),
+        Action::GetupRoll if rolls_back => fitted(Anim::GetupRollBack),
         Action::GetupRoll => fitted(Anim::GetupRoll),
         Action::TechPlace | Action::TechCeiling => fitted(Anim::Tech),
+        Action::TechRoll if rolls_back => fitted(Anim::TechRollBack),
         Action::TechRoll => fitted(Anim::TechRoll),
         Action::TechWall => fitted(Anim::TechWall),
         Action::Trip => Pose::new(Anim::Trip, frame.min(TRIP_SEATED)),
@@ -76,7 +79,8 @@ pub fn pose(f: &Fighter, def: &FighterDef) -> Pose {
         },
         Action::BreakLaunch | Action::StarKo | Action::ScreenKo => once(Anim::Tumble),
         Action::Dizzy => once(Anim::Dizzy),
-        Action::LedgeSnap | Action::LedgeHang => once(Anim::LedgeHang),
+        Action::LedgeSnap => fitted(Anim::LedgeSnap),
+        Action::LedgeHang => once(Anim::LedgeHang),
         Action::LedgeGetup => fitted(Anim::LedgeGetup),
         Action::LedgeRoll => fitted(Anim::LedgeRoll),
         Action::LedgeJump => fitted(Anim::LedgeJump),

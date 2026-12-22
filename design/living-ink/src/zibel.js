@@ -30,7 +30,8 @@ class ZibelRig {
     const cloth = (ch, rest, grav, k, hz0, hz1, dmp, flut, ph) => { const f = (t, i) => { const x = Math.cos(rest * D2R) * (1 - t * .6) - V[0] * k, y = Math.sin(rest * D2R) * (1 - t * .6) + grav * (.3 + t) - V[1] * k, a = Math.atan2(y, x) / D2R; return ch.a[i] + near360(a + Math.sin(T * (5 + sp * 17) - i * .95 + ph) * flut * (.35 + sp) * (.3 + t) - ch.a[i]); }; if (first) ch.snap(() => rest); ch.step(h, f, hz0, hz1, dmp); ch.relax(34); };
     cloth(this.scarf[0], 172 + J.rot, .75, .0011, 5, 2.6, .5, 15, 0); cloth(this.scarf[1], 156 + J.rot, .85, .0010, 4.4, 2.3, .5, 17, 1.7);
     for (let i = 0; i < 3; i++) cloth(this.locks[i], J.hd + 196 + i * 17, .3, .0007, 7, 4, .42, 8, i);
-    cloth(this.flaps[0], 112 + J.rot * .5, .9, .0006, 5.5, 3.6, .4, 7, 0); cloth(this.flaps[1], 128 + J.rot * .5, .9, .0006, 5.1, 3.3, .4, 7, 1); cloth(this.gourd, 90, 1, .0005, 3.4, 3, .22, 3, 0);
+    const half = (J.rot - Math.round(J.rot / 360) * 360) * .5;
+    cloth(this.flaps[0], 112 + half, .9, .0006, 5.5, 3.6, .4, 7, 0); cloth(this.flaps[1], 128 + half, .9, .0006, 5.1, 3.3, .4, 7, 1); cloth(this.gourd, 90, 1, .0005, 3.4, 3, .22, 3, 0);
     cloth(this.ears, J.hd - 112, 0, .00022, 9, 8, .3, 0, 0);
   }
   draw(R, q, J, k) {

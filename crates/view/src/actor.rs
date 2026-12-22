@@ -7,7 +7,7 @@ use content::{Content, FighterLook};
 use draw::{Atlas, DrawList, Mode, Transform};
 use rig::{Limp, Motion, PAINT_PER_UNIT, Pose, Puppet};
 use sim::consts::BODY_TURN;
-use sim::data::{Anim, Armor, FighterDef, Floor, Grip, MoveKind};
+use sim::data::{Anim, Armor, FighterDef, Floor, Grip, MoveKind, Slot};
 use sim::pose::{HEADING_FRAMES, pose};
 use sim::{Action, Fighter};
 
@@ -322,7 +322,13 @@ impl Actor {
             // The picture jumps to the moment of contact, and what hangs or whips has to get there too.
             let ticks_skipped = 2.0 - self.shown;
             let dt = if frozen { ticks_skipped / sim::TICKS_PER_SECOND as f32 } else { m.dt };
-            let motion = Motion { position: self.at, facing: self.facing, ground: ground_below(m.floors, self.at) };
+            // An attack from the ledge is on the stage at once, while the body still climbs from below its floor.
+            let climbs = |ground: f32| {
+                let below = |foot| look.rig.point(&self.pose, foot).is_some_and(|p| p[1] > ground);
+                f.action == Action::Move && f.mv == Slot::LedgeAttack as u8 && (below("foot") || below("farFoot"))
+            };
+            let ground = ground_below(m.floors, self.at).filter(|ground| !climbs(*ground));
+            let motion = Motion { position: self.at, facing: self.facing, ground };
             self.puppet.step(&look.rig, &self.pose, &motion, dt);
         }
         (self.frozen, self.shown) = (frozen, alpha);
@@ -850,6 +856,56 @@ mod tests {
             // The capsules are a little thicker than the drawing.
             assert!(low < 24.0, "{throw}: {low} below the floor, {:?}", f.grip);
         });
+    }
+
+    /// The simulation moves the fighter onto the stage at once, and the clip climbs there.
+    #[test]
+    fn nothing_jumps_when_a_fighter_attacks_from_the_ledge() {
+        let content = content::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).expect("loads");
+        for (fighter, loose) in [(0, "tail"), (1, "bell")] {
+            let mut entrants = [None; sim::MAX_FIGHTERS];
+            entrants[0] = Some(sim::Entrant { fighter, ..Default::default() });
+            let setup = sim::MatchSetup { stage: 0, rules: sim::Rules::default(), entrants, seed: 3 };
+            let mut state = sim::new_match(&content.game, &setup);
+            state.phase = sim::Phase::Fight;
+            let ledge = content.game.stages[0].ledges[0];
+            let f = &mut state.fighters[0];
+            f.start(Action::Air, 0);
+            f.pos = vec2(ledge.corner.x - 6.0 * ledge.inward, ledge.corner.y - 16.0);
+            (f.last_pos, f.facing, f.floor) = (f.pos, ledge.inward, sim::NONE);
+            let look = &content.fighters[usize::from(fighter)];
+            let mut view = crate::View::new(&content, &state, &Default::default());
+            let (mut list, mut events) = (DrawList::new(), sim::events::Events::default());
+            let (mut last, mut attacked) = (None::<[P2; 3]>, false);
+            for tick in 0..90 {
+                let mut inputs = [sim::Input::default(); sim::MAX_FIGHTERS];
+                inputs[0].buttons = if tick == 50 { sim::input::button::ATTACK } else { 0 };
+                events.clear();
+                sim::step(&content.game, &mut state, &inputs, &mut events);
+                view.tick(&content, &state, events.as_slice());
+                let f = &state.fighters[0];
+                attacked |= f.action == Action::Move;
+                for alpha in [0.25, 0.5, 0.75, 1.0] {
+                    view.frame(&content, alpha, 1.0 / 240.0, [1280.0, 720.0], &crate::Overlay::default(), &mut list);
+                    let actor = &view.actors[0];
+                    let now = ["hip", "head", loose].map(|name| {
+                        let p = actor.puppet.point(&look.rig, &actor.pose, name).expect("every body has one");
+                        [actor.at[0] + p[0] * actor.facing, actor.at[1] + p[1]]
+                    });
+                    // Until the strike itself, which is meant to be fast.
+                    if (40..66).contains(&tick)
+                        && let Some(last) = last
+                    {
+                        for (now, last) in now.iter().zip(last) {
+                            let gap = length([now[0] - last[0], now[1] - last[1]]);
+                            assert!(gap < 110.0, "{loose}: {gap} at once, tick {tick}, frame {}", f.frame);
+                        }
+                    }
+                    last = Some(now);
+                }
+            }
+            assert!(attacked, "never attacked from the ledge");
+        }
     }
 
     #[test]

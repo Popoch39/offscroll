@@ -330,7 +330,8 @@ impl Loose<Body> for Springs {
             let rest = j.head_angle + 196.0 + i * 17.0;
             Self::hang(lock, air, wind, flutter, cloth(rest, 0.3, 0.0007, spring(7.0, 4.0, 0.42), 8.0, i));
         }
-        let half = turn * 0.5;
+        // A full turn brings the coat back to where it was.
+        let half = near_zero(turn) * 0.5;
         Self::hang(
             &mut self.flaps[0],
             air,
