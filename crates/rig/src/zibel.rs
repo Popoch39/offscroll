@@ -299,8 +299,8 @@ impl Loose<Body> for Springs {
         let loose = 1.0 - tight;
         let drag = 0.00042 * loose * loose;
         let spring =
-            Spring { root: lerp(4.2, 17.0, tight), tip: lerp(3.2, 13.0, tight), damping: lerp(0.7, 0.74, tight) };
-        self.tail.whip(air.h, spring, lerp(0.82, 0.6, tight), |t| {
+            Spring { root: lerp(4.2, 18.0, tight), tip: lerp(3.2, 16.0, tight), damping: lerp(0.7, 0.74, tight) };
+        self.tail.whip(air.h, spring, lerp(0.82, 0.4, tight), |t| {
             // A wave that runs to the tip: at rest the tail is never still, and never straight.
             let goal = drive(t) + sway.wave(-t * 5.2) * 28.0 * loose * t;
             let (s, c) = sin_cos(goal);

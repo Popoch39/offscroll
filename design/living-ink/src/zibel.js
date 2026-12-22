@@ -25,7 +25,7 @@ class ZibelRig {
     const loose = 1 - q.tk, wind = .00042 * loose * loose;
     // A wave that runs to the tip: at rest the tail is never still, and never straight.
     this.sway += h * (2.6 + sp * 11);
-    this.tail.whip(h, t => { const g = d(t) + Math.sin(this.sway - t * 5.2) * 28 * loose * t; const x = Math.cos(g * D2R) - V[0] * wind * t, y = Math.sin(g * D2R) - V[1] * wind * t; return g + near360(Math.atan2(y, x) / D2R - g); }, lerp(4.2, 17, q.tk), lerp(3.2, 13, q.tk), lerp(.7, .74, q.tk), lerp(.82, .6, q.tk)); this.tail.relax(34);
+    this.tail.whip(h, t => { const g = d(t) + Math.sin(this.sway - t * 5.2) * 28 * loose * t; const x = Math.cos(g * D2R) - V[0] * wind * t, y = Math.sin(g * D2R) - V[1] * wind * t; return g + near360(Math.atan2(y, x) / D2R - g); }, lerp(4.2, 18, q.tk), lerp(3.2, 16, q.tk), lerp(.7, .74, q.tk), lerp(.82, .4, q.tk)); this.tail.relax(34);
     // cloth and hair: gravity against the wind of her own motion, with a travelling flutter
     const cloth = (ch, rest, grav, k, hz0, hz1, dmp, flut, ph) => { const f = (t, i) => { const x = Math.cos(rest * D2R) * (1 - t * .6) - V[0] * k, y = Math.sin(rest * D2R) * (1 - t * .6) + grav * (.3 + t) - V[1] * k, a = Math.atan2(y, x) / D2R; return ch.a[i] + near360(a + Math.sin(T * (5 + sp * 17) - i * .95 + ph) * flut * (.35 + sp) * (.3 + t) - ch.a[i]); }; if (first) ch.snap(() => rest); ch.step(h, f, hz0, hz1, dmp); ch.relax(34); };
     cloth(this.scarf[0], 172 + J.rot, .75, .0011, 5, 2.6, .5, 15, 0); cloth(this.scarf[1], 156 + J.rot, .85, .0010, 4.4, 2.3, .5, 17, 1.7);

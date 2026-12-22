@@ -111,7 +111,7 @@ const ZIBEL_PARTS = (() => {
       furEdge(P, [[60, 8 * s], [260, 14 * s], [450, 20 * s]], 13, 58, 9, 11 * s, { white: 1, seed: 31 + s, curl: -11 * s });
     }
     // soft shade under the fur, in short overlapping licks instead of one long grain
-    for (const [x, y, da, k] of scatter(20, 41, q => [70 + q() * 300, 4 + q() * 17, q() * 14, .7 + q() * .6])) P.stroke([[x, y], polar([x, y], 6 + da, 26 * k), polar([x, y], da - 6, 56 * k)], [.6, 6 * k, .5], { tone: [.2, .34, .1], dry: [.2, .3, .6], detail: 1 });
+    for (const [x, y, da, k] of scatter(20, 41, q => [70 + q() * 300, 4 + q() * 17, q() * 14, .7 + q() * .6])) P.stroke([[x, y], polar([x, y], 6 + da, 26 * k), polar([x, y], da - 6, 56 * k)], [.6, 6 * k, .5], { tone: [.1, .2, .06], dry: [.2, .3, .6], detail: 1 });
     // wet black belly of the brush, its bristles creeping up into the white
     const r = rng(17), dark = blob([[452, -34], [510, -46], [580, -44], [650, -30], [650, 30], [580, 44], [510, 46], [452, 34], [478, 0]]);
     P.wash(dark, { tone: 1.3, rough: 2.6, halo: 0, knock: 0, edge: .3, mott: .2, dryAng: 0, dryF: .14, dry: x => Math.max(.8 * sstep(556, 446, x), .98 * sstep(606, 650, x)) });
@@ -124,8 +124,8 @@ const ZIBEL_PARTS = (() => {
     for (let i = 0; i < 9; i++) { const y = lerp(-26, 26, i / 8); P.stroke([[636, y], [692, y * .6], [748, y * .1]], [.4, 1.6, .5], i % 2 ? { tone: .6, dry: .3, detail: 1 } : { erase: .5, dry: .45 }); }
     P.stroke([[700, 9], [735, 7], [772, -7]], [7, 5, .4], { ch: 'V', tone: 1.2 }); P.stroke([[696, -11], [734, -8], [760, 5]], [6, 4, .4], { ch: 'V', tone: 1.2 });
     // broken contour: a few licks of ink along the fur, never a line
-    for (const s of [-1, 1]) for (const [x, l] of [[-8, 60], [84, 46], [168, 58], [262, 44], [344, 56]]) { const y = s * (15 + (x + 8) * .062); P.stroke([[x, y], [x + l * .5, y + 5 * s], [x + l, y + 3 * s]], [.5, s > 0 ? 3.6 : 2.6, .4], { tone: 1.2, dry: [.1, .15, .6], detail: 1 }); }
-    hairs(P, scatter(54, 31, q => [40 + q() * 370, -22 + q() * 44, (q() - .5) * 30, .7 + q() * .9]), 0, 24, { tone: .42, w: 1.5 });
+    for (const s of [-1, 1]) for (const [x, l] of [[-8, 60], [84, 46], [168, 58], [262, 44], [344, 56]]) { const y = s * (15 + (x + 8) * .062); P.stroke([[x, y], [x + l * .5, y + 5 * s], [x + l, y + 3 * s]], [.4, s > 0 ? 2.6 : 1.8, .3], { tone: 1.1, dry: [.1, .2, .6], detail: 1 }); }
+    hairs(P, scatter(40, 31, q => [40 + q() * 370, -20 + q() * 40, (q() - .5) * 24, .7 + q() * .9]), 0, 24, { tone: .3, w: 1.1 });
   }
 
   function ear(P) {
