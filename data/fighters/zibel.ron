@@ -1,0 +1,305 @@
+// Light and quick, with a long disjointed tail. Weak to anything that catches her: second-lightest class.
+// Frames, damage and knockback follow the ranges of docs/mechanics.md. Distances are game units.
+(
+    name: "Zibel",
+    title: "The Ermine Scribe",
+    portrait: (part: "z.head", at: (-206, 6), angle: 2, scale: (0.8, 0.8)),
+    clips: ["zibel", "zibel_extra"],
+    attributes: (
+        weight: 79, walk_speed: 1.32, walk_accel: 0.14, dash_speed: 2.12, dash_frames: 10, run_speed: 2.3, run_accel: 0.13,
+        traction: 0.114, air_speed: 1.16, air_accel_base: 0.01, air_accel_add: 0.085, air_friction: 0.01,
+        gravity: 0.105, fall_speed: 1.68, fast_fall_speed: 2.69,
+        full_hop: 35, short_hop: 16.8, air_jump: 35, air_jumps: 1, hard_landing: 3,
+        shield_radius: 11.6, launch_gravity: 0.0685, half_width: 3.2, height: 14,
+        ledge_reach: (9, 17), ledge_hang: (3, -14.5), hold: (12.5, 0), wall_jump: true,
+        dodge: (
+            spot: (intangible: (3, 15), total: 23),
+            roll_forward: (intangible: (4, 13), total: 27),
+            roll_back: (intangible: (4, 14), total: 32),
+            roll_distance: 34,
+            air: (intangible: (2, 26), total: 42),
+            air_directional: (2, 19),
+            air_directional_total: (84, 76, 68, 61, 56),
+        ),
+    ),
+    // Each different move that lands paints one stroke of her seal. At four, a smash or a special stamps it.
+    mechanic: Signature(strokes: 4, damage: 1.3, knockback: 1.12),
+    palettes: [
+        (name: "Cinnabar", pigment: "cinnabar"),
+        (name: "Malachite", pigment: "malachite"),
+        (name: "Indigo", pigment: "indigo"),
+        (name: "Ochre", pigment: "ochre"),
+        (name: "Plum", pigment: "plum"),
+        (name: "Moss", pigment: "moss"),
+        (name: "Rust", pigment: "rust"),
+        (name: "Slate", pigment: "slate"),
+    ],
+    projectiles: [
+        (
+            name: "dart", look: Dart, radius: 1.8, length: 3, speed: 2.5, friction: 0.03, gravity: 0.012, lifetime: 42,
+            on_ground: Vanish, reflectable: true, max_active: 2,
+            hit: (damage: 5, angle: 361, growth: 40, base: 28, effect: Slash),
+        ),
+        (
+            // One puddle at a time. It pops whoever steps in it straight up, for a follow-up.
+            name: "blot", look: Blot, radius: 4.5, speed: 0, gravity: 0.12, lifetime: 300, delay: 6,
+            on_ground: Stick, reflectable: false, max_active: 1,
+            hit: (damage: 4, angle: 88, growth: 25, base: 62),
+        ),
+    ],
+    moves: [
+        // ---------------------------------------------------------------- ground
+        (
+            id: "Jab", name: "Dot", clip: "jab1", total: 19,
+            hits: [(frames: (4, 5), point: "far", to: "elbow", radius: 2.4, hit: (damage: 2, angle: 361, growth: 15, base: 22))],
+            follow_up: (next: "Jab2", window: (6, 19), trigger: Attack),
+        ),
+        (
+            id: "Jab2", kind: Ground, name: "Dash", clip: "jab2", total: 22,
+            hits: [(frames: (4, 5), point: "near", radius: 2.8, hit: (damage: 2, angle: 361, growth: 15, base: 24))],
+            follow_up: (next: "Jab3", window: (6, 22), trigger: Attack),
+        ),
+        (
+            id: "Jab3", kind: Ground, name: "Comma", clip: "jab3", total: 34,
+            hits: [(frames: (5, 7), point: "tail", to: "tailMid", radius: 2.8, hit: (damage: 4, angle: 45, growth: 90, base: 50, effect: Slash, direction: Forward))],
+        ),
+        (
+            id: "DashAttack", name: "Running Hand", clip: "dash_attack", total: 36,
+            hits: [
+                (frames: (8, 10), point: "near", to: "body", radius: 3.2, hit: (damage: 8, angle: 68, growth: 60, base: 68, direction: Forward)),
+                (frames: (11, 16), point: "near", to: "body", radius: 2.8, hit: (damage: 5, angle: 75, growth: 50, base: 62, direction: Forward)),
+            ],
+            events: [(1, Velocity(x: 2.1)), (1, Traction(0.35))],
+        ),
+        (
+            // Slow for her. The tip is worth the wait, anything closer is not.
+            id: "TiltForward", name: "Margin Stroke", clip: "tilt_forward", total: 33,
+            hits: [
+                (frames: (9, 11), point: "tail", radius: 3, hit: (damage: 11, angle: 38, growth: 94, base: 38, hitlag: 1.25, effect: Slash, direction: Forward)),
+                (frames: (9, 11), point: "tailMid", to: "tailRoot", radius: 2.8, hit: (damage: 7, angle: 361, growth: 80, base: 34, effect: Slash, direction: Forward)),
+            ],
+        ),
+        (
+            // Juggles: little knockback, little lag.
+            id: "TiltUp", name: "Upstroke", clip: "tilt_up", total: 23,
+            hits: [
+                (frames: (5, 8), point: "near", to: "chest", radius: 3.2, hit: (damage: 5.5, angle: 92, growth: 90, base: 38, hitlag: 1.2, effect: Slash)),
+                (frames: (6, 8), point: "far", to: "chest", radius: 2.8, hit: (damage: 5.5, angle: 92, growth: 90, base: 38, hitlag: 1.2, effect: Slash)),
+            ],
+        ),
+        (
+            // Her fastest tilt and best starter. It never closes a stock.
+            id: "TiltDown", name: "Underline", clip: "tilt_down", total: 19,
+            hits: [(frames: (4, 5), point: "knee", to: "foot", reach: (1.5, 0), radius: 2.5, hit: (damage: 4.5, angle: 74, growth: 48, base: 52))],
+        ),
+        // ---------------------------------------------------------------- smashes
+        (
+            id: "SmashForward", name: "Full Circle", clip: "smash_forward", total: 49, charge: 9,
+            hits: [
+                (frames: (16, 18), point: "tail", radius: 4, hit: (damage: 15.5, angle: 361, growth: 95, base: 34, effect: Slash, direction: Forward)),
+                (frames: (16, 18), point: "tailMid", to: "body", radius: 3, hit: (damage: 12, angle: 361, growth: 88, base: 30, effect: Slash, direction: Forward)),
+            ],
+        ),
+        (
+            id: "SmashUp", name: "Crescent", clip: "smash_up", total: 43, charge: 5,
+            hits: [
+                (frames: (11, 15), point: "tail", radius: 3.6, hit: (damage: 13.5, angle: 86, growth: 98, base: 40, effect: Slash)),
+                (frames: (11, 15), point: "tailMid", to: "body", radius: 3, hit: (damage: 11, angle: 86, growth: 88, base: 32, effect: Slash)),
+            ],
+        ),
+        (
+            id: "SmashDown", name: "Strike-Through", clip: "smash_down", total: 42, charge: 4,
+            hits: [(frames: (8, 14), point: "tail", to: "tailMid", radius: 2.8, hit: (damage: 11, angle: 30, growth: 84, base: 42, effect: Slash))],
+        ),
+        // ---------------------------------------------------------------- aerials
+        (
+            id: "AirNeutral", name: "Pirouette", clip: "air_neutral", total: 42, landing_lag: 7, autocancel: (4, 37),
+            hits: [
+                (frames: (4, 7), point: "tail", to: "body", radius: 3, hit: (damage: 7, angle: 361, growth: 78, base: 32)),
+                (frames: (8, 20), point: "tail", to: "body", radius: 2.6, hit: (damage: 4.5, angle: 361, growth: 70, base: 26)),
+            ],
+        ),
+        (
+            id: "AirForward", name: "Cross-Out", clip: "air_forward", total: 35, landing_lag: 9, autocancel: (4, 31),
+            hits: [
+                (frames: (8, 10), point: "tail", radius: 3.2, hit: (damage: 9, angle: 361, growth: 86, base: 34, effect: Slash, direction: Forward)),
+                (frames: (8, 10), point: "tailMid", to: "tailRoot", radius: 2.8, hit: (damage: 7, angle: 361, growth: 80, base: 30, effect: Slash, direction: Forward)),
+            ],
+        ),
+        (
+            id: "AirBack", name: "Flourished Tail", clip: "air_back", total: 36, landing_lag: 11, autocancel: (4, 32),
+            hits: [
+                (frames: (9, 11), point: "tail", radius: 3.2, hit: (damage: 11.5, angle: 361, growth: 96, base: 28, effect: Slash, direction: Backward)),
+                (frames: (9, 11), point: "tailMid", to: "tailRoot", radius: 2.8, hit: (damage: 8.5, angle: 361, growth: 88, base: 24, effect: Slash, direction: Backward)),
+            ],
+        ),
+        (
+            id: "AirUp", name: "Circumflex", clip: "air_up", total: 32, landing_lag: 8, autocancel: (3, 27),
+            hits: [(frames: (6, 10), point: "tail", to: "tailMid", radius: 2.9, hit: (damage: 7, angle: 80, growth: 104, base: 38, effect: Slash))],
+        ),
+        (
+            // Only the tip spikes.
+            id: "AirDown", name: "Full Stop", clip: "air_down", total: 48, landing_lag: 17, autocancel: (4, 42),
+            hits: [
+                (frames: (14, 16), point: "tail", radius: 3, hit: (damage: 12, angle: 270, growth: 92, base: 24, effect: Slash)),
+                (frames: (14, 16), point: "tailMid", to: "body", radius: 2.8, hit: (damage: 9, angle: 60, growth: 78, base: 30, effect: Slash)),
+            ],
+        ),
+        // ---------------------------------------------------------------- specials
+        (
+            id: "SpecialNeutral", name: "Flicked Ink", clip: "special_neutral", total: 41, landing: Continue,
+            events: [(14, Projectile(name: "dart", point: "near", angle: 3)), (13, Cue("flick"))],
+        ),
+        (
+            // She becomes the line, then the line cuts everything it crossed. In the air the line is short: a dash
+            // that carried her home would leave nothing to fear from being launched sideways.
+            id: "SpecialSide", name: "One Stroke", clip: "special_side", total: 62, landing_lag: 24, landing: Continue, once_per_air: true, ledge_from: 24,
+            hits: [
+                (frames: (32, 33), when: Ground, point: "body", reach: (-40, 0), radius: 3.2, hit: (damage: 11, angle: 64, growth: 72, base: 62, effect: Slash, clank: Transcendent, direction: Forward)),
+                (frames: (32, 33), when: Air, point: "body", reach: (-15.7, 0), radius: 3.2, hit: (damage: 11, angle: 64, growth: 72, base: 62, effect: Slash, clank: Transcendent, direction: Forward)),
+            ],
+            events: [
+                (1, Air(gravity: 0.25, drift: 0)),
+                (14, Cue("vanish")),
+                (14, Intangible(8)),
+                (14, OnGround(Velocity(x: 5, y: 0))),
+                (14, InAir(Velocity(x: 1.8, y: 0))),
+                (14, Traction(0)),
+                (14, Air(gravity: 0, drift: 0)),
+                (23, OnGround(Velocity(x: 0.6))),
+                (23, InAir(Velocity(x: 0))),
+                (23, Traction(1)),
+                (24, Air(gravity: 0.5, drift: 0)),
+                (32, Cue("cut")),
+            ],
+        ),
+        (
+            id: "SpecialUp", name: "Flourish", clip: "special_up", total: 42, helpless: true, landing_lag: 24, ledge_from: 14,
+            hits: [
+                (frames: (8, 25), point: "tail", to: "body", radius: 4, rehit: 4, hit: (damage: 1.3, angle: 367, set: 20, effect: Slash, sdi: 0.6)),
+                (frames: (27, 29), point: "tail", to: "body", radius: 4.6, group: 1, hit: (damage: 4, angle: 75, growth: 120, base: 58, effect: Slash)),
+            ],
+            events: [
+                (1, Air(gravity: 0.3, drift: 0.05)),
+                (8, Aim(speed: 2.75, angle: 87, spread: 5)),
+                (8, Air(gravity: 0.72, drift: 0.05)),
+                (8, Cue("spin")),
+            ],
+        ),
+        (
+            id: "SpecialDown", name: "Blot", clip: "special_down", total: 38, landing: Continue,
+            events: [(13, Projectile(name: "blot", point: "foot", offset: (5, 2), angle: 270)), (12, Cue("spill"))],
+        ),
+        // ---------------------------------------------------------------- grabs
+        (
+            id: "Grab", name: "Grab", clip: "grab", total: 34,
+            hits: [(frames: (6, 7), kind: Grab, point: "near", to: "body", radius: 2.6)],
+        ),
+        (
+            id: "DashGrab", name: "Dash Grab", clip: "dash_grab", total: 41,
+            hits: [(frames: (9, 10), kind: Grab, point: "near", to: "body", radius: 2.6)],
+        ),
+        (
+            id: "PivotGrab", name: "Pivot Grab", clip: "pivot_grab", total: 36,
+            hits: [(frames: (10, 11), kind: Grab, point: "near", to: "body", radius: 2.8)],
+        ),
+        (
+            id: "Pummel", name: "Pummel", clip: "pummel", total: 6,
+            hits: [(frames: (2, 2), point: "far", to: "near", radius: 4, hit: (damage: 1.1, growth: 0, hitlag: 2))],
+        ),
+        (
+            id: "ThrowForward", name: "Paragraph", clip: "throw_forward", total: 41,
+            // Down, up, across: three quick strokes, then both palms for the full stop.
+            throw: (
+                release: 24,
+                holds: [
+                    (1, (offset: (12.5, 0))),
+                    (7, (offset: (18.5, 9.5), grip: Carried, turn: 6, ease: out)),
+                    (12, (offset: (19, 13), grip: Carried, turn: 26, ease: out)),
+                    (17, (offset: (19.5, 11.5), grip: Carried, turn: -10, ease: out)),
+                    (24, (offset: (18, 9.5), grip: Carried, turn: 20)),
+                ],
+                blows: [(7, (damage: 1, hitlag: 0.7, effect: Slash)), (12, (damage: 1, hitlag: 0.7, effect: Slash)), (17, (damage: 1, hitlag: 0.9, effect: Slash))],
+                hit: (damage: 5, angle: 45, growth: 88, base: 61),
+            ),
+            events: [(5, Cue("flick")), (10, Cue("flick")), (15, Cue("cut")), (22, Cue("flick"))],
+        ),
+        (
+            id: "ThrowBack", name: "Turned Page", clip: "throw_back", total: 46,
+            // Falls on its back under the victim, and turns it over like a page.
+            throw: (
+                release: 28,
+                holds: [
+                    (1, (offset: (12.5, 0))),
+                    (10, (by: Some("foot"), offset: (1.5, 5), grip: Carried, turn: -24, ease: in2)),
+                    (16, (by: Some("foot"), offset: (1, 7), grip: Carried, turn: -36)),
+                    (23, (by: Some("foot"), offset: (-1, 9), grip: Carried, turn: -100, ease: in2)),
+                    (28, (by: Some("foot"), offset: (-4, 7), grip: Carried, turn: -190, ease: lin)),
+                ],
+                blows: [(10, (damage: 3, hitlag: 0.9))],
+                hit: (damage: 7, angle: 42, growth: 99, base: 56, direction: Backward),
+            ),
+            events: [(18, Cue("spin"))],
+        ),
+        (
+            id: "ThrowUp", name: "Tall Letter", clip: "throw_up", total: 46,
+            // Both paws toss it up, then a somersault draws the long upstroke with the tail.
+            throw: (
+                release: 26,
+                holds: [
+                    (1, (offset: (12.5, 0))),
+                    (7, (by: Some("near"), offset: (2, 1), grip: Carried, turn: 0, ease: out)),
+                    (12, (by: Some("near"), offset: (1, 5), grip: Carried, turn: 24, ease: in2)),
+                    (20, (offset: (6, 42), grip: Carried, turn: 170, ease: out2)),
+                    (26, (offset: (6, 35), grip: Carried, turn: 270, ease: in2)),
+                ],
+                blows: [(12, (damage: 2, hitlag: 0.8))],
+                hit: (damage: 5, angle: 90, growth: 93, base: 62, effect: Slash),
+            ),
+            events: [(10, Cue("flick")), (18, Cue("spin"))],
+        ),
+        (
+            id: "ThrowDown", name: "Blotting Paper", clip: "throw_down", total: 43,
+            // Laid flat, then pressed dry with a jump.
+            throw: (
+                release: 26,
+                holds: [
+                    (1, (offset: (12.5, 0))),
+                    (7, (by: Some("near"), offset: (0, 4), grip: Carried, turn: 70, ease: out2)),
+                    (11, (offset: (10, 0), grip: Crushed, turn: 90, ease: in2)),
+                ],
+                blows: [(11, (damage: 2, hitlag: 0.8)), (23, (damage: 2, hitlag: 1.2))],
+                hit: (damage: 2, angle: 78, growth: 96, base: 61),
+            ),
+            events: [(8, Cue("flick")), (23, Cue("slam"))],
+        ),
+        // ---------------------------------------------------------------- getting up
+        (
+            id: "GetupAttack", name: "Getup Attack", clip: "getup_attack", total: 45,
+            hits: [(frames: (17, 24), point: "tail", to: "tailMid", radius: 3, hit: (damage: 7, angle: 361, growth: 50, base: 80))],
+            events: [(1, Intangible(24))],
+        ),
+        (
+            id: "LedgeAttack", name: "Ledge Attack", clip: "ledge_attack", total: 55,
+            hits: [(frames: (22, 24), point: "tail", to: "body", radius: 3, hit: (damage: 9, angle: 45, growth: 20, base: 90, effect: Slash, direction: Forward))],
+        ),
+        // ---------------------------------------------------------------- final smash
+        (
+            id: "FinalSmash", name: "Last Page", clip: "final_smash", total: 84, landing_lag: 20,
+            hits: [
+                (frames: (24, 48), point: "tail", to: "body", radius: 6, rehit: 5, hit: (damage: 3, angle: 367, set: 20, effect: Slash, sdi: 0, clank: Transcendent)),
+                (frames: (54, 57), point: "tail", to: "body", radius: 11, group: 1, hit: (damage: 16, angle: 361, growth: 92, base: 48, effect: Slash, clank: Transcendent, direction: Forward)),
+            ],
+            events: [
+                (1, Intangible(60)),
+                (1, Velocity(x: 0, y: 0)),
+                (1, Air(gravity: 0, drift: 0)),
+                (22, Cue("final")),
+                (22, Velocity(x: 1.6)),
+                (22, Traction(0)),
+                (48, Velocity(x: 0)),
+                (58, Air(gravity: 1, drift: 0.5)),
+            ],
+        ),
+    ],
+)

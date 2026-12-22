@@ -1,0 +1,24 @@
+// One flat floor. Sizes from "KOs, stocks and respawn" in docs/mechanics.md.
+(
+    name: "Drifting Raft",
+    floors: [(x0: -80, x1: 80, y: 0, soft: false)],
+    // The underside follows the painted slab.
+    solids: [[(-80, 0), (-78, -3), (-55, -11), (-12, -17), (12, -17), (55, -11), (78, -3), (80, 0)]],
+    ledges: [
+        (corner: (-80, 0), inward: 1, floor: 0),
+        (corner: (80, 0), inward: -1, floor: 0),
+    ],
+    blast: (left: -240, right: 240, top: 180, bottom: -140),
+    camera: (left: -180, right: 180, top: 130, bottom: -60),
+    spawns: [(-42, 0), (42, 0), (-14, 0), (14, 0)],
+    respawns: [(-22, 60), (22, 60), (-60, 55), (60, 55)],
+    sprites: [
+        // The sky and the far hills barely move, the near ones slide a little more.
+        (part: "w.sun", at: (520, -300), scale: (1, 1), depth: (0.02, 0.1)),
+        (part: "w.far", at: (0, 60), scale: (1, 1), depth: (0.05, 0.16), mist: (0.5, (0.2, -0.3, 0.75, 1.6))),
+        (part: "w.temple", at: (-760, 250), scale: (1.1, 1.1), depth: (0.1, 0.24)),
+        (part: "w.near", at: (0, 170), scale: (1, 1), depth: (0.1, 0.24)),
+        (part: "w.water", at: (0, 560), scale: (1, 1), depth: (0.1, 0.24), mist: (0.55, (0.7, 0.05, 1.2, 2.2))),
+        (part: "w.slab", at: (47, 0), scale: (3.89, 3)),
+    ],
+)

@@ -1,0 +1,301 @@
+// Heavy, slow, long reach. Weak to juggles and edgeguards: a large body, slow startup, and a recovery that goes
+// straight up. Frames, damage and knockback follow the ranges of docs/mechanics.md. Distances are game units.
+(
+    name: "Ghanta",
+    title: "The Ferrywoman",
+    portrait: (part: "g.head", at: (-206, 34), angle: 14, scale: (0.36, 0.36)),
+    clips: ["ghanta", "ghanta_extra"],
+    animations: { "Run": "gallop" },
+    attributes: (
+        weight: 124, walk_speed: 0.95, walk_accel: 0.09, dash_speed: 1.9, dash_frames: 13, run_speed: 1.62, run_accel: 0.09,
+        traction: 0.104, air_speed: 1.02, air_accel_base: 0.01, air_accel_add: 0.05, air_friction: 0.0075,
+        gravity: 0.115, fall_speed: 1.78, fast_fall_speed: 2.85,
+        full_hop: 32.5, short_hop: 15.6, air_jump: 31, air_jumps: 1, hard_landing: 5,
+        shield_radius: 14, launch_gravity: 0.0837, half_width: 5, height: 19.5,
+        ledge_reach: (10, 21), ledge_hang: (4, -19), hold: (13.5, 0), wall_jump: false,
+        dodge: (
+            spot: (intangible: (3, 18), total: 28),
+            roll_forward: (intangible: (4, 16), total: 32),
+            roll_back: (intangible: (5, 17), total: 37),
+            roll_distance: 34,
+            air: (intangible: (4, 32), total: 50),
+            air_directional: (4, 22),
+            air_directional_total: (95, 88, 75, 67, 63),
+        ),
+    ),
+    // Every bell hit rings again where it landed.
+    mechanic: Echo(projectile: "echo"),
+    palettes: [
+        (name: "Malachite", pigment: "malachite"),
+        (name: "Cinnabar", pigment: "cinnabar"),
+        (name: "Ochre", pigment: "ochre"),
+        (name: "Indigo", pigment: "indigo"),
+        (name: "Moss", pigment: "moss"),
+        (name: "Plum", pigment: "plum"),
+        (name: "Slate", pigment: "slate"),
+        (name: "Rust", pigment: "rust"),
+    ],
+    projectiles: [
+        (
+            name: "echo", look: Echo, radius: 5, growth: 1.1, speed: 0, delay: 30, lifetime: 6,
+            on_ground: Pass, pierces: true, reflectable: false, max_active: 3,
+            hit: (damage: 3, angle: 361, growth: 30, base: 36, shieldstun: 1.2),
+        ),
+    ],
+    moves: [
+        // ---------------------------------------------------------------- ground
+        (
+            id: "Jab", name: "Knuckles", clip: "jab1", total: 27,
+            hits: [(frames: (7, 8), point: "near", to: "body", radius: 4, hit: (damage: 4, angle: 361, growth: 15, base: 28))],
+            follow_up: (next: "Jab2", window: (9, 27), trigger: Attack),
+        ),
+        (
+            id: "Jab2", kind: Ground, name: "Bell Butt", clip: "jab2", total: 38,
+            hits: [(frames: (8, 10), point: "bell", to: "body", radius: 4.2, hit: (damage: 7.5, angle: 45, growth: 80, base: 52, effect: Toll, direction: Forward))],
+        ),
+        (
+            id: "DashAttack", name: "Ferry Ram", clip: "dash_attack", total: 50,
+            hits: [
+                (frames: (13, 16), point: "brow", to: "body", radius: 5, hit: (damage: 13, angle: 52, growth: 74, base: 66, direction: Forward)),
+                (frames: (17, 22), point: "brow", to: "body", radius: 4.4, hit: (damage: 9, angle: 60, growth: 64, base: 56, direction: Forward)),
+            ],
+            events: [(1, Velocity(x: 1.7)), (1, Traction(0.3)), (9, Armor(frames: 8, armor: Damage(8)))],
+        ),
+        (
+            // A smash without the charge, and nearly the lag of one.
+            id: "TiltForward", name: "Low Swing", clip: "tilt_forward", total: 46,
+            hits: [(frames: (15, 17), point: "bell", to: "body", radius: 4.8, hit: (damage: 15, angle: 361, growth: 86, base: 40, hitlag: 1.25, effect: Toll, direction: Forward))],
+        ),
+        (
+            id: "TiltUp", name: "Weigh Anchor", clip: "tilt_up", total: 40,
+            hits: [(frames: (10, 14), point: "bell", to: "near", radius: 4.6, hit: (damage: 11, angle: 86, growth: 94, base: 46, hitlag: 1.1, effect: Toll))],
+        ),
+        (
+            // Her combo starter. The ripple only reaches feet on the ground.
+            id: "TiltDown", name: "Hull Breaker", clip: "tilt_down", total: 29,
+            hits: [
+                (frames: (9, 11), point: "foot", radius: 4.4, hit: (damage: 8, angle: 84, growth: 42, base: 72)),
+                (frames: (10, 11), point: "foot", offset: (3.5, 0.5), reach: (5.5, 0), radius: 2, hit: (damage: 5, angle: 86, growth: 40, base: 64, target: Grounded)),
+            ],
+        ),
+        // ---------------------------------------------------------------- smashes
+        (
+            id: "SmashForward", name: "Temple Gate", clip: "smash_forward", total: 74, charge: 17,
+            hits: [
+                (frames: (29, 32), point: "bell", radius: 5.4, hit: (damage: 22, angle: 361, growth: 84, base: 36, effect: Toll, direction: Forward)),
+                (frames: (29, 32), point: "near", to: "body", radius: 3.6, hit: (damage: 15, angle: 361, growth: 80, base: 32, direction: Forward)),
+            ],
+        ),
+        (
+            id: "SmashUp", name: "Moonrise", clip: "smash_up", total: 58, charge: 9,
+            hits: [
+                (frames: (16, 20), point: "horn", to: "head", radius: 4.4, hit: (damage: 17, angle: 88, growth: 86, base: 40)),
+                (frames: (16, 20), point: "hornN", radius: 3.6, hit: (damage: 17, angle: 88, growth: 86, base: 40)),
+            ],
+        ),
+        (
+            id: "SmashDown", name: "Undertow", clip: "smash_down", total: 60, charge: 12,
+            hits: [
+                (frames: (19, 21), point: "bell", radius: 5.4, hit: (damage: 18, angle: 34, growth: 80, base: 42, effect: Toll)),
+                (frames: (20, 22), point: "bell", offset: (0, -2), reach: (-20, 0), radius: 3, hit: (damage: 13, angle: 40, growth: 76, base: 40, target: Grounded)),
+            ],
+        ),
+        // ---------------------------------------------------------------- aerials
+        (
+            id: "AirNeutral", name: "Eddy", clip: "air_neutral", total: 48, landing_lag: 12, autocancel: (4, 42),
+            hits: [
+                (frames: (8, 12), point: "bell", to: "body", radius: 4, hit: (damage: 10, angle: 361, growth: 80, base: 34, effect: Toll)),
+                (frames: (13, 24), point: "bell", to: "body", radius: 3.4, hit: (damage: 7, angle: 361, growth: 74, base: 28, effect: Toll)),
+            ],
+        ),
+        (
+            id: "AirForward", name: "Sluice", clip: "air_forward", total: 53, landing_lag: 17, autocancel: (4, 46),
+            hits: [(frames: (16, 19), point: "bell", radius: 5, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward))],
+        ),
+        (
+            id: "AirBack", name: "Rudder", clip: "air_back", total: 47, landing_lag: 15, autocancel: (4, 41),
+            hits: [(frames: (13, 16), point: "bell", radius: 4.8, hit: (damage: 14, angle: 361, growth: 90, base: 30, effect: Toll, direction: Backward))],
+        ),
+        (
+            id: "AirUp", name: "Half Moon", clip: "air_up", total: 46, landing_lag: 13, autocancel: (4, 40),
+            hits: [(frames: (11, 15), point: "horn", to: "hornN", radius: 3.8, hit: (damage: 12, angle: 85, growth: 100, base: 38))],
+        ),
+        (
+            // Rides the bell down. The spike is only there as the fall begins.
+            id: "AirDown", name: "Drowning", clip: "air_down", total: 72, landing_lag: 30, autocancel: (4, 65),
+            hits: [
+                (frames: (17, 21), point: "bellLip", radius: 4.8, hit: (damage: 15, angle: 270, growth: 76, base: 24, effect: Toll)),
+                (frames: (22, 56), point: "bellLip", radius: 4.4, hit: (damage: 11, angle: 55, growth: 66, base: 46, effect: Toll)),
+            ],
+            events: [
+                (1, Air(gravity: 0.6, drift: 0.8)),
+                (6, Velocity(y: 0.6)),
+                (17, Velocity(y: -3)),
+                (17, Air(gravity: 1, drift: 0.35)),
+            ],
+            follow_up: (next: "AirDownLanding", window: (17, 56), trigger: Land),
+        ),
+        (
+            id: "AirDownLanding", kind: Ground, name: "Drowned", clip: "air_down_landing", total: 30,
+            hits: [(frames: (1, 3), point: "bell", radius: 7, hit: (damage: 6, angle: 60, growth: 60, base: 50, target: Grounded))],
+            events: [(1, Cue("slam"))],
+        ),
+        // ---------------------------------------------------------------- specials
+        (
+            // The shockwave sends projectiles back.
+            id: "SpecialNeutral", name: "Toll", clip: "special_neutral", total: 63, landing: Continue,
+            hits: [(frames: (22, 26), point: "bell", radius: 9, hit: (damage: 10, angle: 42, growth: 62, base: 58, effect: Toll, clank: Transcendent))],
+            events: [(14, Reflect(frames: 14, damage: 1.3, speed: 1.3)), (22, Cue("toll"))],
+        ),
+        (
+            // The bell catches, the rope reels in, the second swing sends away.
+            id: "SpecialSide", name: "Mooring Line", clip: "special_side", total: 78, landing_lag: 22, landing: Continue,
+            sync: [(19, 18), (26, 25), (44, 43)],
+            hits: [
+                (frames: (19, 26), point: "bell", radius: 4.4, hit: (damage: 6, angle: 160, set: 72, growth: 60, base: 20, hitstun: 12, direction: Forward, sdi: 0.4)),
+                (frames: (44, 47), point: "body", to: "bell", radius: 6, group: 1, hit: (damage: 8, angle: 58, growth: 72, base: 56, effect: Toll, direction: Forward)),
+            ],
+            events: [(1, Air(gravity: 0.8, drift: 0.3)), (19, Cue("cast"))],
+        ),
+        (
+            // High, but almost straight up: easy to wait for.
+            id: "SpecialUp", name: "High Water", clip: "special_up", total: 52, helpless: true, landing_lag: 30, ledge_from: 20,
+            hits: [
+                (frames: (12, 16), point: "bell", radius: 5, hit: (damage: 10, angle: 82, growth: 62, base: 64, effect: Toll)),
+                (frames: (17, 28), point: "bell", radius: 4.6, hit: (damage: 7, angle: 70, growth: 60, base: 52)),
+            ],
+            events: [
+                (1, Air(gravity: 0.2, drift: 0.2)),
+                (8, Armor(frames: 8, armor: Damage(9))),
+                (12, Aim(speed: 2.3, angle: 88, spread: 8)),
+                (12, Air(gravity: 1, drift: 0.25)),
+                (12, Cue("hurl")),
+            ],
+        ),
+        (
+            // A blow on the planted bell rings straight back.
+            id: "SpecialDown", name: "Anchor", clip: "special_down", total: 56, landing: Continue,
+            events: [
+                (1, Air(gravity: 0.4, drift: 0.2)),
+                (5, Counter(frames: 24, multiplier: 1.25, min: 9, max: 40, next: "AnchorToll")),
+                (5, Cue("plant")),
+            ],
+        ),
+        (
+            id: "AnchorToll", kind: Special, name: "Anchor Toll", clip: "anchor_toll", total: 42, landing: Continue,
+            hits: [(frames: (5, 8), point: "bell", radius: 10, hit: (damage: 9, angle: 361, growth: 74, base: 48, effect: Toll, clank: Transcendent, direction: Forward))],
+            events: [(1, Intangible(8)), (5, Cue("toll"))],
+        ),
+        // ---------------------------------------------------------------- grabs
+        (
+            id: "Grab", name: "Grab", clip: "grab", total: 38,
+            hits: [(frames: (8, 9), kind: Grab, point: "far", to: "body", radius: 3.6)],
+        ),
+        (
+            id: "DashGrab", name: "Dash Grab", clip: "dash_grab", total: 46,
+            hits: [(frames: (11, 12), kind: Grab, point: "far", to: "body", radius: 3.6)],
+        ),
+        (
+            id: "PivotGrab", name: "Pivot Grab", clip: "pivot_grab", total: 41,
+            hits: [(frames: (12, 13), kind: Grab, point: "far", to: "body", radius: 3.8)],
+        ),
+        (
+            id: "Pummel", name: "Pummel", clip: "pummel", total: 7,
+            hits: [(frames: (2, 2), point: "brow", to: "far", radius: 5, hit: (damage: 1.5, growth: 0, hitlag: 2))],
+        ),
+        (
+            id: "ThrowForward", name: "Cast Off", clip: "throw_forward", total: 52,
+            // Held at arm's length while she lowers her head, then taken on the horns and tossed.
+            throw: (
+                release: 30,
+                holds: [
+                    (1, (offset: (13.5, 0))),
+                    (9, (by: Some("far"), offset: (2, -1), grip: Carried, turn: 8, ease: out)),
+                    (22, (by: Some("far"), offset: (2, -2), grip: Carried, turn: 20)),
+                    (26, (by: Some("brow"), offset: (5, 1), grip: Carried, turn: 54, ease: in2)),
+                    (30, (by: Some("brow"), offset: (5, 6), grip: Carried, turn: 110)),
+                ],
+                blows: [(26, (damage: 6, hitlag: 1.3))],
+                hit: (damage: 5, angle: 45, growth: 122, base: 52),
+            ),
+            events: [(23, Cue("hurl"))],
+        ),
+        (
+            id: "ThrowBack", name: "Overboard", clip: "throw_back", total: 58,
+            // Over her head and down on the floor behind her, with her whole back in it.
+            throw: (
+                release: 36,
+                holds: [
+                    (1, (offset: (13.5, 0))),
+                    (9, (by: Some("far"), offset: (2, 0), grip: Carried, turn: 0, ease: out)),
+                    (20, (by: Some("far"), offset: (0, 4), grip: Carried, turn: -70, ease: out2)),
+                    (25, (by: Some("far"), offset: (-1, 4), grip: Carried, turn: -84)),
+                    (34, (offset: (-15, 0), grip: Crushed, turn: -190, ease: in2)),
+                ],
+                blows: [(34, (damage: 7, hitlag: 1.6))],
+                hit: (damage: 5, angle: 42, growth: 144, base: 47, direction: Backward),
+            ),
+            events: [(26, Cue("hurl")), (34, Cue("slam"))],
+        ),
+        (
+            id: "ThrowUp", name: "Bell Tower", clip: "throw_up", total: 60,
+            // A knee, a toss, and the bell meets the body on its way down.
+            throw: (
+                release: 34,
+                holds: [
+                    (1, (offset: (13.5, 0))),
+                    (9, (by: Some("farKnee"), offset: (4, 2), grip: Carried, turn: -24, ease: out2)),
+                    (13, (by: Some("far"), offset: (2, 1), grip: Carried, turn: -10)),
+                    (18, (by: Some("far"), offset: (1, 4), grip: Carried, turn: 40, ease: in2)),
+                    (25, (offset: (9, 44), grip: Carried, turn: 170, ease: out2)),
+                    (34, (by: Some("bell"), offset: (0, 3), grip: Carried, turn: 330, ease: in2)),
+                ],
+                blows: [(9, (damage: 3, hitlag: 0.9))],
+                hit: (damage: 7, angle: 90, growth: 104, base: 55, effect: Toll),
+            ),
+            events: [(17, Cue("cast")), (29, Cue("hurl"))],
+        ),
+        (
+            id: "ThrowDown", name: "Riverbed", clip: "throw_down", total: 56,
+            // Flat on the floor, then the bell comes down on top like an anchor.
+            throw: (
+                release: 38,
+                holds: [
+                    (1, (offset: (13.5, 0))),
+                    (10, (by: Some("far"), offset: (0, 3), grip: Carried, turn: 74, ease: out2)),
+                    (14, (by: Some("far"), offset: (0, 3), grip: Carried, turn: 84)),
+                    (20, (offset: (12.5, 0), grip: Crushed, turn: 90, ease: in2)),
+                ],
+                blows: [(20, (damage: 4, hitlag: 1)), (36, (damage: 3, hitlag: 1.6))],
+                hit: (damage: 2, angle: 68, growth: 143, base: 56),
+            ),
+            events: [(15, Cue("hurl")), (20, Cue("slam")), (36, Cue("plant"))],
+        ),
+        // ---------------------------------------------------------------- getting up
+        (
+            id: "GetupAttack", name: "Getup Attack", clip: "getup_attack", total: 45,
+            hits: [(frames: (17, 24), point: "bell", to: "body", radius: 4, hit: (damage: 7, angle: 361, growth: 50, base: 80))],
+            events: [(1, Intangible(24))],
+        ),
+        (
+            id: "LedgeAttack", name: "Ledge Attack", clip: "ledge_attack", total: 55,
+            hits: [(frames: (24, 26), point: "bell", to: "body", radius: 4, hit: (damage: 10, angle: 45, growth: 20, base: 90, direction: Forward))],
+        ),
+        // ---------------------------------------------------------------- final smash
+        (
+            id: "FinalSmash", name: "Drowned Temple", clip: "final_smash", total: 100, landing_lag: 20,
+            sync: [(34, 33), (61, 60)],
+            hits: [
+                (frames: (34, 38), point: "bell", radius: 16, hit: (damage: 24, angle: 361, growth: 78, base: 48, effect: Toll, clank: Transcendent)),
+                (frames: (39, 48), point: "bell", radius: 20, hit: (damage: 14, angle: 50, growth: 70, base: 50, clank: Transcendent)),
+            ],
+            events: [
+                (1, Intangible(64)),
+                (1, Velocity(x: 0, y: 0)),
+                (1, Air(gravity: 0, drift: 0)),
+                (32, Cue("final")),
+                (62, Air(gravity: 1, drift: 0.5)),
+            ],
+        ),
+    ],
+)

@@ -1,0 +1,322 @@
+//! The parts of the two fighters that only show in motion: signature mechanics, throws, counters, and long random matches.
+
+use crate::common::{IDLE, Sim, arena, flat, load, press, reach};
+use content::Content;
+use sim::combat::visible_hitboxes;
+use sim::data::{Effect, EventKind, Grip, Mechanic, Slot, When};
+use sim::{Action, Entrant, Event, Events, Input, MatchSetup, NONE, Rules, new_match, step, vec2};
+
+/// A move with a ground version and an air version cuts what its dash crossed, once, and nothing before it.
+#[test]
+fn a_dash_cuts_only_where_it_passed() {
+    let content = load();
+    for (a, def) in content.game.fighters.iter().enumerate() {
+        for (i, mv) in def.moves.iter().enumerate() {
+            let two_versions = |w: When| mv.hitboxes.iter().any(|h| h.when == w);
+            if !two_versions(When::Ground) && !two_versions(When::Air) {
+                continue;
+            }
+            for airborne in [false, true] {
+                let play = |gap: f32| {
+                    let mut sim = Sim::new(&content, arena(&content, a, a, 0.0, gap));
+                    if airborne {
+                        sim.lift(0, vec2(0.0, 60.0));
+                    }
+                    sim.start(0, i as u8);
+                    let (mut hits, mut cut) = (0, None);
+                    for _ in 1..=mv.total {
+                        if airborne && !sim.hit() && hits == 0 {
+                            sim.lift(1, vec2(gap, sim.state.fighters[0].pos.y));
+                        }
+                        sim.tick(IDLE, IDLE);
+                        hits += u32::from(sim.hit());
+                        let me = &sim.state.fighters[0];
+                        let shape = visible_hitboxes(&content.game, me).next().map(|(_, c)| c);
+                        cut = cut.or(shape.map(|c| (me.pos.x, (c.a.x - c.b.x).abs())));
+                    }
+                    (hits, cut.expect("an active frame"))
+                };
+                let (_, (dash, length)) = play(-60.0);
+                println!("{} {} airborne {airborne}: dash {dash:.1}, cut {length:.1}", def.name, mv.name);
+                assert!(length <= dash + 0.1 && length > dash * 0.8, "dash {dash}, cut {length}");
+                assert_eq!(play(dash * 0.5).0, 1, "{} on its path", mv.name);
+                assert_eq!(play(-20.0).0, 0, "{} behind its start", mv.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bell_hit_rings_again() {
+    let content = load();
+    for (a, def) in content.game.fighters.iter().enumerate() {
+        let Mechanic::Echo { projectile } = def.mechanic else { continue };
+        let delay = def.projectiles[usize::from(projectile)].delay;
+        let slot = Slot::TiltForward as u8;
+        assert!(def.moves[usize::from(slot)].hitboxes.iter().all(|h| h.hit.effect == Effect::Toll));
+        let (_, gap) = reach(&content, a, a, slot).expect("a reach");
+        let mut sim = Sim::new(&content, arena(&content, a, a, 0.0, gap));
+        sim.start(0, slot);
+        let mut hits = Vec::new();
+        for tick in 0..120u16 {
+            sim.tick(IDLE, IDLE);
+            if sim.hit() {
+                hits.push(tick);
+            }
+        }
+        let first = *hits.first().expect("the bell");
+        assert!(sim.state.projectiles.iter().all(|p| !p.active), "the echo never fades");
+        // Standing in the echo hurts: put the victim back where it was struck.
+        let mut sim = Sim::new(&content, arena(&content, a, a, 0.0, gap));
+        sim.start(0, slot);
+        let mut second = None;
+        for tick in 0..120u16 {
+            sim.tick(IDLE, IDLE);
+            if tick > first + 1 && sim.hit() {
+                second = Some(tick);
+                break;
+            }
+            if tick > first {
+                sim.lift(1, vec2(gap, 0.5));
+            }
+        }
+        let second = second.expect("no echo");
+        assert!((delay..delay + 8).contains(&(second - first)), "the echo came {} frames later", second - first);
+    }
+}
+
+#[test]
+fn four_different_moves_then_a_stamp() {
+    let content = load();
+    for (a, def) in content.game.fighters.iter().enumerate() {
+        let Mechanic::Signature { strokes, .. } = def.mechanic else { continue };
+        let slots = [Slot::Jab, Slot::TiltForward, Slot::TiltUp, Slot::TiltDown, Slot::SmashForward];
+        assert_eq!(usize::from(strokes) + 1, slots.len());
+        let (mut painted, mut by) = (0, NONE);
+        for (i, slot) in slots.into_iter().enumerate() {
+            // Same victim, moved to a distance at which this move connects.
+            let state = (2..=30).find_map(|gap| {
+                let mut state = arena(&content, a, a, 0.0, gap as f32);
+                (state.fighters[1].strokes, state.fighters[1].strokes_by) = (painted, by);
+                let mut sim = Sim::new(&content, state);
+                sim.start(0, slot as u8);
+                (0..60).any(|_| {
+                    sim.tick(IDLE, IDLE);
+                    let signed = |e: &Event| matches!(e, Event::Hit { signed: true, .. });
+                    assert!(i == 4 || !sim.events.as_slice().iter().any(signed), "{} spends the strokes", slot.name());
+                    sim.hit()
+                });
+                let signed = sim.events.as_slice().iter().any(|e| matches!(e, Event::Hit { signed: true, .. }));
+                (sim.hit() && signed == (i == 4)).then_some(sim.state)
+            });
+            let victim = &state.unwrap_or_else(|| panic!("{} never signs", slot.name())).fighters[1];
+            assert_eq!(usize::from(victim.stroke_count()), (i + 1) % 5, "{}", slot.name());
+            (painted, by) = (victim.strokes, victim.strokes_by);
+        }
+    }
+}
+
+/// At a ledge the held body hangs over the void, and is never pushed into the side of the stage.
+#[test]
+fn every_throw_works_at_a_ledge() {
+    let content = load();
+    let floor = content.game.stages[usize::from(flat(&content))].floors[0];
+    for (a, v) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        for slot in [Slot::ThrowForward, Slot::ThrowBack, Slot::ThrowUp, Slot::ThrowDown] {
+            for at in [floor.x0 + 2.0, floor.x1 - 9.0] {
+                let name = format!("{a} {} on {v} from {at}", slot.name());
+                let mut sim = Sim::new(&content, arena(&content, a, v, at, 8.0));
+                sim.start(0, Slot::Grab as u8);
+                let (mut held, mut thrown) = (0, 0);
+                for _ in 0..120 {
+                    let holding = sim.state.fighters[0].action == Action::GrabHold;
+                    let was_held = sim.state.fighters[1].action == Action::Grabbed;
+                    sim.tick(if holding { press(slot) } else { IDLE }, IDLE);
+                    let victim = &sim.state.fighters[1];
+                    thrown += u32::from(was_held && victim.action == Action::Hitstun);
+                    held += u32::from(victim.action == Action::Grabbed);
+                    let over = victim.pos.x > floor.x0 && victim.pos.x < floor.x1;
+                    let buried = victim.action == Action::Grabbed && over && victim.pos.y < floor.y - 8.0;
+                    assert!(!buried, "{name}: at {:?}", victim.pos);
+                }
+                assert!(held > 0 && thrown == 1, "{name}: held {held} ticks, thrown {thrown} times");
+                assert_ne!(sim.state.fighters[1].action, Action::Grabbed, "{name}");
+                assert_eq!((sim.state.fighters[0].partner, sim.state.fighters[1].partner), (NONE, NONE), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_throw_launches_the_held_fighter_once() {
+    let content = load();
+    let fighters = content.game.fighters.len();
+    for a in 0..fighters {
+        for v in 0..fighters {
+            for slot in [Slot::ThrowForward, Slot::ThrowBack, Slot::ThrowUp, Slot::ThrowDown] {
+                let name =
+                    format!("{} {} on {}", content.game.fighters[a].name, slot.name(), content.game.fighters[v].name);
+                let mut sim = Sim::new(&content, arena(&content, a, v, 0.0, 8.0));
+                sim.start(0, Slot::Grab as u8);
+                let (mut caught, mut hits, mut held) = (false, 0, None);
+                for _ in 0..200 {
+                    let holding = sim.state.fighters[0].action == Action::GrabHold;
+                    sim.tick(if holding { press(slot) } else { IDLE }, IDLE);
+                    caught |= sim.events.as_slice().iter().any(|e| matches!(e, Event::Grabbed { attacker: 0, .. }));
+                    hits += sim.events.as_slice().iter().filter(|e| matches!(e, Event::Hit { victim: 1, .. })).count();
+                    let [thrower, victim, ..] = &sim.state.fighters;
+                    if victim.action == Action::Grabbed {
+                        let height = content.game.fighters[v].attributes.height;
+                        let middle = if victim.grip == Grip::Carried { height * 0.5 } else { 0.0 };
+                        let at = victim.pos + vec2(0.0, middle) - thrower.pos;
+                        // Held means close, even tossed up: the body never leaves the reach of the next blow.
+                        assert!(at.length() < 48.0, "{name}: held {at:?} away on frame {}", thrower.frame);
+                        let bottom = |c: sim::math::Capsule| c.a.y.min(c.b.y) - c.r;
+                        let lowest = sim::combat::hurtboxes(&content.game, victim).map(bottom).fold(f32::MAX, f32::min);
+                        assert!(lowest > -1.5, "{name}: {lowest} into the floor on frame {}", thrower.frame);
+                        // The feet are no longer the held point when the grip changes.
+                        if let Some((grip, last)) = held.replace((victim.grip, at))
+                            && grip == victim.grip
+                        {
+                            let step = (at - last).length();
+                            assert!(step < 14.0, "{name}: moves {step} on frame {}", thrower.frame);
+                        }
+                    }
+                }
+                assert!(caught, "{name}: no grab");
+                // The blows, then the release. A bell that throws also rings.
+                let hitboxes = &content.game.fighters[a].moves[slot as usize].hitboxes;
+                let rings = usize::from(hitboxes[0].hit.effect == Effect::Toll);
+                assert!((hitboxes.len()..=hitboxes.len() + rings).contains(&hits), "{name}: {hits} hits");
+                let damage: f32 = hitboxes.iter().map(|h| h.hit.damage).sum();
+                let percent = sim.state.fighters[1].percent;
+                assert!(percent >= damage && percent < damage * 1.5, "{name}: {percent}% for {damage}");
+            }
+        }
+    }
+}
+
+#[test]
+fn counters_answer_a_hit() {
+    let content = load();
+    for (a, def) in content.game.fighters.iter().enumerate() {
+        for (i, mv) in def.moves.iter().enumerate() {
+            let counter = mv.events.iter().find_map(|e| match e.kind {
+                EventKind::Counter { next, .. } => Some((e.frame, next)),
+                _ => None,
+            });
+            let Some((from, next)) = counter else { continue };
+            // The victim swings into it: any forward tilt that is active once the counter is up.
+            let slot = Slot::TiltForward as usize;
+            let active = content.game.fighters[a].moves[slot].hitboxes[0].frames.0;
+            let (_, gap) = reach(&content, a, a, slot as u8).expect("a reach");
+            let mut sim = Sim::new(&content, arena(&content, a, a, 0.0, gap * 0.8));
+            sim.state.fighters[1].facing = -1.0;
+            let lead = i32::from(from) + 3 - i32::from(active);
+            let (mut countered, mut answered) = (false, false);
+            for tick in 0..90 {
+                if tick == (-lead).max(0) {
+                    sim.start(0, i as u8);
+                }
+                if tick == lead.max(0) {
+                    sim.start(1, slot as u8);
+                }
+                sim.tick(IDLE, IDLE);
+                countered |= sim.events.as_slice().iter().any(|e| matches!(e, Event::Countered { fighter: 0, .. }));
+                answered |= countered && sim.hit();
+                if countered && !answered {
+                    assert_eq!(sim.state.fighters[0].percent, 0.0);
+                }
+            }
+            assert!(countered, "{} {} never triggers", def.name, mv.name);
+            assert!(
+                answered,
+                "{} {} misses the attacker with {}",
+                def.name,
+                mv.name,
+                def.moves[usize::from(next)].name
+            );
+        }
+    }
+}
+
+/// Buttons mashed by a player with no plan. Holds each input for a few frames so that every move comes out.
+struct Monkey {
+    seed: u64,
+    held: Input,
+    left: u32,
+}
+
+impl Monkey {
+    fn next(&mut self) -> u32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        (self.seed >> 32) as u32
+    }
+
+    fn input(&mut self) -> Input {
+        if self.left == 0 {
+            self.left = 1 + self.next() % 12;
+            let stick = vec2((self.next() % 3) as f32 - 1.0, (self.next() % 3) as f32 - 1.0);
+            let strength = [0.5, 1.0][(self.next() % 2) as usize];
+            let buttons = if self.next().is_multiple_of(3) { 0 } else { 1 << (self.next() % 7) };
+            self.held = Input::new(stick * strength, buttons);
+        }
+        self.left -= 1;
+        self.held
+    }
+}
+
+fn brawl(content: &Content, stage: u8, seed: u64) -> (u64, u32) {
+    let entrant = |i: usize| Some(Entrant { fighter: (i % content.game.fighters.len()) as u8, ..Entrant::default() });
+    let rules = Rules { stocks: 99, final_smash: true, ..Rules::default() };
+    let setup = MatchSetup { stage, rules, entrants: [entrant(0), entrant(1), entrant(2), entrant(3)], seed };
+    let mut state = new_match(&content.game, &setup);
+    let mut events = Events::default();
+    let mut monkeys = [1, 2, 3, 4].map(|i| Monkey { seed: seed * 4 + i, held: IDLE, left: 0 });
+    let mut hits = 0;
+    for tick in 0..7200 {
+        let inputs = [0, 1, 2, 3].map(|i| {
+            let input = monkeys[i].input();
+            let x = state.fighters[i].pos.x;
+            // Near the edge it at least wants to live, or the match is a series of falls.
+            if x.abs() < 55.0 { input } else { Input::new(vec2(-x.signum(), 1.0), input.buttons) }
+        });
+        // Going back and playing the same frames again must land on the same state.
+        if tick % 97 == 0 {
+            let mut again = state;
+            step(&content.game, &mut again, &inputs, &mut events);
+            step(&content.game, &mut state, &inputs, &mut events);
+            assert_eq!(again.hash(), state.hash(), "tick {tick}");
+        } else {
+            step(&content.game, &mut state, &inputs, &mut events);
+        }
+        hits += events.as_slice().iter().filter(|e| matches!(e, Event::Hit { .. })).count() as u32;
+        for f in &state.fighters {
+            assert!(f.pos.x.is_finite() && f.pos.y.is_finite() && f.percent.is_finite(), "tick {tick}: {f:?}");
+            let bounds = content.game.stages[usize::from(stage)].blast;
+            let near =
+                f.pos.x.abs() < bounds.right * 2.0 && f.pos.y > bounds.bottom * 2.0 && f.pos.y < bounds.top * 3.0;
+            assert!(near || !f.is_present(), "tick {tick}: lost at {:?} in {:?}", f.pos, f.action);
+            let def = &content.game.fighters[usize::from(f.def)];
+            assert!(f.mv == NONE || usize::from(f.mv) < def.moves.len());
+        }
+    }
+    (state.hash(), hits)
+}
+
+#[test]
+fn two_minutes_of_random_play_stay_sound_and_repeat_exactly() {
+    let content = load();
+    let mut total = 0;
+    for stage in 0..content.game.stages.len() as u8 {
+        for seed in 1..=4 {
+            let first = brawl(&content, stage, seed);
+            assert_eq!(first, brawl(&content, stage, seed));
+            println!("stage {stage}, seed {seed}: {} hits", first.1);
+            total += first.1;
+        }
+    }
+    assert!(total > 300, "only {total} hits, too few to prove anything");
+}

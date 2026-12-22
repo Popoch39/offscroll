@@ -1,0 +1,23 @@
+# The standard library forwards these to the platform's math library, which differs between machines.
+# Use libm, or the helpers of `math`, instead. sqrt, floor, ceil and round are exact everywhere.
+disallowed-methods = [
+  { path = "f32::sin", reason = "not deterministic across platforms, use math::sin_cos" },
+  { path = "f32::cos", reason = "not deterministic across platforms, use math::sin_cos" },
+  { path = "f32::tan", reason = "not deterministic across platforms" },
+  { path = "f32::sin_cos", reason = "not deterministic across platforms, use math::sin_cos" },
+  { path = "f32::atan2", reason = "not deterministic across platforms, use math::direction" },
+  { path = "f32::acos", reason = "not deterministic across platforms" },
+  { path = "f32::asin", reason = "not deterministic across platforms" },
+  { path = "f32::powf", reason = "not deterministic across platforms" },
+  { path = "f32::powi", reason = "not deterministic across platforms" },
+  { path = "f32::exp", reason = "not deterministic across platforms, use libm::expf" },
+  { path = "f32::ln", reason = "not deterministic across platforms" },
+  { path = "f32::hypot", reason = "not deterministic across platforms, use math::hypot" },
+  { path = "f32::mul_add", reason = "software fallback differs from hardware FMA" },
+]
+disallowed-types = [
+  { path = "std::time::Instant", reason = "motion takes its time step from the caller" },
+  { path = "std::time::SystemTime", reason = "motion takes its time step from the caller" },
+  { path = "std::collections::HashMap", reason = "iteration order is random" },
+  { path = "std::collections::HashSet", reason = "iteration order is random" },
+]

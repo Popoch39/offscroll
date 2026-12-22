@@ -1,0 +1,22 @@
+[package]
+name = "rig"
+description = "Animation clips, poses, spring chains and fighter puppets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+draw.workspace = true
+libm.workspace = true
+serde.workspace = true
+ron.workspace = true
+
+[dev-dependencies]
+content.workspace = true
+render.workspace = true
+sim.workspace = true
+wgpu.workspace = true
+
+[lints]
+workspace = true

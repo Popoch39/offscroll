@@ -1,0 +1,15 @@
+[package]
+name = "draw"
+description = "Atlas metadata and CPU draw lists: sprites, ribbons, strokes, text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+serde.workspace = true
+ron.workspace = true
+
+[lints]
+workspace = true
