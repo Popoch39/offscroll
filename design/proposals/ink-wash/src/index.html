@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#efe7d6;overflow:hidden}canvas{display:block}</style><body>
+<script src="engine.js"></script><script src="sabet.js"></script><script src="poses-a.js"></script><script src="ghanta.js"></script><script src="poses-b.js"></script><script src="fx.js"></script><script src="scenes.js"></script>
+<script>
+const q = new URLSearchParams(location.search), z = +(q.get('z') || 1);
+document.body.appendChild(SCENES[q.get('scene')](z, q));
+</script>
