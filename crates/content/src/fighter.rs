@@ -395,6 +395,7 @@ fn build_move(m: &MoveFile, baker: &Baker, names: &Names, cues: &mut Vec<String>
         ledge_from: m.ledge_from,
         carry,
         once_per_air: m.once_per_air,
+        on_ground: m.on_ground.as_ref().map(|next| names.mv(next, field("on_ground"))).transpose()?,
     };
     check_move(&def, m, &field, report)?;
     Ok(def)

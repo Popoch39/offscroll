@@ -120,11 +120,14 @@ impl Fighter {
     }
 
     pub fn start_move(&mut self, id: u8, def: &FighterDef, me: usize, events: &mut Events) {
+        let on_ground = def.moves.get(usize::from(id)).and_then(|m| m.on_ground).filter(|_| self.grounded());
+        let attack = id;
+        let id = on_ground.unwrap_or(id);
         let Some(mv) = def.moves.get(usize::from(id)) else { return };
         self.start(Action::Move, mv.total.max(1));
         self.mv = id;
-        self.attack = id;
-        self.staleness = crate::combat::stale_of(self, id);
+        self.attack = attack;
+        self.staleness = crate::combat::stale_of(self, attack);
         self.short_hop_attack = self.short_hop && !self.grounded() && mv.kind == MoveKind::Aerial;
         events.push(Event::MoveStarted { fighter: me as u8, mv: id });
     }

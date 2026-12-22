@@ -76,14 +76,12 @@ pub struct Palette {
 pub enum ProjectileLook {
     /// A flicked drop of ink, stretched along its flight.
     Dart,
-    /// A puddle on the ground.
-    Blot,
     /// The second ring of a bell hit: invisible at first, then a growing circle.
     Echo,
 }
 
 impl ProjectileLook {
-    pub const ALL: [ProjectileLook; 3] = [ProjectileLook::Dart, ProjectileLook::Blot, ProjectileLook::Echo];
+    pub const ALL: [ProjectileLook; 2] = [ProjectileLook::Dart, ProjectileLook::Echo];
 
     pub fn from_id(id: u8) -> Option<ProjectileLook> {
         Self::ALL.get(usize::from(id)).copied()

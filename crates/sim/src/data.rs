@@ -248,6 +248,8 @@ pub struct MoveDef {
     pub carry: Vec<Carry>,
     /// Works once until the user lands, is hit or grabs a ledge.
     pub once_per_air: bool,
+    /// Move that takes the place of this one when its user stands on the ground. Both count as the same attack.
+    pub on_ground: Option<u8>,
 }
 
 /// How the body of a held fighter hangs from its holder.

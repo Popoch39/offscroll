@@ -88,19 +88,6 @@ impl View {
                     list.to_pigment = 0.0;
                     list.shape(Mode::Drop, middle, [long * 0.8, radius * 0.45], angle, [0.8, 0.0, 0.0]);
                 }
-                ProjectileLook::Blot if now.resting => {
-                    let settle = 1.0 + 0.04 * (self.time * 5.0).sin();
-                    list.to_pigment = 1.0;
-                    list.shape(Mode::Drop, at, [radius * 1.7 * settle, radius * 0.42], 0.0, [0.0; 3]);
-                    list.to_pigment = 0.0;
-                    list.shape(Mode::Drop, [at[0], at[1] + 3.0], [radius * 1.2, radius * 0.22], 0.0, [0.0; 3]);
-                }
-                ProjectileLook::Blot => {
-                    let v = paint(now.vel);
-                    let stretch = 1.0 + (length(v) * 0.006).min(0.6);
-                    list.to_pigment = 1.0;
-                    list.shape(Mode::Drop, at, [radius * stretch, radius], angle_of(v), [0.4, 0.0, 0.0]);
-                }
                 ProjectileLook::Echo => {
                     list.to_pigment = 1.0;
                     if now.age <= def.delay {

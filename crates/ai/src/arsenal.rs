@@ -39,6 +39,8 @@ impl Arsenal {
         let mut arsenal = Arsenal::default();
         for (grounded, moves) in [false, true].into_iter().zip(&mut arsenal.reach) {
             for (reach, mv) in moves.iter_mut().zip(&def.moves) {
+                let other = mv.on_ground.filter(|_| grounded).and_then(|id| def.moves.get(usize::from(id)));
+                let mv = other.unwrap_or(mv);
                 *reach = measure(def, mv, grounded);
             }
         }

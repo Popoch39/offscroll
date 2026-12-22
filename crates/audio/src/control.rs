@@ -669,7 +669,7 @@ impl Control {
         let behind = f.frame - frame;
         // What announces a blow is worse than silence once the blow has landed.
         let landed = |group: u8| behind > 0 && f.hit_mask[usize::from(group & 7)] != 0;
-        for beat in kit.beats.iter().filter(|b| b.slot as u8 == f.mv && moment(mv, f, b.when) == Some(frame)) {
+        for beat in kit.beats.iter().filter(|b| b.slot as u8 == f.attack && moment(mv, f, b.when) == Some(frame)) {
             if !matches!(beat.when, When::Opens(group) if landed(group)) {
                 self.emit(beat.sound, Shape { pan, ..PLAIN });
             }
@@ -1211,6 +1211,7 @@ mod tests {
 
     fn doing(f: &mut Fighter, action: Action, mv: Option<Slot>, frame: u16) {
         (f.action, f.mv, f.frame, f.action_serial) = (action, mv.map_or(sim::NONE, |s| s as u8), frame, 1);
+        f.attack = f.mv;
     }
 
     #[test]

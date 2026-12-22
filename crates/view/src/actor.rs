@@ -460,6 +460,9 @@ impl Actor {
                     self.puppet.ring(1.0);
                 }
                 "ring" => self.puppet.ring(cue.strength),
+                "splash" => fx.splash(self.at, cue.strength, self.slot),
+                "whirl" => fx.whirl([self.at[0], self.at[1] - 190.0 * cue.strength], cue.strength, self.slot),
+                "crown" => fx.crown([self.at[0], self.at[1] - 300.0], cue.strength, self.slot),
                 _ => {}
             }
         }

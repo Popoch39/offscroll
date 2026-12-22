@@ -177,6 +177,9 @@ pub struct MoveFile {
     pub ledge_from: u16,
     #[serde(default)]
     pub once_per_air: bool,
+    /// The move played instead when it starts on the ground.
+    #[serde(default)]
+    pub on_ground: Option<String>,
     /// Throws only: what the released fighter takes.
     #[serde(default)]
     pub throw: Option<ThrowFile>,

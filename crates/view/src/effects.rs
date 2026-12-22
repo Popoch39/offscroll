@@ -872,6 +872,92 @@ impl Effects {
         true
     }
 
+    /// An inkwell turned over: a crown of ink that leaps from the floor on both sides.
+    pub fn splash(&mut self, at: P2, strength: f32, slot: u8) {
+        let size = strength * 600.0;
+        for side in [-1.0, 1.0] {
+            // Two waves to each side, the far one low and the near one high, that curl outward.
+            for (reach, height, width, ink) in
+                [(1.1, 0.42, 44.0, false), (0.62, 0.8, 34.0, false), (0.88, 0.5, 13.0, true)]
+            {
+                let from = [at[0] + side * 40.0, at[1] - 40.0];
+                let to = [at[0] + side * size * reach, at[1] - size * height];
+                let seed = self.dice.range(0.0, 5.0);
+                let (tint, life) = (Tint { slot, ink }, 0.42);
+                let bow = side * size * 0.09;
+                self.slashes.push(Slash {
+                    from,
+                    to,
+                    bow,
+                    jag: 0.0,
+                    width: width * strength,
+                    tint,
+                    seed,
+                    age: 0.0,
+                    life,
+                });
+            }
+            self.spray(
+                [at[0] + side * 120.0, at[1] - 20.0],
+                -90.0 + side * 38.0,
+                Spray { count: 22, speed: 2100.0 * strength, spread: 26.0, radius: 17.0, tint: None, slot },
+            );
+        }
+        for i in 0..11 {
+            let across = i as f32 / 5.0 - 1.0;
+            let reach = size * (0.95 - 0.35 * across.abs()) * self.dice.range(0.75, 1.1);
+            self.spikes.push(Spike {
+                at: [at[0], at[1] - 10.0],
+                angle: -90.0 + across * 76.0,
+                inner: 70.0,
+                reach,
+                width: 1.5,
+                tint: Tint { slot, ink: i % 3 == 1 },
+                kind: (i % 4) as u8,
+                layer: Layer::Behind,
+                age: 0.0,
+                life: 0.34,
+            });
+        }
+        self.bloom([at[0], at[1] - 60.0], size * 1.1, 0.4, 0.9, Tint::pigment(slot));
+        self.dust(at, 1.3 * strength, 0.0);
+    }
+
+    /// One turn of a whirl seen from the side: half of the loop passes behind the body, half in front.
+    pub fn whirl(&mut self, at: P2, strength: f32, slot: u8) {
+        let radius = 540.0 * strength;
+        for (layer, tint, grown, width) in
+            [(Layer::Behind, Tint::pigment(slot), 1.0, 34.0), (Layer::Front, Tint::ink(slot), 0.86, 11.0)]
+        {
+            let radius = (radius * grown * 0.7, radius * grown);
+            self.oval(at, Hoop { radius, width, life: 0.3, tint, angle: 90.0, squash: 0.2, layer });
+        }
+        self.spray(at, -90.0, Spray { count: 8, speed: 1300.0, spread: 85.0, radius: 9.0, tint: None, slot });
+    }
+
+    /// The end of a whirl: everything it gathered goes up.
+    pub fn crown(&mut self, at: P2, strength: f32, slot: u8) {
+        let radius = 560.0 * strength;
+        let hoop = Hoop {
+            radius: (radius * 0.6, radius),
+            width: 40.0,
+            life: 0.36,
+            tint: Tint::pigment(slot),
+            angle: 90.0,
+            squash: 0.24,
+            layer: Layer::Behind,
+        };
+        self.oval(at, hoop);
+        for side in [-1.0, 1.0] {
+            let from = [at[0] + side * radius * 0.75, at[1] + 120.0];
+            let to = [at[0] + side * radius * 0.3, at[1] - radius];
+            let seed = self.dice.range(0.0, 5.0);
+            let (tint, bow) = (Tint::pigment(slot), side * 90.0);
+            self.slashes.push(Slash { from, to, bow, jag: 0.0, width: 34.0, tint, seed, age: 0.0, life: 0.4 });
+        }
+        self.spray(at, -90.0, Spray { count: 26, speed: 2300.0, spread: 34.0, radius: 14.0, tint: None, slot });
+    }
+
     /// The bell's voice: wide rings that cross the stage.
     pub fn toll(&mut self, at: P2, slot: u8) {
         for i in 0..3 {

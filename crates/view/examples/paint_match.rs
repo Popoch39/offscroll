@@ -125,6 +125,27 @@ fn throw(name: &'static str, fighters: &'static [u8], stick: [f32; 2]) -> Scene 
     }
 }
 
+/// Zibel uses a special next to a standing victim, or over it.
+fn special(name: &'static str, airborne: bool, stick: [f32; 2]) -> Scene {
+    let prepare: fn(&mut MatchState) = if airborne {
+        |s| {
+            place(s, &[(-30.0, 1.0), (0.0, -1.0)]);
+            let f = &mut s.fighters[0];
+            f.pos.y = 38.0;
+            f.last_pos = f.pos;
+            f.floor = sim::NONE;
+            f.action = sim::Action::Air;
+        }
+    } else {
+        |s| place(s, &[(-10.0, 1.0), (2.0, -1.0)])
+    };
+    Scene {
+        script: vec![Hold(0, 3, 4, stick, SPECIAL)],
+        shots: (4..=60).step_by(2).collect(),
+        ..crash(name, &[0, 1], prepare)
+    }
+}
+
 /// The first fighter closes its hands on nothing: standing, out of a run, then out of a turnaround.
 fn grabs(name: &'static str, fighters: &'static [u8]) -> Scene {
     Scene {
@@ -314,6 +335,25 @@ fn scenes() -> Vec<Scene> {
         },
         grabs("grabs_ghanta", &[1, 0]),
         grabs("grabs_zibel", &[0, 1]),
+        special("side_ground", false, R),
+        special("side_air", true, R),
+        special("up_ground", false, U),
+        special("up_air", true, U),
+        special("down_ground", false, D),
+        special("down_air", true, D),
+        Scene {
+            script: vec![Hold(0, 3, 4, N, ATTACK)],
+            shots: (4..=60).step_by(2).collect(),
+            ..crash("neutral_air", &[0, 1], |s| {
+                place(s, &[(-10.0, 1.0), (0.0, -1.0)]);
+                for f in &mut s.fighters[..2] {
+                    f.pos.y = 30.0;
+                    f.last_pos = f.pos;
+                    f.floor = sim::NONE;
+                    f.action = sim::Action::Air;
+                }
+            })
+        },
         throw("ghanta_forward", &[1, 0], R),
         throw("ghanta_back", &[1, 0], L),
         throw("ghanta_up", &[1, 0], U),

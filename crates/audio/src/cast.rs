@@ -153,8 +153,7 @@ static SCRIBE: Kit = Kit {
     shot_hit: Some(Sound::ScribeSplash),
     charge: Sound::ScribeCharge,
     release: Sound::ScribeRelease,
-    // The dart, then the blot, whose start is the "spill" cue.
-    shots: &[(Some(Sound::ScribeDart), Some(Sound::ScribeSplash)), (None, Some(Sound::ScribeSplash))],
+    shots: &[(Some(Sound::ScribeDart), Some(Sound::ScribeSplash))],
     waiting: None,
     cues: &[
         ("flick", Sound::ScribeFlick),

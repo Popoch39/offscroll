@@ -668,6 +668,9 @@ Sources: https://www.ssbwiki.com/Jump · https://www.ssbwiki.com/Short_hop · ht
 - Late hits are later hitboxes with lower damage in the same group.
 - A disjoint is a hitbox with no hurtbox on the same area.
 
+**Grounded and aerial specials**
+- A special may be two different moves, one started on the ground and one in the air, as in Ultimate. Both count as one attack for staling and for the Signature.
+
 **Turnaround and B-reverse**
 - Turnaround special: hold back up to 9 frames before a neutral special to face the other way; momentum kept.
 - B-reverse: flick back within the first frames of a special to flip facing and horizontal momentum. 4 frames by parameter, 5 per Dragdown **(unverified) [U15]**. The stick may take 3 frames to get there (x >= 0.66, ours), like a dash.
