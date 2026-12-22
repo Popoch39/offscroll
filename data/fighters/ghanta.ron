@@ -230,7 +230,9 @@
                     (9, (by: Some("far"), offset: (2, 0), grip: Carried, turn: 0, ease: out)),
                     (20, (by: Some("far"), offset: (0, 4), grip: Carried, turn: -70, ease: out2)),
                     (25, (by: Some("far"), offset: (-1, 4), grip: Carried, turn: -84)),
-                    (34, (offset: (-15, 0), grip: Crushed, turn: -190, ease: in2)),
+                    // Already flat on the way down: head first, the body would go through the floor.
+                    (33, (offset: (-15, 7), grip: Carried, turn: -256, ease: in2)),
+                    (34, (offset: (-15, 0), grip: Crushed, turn: -270)),
                 ],
                 blows: [(34, (damage: 7, hitlag: 1.6))],
                 hit: (damage: 5, angle: 42, growth: 144, base: 47, direction: Backward),

@@ -158,7 +158,7 @@ fn every_throw_launches_the_held_fighter_once() {
                     format!("{} {} on {}", content.game.fighters[a].name, slot.name(), content.game.fighters[v].name);
                 let mut sim = Sim::new(&content, arena(&content, a, v, 0.0, 8.0));
                 sim.start(0, Slot::Grab as u8);
-                let (mut caught, mut hits, mut held) = (false, 0, None);
+                let (mut caught, mut hits, mut held, mut above) = (false, 0, None, None);
                 for _ in 0..200 {
                     let holding = sim.state.fighters[0].action == Action::GrabHold;
                     sim.tick(if holding { press(slot) } else { IDLE }, IDLE);
@@ -174,6 +174,14 @@ fn every_throw_launches_the_held_fighter_once() {
                         let bottom = |c: sim::math::Capsule| c.a.y.min(c.b.y) - c.r;
                         let lowest = sim::combat::hurtboxes(&content.game, victim).map(bottom).fold(f32::MAX, f32::min);
                         assert!(lowest > -1.5, "{name}: {lowest} into the floor on frame {}", thrower.frame);
+                        // The picture halfway to the slam still shows the carried body, on its way down.
+                        let now = (victim.grip, lowest, victim.pos.y);
+                        if let Some((Grip::Carried, last, from)) = above.replace(now)
+                            && victim.grip == Grip::Crushed
+                        {
+                            let halfway = last + (victim.pos.y - from) * 0.5;
+                            assert!(halfway > -1.5, "{name}: {halfway} into the floor before frame {}", thrower.frame);
+                        }
                         // The feet are no longer the held point when the grip changes.
                         if let Some((grip, last)) = held.replace((victim.grip, at))
                             && grip == victim.grip

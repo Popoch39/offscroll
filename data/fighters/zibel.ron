@@ -234,7 +234,7 @@
                     (10, (by: Some("foot"), offset: (1.5, 5), grip: Carried, turn: -24, ease: in2)),
                     (16, (by: Some("foot"), offset: (1, 7), grip: Carried, turn: -36)),
                     (23, (by: Some("foot"), offset: (-1, 9), grip: Carried, turn: -100, ease: in2)),
-                    (28, (by: Some("foot"), offset: (-4, 7), grip: Carried, turn: -190, ease: lin)),
+                    (28, (by: Some("foot"), offset: (-4, 11), grip: Carried, turn: -170, ease: lin)),
                 ],
                 blows: [(10, (damage: 3, hitlag: 0.9))],
                 hit: (damage: 7, angle: 42, growth: 99, base: 56, direction: Backward),
