@@ -85,7 +85,11 @@ fn paint(ink: f32, pigment: f32, absorption: vec3f, alpha: f32) -> vec4f {
 }
 
 fn part(in: Varyings, absorption: vec3f) -> vec4f {
-    let texel = textureSample(atlas, atlas_sampler, in.uv, in.tag.z);
+    // Two sharper looks at the part, each a quarter of a pixel off the centre: fine lines stay crisp when a part is drawn
+    // small, without the staircase that a sharper mip level alone would give its edges.
+    let aside = (dpdx(in.uv) + dpdy(in.uv)) * 0.25;
+    let texel = (textureSampleBias(atlas, atlas_sampler, in.uv + aside, in.tag.z, -0.7)
+        + textureSampleBias(atlas, atlas_sampler, in.uv - aside, in.tag.z, -0.7)) * 0.5;
     var alpha = texel.b;
     if alpha < 0.003 {
         discard;
