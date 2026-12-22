@@ -7,16 +7,18 @@ use draw::{Atlas, DrawList, PartId};
 use crate::brush::Brush;
 use crate::chain::{Chain, Clock, Spring};
 use crate::math::{
-    Frame, Vec2, add, angle_between, bent, direction, distance, hypot, laid, lerp, limb, limb_to, mix, near_zero,
-    polar, sin_cos, through, turned, wave,
+    Frame, Vec2, add, angle_between, direction, distance, hypot, laid, lerp, limb, limb_to, mix, near_zero, polar,
+    sin_cos, through, turned, wave,
 };
 use crate::pose::{Face, Hand, P, Pose};
 use crate::skeleton::{Air, Look, Loose};
 
 pub(crate) const PARTS: &[&str] = &[
     "g.torso",
-    "g.arm",
-    "g.leg",
+    "g.upperArm",
+    "g.forearm",
+    "g.thigh",
+    "g.shin",
     "g.hoof",
     "g.fist",
     "g.open",
@@ -34,9 +36,13 @@ pub(crate) const PARTS: &[&str] = &[
     "g.straw30",
     "g.straw31",
     "g.rope",
+    "g.collar",
+    "g.sash",
+    "g.cord",
     "g.skirt",
     "g.tail",
     "g.charm",
+    "g.tally",
     "g.strand",
     "g.bead",
     "g.bell",
@@ -250,8 +256,10 @@ fn sew() -> [Straw; STRAWS] {
     let mut row = |count: usize, up: f32, length: f32, width: f32, hang: [f32; 2], across: [f32; 2], look: usize| {
         for i in 0..count {
             let t = (i as f32 + random(&mut seed) * 0.9) / count as f32;
+            // The first straws are sewn lower, where the hump rounds off.
+            let drop = (1.0 - t * 6.0).max(0.0);
             straws[next] = Straw {
-                root: [up + 26.0 * wave(t * PI), lerp(across[0], across[1], t)],
+                root: [up + 26.0 * wave(t * PI) - 70.0 * drop * drop, lerp(across[0], across[1], t)],
                 rest: lerp(hang[0], hang[1], t) + (random(&mut seed) - 0.5) * 12.0,
                 swing: 1.0 - t * 0.4,
                 length: length * (0.78 + random(&mut seed) * 0.4) * (1.0 - 0.25 * t),
@@ -264,10 +272,10 @@ fn sew() -> [Straw; STRAWS] {
             next += 1;
         }
     };
-    row(36, 296.0, 340.0, 1.05, [8.0, -40.0], [-178.0, 118.0], 0);
-    row(30, 330.0, 250.0, 1.0, [14.0, -46.0], [-178.0, 118.0], 1);
-    row(32, 338.0, 190.0, 0.95, [20.0, -40.0], [-176.0, 122.0], 2);
-    row(26, 366.0, 115.0, 0.85, [26.0, -54.0], [-170.0, 110.0], 3);
+    row(36, 296.0, 340.0, 1.05, [8.0, -40.0], [-204.0, 118.0], 0);
+    row(30, 330.0, 250.0, 1.0, [14.0, -46.0], [-204.0, 118.0], 1);
+    row(32, 338.0, 190.0, 0.95, [20.0, -40.0], [-202.0, 122.0], 2);
+    row(26, 366.0, 115.0, 0.85, [26.0, -54.0], [-196.0, 110.0], 3);
     straws
 }
 
@@ -462,16 +470,22 @@ impl Loose<Body> for Springs {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Parts {
     torso: Option<PartId>,
-    arm: Option<PartId>,
-    leg: Option<PartId>,
+    upper_arm: Option<PartId>,
+    forearm: Option<PartId>,
+    thigh: Option<PartId>,
+    shin: Option<PartId>,
     hoof: Option<PartId>,
     fist: Option<PartId>,
     open: Option<PartId>,
     straws: [Option<PartId>; 8],
     rope: Option<PartId>,
+    collar: Option<PartId>,
+    sash: Option<PartId>,
+    cord: Option<PartId>,
     skirt: Option<PartId>,
     tail: Option<PartId>,
-    charm: Option<PartId>,
+    /// A paper strip and a wooden tally.
+    charms: [Option<PartId>; 2],
     strand: Option<PartId>,
     bead: Option<PartId>,
     bell: Option<PartId>,
@@ -487,6 +501,27 @@ impl Parts {
         b.rope(self.rope, &line[..n], [4.0, 4.0 + (length / width).min(890.0)], width);
     }
 
+    /// A rigid piece of a limb, from its upper joint to the lower one. It stretches with a smear.
+    fn bone(b: &mut Brush<'_>, part: Option<PartId>, from: Vec2, to: Vec2, length: f32) {
+        b.stretched(part, from, angle_between(from, to), [distance(from, to) / length, 1.0]);
+    }
+
+    fn arm(&self, b: &mut Brush<'_>, [shoulder, elbow, wrist]: [Vec2; 3]) {
+        Self::bone(b, self.upper_arm, shoulder, elbow, ARM);
+        Self::bone(b, self.forearm, elbow, wrist, ARM);
+    }
+
+    fn hand(&self, b: &mut Brush<'_>, [_, elbow, wrist]: [Vec2; 3], angle: f32, hand: Hand) {
+        let part = if hand == Hand::Open { self.open } else { self.fist };
+        b.sprite(part, polar(wrist, angle_between(elbow, wrist), 14.0), angle, 1.0);
+    }
+
+    fn leg(&self, b: &mut Brush<'_>, [hip, knee, ankle]: [Vec2; 3], angle: f32) {
+        Self::bone(b, self.thigh, hip, knee, THIGH);
+        Self::bone(b, self.shin, knee, ankle, SHIN);
+        b.sprite(self.hoof, ankle, angle, 1.0);
+    }
+
     fn bell(&self, b: &mut Brush<'_>, s: &Springs, q: &Pose, j: &Joints, k: f32) {
         let (at, angle) = s.bell(q, j, k);
         let hum = if s.ringing > 0.01 { s.hum.wave(0.0) * 0.035 * s.ringing } else { 0.0 };
@@ -495,6 +530,10 @@ impl Parts {
             let slack = (150.0 - gap).max(0.0) * 0.35 + ((q.get(P::Rl) - gap).max(0.0) * 0.5).min(60.0);
             let crown = polar(at, angle + 180.0, 14.0);
             self.lash(b, &[j.fist, add(mix(j.fist, crown, 0.5), [0.0, slack]), crown], 0.95);
+        }
+        if q.get(P::Bo) == 0.0 {
+            // The near hand closes over the rope.
+            self.hand(b, j.near_arm, j.near_hand_angle, q.near_hand);
         }
         b.stretched(self.bell, at, angle, [1.0 + hum * 0.4, 1.0 - hum]);
     }
@@ -535,18 +574,15 @@ impl Parts {
             let out = (x - 0.5) * 34.0 * bow;
             [lerp(top[0], bottom[0], y) + out - sweep * 0.22 * bow, lerp(top[1], bottom[1], y)]
         });
-        let sash = [
-            [[62.0, -190.0], [34.0, -60.0], [38.0, 80.0], [66.0, 222.0]],
-            [[88.0, -196.0], [60.0, -60.0], [62.0, 80.0], [92.0, 226.0]],
-        ];
-        for turn in sash {
-            self.lash(b, &turn.map(|[x, y]| j.body.at(x, y)), 1.12);
-        }
+        let sash = [[74.0, -184.0], [46.0, -60.0], [50.0, 80.0], [76.0, 206.0]];
+        let mut line = [[0.0; 2]; 24];
+        let n = through(&mut line, &sash.map(|[x, y]| j.body.at(x, y)), 6);
+        b.ribbon(self.sash, &line[..n], [0.0, 430.0], |_| 1.0);
         let knot = j.body.at(54.0, 110.0);
         let mut line = [[0.0; 2]; 5];
-        for (i, (end, length)) in s.knot.iter().zip([120.0, 90.0]).enumerate() {
+        for (i, (end, length)) in s.knot.iter().zip([150.0, 128.0]).enumerate() {
             end.build(&mut line, [knot[0] + i as f32 * 9.0, knot[1]], k, 1.0, s.floor);
-            b.rope(self.rope, &line, [40.0, 40.0 + length], 0.95);
+            b.ribbon(self.cord, &line, [0.0, length], |_| 1.0);
         }
         b.sprite(self.bead, knot, 0.0, 1.15);
     }
@@ -556,16 +592,21 @@ impl Look<Body, Springs> for Parts {
     fn new(atlas: &Atlas) -> Parts {
         Parts {
             torso: atlas.part("g.torso"),
-            arm: atlas.part("g.arm"),
-            leg: atlas.part("g.leg"),
+            upper_arm: atlas.part("g.upperArm"),
+            forearm: atlas.part("g.forearm"),
+            thigh: atlas.part("g.thigh"),
+            shin: atlas.part("g.shin"),
             hoof: atlas.part("g.hoof"),
             fist: atlas.part("g.fist"),
             open: atlas.part("g.open"),
             straws: std::array::from_fn(|i| atlas.part(&format!("g.straw{}{}", i / 2, i % 2))),
             rope: atlas.part("g.rope"),
+            collar: atlas.part("g.collar"),
+            sash: atlas.part("g.sash"),
+            cord: atlas.part("g.cord"),
             skirt: atlas.part("g.skirt"),
             tail: atlas.part("g.tail"),
-            charm: atlas.part("g.charm"),
+            charms: [atlas.part("g.charm"), atlas.part("g.tally")],
             strand: atlas.part("g.strand"),
             bead: atlas.part("g.bead"),
             bell: atlas.part("g.bell"),
@@ -575,16 +616,7 @@ impl Look<Body, Springs> for Parts {
 
     fn draw(&self, s: &Springs, atlas: &Atlas, q: &Pose, j: &Joints, k: f32, list: &mut DrawList) {
         let mut b = Brush::new(list, atlas);
-        let mut line = [[0.0; 2]; 16];
-        let arm = |b: &mut Brush<'_>, [shoulder, elbow, wrist]: [Vec2; 3], angle, hand: Hand| {
-            b.ribbon(self.arm, &bent(shoulder, elbow, wrist, 0.5), [0.0, 430.0], |_| 1.0);
-            let part = if hand == Hand::Open { self.open } else { self.fist };
-            b.sprite(part, polar(wrist, angle_between(mix(elbow, wrist, 0.5), wrist), 14.0), angle, 1.0);
-        };
-        let leg = |b: &mut Brush<'_>, [hip, knee, ankle]: [Vec2; 3], angle| {
-            b.ribbon(self.leg, &bent(hip, knee, ankle, 0.5), [0.0, 360.0], |_| 1.0);
-            b.sprite(self.hoof, ankle, angle, 1.0);
-        };
+        let mut line = [[0.0; 2]; 32];
         s.tail.build(&mut line, j.tail, k, 1.0, s.floor);
         b.ribbon(self.tail, &line[..10], [0.0, 326.0], |_| 1.0);
         let bell_behind = q.get(P::Bo) != 0.0;
@@ -592,23 +624,28 @@ impl Look<Body, Springs> for Parts {
             self.bell(&mut b, s, q, j, k);
         }
         b.list.far = 0.8;
-        arm(&mut b, j.far_arm, j.far_hand_angle, q.far_hand);
-        leg(&mut b, j.far_leg, j.far_foot_angle);
+        self.arm(&mut b, j.far_arm);
+        self.hand(&mut b, j.far_arm, j.far_hand_angle, q.far_hand);
+        self.leg(&mut b, j.far_leg, j.far_foot_angle);
         b.list.far = 0.0;
         let n = through(&mut line, &[j.body.at(-60.0, 0.0), j.body.at(120.0, -6.0), j.body.at(400.0, 0.0)], 5);
         b.ribbon(self.torso, &line[..n], [-60.0, 400.0], |_| 1.0);
-        leg(&mut b, j.near_leg, j.near_foot_angle);
+        self.leg(&mut b, j.near_leg, j.near_foot_angle);
         self.skirt(&mut b, s, j, k);
         self.straws(&mut b, &s.straws[..STRAWS_UNDER], j, k, s.floor);
-        arm(&mut b, j.near_arm, j.near_hand_angle, q.near_hand);
+        self.arm(&mut b, j.near_arm);
+        if bell_behind {
+            self.hand(&mut b, j.near_arm, j.near_hand_angle, q.near_hand);
+        }
         self.straws(&mut b, &s.straws[STRAWS_UNDER..], j, k, s.floor);
 
-        let neck = [[388.0, -166.0], [384.0, -80.0], [370.0, 10.0], [342.0, 100.0], [306.0, 150.0]];
-        self.lash(&mut b, &neck.map(|[x, y]| j.body.at(x, y)), 1.1);
+        let neck = [[330.0, -192.0], [374.0, -150.0], [388.0, -68.0], [376.0, 16.0], [344.0, 104.0], [300.0, 160.0]];
+        let n = through(&mut line, &neck.map(|[x, y]| j.body.at(x, y)), 5);
+        b.ribbon(self.collar, &line[..n], [0.0, 400.0], |_| 1.0);
         let (_, lean) = sin_cos(j.body_angle);
         for i in 0..7 {
             let t = i as f32 / 6.0;
-            let p = mix(j.body.at(384.0, 30.0), j.body.at(262.0, 196.0), t);
+            let p = mix(j.body.at(366.0, 62.0), j.body.at(262.0, 196.0), t);
             let hang = wave(t * PI);
             let at = [p[0] + lean * 8.0 + hang * 23.0, p[1] + hang * 46.0];
             b.sprite(self.bead, at, 0.0, 0.85 + 0.25 * hang);
@@ -621,10 +658,10 @@ impl Look<Body, Springs> for Parts {
         }
         b.sprite(self.faces[q.face as usize], j.head, j.head_angle, 1.0);
         let horn = Frame::scaled(head.at(-32.4, -58.3), j.head_angle - 24.0, 1.08);
-        for (i, charm) in s.charms.iter().enumerate() {
+        for (i, (charm, part)) in s.charms.iter().zip(self.charms).enumerate() {
             let i = i as f32;
-            charm.build(&mut line, horn.at(-84.0 - i * 17.0, 18.0 - i * 6.0), k, 1.0, s.floor);
-            b.ribbon(self.charm, &line[..5], [0.0, 155.0], |_| 0.95);
+            charm.build(&mut line, horn.at(-154.0 - i * 26.0, -42.0 - i * 32.0), k, 1.0, s.floor);
+            b.ribbon(part, &line[..5], [0.0, 155.0], |_| 0.95);
         }
         if !bell_behind {
             self.bell(&mut b, s, q, j, k);

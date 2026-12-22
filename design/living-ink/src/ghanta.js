@@ -4,8 +4,8 @@
 class GhantaRig {
   constructor() {
     this.straw = []; const r = rng(31); let id = 0;
-    for (const [n, u, L, w, lo, hi, v0, v1, top, tone] of [[36, 296, 340, 1.05, 8, -40, -178, 118, 0, 0], [30, 330, 250, 1, 14, -46, -178, 118, 0, 1], [32, 338, 190, .95, 20, -40, -176, 122, 1, 2], [26, 366, 115, .85, 26, -54, -170, 110, 1, 3]])
-      for (let i = 0; i < n; i++) { const t = (i + r() * .9) / n; this.straw.push({ u: u + 26 * Math.sin(t * Math.PI), v: lerp(v0, v1, t), rest: lerp(lo, hi, t) + (r() - .5) * 12, swing: 1 - t * .4, len: L * (.78 + r() * .4) * (1 - .25 * t), w: w * (.85 + r() * .3), top, name: 'g.straw' + tone + (id++ % 2), hz: 3.2 + r() * 1.6, ph: r() * 6, a: 0, va: 0, b: 0, vb: 0, oa: 0, ob: 0 }); }
+    for (const [n, u, L, w, lo, hi, v0, v1, top, tone] of [[36, 296, 340, 1.05, 8, -40, -204, 118, 0, 0], [30, 330, 250, 1, 14, -46, -204, 118, 0, 1], [32, 338, 190, .95, 20, -40, -202, 122, 1, 2], [26, 366, 115, .85, 26, -54, -196, 110, 1, 3]])
+      for (let i = 0; i < n; i++) { const t = (i + r() * .9) / n; this.straw.push({ u: u + 26 * Math.sin(t * Math.PI) - 70 * Math.max(0, 1 - t * 6) ** 2, v: lerp(v0, v1, t), rest: lerp(lo, hi, t) + (r() - .5) * 12, swing: 1 - t * .4, len: L * (.78 + r() * .4) * (1 - .25 * t), w: w * (.85 + r() * .3), top, name: 'g.straw' + tone + (id++ % 2), hz: 3.2 + r() * 1.6, ph: r() * 6, a: 0, va: 0, b: 0, vb: 0, oa: 0, ob: 0 }); }
     this.tail = new Chain(9, 330); this.beard = [0, 1, 2, 3, 4, 5].map(() => new Chain(3, 110)); this.charms = [new Chain(4, 152), new Chain(4, 152)]; this.knot = [new Chain(4, 120), new Chain(4, 90)]; this.bell = { a: 90, v: 0, o: 90 }; this.hem = [0, 0, 0]; this.v = [0, 0]; this.p = null; this.seg = -1; this.ring = 0; this.b = new Float64Array(400);
   }
   joints(q, J = {}) {
@@ -36,25 +36,28 @@ class GhantaRig {
   rope(R, pts, w = 1) { const b = this.b, n = through(b, pts, 6); let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(b[i * 2] - b[i * 2 - 2], b[i * 2 + 1] - b[i * 2 - 1]); const p = R.parts['g.rope'], x0 = p.x0, x1 = p.x1, l = Math.min(890, L / w); p.x0 = 4; p.x1 = 4 + l; R.ribbon('g.rope', b, n, 4, 4 + l, w); p.x0 = x0; p.x1 = x1; }
   draw(R, q, J, k) {
     if (q.vis < .02) return; const b = this.b, B = J.B, far = v => { R.far = v; }, [bAt, bA] = this.bellAt(J, k), hf = frame(J.head, J.hd);
-    const arm = (s, e, w, a, hand) => { const n = bendLimb(b, s, e, w, .5), d = angOf(mix(e, w, .5), w), p = polar(w, d, 14); R.ribbon('g.arm', b, n, 0, 430); R.sprite('g.' + hand, p[0], p[1], a); };
-    const leg = (h, kn, f, a) => { const n = bendLimb(b, h, kn, f, .5); R.ribbon('g.leg', b, n, 0, 360); R.sprite('g.hoof', f[0], f[1], a); };
-    const bell = () => { const wob = this.ring > .01 ? Math.sin(performance.now ? this.wob = (this.wob || 0) + .9 : 0) * .035 * this.ring : 0; const d = len(J.fist, bAt), sag = Math.max(0, 150 - d) * .35 + Math.min(60, Math.max(0, q.rl - d) * .5), top = polar(bAt, bA + 180, 14); if (!q.bo || q.bp < .5) this.rope(R, [J.fist, add(mix(J.fist, top, .5), [0, sag]), top], .95); R.sprite('g.bell', bAt[0], bAt[1], bA, 1 + wob * .4, 1 - wob); };
+    const bone = (name, a, c, l) => R.sprite(name, a[0], a[1], angOf(a, c), len(a, c) / l, 1), hand = (e, w, a, name) => { const p = polar(w, angOf(e, w), 14); R.sprite('g.' + name, p[0], p[1], a); };
+    const arm = (s, e, w) => { bone('g.upperArm', s, e, 215); bone('g.forearm', e, w, 215); };
+    const leg = (h, kn, f, a) => { bone('g.thigh', h, kn, 185); bone('g.shin', kn, f, 175); R.sprite('g.hoof', f[0], f[1], a); };
+    // the near hand closes over the rope, so it is painted after it
+    const nearHand = () => hand(J.eN, J.hN, J.nAng, q.nh);
+    const bell = () => { const wob = this.ring > .01 ? Math.sin(performance.now ? this.wob = (this.wob || 0) + .9 : 0) * .035 * this.ring : 0; const d = len(J.fist, bAt), sag = Math.max(0, 150 - d) * .35 + Math.min(60, Math.max(0, q.rl - d) * .5), top = polar(bAt, bA + 180, 14); if (!q.bo || q.bp < .5) this.rope(R, [J.fist, add(mix(J.fist, top, .5), [0, sag]), top], .95); if (!q.bo) nearHand(); R.sprite('g.bell', bAt[0], bAt[1], bA, 1 + wob * .4, 1 - wob); };
     const straw = top => { for (const s of this.straw) { if (s.top !== top) continue; const o = B(s.u, s.v), a = lerp(s.oa, s.a, k), c = lerp(s.ob, s.b, k), m = polar(o, a, s.len * .45), e = polar(m, (a + c) / 2 + (c - a) * .7, s.len * .55); let i = 0; for (let t = 0; t <= 4; t++) { const u = t / 4, v = 1 - u; b[i++] = v * v * o[0] + 2 * v * u * m[0] + u * u * e[0]; b[i++] = v * v * o[1] + 2 * v * u * m[1] + u * u * e[1]; } R.ribbon(s.name, b, 5, 0, 300, s.w); } };
     { const p = this.tail.build(J.tail[0], J.tail[1], k, 1, this.floor); R.ribbon('g.tail', p, 10, 0, 326); }
     if (q.bo) bell();
-    far(.8); arm(J.sF, J.eF, J.hF, J.fAng, q.fh); leg(J.hpF, J.kF, J.fF, J.ra); far(0);
+    far(.8); arm(J.sF, J.eF, J.hF); hand(J.eF, J.hF, J.fAng, q.fh); leg(J.hpF, J.kF, J.fF, J.ra); far(0);
     { const n = through(b, [B(-60, 0), B(120, -6), B(400, 0)], 5); R.ribbon('g.torso', b, n, -60, 400); }
     leg(J.hpN, J.kN, J.fN, J.la);
     // skirt: belt to hem, the hem swings late
     { const a = J.kN, c = J.kF, sw = lerp(this.hem[2], this.hem[0], k), bk = a[0] < c[0] ? a : c, fr = a[0] < c[0] ? c : a, hB = [bk[0] - 104 + sw, bk[1] + 38], hF = [fr[0] + 74 + sw * .7, fr[1] + 30], t0 = B(54, -186), t1 = B(68, 216), low = Math.max(hB[1], hF[1]) + 10;
       R.patch('g.skirt', 8, 5, [-14, 414, -10, 262], (u, v) => { const x = clamp((u * 428 - 14) / 400, -.03, 1.03), y = (v * 272 - 10) / 250, m = 4 * x * (1 - x), T0 = mix(t0, t1, x), H0 = mix(hB, hF, x); H0[1] = lerp(H0[1], low, m * .7); T0[0] -= Math.cos(J.ba * D2R) * m * 14; const bow = Math.sin(clamp(y) * Math.PI), out = (x - .5) * 34 * bow; return [lerp(T0[0], H0[0], y) + out - sw * .22 * bow, lerp(T0[1], H0[1], y)]; });
-      this.rope(R, [B(62, -190), B(34, -60), B(38, 80), B(66, 222)], 1.12); this.rope(R, [B(88, -196), B(60, -60), B(62, 80), B(92, 226)], 1.12); const kn = B(54, 110); this.knot.forEach((c, i) => { const p = c.build(kn[0] + i * 9, kn[1], k), n = 5; const l = i ? 90 : 120, P = R.parts['g.rope'], x0 = P.x0, x1 = P.x1; P.x0 = 40; P.x1 = 40 + l; R.ribbon('g.rope', p, n, 40, 40 + l, .95); P.x0 = x0; P.x1 = x1; }); R.sprite('g.bead', kn[0], kn[1], 0, 1.15); }
-    straw(0); arm(J.sN, J.eN, J.hN, J.nAng, q.nh); straw(1);
-    this.rope(R, [B(388, -166), B(384, -80), B(370, 10), B(342, 100), B(306, 150)], 1.1);
-    for (let i = 0; i < 7; i++) { const t = i / 6, p = mix(B(384, 30), B(262, 196), t), g = Math.sin(t * Math.PI) * 46; R.sprite('g.bead', p[0] + Math.cos(J.ba * D2R) * 8 + g * .5, p[1] + g, 0, .85 + .25 * Math.sin(t * Math.PI)); }
+      R.ribbon('g.sash', b, through(b, [B(74, -184), B(46, -60), B(50, 80), B(76, 206)], 6), 0, 430); const kn = B(54, 110); this.knot.forEach((c, i) => { R.ribbon('g.cord', c.build(kn[0] + i * 9, kn[1], k), 5, 0, i ? 128 : 150); }); R.sprite('g.bead', kn[0], kn[1], 0, 1.15); }
+    straw(0); arm(J.sN, J.eN, J.hN); if (q.bo) nearHand(); straw(1);
+    R.ribbon('g.collar', b, through(b, [B(330, -192), B(374, -150), B(388, -68), B(376, 16), B(344, 104), B(300, 160)], 5), 0, 400);
+    for (let i = 0; i < 7; i++) { const t = i / 6, p = mix(B(366, 62), B(262, 196), t), g = Math.sin(t * Math.PI) * 46; R.sprite('g.bead', p[0] + Math.cos(J.ba * D2R) * 8 + g * .5, p[1] + g, 0, .85 + .25 * Math.sin(t * Math.PI)); }
     this.beard.forEach((c, i) => { const p = hf(44 + i * 19, 40 - i * 1.5); R.ribbon('g.strand', c.build(p[0], p[1], k), 4, 0, 110, 1.1); });
     R.sprite('g.' + q.face, J.head[0], J.head[1], J.hd);
-    const L = frame(hf(-32.4, -58.3), J.hd - 24, 1.08); this.charms.forEach((c, i) => { const p = L(-84 - i * 17, 18 - i * 6); R.ribbon('g.charm', c.build(p[0], p[1], k), 5, 0, 155, .95); });
+    const L = frame(hf(-32.4, -58.3), J.hd - 24, 1.08); this.charms.forEach((c, i) => { const p = L(-154 - i * 26, -42 - i * 32); R.ribbon(i ? 'g.tally' : 'g.charm', c.build(p[0], p[1], k), 5, 0, 155, .95); });
     if (!q.bo) bell();
   }
 }

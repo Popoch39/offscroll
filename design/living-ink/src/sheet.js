@@ -11,7 +11,7 @@ const TEXT = {
   g: { name: 'GHANTA', line: 'A buffalo ferrywoman who carries the temple bell across the flooded valley, and rings it on anyone in the way. Superheavy: long reach, few hits, each one final.', other: ['Zibel', 'z'],
     plan: [['Weight', 'Superheavy. Hard to launch, easy to combo.'], ['Kill moves', 'Temple Gate, Moonrise, and Drowning over the edge.'], ['Combo starter', 'Mooring Line drags the target into smash range.'], ['Recovery', 'Throws the bell to the ledge and hauls herself up. Long, readable, punishable.'], ['Weakness', 'Slow startup. Anyone inside the arc of the bell is safe from it.'], ['Mechanic idea: Resonance', 'Toll leaves the bell ringing. While it hums, the next bell hit sends a second ring through the target.']],
     faces: [['head', 'Calm'], ['headGrit', 'Effort'], ['headRoar', 'Roar'], ['headHurt', 'Hurt'], ['headBlink', 'Blink']],
-    details: [['head', 'Horn rope, ferry tags, nose ring', 2, 0], ['chest', 'Raincape of 124 straws, prayer beads', 2, 0], ['bell', 'Cast bell: bosses, seal, worn lip', 2.3, 0], ['feet', 'Printed skirt, bronze anklets, feathered hooves', 2.3, 0]],
+    details: [['head', 'Horn rope, ferry tags, nose ring', 2, 0], ['chest', 'Raincape of 124 straws, prayer beads', 2, 0], ['bell', 'Cast bell: bosses, river scales, worn lip', 2.3, 0], ['feet', 'Printed skirt, bronze anklets, straw sandals on cloven hooves', 2.3, 0]],
     poses: [['g.run', 60, 'Run'], ['g.fsmash', 46, 'Temple Gate', .62, 180], ['g.usmash', 31, 'Moonrise'], ['g.dair', 26, 'Drowning'], ['g.toll', 42, 'Toll'], ['g.mooring', 36, 'Mooring Line', .56, 420]], big: [1.14, 30, -500], face: 2.7, body: [0, -430, .72] },
 }[id];
 const cv = document.createElement('canvas'), R = await loadInk(cv);
