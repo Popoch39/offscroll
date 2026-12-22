@@ -1,0 +1,25 @@
+[package]
+name = "net"
+description = "Rollback netcode over GGRS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sim.workspace = true
+ggrs.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+content.workspace = true
+
+[lib]
+bench = false
+
+[[bench]]
+name = "rollback"
+harness = false
+
+[lints]
+workspace = true
