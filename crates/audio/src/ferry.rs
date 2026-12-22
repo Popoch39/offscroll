@@ -108,22 +108,9 @@ fn creak(t: &mut Take, at: f32, length: f32, (from, to): (f32, f32), pitch: f32,
     }
 }
 
-/// The bell carried through the air on its rope: a low breath, and the metal that hums in it.
+/// The bell carried through the air on its rope: a low breath.
 fn whirl(t: &mut Take, at: f32, length: f32, weight: f32, gain: f32) {
     brush(t, at, length, [230.0, 1150.0, 300.0], weight, gain * 0.8);
-    for (pitch, level) in [(D3, 11.0), (A3, 6.0), (D4, 3.0)] {
-        let path = [pitch * 1.05, pitch, pitch * 0.93];
-        t.air(Air {
-            at,
-            path,
-            q: 28.0,
-            length: length * 1.25,
-            rise: 0.45,
-            fall: 1.6,
-            gain: gain * level * weight,
-            ..AIR
-        });
-    }
 }
 
 /// A river let in at once.
@@ -250,14 +237,14 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             t.finish(-16.5)
         }
         Sound::FerryTaunt => {
-            // Two roars, and the bell shaken at each.
+            // Two roars, and the bell shaken at each, held so it only knocks.
             let mut t = make(3.6);
             snort(&mut t, 0.12, 0.24, 0.5);
             straw(&mut t, 0.3, 0.3, 0.2);
             bellow(&mut t, 0.74, 0.34, [116.0, 172.0, 112.0], 1.0, 0.5, 1.0);
             bellow(&mut t, 1.21, 0.5, [122.0, 196.0, 92.0], 1.0, 0.6, 1.1);
-            bell(&mut t, 0.76, D4, 0.35, 0.45);
-            bell(&mut t, 1.23, D4, 0.5, 0.5);
+            clonk(&mut t, 0.76, 0.4);
+            clonk(&mut t, 1.23, 0.5);
             t.finish(-17.0)
         }
         Sound::FerryDaze => {
@@ -323,7 +310,6 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
                 wood(&mut t, at, pitch, 0.3 - 0.05 * i as f32);
             }
             straw(&mut t, 0.02, 0.22, 0.4);
-            clonk(&mut t, 0.045, 0.35);
             t.finish(-18.0)
         }
         Sound::FerryDash => {
@@ -488,19 +474,17 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             t.finish(-15.0)
         }
         Sound::FerrySlam => {
-            // She goes through the surface with the bell first.
+            // She goes through the surface.
             let mut t = make(2.4);
             taiko(&mut t, 0.0, 62.0 + 2.0 * n, 0.2, 0.4, 1.2);
             sub(&mut t, 0.0, 170.0, 40.0, 0.2, 0.7);
             t.drive(1.8);
-            bell(&mut t, 0.0, D4 * 0.5, 0.4, 0.8);
-            t.filter(Band::Low, 2400.0, 0.7);
             crack(&mut t, 0.0, 900.0, 1.5);
             flood(&mut t, 0.01, 0.8, 0.9);
             t.finish(-12.0)
         }
         Sound::FerryEcho => {
-            // Water that closes in for as long as the echo waits, 29 ticks, then the ring that comes back.
+            // Water that closes in for as long as the echo waits, 29 ticks, then the wave that comes back.
             let mut t = make(2.6);
             t.air(Air {
                 path: [280.0, 520.0, 1500.0],
@@ -512,11 +496,8 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
                 grain: (0.3, 22.0),
                 ..AIR
             });
-            for (pitch, gain) in [(D4, 4.0), (A4, 2.4), (D5, 1.4)] {
-                t.air(Air { path: [pitch; 3], q: 45.0, length: 0.49, rise: 0.96, fall: 1.0, gain, ..AIR });
-            }
-            bell(&mut t, 0.483, D5 * (1.0 + 0.002 * n), 0.35, 0.8);
-            bloom(&mut t, 0.483, D4, 0.05);
+            taiko(&mut t, 0.483, 96.0 + 3.0 * n, 0.09, 0.1, 0.8);
+            flood(&mut t, 0.483, 0.3, 0.6);
             t.bubbles(0.483, 0.3, 8, (500.0, 1800.0), 0.12);
             t.finish(-22.0)
         }
@@ -541,7 +522,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             hoof(&mut t, 0.0, 1.5, 0.9);
             snort(&mut t, 0.05, 0.16, 0.5);
             bellow(&mut t, 0.18, 0.42, [108.0, 164.0, 100.0], 0.9, 0.4, 1.0);
-            bell(&mut t, 0.2, D4, 0.5, 0.6);
+            clonk(&mut t, 0.2, 0.5);
             t.finish(-15.5)
         }
         Sound::FerryCheer => {
@@ -551,7 +532,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             whirl(&mut t, 0.2, 0.6, 1.0, 0.7);
             hoof(&mut t, 0.83, 1.8, 1.0);
             taiko(&mut t, 0.83, 70.0, 0.2, 0.4, 1.0);
-            great_bell(&mut t, 0.83, D4, 0.8);
+            clonk(&mut t, 0.83, 0.9);
             bellow(&mut t, 0.95, 0.95, [118.0, 190.0, 100.0], 1.0, 0.5, 1.1);
             t.finish(-13.0)
         }

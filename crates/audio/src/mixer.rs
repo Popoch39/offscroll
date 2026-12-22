@@ -504,7 +504,8 @@ mod tests {
         let step = 0.02f32;
         let wave: Vec<f32> = (0..48_000).map(|i| (i as f32 * step).sin()).chain([0.0; PADDING]).collect();
         let clip = Clip { wave: wave.into(), side: Box::default() };
-        let mut voice = Voice { step: fixed(1.0), left: 1.0, hold: u32::MAX, fade: 1.0, active: true, ..Default::default() };
+        let mut voice =
+            Voice { step: fixed(1.0), left: 1.0, hold: u32::MAX, fade: 1.0, active: true, ..Default::default() };
         let mut out = Vec::new();
         for block in 0..40 {
             if block == 10 {

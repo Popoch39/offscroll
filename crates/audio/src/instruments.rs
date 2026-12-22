@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use crate::synth::{AIR, Air, BRONZE, Band, Clip, MEMBRANE, Ring, Take, Tone, WOOD};
+use crate::synth::{AIR, Air, Band, Clip, MEMBRANE, Take, Tone, WOOD};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Instrument {
@@ -16,14 +16,11 @@ pub(crate) enum Instrument {
     Rim,
     Block,
     Shaker,
-    /// Small bronze gong.
-    Kane,
     /// Brush swell that ends on a downbeat.
     Sweep,
     Zither,
     Bass,
     Flute,
-    Bell,
     Reeds,
 }
 
@@ -44,23 +41,20 @@ pub(crate) const SWEEP_LENGTH: f32 = 1.1;
 const ZITHER: &[f32] = &[48.0, 52.0, 56.0, 60.0, 64.0, 68.0, 72.0, 76.0, 80.0, 84.0, 88.0];
 const BASS: &[f32] = &[32.0, 36.0, 40.0, 44.0, 48.0];
 const FLUTE: &[f32] = &[62.0, 66.0, 70.0, 74.0, 78.0, 82.0, 86.0];
-const BELL: &[f32] = &[45.0, 50.0, 57.0, 62.0, 69.0];
 const REEDS: &[f32] = &[45.0, 49.0, 53.0, 57.0, 61.0, 65.0, 69.0, 73.0];
 
 impl Instrument {
-    pub const ALL: [Instrument; 13] = [
+    pub const ALL: [Instrument; 11] = [
         Instrument::Odaiko,
         Instrument::Chu,
         Instrument::Shime,
         Instrument::Rim,
         Instrument::Block,
         Instrument::Shaker,
-        Instrument::Kane,
         Instrument::Sweep,
         Instrument::Zither,
         Instrument::Bass,
         Instrument::Flute,
-        Instrument::Bell,
         Instrument::Reeds,
     ];
 
@@ -70,7 +64,6 @@ impl Instrument {
             Instrument::Zither => ZITHER,
             Instrument::Bass => BASS,
             Instrument::Flute => FLUTE,
-            Instrument::Bell => BELL,
             Instrument::Reeds => REEDS,
             _ => &[],
         }
@@ -78,7 +71,7 @@ impl Instrument {
 
     pub fn takes(self) -> usize {
         match self {
-            Instrument::Kane | Instrument::Sweep => 2,
+            Instrument::Sweep => 2,
             Instrument::Shime | Instrument::Shaker => 4,
             _ => 3,
         }
@@ -97,12 +90,10 @@ impl Instrument {
             Instrument::Rim => seat(0.34, -0.4, 0.18, 0.05, 3),
             Instrument::Block => seat(0.36, 0.45, 0.24, 0.05, 3),
             Instrument::Shaker => seat(0.14, 0.55, 0.05, 0.05, 1),
-            Instrument::Kane => seat(0.26, -0.5, 0.30, 0.2, 3),
             Instrument::Sweep => seat(0.30, 0.2, 0.20, 0.1, 2),
             Instrument::Zither => seat(0.62, -0.22, 0.24, 0.15, 5),
             Instrument::Bass => seat(0.40, 0.05, 0.03, 0.07, 6),
             Instrument::Flute => seat(0.62, 0.22, 0.34, 0.13, 7),
-            Instrument::Bell => seat(0.46, -0.1, 0.35, 0.5, 5),
             Instrument::Reeds => seat(0.27, 0.0, 0.30, 0.7, 4),
         }
     }
@@ -158,13 +149,6 @@ pub(crate) fn render(instrument: Instrument, index: usize, rate: f32) -> Clip {
             t.air(Air { path: [f, f * 1.2, f], q: 0.9, length: 0.085, rise: 0.35, grain: (0.7, 380.0), ..AIR });
             t.finish(LEVEL)
         }
-        Instrument::Kane => {
-            let mut t = make(2.4);
-            let gong = [(1.0, 1.0, 0.7), (1.48, 0.6, 0.5), (2.09, 0.5, 0.35), (2.76, 0.4, 0.25), (3.9, 0.3, 0.12)];
-            t.strike(0.0, 587.3 * [1.0, 1.498][index % 2], &gong, 1.0, 0.005, 0.8);
-            t.air(Air { band: Band::High, path: [4000.0; 3], length: 0.02, gain: 0.3, ..AIR });
-            t.finish(LEVEL)
-        }
         Instrument::Sweep => {
             let mut t = make(1.5);
             let path = [500.0, 1100.0, 5200.0 * (1.0 + 0.1 * n)];
@@ -186,17 +170,19 @@ pub(crate) fn render(instrument: Instrument, index: usize, rate: f32) -> Clip {
             let mut t = make(2.0);
             t.pluck(0.0, pitch, 0.16, 3.0, 0.9);
             t.tone(Tone { at: 0.0, from: pitch * 1.02, to: pitch, glide: 0.03, attack: 0.004, decay: 0.5, gain: 0.45 });
-            t.tone(Tone { at: 0.0, from: pitch * 2.0, to: pitch * 2.0, glide: 0.1, attack: 0.003, decay: 0.28, gain: 0.25 });
+            t.tone(Tone {
+                at: 0.0,
+                from: pitch * 2.0,
+                to: pitch * 2.0,
+                glide: 0.1,
+                attack: 0.003,
+                decay: 0.28,
+                gain: 0.25,
+            });
             t.drive(1.6);
             t.finish(LEVEL)
         }
         Instrument::Flute => flute(make(3.6), pitch),
-        Instrument::Bell => {
-            let mut t = make(5.0);
-            // A wrapped mallet: the bell of the fight without its clang, so it stays behind the players.
-            t.ring(BRONZE, Ring { at: 0.0, pitch, decay: (294.0 / pitch).sqrt() * 0.7, beat: 0.8, bright: 0.45, gain: 0.3 });
-            t.finish(LEVEL)
-        }
         Instrument::Reeds => reeds(make(6.4), pitch),
     }
 }
@@ -223,11 +209,23 @@ fn flute(mut t: Take, pitch: f32) -> Clip {
         let angle = phase.fract() * TAU;
         let swell = (s / 0.055).min(1.0).powi(2) * (1.0 - 0.12 * vibrato) * (1.0 - s / length).powf(0.35);
         let push = 1.0 + 0.6 * (-s / 0.12).exp();
-        let tone = angle.sin() + 0.24 * push * (2.0 * angle).sin() + 0.13 * push * (3.0 * angle).sin()
+        let tone = angle.sin()
+            + 0.24 * push * (2.0 * angle).sin()
+            + 0.13 * push * (3.0 * angle).sin()
             + 0.03 * (4.0 * angle).sin();
         t.wave[i] = tone * swell * 0.5;
     }
-    let hiss = |at, path, q, length, rise, gain| Air { at, path, q, length, rise, fall: 0.6, gain, grain: (0.35, 40.0), ..AIR };
+    let hiss = |at, path, q, length, rise, gain| Air {
+        at,
+        path,
+        q,
+        length,
+        rise,
+        fall: 0.6,
+        gain,
+        grain: (0.35, 40.0),
+        ..AIR
+    };
     t.air(hiss(0.0, [pitch * 2.0; 3], 6.0, length, 0.03, 0.10));
     t.air(hiss(0.0, [pitch * 1.4, pitch * 2.2, pitch * 3.0], 1.2, 0.09, 0.2, 0.30));
     t.air(hiss(0.0, [3200.0; 3], 0.7, length, 0.05, 0.02));

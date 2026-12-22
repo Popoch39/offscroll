@@ -30,7 +30,10 @@ impl Play {
     fn pack(self) -> [u64; 3] {
         let pair = |a: f32, b: f32| u64::from(a.to_bits()) << 32 | u64::from(b.to_bits());
         [
-            u64::from(self.duck.to_bits()) << 32 | u64::from(self.choke) << 16 | u64::from(self.take) << 8 | self.sound as u64,
+            u64::from(self.duck.to_bits()) << 32
+                | u64::from(self.choke) << 16
+                | u64::from(self.take) << 8
+                | self.sound as u64,
             pair(self.gain, self.pan),
             pair(self.rate, self.delay),
         ]

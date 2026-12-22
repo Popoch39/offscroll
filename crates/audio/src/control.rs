@@ -287,7 +287,8 @@ impl Control {
                 let held = knockback <= 0.0 && throwing(data, state, attacker);
                 let shape = Shape { gain: if held { HELD } else { 1.0 }, ..shape };
                 let power = (0.6 * damage / 18.0 + 0.4 * knockback / 130.0).clamp(0.0, 1.0);
-                self.hit(shape, power, effect, lethal, attacker, touch(data, state, attacker));
+                let (touch, bell) = (touch(data, state, attacker), bell(data, state, attacker, effect));
+                self.hit(shape, power, effect, lethal, touch, bell);
                 self.pain(data, state, victim, power, lethal);
                 if signed {
                     // The signature is spent: the next strokes are new, even within the same attack.
@@ -444,7 +445,7 @@ impl Control {
             Event::Respawned { at, .. } => self.emit(Sound::Respawn, Shape { pan: pan(at), ..PLAIN }),
             Event::Countdown(0) => self.emit(Sound::Go, Shape { duck: 0.4, ..PLAIN }),
             Event::Countdown(n) => {
-                // D, F, A, then the octave on "go": the notes hidden in the great bell.
+                // D, F, A, then the octave on "go".
                 let pitch = match n {
                     1 => 1.5,
                     2 => 1.189,
@@ -458,16 +459,15 @@ impl Control {
     }
 
     /// A hit is a body chosen by its power, plus a layer for its effect.
-    fn hit(&mut self, shape: Shape, power: f32, effect: Effect, lethal: bool, attacker: u8, touch: Touch) {
+    fn hit(&mut self, shape: Shape, power: f32, effect: Effect, lethal: bool, touch: Touch, bell: Option<Bell>) {
         let shape = Shape { lethal, ..shape };
         let size = shape.pitch;
         let (blow, edge, own) = match touch {
             Touch::Body(kit) => (kit.blow, kit.edge, kit.tailored),
             Touch::Shot(sound) => (sound, sound, true),
         };
-        let toll = effect == Effect::Toll;
         // Under a bell the body steps back, or its thump covers the bronze.
-        let room = if toll { 0.7 } else { 1.0 };
+        let room = if bell.is_some() { 0.7 } else { 1.0 };
         if lethal {
             self.emit(Sound::Finish, Shape { gain: room, pan: shape.pan * 0.5, duck: 0.65, ..shape });
         } else {
@@ -483,18 +483,18 @@ impl Control {
         }
         let mut pitch = if own { 1.06 - 0.14 * power } else { size * (1.16 - 0.32 * power) };
         let mut choke = 0;
-        let great = lethal || power > 0.55;
-        let layer = match effect {
-            Effect::Normal => blow,
-            Effect::Slash => edge,
-            Effect::Electric => Sound::Spark,
-            Effect::Toll => {
+        let layer = match (bell, effect) {
+            (Some(bell), _) => {
+                let great = bell.smash || lethal || power > 0.55;
                 // The bell has one note whoever swings it, so it stays in tune with the music. A new stroke takes
                 // over from the last one of the same strength: a combo rings clear and does not pile up.
                 pitch = 1.0;
-                choke = bell_group(attacker, great);
+                choke = bell_group(bell.owner, great);
                 if great { Sound::GreatToll } else { Sound::Toll }
             }
+            (None, Effect::Normal | Effect::Toll) => blow,
+            (None, Effect::Slash) => edge,
+            (None, Effect::Electric) => Sound::Spark,
         };
         self.emit(layer, Shape { gain: (0.5 + 0.6 * power) * shape.gain, pitch, choke, ..shape });
     }
@@ -702,6 +702,25 @@ impl Control {
 /// Choke group of a fighter's bell strokes, after the groups that charges use.
 fn bell_group(fighter: u8, great: bool) -> u8 {
     (1 + u8::from(great)) * MAX_FIGHTERS as u8 + 1 + fighter
+}
+
+/// A hit that rings.
+#[derive(Clone, Copy, Debug)]
+struct Bell {
+    owner: u8,
+    smash: bool,
+}
+
+/// The bell is kept for smashes and for specials made with it. On every hit it would tire the ear and mean nothing.
+fn bell(data: &GameData, state: &MatchState, attacker: u8, effect: Effect) -> Option<Bell> {
+    let Touch::Body(kit) = touch(data, state, attacker) else { return None };
+    let f = state.fighters.get(usize::from(attacker)).filter(|f| f.action == Action::Move)?;
+    let toll = effect == Effect::Toll;
+    match move_of(data, state, attacker, f.mv)?.kind {
+        MoveKind::Smash if toll || kit.smashes_ring => Some(Bell { owner: attacker, smash: true }),
+        MoveKind::Special if toll => Some(Bell { owner: attacker, smash: false }),
+        _ => None,
+    }
 }
 
 /// What touched the victim.
@@ -1001,6 +1020,7 @@ mod tests {
         }
         assert!(last > 3.0);
         state.tick += 1;
+        doing(&mut state.fighters[0], Action::Move, Some(Slot::Jab), 21);
         control.events(&data, &state, &[hit(20.0, Effect::Toll, true)]);
         assert_eq!(heard(&mut rx), [Sound::Finish, Sound::GreatToll]);
     }
@@ -1126,6 +1146,37 @@ mod tests {
         }
         assert!(cries.len() >= 5, "{cries:?}");
         assert!(cries.windows(2).all(|w| w[1].0 - w[0].0 >= PAIN_GAP && w[1].1 == w[0].1), "{cries:?}");
+    }
+
+    #[test]
+    fn only_smashes_and_bell_specials_ring() {
+        let rings = |kind, effect, attacker: u8, damage| {
+            let (mut control, mut rx, mut data, mut state) = moves_match(&[]);
+            for def in &mut data.fighters {
+                def.moves[0].kind = kind;
+            }
+            let f = &mut state.fighters[usize::from(attacker)];
+            doing(f, Action::Move, Some(Slot::Jab), 5);
+            f.hitlag = 5;
+            let mut event = hit(damage, effect, false);
+            if let Event::Hit { attacker: a, victim, .. } = &mut event {
+                (*a, *victim) = (attacker, 1 - attacker);
+            }
+            control.events(&data, &state, &[event]);
+            heard(&mut rx).into_iter().find(|s| matches!(s, Sound::Toll | Sound::GreatToll))
+        };
+        for damage in [4.0, 22.0] {
+            // Her smashes, horns included, but not those of the scribe.
+            for effect in [Effect::Toll, Effect::Normal] {
+                assert_eq!(rings(MoveKind::Smash, effect, 1, damage), Some(Sound::GreatToll));
+            }
+            assert_eq!(rings(MoveKind::Smash, Effect::Normal, 0, damage), None);
+            assert!(rings(MoveKind::Special, Effect::Toll, 1, damage).is_some());
+            assert_eq!(rings(MoveKind::Special, Effect::Normal, 1, damage), None);
+            for kind in [MoveKind::Ground, MoveKind::Aerial, MoveKind::Throw] {
+                assert_eq!(rings(kind, Effect::Toll, 1, damage), None, "{kind:?}");
+            }
+        }
     }
 
     #[test]
@@ -1419,6 +1470,10 @@ mod tests {
     fn a_bell_that_connects_is_not_weaker_than_one_that_misses() {
         let (mut control, mut rx, data, mut state) = setup();
         control.cues(0, &["toll".into()]);
+        // Move 0 is a smash.
+        for f in &mut state.fighters[..2] {
+            doing(f, Action::Move, Some(Slot::Jab), 0);
+        }
         let mut strokes = |events: &[Event]| {
             state.tick += 1;
             control.events(&data, &state, events);

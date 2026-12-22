@@ -45,7 +45,6 @@ struct Section {
     figures: f32,
     bass: f32,
     reeds: f32,
-    bell: f32,
     grooves: &'static [Groove],
     /// Bars before another groove is picked.
     hold: usize,
@@ -62,13 +61,12 @@ const EMPTY: Section = Section {
     figures: 0.0,
     bass: 0.0,
     reeds: 0.0,
-    bell: 0.0,
     grooves: &[],
     hold: 4,
     fills: &[],
 };
 
-use Instrument::{Block, Chu, Kane, Odaiko, Rim, Shaker, Shime};
+use Instrument::{Block, Chu, Odaiko, Rim, Shaker, Shime};
 
 // ---------------------------------------------------------------- battle
 
@@ -210,12 +208,7 @@ const BATTLE_GROOVES: &[Groove] = &[
         (Rim, "....7.......7..5"),
         (Shaker, "3.2.4.2.3.2.4.2."),
     ],
-    &[
-        (Odaiko, "9...7.6.8...7.6."),
-        (Chu, "..4...4...4...45"),
-        (Shime, "7.447.447.447.44"),
-        (Rim, "....8.......8..."),
-    ],
+    &[(Odaiko, "9...7.6.8...7.6."), (Chu, "..4...4...4...45"), (Shime, "7.447.447.447.44"), (Rim, "....8.......8...")],
     &[
         (Odaiko, "9.....7..7......"),
         (Chu, "...5....5..5.5.."),
@@ -226,12 +219,7 @@ const BATTLE_GROOVES: &[Groove] = &[
 ];
 
 const BATTLE_FILLS: &[Groove] = &[
-    &[
-        (Odaiko, "9.......9......."),
-        (Chu, "5.5.6.6.77778888"),
-        (Shime, "6.3.5.3........."),
-        (Rim, "............8.8."),
-    ],
+    &[(Odaiko, "9.......9......."), (Chu, "5.5.6.6.77778888"), (Shime, "6.3.5.3........."), (Rim, "............8.8.")],
     &[(Odaiko, "9..8..8.9..8..9."), (Chu, "..5..5..6.66.777"), (Rim, "....8......8..8.")],
     &[(Odaiko, "9..............."), (Shime, "3344455566677889"), (Chu, "............6.78")],
 ];
@@ -247,7 +235,7 @@ const BATTLE_BREAK: &[Groove] = &[
 
 const BATTLE_CALM: &[Groove] = &[
     &[(Odaiko, "7.........4....."), (Shaker, "2...3...2...3...")],
-    &[(Odaiko, "7.............4."), (Kane, "........3......."), (Shaker, "2...3...2...3...")],
+    &[(Odaiko, "7.............4."), (Rim, "........3......."), (Shaker, "2...3...2...3...")],
 ];
 
 const BATTLE_RISE: &[Groove] =
@@ -259,7 +247,6 @@ const BATTLE_INTRO: Section = Section {
     figures: 0.8,
     bass: 0.8,
     reeds: 0.5,
-    bell: 0.8,
     grooves: BATTLE_RISE,
     fills: BATTLE_FILLS,
     ..EMPTY
@@ -285,15 +272,13 @@ const BATTLE_B: Section = Section {
     fills: BATTLE_FILLS,
     ..EMPTY
 };
-const BATTLE_DRUMS: Section =
-    Section { reeds: 0.35, bell: 0.6, grooves: BATTLE_BREAK, hold: 1, fills: BATTLE_FILLS, ..EMPTY };
+const BATTLE_DRUMS: Section = Section { reeds: 0.35, grooves: BATTLE_BREAK, hold: 1, fills: BATTLE_FILLS, ..EMPTY };
 const BATTLE_C: Section = Section {
     chords: "DDBCDDBA",
     theme: BATTLE_QUIET,
     lead: BATTLE_LOW,
     bass: 0.5,
     reeds: 1.0,
-    bell: 0.9,
     grooves: BATTLE_CALM,
     fills: BATTLE_RISE,
     ..EMPTY
@@ -404,22 +389,22 @@ const MENU_GROOVES: &[Groove] = &[
     &[(Odaiko, "6..............."), (Rim, "....3.......3..."), (Chu, "..........3...3.")],
 ];
 
-const MENU_SPARSE: &[Groove] = &[&[(Odaiko, "5...............")], &[(Odaiko, "5.........3....."), (Block, "............2...")]];
+const MENU_SPARSE: &[Groove] =
+    &[&[(Odaiko, "5...............")], &[(Odaiko, "5.........3....."), (Block, "............2...")]];
 
 const MENU_FILLS: &[Groove] = &[
     &[(Odaiko, "6.....4........."), (Chu, "........3.4.4.5."), (Shaker, "2...3...2...3...")],
-    &[(Odaiko, "6..............."), (Kane, "........3......."), (Block, "..........3.4.3.")],
+    &[(Odaiko, "6..............."), (Rim, "........3......."), (Block, "..........3.4.3.")],
 ];
 
 const MENU_INTRO: Section =
-    Section { bars: 4, chords: "DGDG", figures: 0.6, reeds: 0.9, bell: 0.9, grooves: MENU_SPARSE, ..EMPTY };
+    Section { bars: 4, chords: "DGDG", figures: 0.6, reeds: 0.9, grooves: MENU_SPARSE, ..EMPTY };
 const MENU_A: Section = Section {
     chords: "DBGADBGD",
     theme: MENU_THEMES,
     figures: 0.35,
     bass: 0.7,
     reeds: 0.6,
-    bell: 0.45,
     grooves: MENU_GROOVES,
     fills: MENU_FILLS,
     ..EMPTY
@@ -434,15 +419,8 @@ const MENU_B: Section = Section {
     fills: MENU_FILLS,
     ..EMPTY
 };
-const MENU_C: Section = Section {
-    chords: "BGDABGAA",
-    theme: MENU_THEMES,
-    reeds: 1.0,
-    bell: 0.8,
-    grooves: MENU_SPARSE,
-    fills: MENU_FILLS,
-    ..EMPTY
-};
+const MENU_C: Section =
+    Section { chords: "BGDABGAA", theme: MENU_THEMES, reeds: 1.0, grooves: MENU_SPARSE, fills: MENU_FILLS, ..EMPTY };
 
 const MENU: Style = Style {
     tempo: 92.0,
@@ -611,12 +589,6 @@ impl Band {
                 self.play(play, Instrument::Reeds, base + interval, gain, 0.0, bar_length);
             }
         }
-        if section.bell > 0.0 && self.bar.is_multiple_of(4) {
-            self.play(play, Instrument::Bell, 50.0, section.bell, 0.0, RING);
-        }
-        if self.bar == 0 && section.bass >= 0.9 {
-            self.play(play, Instrument::Kane, D4, 0.8, 0.0, RING);
-        }
         if self.bar + 1 == section.bars && !section.fills.is_empty() {
             let delay = bar_length - SWEEP_LENGTH;
             self.play(play, Instrument::Sweep, D4, 0.8, delay, RING);
@@ -662,7 +634,15 @@ impl Band {
     }
 
     /// Adds the small differences of a human hand.
-    fn play(&mut self, play: &mut impl FnMut(Note), instrument: Instrument, midi: f32, gain: f32, delay: f32, length: f32) {
+    fn play(
+        &mut self,
+        play: &mut impl FnMut(Note),
+        instrument: Instrument,
+        midi: f32,
+        gain: f32,
+        delay: f32,
+        length: f32,
+    ) {
         let loose = self.rng.below(1000) as f32 / 1000.0;
         let touch = self.rng.below(1000) as f32 / 1000.0;
         let seat = instrument.seat();

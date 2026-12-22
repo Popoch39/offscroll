@@ -115,11 +115,14 @@ fn fight(control: &mut Control, mixer: &mut Mixer) -> Vec<f32> {
         script.extend([
             (tick, Event::Dashed { fighter: who, at: vec2(x, 0.0) }),
             (tick + 9, jump(who, x, i % 3 == 0)),
-            (tick + 24, if i % 5 == 0 {
-                Event::Shielded { attacker: who, victim: 1 - who, at: vec2(x, 8.0), damage }
-            } else {
-                hit(who, x, damage, effect, false)
-            }),
+            (
+                tick + 24,
+                if i % 5 == 0 {
+                    Event::Shielded { attacker: who, victim: 1 - who, at: vec2(x, 8.0), damage }
+                } else {
+                    hit(who, x, damage, effect, false)
+                },
+            ),
             (tick + 40, land(who, x, i % 4 == 0)),
         ]);
     }

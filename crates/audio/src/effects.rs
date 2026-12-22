@@ -1,12 +1,13 @@
 //! The recipe of every sound effect: ink, brush, paper, wood, taiko and bronze.
 //! Pitched material uses D and A, which belong to both music tracks.
 //!
-//! The signature is the great bell in D. Its own partials, D F A D, are the countdown, and played backwards they
-//! end the match.
+//! Bells belong to the ferrywoman: her smashes, her bell specials and her Final Smash. Nothing else rings like one, so
+//! those blows are recognised at once. What everyone hears is drums and strings: D F A D are the countdown, and played
+//! backwards they end the match.
 
 use crate::sound::Sound;
-use crate::{ferry, scribe};
 use crate::synth::{AIR, Air, BLADE, BRONZE, Band, CLANG, CUP, Clip, MEMBRANE, Ring, Take, Tone, WOOD};
+use crate::{ferry, scribe};
 
 pub(crate) const D2: f32 = 73.42;
 pub(crate) const A2: f32 = 110.0;
@@ -63,7 +64,16 @@ pub(crate) fn splat(t: &mut Take, at: f32, size: f32, gain: f32) {
 /// The flat of a hand on stretched paper.
 pub(crate) fn slap(t: &mut Take, at: f32, pitch: f32, gain: f32) {
     let pitch = t.vary(pitch, 0.12);
-    t.air(Air { at, path: [pitch * 1.6, pitch, pitch * 0.6], q: 0.8, length: 0.03, rise: 0.02, gain, fall: 2.5, ..AIR });
+    t.air(Air {
+        at,
+        path: [pitch * 1.6, pitch, pitch * 0.6],
+        q: 0.8,
+        length: 0.03,
+        rise: 0.02,
+        gain,
+        fall: 2.5,
+        ..AIR
+    });
     t.air(Air { at, band: Band::High, path: [4200.0; 3], length: 0.008, rise: 0.05, gain: gain * 0.6, ..AIR });
     t.crackle(at + 0.004, 0.05, 8, (1800.0, 6500.0), gain * 0.35);
 }
@@ -88,7 +98,17 @@ pub(crate) fn brush(t: &mut Take, at: f32, length: f32, path: [f32; 3], weight: 
         grain: (0.7, 260.0),
         ..AIR
     });
-    t.aside(|t| t.air(Air { at, path: path.map(|f| (f * 1.8).min(9000.0)), q: 0.8, length, rise: rise + 0.1, gain: gain * 0.4, ..AIR }));
+    t.aside(|t| {
+        t.air(Air {
+            at,
+            path: path.map(|f| (f * 1.8).min(9000.0)),
+            q: 0.8,
+            length,
+            rise: rise + 0.1,
+            gain: gain * 0.4,
+            ..AIR
+        })
+    });
     if weight > 0.2 {
         let low = path.map(|f| f * 0.3);
         t.air(Air { at, band: Band::Low, path: low, length: length * 1.15, rise, gain: gain * 1.4 * weight, ..AIR });
@@ -98,9 +118,20 @@ pub(crate) fn brush(t: &mut Take, at: f32, length: f32, path: [f32; 3], weight: 
 /// Knuckles: a short bright burst that says when and how hard, even on speakers with no bass.
 pub(crate) fn crack(t: &mut Take, at: f32, pitch: f32, gain: f32) {
     let pitch = t.vary(pitch, 0.08);
-    t.air(Air { at, path: [pitch * 1.5, pitch, pitch * 0.7], q: 1.1, length: 0.055, rise: 0.01, fall: 3.0, gain: gain * 1.6, ..AIR });
+    t.air(Air {
+        at,
+        path: [pitch * 1.5, pitch, pitch * 0.7],
+        q: 1.1,
+        length: 0.055,
+        rise: 0.01,
+        fall: 3.0,
+        gain: gain * 1.6,
+        ..AIR
+    });
     t.air(Air { at, band: Band::High, path: [3600.0; 3], length: 0.014, rise: 0.02, fall: 3.0, gain, ..AIR });
-    t.aside(|t| t.air(Air { at, path: [pitch * 3.0, pitch * 2.0, pitch], length: 0.09, rise: 0.05, gain: gain * 0.6, ..AIR }));
+    t.aside(|t| {
+        t.air(Air { at, path: [pitch * 3.0, pitch * 2.0, pitch], length: 0.09, rise: 0.05, gain: gain * 0.6, ..AIR })
+    });
 }
 
 /// One stroke of a metal clapper on cast bronze. `pitch` is the strike note, an octave above the hum.
@@ -117,18 +148,33 @@ pub(crate) fn bloom(t: &mut Take, at: f32, pitch: f32, gain: f32) {
     for (i, (ratio, beat)) in [(4.0, 4.1), (6.0, 4.7), (8.0, 5.3), (12.0, 6.1)].into_iter().enumerate() {
         let i = i as f32;
         let f = pitch * ratio;
-        let note = Tone { at: at + 0.09 * i, from: f, to: f, glide: 1.0, attack: 0.1 + 0.03 * i, decay: 0.95 - 0.13 * i, gain: gain * (1.0 - 0.17 * i) };
+        let note = Tone {
+            at: at + 0.09 * i,
+            from: f,
+            to: f,
+            glide: 1.0,
+            attack: 0.1 + 0.03 * i,
+            decay: 0.95 - 0.13 * i,
+            gain: gain * (1.0 - 0.17 * i),
+        };
         t.tone(note);
         t.tone(Tone { from: f + beat, to: f + beat, gain: note.gain * 0.7, ..note });
         t.aside(|t| t.tone(Tone { from: f - beat * 0.5, to: f - beat * 0.5, gain: note.gain * 0.9, ..note }));
     }
 }
 
-/// The signature of the game: the bell, the octave under it, and the bloom.
+/// The signature of the ferrywoman: the bell, the octave under it, and the bloom.
 pub(crate) fn great_bell(t: &mut Take, at: f32, pitch: f32, gain: f32) {
     bell(t, at, pitch, 1.1, gain);
     bell(t, at, pitch * 0.5, 0.8, gain * 0.5);
     bloom(t, at + 0.04, pitch, gain * 0.11);
+}
+
+/// Four low strings under one hand: root, octave, fifth, octave.
+fn chord(t: &mut Take, at: f32, root: f32, gain: f32) {
+    for (i, ratio) in [0.5, 1.0, 1.5, 2.0].into_iter().enumerate() {
+        t.pluck(at + 0.012 * i as f32, root * ratio, 0.9, 2.0, gain * 0.6);
+    }
 }
 
 /// Splinters of something thin and hard, each with its own note.
@@ -211,8 +257,18 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             let mut t = make(0.9);
             let top = t.vary(7400.0, 0.1);
             t.air(Air { path: [2600.0, top, 3000.0], q: 0.8, length: 0.12, rise: 0.05, gain: 0.8, ..AIR });
-            t.aside(|t| t.air(Air { path: [3200.0, 8200.0, 3600.0], q: 0.8, length: 0.16, rise: 0.1, gain: 0.5, ..AIR }));
-            t.air(Air { path: [900.0, 3000.0, 1200.0], q: 1.6, length: 0.09, rise: 0.05, gain: 1.1, grain: (0.6, 300.0), ..AIR });
+            t.aside(|t| {
+                t.air(Air { path: [3200.0, 8200.0, 3600.0], q: 0.8, length: 0.16, rise: 0.1, gain: 0.5, ..AIR })
+            });
+            t.air(Air {
+                path: [900.0, 3000.0, 1200.0],
+                q: 1.6,
+                length: 0.09,
+                rise: 0.05,
+                gain: 1.1,
+                grain: (0.6, 300.0),
+                ..AIR
+            });
             t.crackle(0.01, 0.12, 22, (1600.0, 6500.0), 0.5);
             let pitch = D7 * [1.0, 1.122, 0.944, 1.06][take % 4];
             t.ring(BLADE, Ring { at: 0.002, pitch, decay: 1.0, beat: 9.0, bright: 1.0, gain: 0.16 });
@@ -230,7 +286,15 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             }
             let hum = t.vary(118.0, 0.05);
             for (k, level) in [(1.0, 0.3), (3.0, 0.25), (5.0, 0.2), (7.0, 0.16), (9.0, 0.12)] {
-                t.tone(Tone { at: 0.0, from: hum * k * 1.4, to: hum * k, glide: 0.05, attack: 0.001, decay: 0.07, gain: level });
+                t.tone(Tone {
+                    at: 0.0,
+                    from: hum * k * 1.4,
+                    to: hum * k,
+                    glide: 0.05,
+                    attack: 0.001,
+                    decay: 0.07,
+                    gain: level,
+                });
             }
             t.drive(2.2);
             t.finish(-16.0)
@@ -270,8 +334,17 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             crack(&mut t, 0.0, 1100.0, 2.8);
             crack(&mut t, 0.009, 2700.0, 1.8);
             shards(&mut t, 0.02, 0.35, 9 + take, (D7, 7200.0), 0.16);
-            bloom(&mut t, 0.03, D4, 0.12);
-            t.aside(|t| t.air(Air { at: 0.02, band: Band::High, path: [2500.0, 6500.0, 9000.0], length: 0.9, rise: 0.12, gain: 0.35, ..AIR }));
+            t.aside(|t| {
+                t.air(Air {
+                    at: 0.02,
+                    band: Band::High,
+                    path: [2500.0, 6500.0, 9000.0],
+                    length: 0.9,
+                    rise: 0.12,
+                    gain: 0.35,
+                    ..AIR
+                })
+            });
             t.finish(-8.0)
         }
         Sound::Guard => {
@@ -298,17 +371,30 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         }
         Sound::Armor => {
             let mut t = make(0.7);
-            let plate = [(1.0, 1.0, 0.08), (1.47, 0.8, 0.07), (2.09, 0.7, 0.055), (2.9, 0.6, 0.045), (4.3, 0.5, 0.035), (6.2, 0.35, 0.025), (9.1, 0.25, 0.015)];
+            let plate = [
+                (1.0, 1.0, 0.08),
+                (1.47, 0.8, 0.07),
+                (2.09, 0.7, 0.055),
+                (2.9, 0.6, 0.045),
+                (4.3, 0.5, 0.035),
+                (6.2, 0.35, 0.025),
+                (9.1, 0.25, 0.015),
+            ];
             taiko(&mut t, 0.0, 130.0, 0.06, 0.3, 0.55);
             t.drive(1.4);
-            t.ring(&plate, Ring { at: 0.0, pitch: 392.0 * (1.0 + 0.05 * n), decay: 1.0, beat: 11.0, bright: 1.0, gain: 0.5 });
+            t.ring(
+                &plate,
+                Ring { at: 0.0, pitch: 392.0 * (1.0 + 0.05 * n), decay: 1.0, beat: 11.0, bright: 1.0, gain: 0.5 },
+            );
             crack(&mut t, 0.0, 1700.0, 0.8);
             t.finish(-13.0)
         }
         Sound::Counter => {
             let mut t = make(2.2);
             t.air(Air { path: [500.0, 2600.0, 6200.0], q: 1.6, length: 0.2, rise: 0.92, gain: 0.8, ..AIR });
-            t.aside(|t| t.air(Air { path: [700.0, 3400.0, 8000.0], q: 1.2, length: 0.2, rise: 0.92, gain: 0.5, ..AIR }));
+            t.aside(|t| {
+                t.air(Air { path: [700.0, 3400.0, 8000.0], q: 1.2, length: 0.2, rise: 0.92, gain: 0.5, ..AIR })
+            });
             t.pluck(0.17, D4, 1.0, 1.2, 0.9);
             t.pluck(0.19, A4, 1.0, 1.4, 0.9);
             glint(&mut t, 0.19, A5 * (1.0 + 0.003 * n), 1.1, 0.35);
@@ -322,7 +408,16 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             glint(&mut t, 0.03, A5, 0.9, 0.4);
             glint(&mut t, 0.07, D6 * (1.0 + 0.002 * n), 1.0, 0.45);
             glint(&mut t, 0.11, A6, 1.0, 0.3);
-            t.aside(|t| t.air(Air { band: Band::High, path: [2000.0, 5000.0, 9000.0], length: 0.3, rise: 0.2, gain: 0.4, ..AIR }));
+            t.aside(|t| {
+                t.air(Air {
+                    band: Band::High,
+                    path: [2000.0, 5000.0, 9000.0],
+                    length: 0.3,
+                    rise: 0.2,
+                    gain: 0.4,
+                    ..AIR
+                })
+            });
             t.finish(-13.5)
         }
         Sound::Clank => {
@@ -342,7 +437,15 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             crack(&mut t, 0.0, 1500.0, 2.0);
             t.crackle(0.0, 0.45, 80, (1800.0, 8500.0), 0.7);
             shards(&mut t, 0.0, 0.7, 34, (1500.0, 8000.0), 0.3);
-            t.air(Air { path: [3800.0, 1600.0, 500.0], q: 0.9, length: 0.5, rise: 0.02, gain: 0.5, grain: (0.85, 85.0), ..AIR });
+            t.air(Air {
+                path: [3800.0, 1600.0, 500.0],
+                q: 0.9,
+                length: 0.5,
+                rise: 0.02,
+                gain: 0.5,
+                grain: (0.85, 85.0),
+                ..AIR
+            });
             for (i, pitch) in [D6, A5, F5, D5].into_iter().enumerate() {
                 glint(&mut t, 0.05 + 0.085 * i as f32, pitch * (1.0 + 0.003 * n), 0.9, 0.3);
             }
@@ -386,13 +489,30 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             // Sleeves and a short breath.
             let mut t = make(0.3);
             t.crackle(0.0, 0.1, 14, (900.0, 3200.0), 0.35);
-            t.air(Air { path: [520.0, 900.0, 600.0], q: 1.8, length: 0.12, rise: 0.4, gain: 0.7, grain: (0.4, 90.0), ..AIR });
+            t.air(Air {
+                path: [520.0, 900.0, 600.0],
+                q: 1.8,
+                length: 0.12,
+                rise: 0.4,
+                gain: 0.7,
+                grain: (0.4, 90.0),
+                ..AIR
+            });
             t.finish(-29.0)
         }
         Sound::Charge => {
             // Ink drawn up into the bristles.
             let mut t = make(1.3);
-            t.air(Air { path: [240.0, 520.0, 1500.0], q: 2.2, length: 1.0, rise: 0.85, fall: 1.0, gain: 0.7, grain: (0.5, 34.0), ..AIR });
+            t.air(Air {
+                path: [240.0, 520.0, 1500.0],
+                q: 2.2,
+                length: 1.0,
+                rise: 0.85,
+                fall: 1.0,
+                gain: 0.7,
+                grain: (0.5, 34.0),
+                ..AIR
+            });
             for (pitch, gain) in [(D3, 0.16), (A3, 0.10), (D4 * 1.003, 0.06)] {
                 t.air(Air { path: [pitch; 3], q: 40.0, length: 1.05, rise: 0.8, fall: 1.0, gain: gain * 14.0, ..AIR });
             }
@@ -413,19 +533,37 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             let mut t = make(0.4);
             brush(&mut t, 0.0, 0.14, [700.0, 2600.0, 1000.0], 0.2, 0.8);
             t.bubbles(0.0, 0.05, 5, (500.0, 1500.0), 0.35);
-            t.tone(Tone { at: 0.0, from: 620.0 + 30.0 * n, to: 210.0, glide: 0.03, attack: 0.002, decay: 0.045, gain: 0.5 });
+            t.tone(Tone {
+                at: 0.0,
+                from: 620.0 + 30.0 * n,
+                to: 210.0,
+                glide: 0.03,
+                attack: 0.002,
+                decay: 0.045,
+                gain: 0.5,
+            });
             t.finish(-19.0)
         }
         Sound::ShotSpark => {
             let mut t = make(0.4);
             t.crackle(0.0, 0.2, 40, (1800.0, 7500.0), 0.8);
-            t.tone(Tone { at: 0.0, from: 1900.0 + 90.0 * n, to: 240.0, glide: 0.04, attack: 0.001, decay: 0.07, gain: 0.5 });
+            t.tone(Tone {
+                at: 0.0,
+                from: 1900.0 + 90.0 * n,
+                to: 240.0,
+                glide: 0.04,
+                attack: 0.001,
+                decay: 0.07,
+                gain: 0.5,
+            });
             t.drive(1.8);
             t.finish(-18.5)
         }
         Sound::ShotToll => {
             let mut t = make(2.2);
-            bell(&mut t, 0.0, A4 * (1.0 + 0.002 * n), 0.45, 1.0);
+            // A push of water, without the bell that sent it.
+            taiko(&mut t, 0.0, 120.0 + 4.0 * n, 0.08, 0.15, 0.9);
+            splat(&mut t, 0.0, 0.8, 0.6);
             brush(&mut t, 0.0, 0.24, [400.0, 1500.0, 600.0], 0.4, 0.4);
             t.finish(-17.0)
         }
@@ -438,7 +576,15 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         Sound::Jump => {
             let mut t = make(0.3);
             taiko(&mut t, 0.0, 150.0, 0.028, 0.05, 0.45);
-            t.air(Air { path: [700.0, 1900.0, 2600.0], q: 1.0, length: 0.14 + 0.01 * n, rise: 0.25, gain: 0.8, grain: (0.5, 120.0), ..AIR });
+            t.air(Air {
+                path: [700.0, 1900.0, 2600.0],
+                q: 1.0,
+                length: 0.14 + 0.01 * n,
+                rise: 0.25,
+                gain: 0.8,
+                grain: (0.5, 120.0),
+                ..AIR
+            });
             t.finish(-25.0)
         }
         Sound::AirJump => {
@@ -459,7 +605,15 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         }
         Sound::Footstool => {
             let mut t = make(0.45);
-            t.tone(Tone { at: 0.0, from: 190.0, to: 430.0 + 20.0 * n, glide: 0.05, attack: 0.002, decay: 0.07, gain: 0.7 });
+            t.tone(Tone {
+                at: 0.0,
+                from: 190.0,
+                to: 430.0 + 20.0 * n,
+                glide: 0.05,
+                attack: 0.002,
+                decay: 0.07,
+                gain: 0.7,
+            });
             wood(&mut t, 0.0, 560.0, 0.7);
             slap(&mut t, 0.0, 1400.0, 0.5);
             t.finish(-18.0)
@@ -467,26 +621,55 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         Sound::Land => {
             let mut t = make(0.25);
             taiko(&mut t, 0.0, 122.0 * (1.0 + 0.04 * n), 0.03, 0.03, 0.7);
-            t.air(Air { band: Band::Low, path: [900.0, 500.0, 260.0], length: 0.07, gain: 0.7, grain: (0.4, 130.0), ..AIR });
+            t.air(Air {
+                band: Band::Low,
+                path: [900.0, 500.0, 260.0],
+                length: 0.07,
+                gain: 0.7,
+                grain: (0.4, 130.0),
+                ..AIR
+            });
             t.finish(-25.0)
         }
         Sound::LandHard => {
             let mut t = make(0.45);
             taiko(&mut t, 0.0, 84.0 * (1.0 + 0.03 * n), 0.075, 0.1, 1.0);
-            t.air(Air { band: Band::Low, path: [1300.0, 600.0, 200.0], length: 0.15, gain: 0.8, grain: (0.5, 110.0), ..AIR });
+            t.air(Air {
+                band: Band::Low,
+                path: [1300.0, 600.0, 200.0],
+                length: 0.15,
+                gain: 0.8,
+                grain: (0.5, 110.0),
+                ..AIR
+            });
             t.crackle(0.02, 0.12, 8, (900.0, 3000.0), 0.2);
             t.finish(-20.0)
         }
         Sound::Dash => {
             let mut t = make(0.25);
-            t.air(Air { path: [1100.0, 2300.0, 1300.0], q: 0.8, length: 0.12 + 0.008 * n, rise: 0.15, grain: (0.7, 170.0), ..AIR });
+            t.air(Air {
+                path: [1100.0, 2300.0, 1300.0],
+                q: 0.8,
+                length: 0.12 + 0.008 * n,
+                rise: 0.15,
+                grain: (0.7, 170.0),
+                ..AIR
+            });
             t.air(Air { band: Band::Low, path: [420.0, 300.0, 200.0], length: 0.05, gain: 0.8, ..AIR });
             t.finish(-28.0)
         }
         Sound::Skid => {
             let mut t = make(0.4);
             let f = 1700.0 * (1.0 + 0.05 * n);
-            t.air(Air { path: [f, f * 0.8, f * 0.55], q: 1.5, length: 0.24, rise: 0.08, fall: 1.4, grain: (0.8, 210.0), ..AIR });
+            t.air(Air {
+                path: [f, f * 0.8, f * 0.55],
+                q: 1.5,
+                length: 0.24,
+                rise: 0.08,
+                fall: 1.4,
+                grain: (0.8, 210.0),
+                ..AIR
+            });
             t.finish(-27.0)
         }
         Sound::Bounce => {
@@ -513,7 +696,14 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         }
         Sound::GrabBreak => {
             let mut t = make(0.4);
-            t.air(Air { path: [900.0, 2600.0, 3600.0], length: 0.12, rise: 0.5, gain: 0.8, grain: (0.7, 140.0), ..AIR });
+            t.air(Air {
+                path: [900.0, 2600.0, 3600.0],
+                length: 0.12,
+                rise: 0.5,
+                gain: 0.8,
+                grain: (0.7, 140.0),
+                ..AIR
+            });
             slap(&mut t, 0.06, 1500.0, 0.9);
             wood(&mut t, 0.06, 700.0 * (1.0 + 0.04 * n), 0.4);
             t.finish(-18.0)
@@ -536,7 +726,14 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         Sound::Stomp => {
             let mut t = make(0.6);
             taiko(&mut t, 0.0, 92.0 * (1.0 + 0.03 * n), 0.11, 0.15, 1.0);
-            t.air(Air { band: Band::Low, path: [900.0, 420.0, 140.0], length: 0.2, gain: 1.0, grain: (0.4, 90.0), ..AIR });
+            t.air(Air {
+                band: Band::Low,
+                path: [900.0, 420.0, 140.0],
+                length: 0.2,
+                gain: 1.0,
+                grain: (0.4, 90.0),
+                ..AIR
+            });
             t.drive(1.6);
             crack(&mut t, 0.0, 700.0, 1.4);
             t.crackle(0.02, 0.18, 14, (600.0, 2400.0), 0.5);
@@ -545,8 +742,24 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         Sound::Gust => {
             let mut t = make(1.0);
             let k = 1.0 + 0.05 * n;
-            t.air(Air { path: [320.0 * k, 900.0 * k, 420.0 * k], q: 2.6, length: 0.8, rise: 0.35, gain: 0.9, grain: (0.35, 18.0), ..AIR });
-            t.air(Air { path: [1400.0, 2600.0, 1500.0], q: 0.8, length: 0.7, rise: 0.4, gain: 0.35, grain: (0.4, 26.0), ..AIR });
+            t.air(Air {
+                path: [320.0 * k, 900.0 * k, 420.0 * k],
+                q: 2.6,
+                length: 0.8,
+                rise: 0.35,
+                gain: 0.9,
+                grain: (0.35, 18.0),
+                ..AIR
+            });
+            t.air(Air {
+                path: [1400.0, 2600.0, 1500.0],
+                q: 0.8,
+                length: 0.7,
+                rise: 0.4,
+                gain: 0.35,
+                grain: (0.4, 26.0),
+                ..AIR
+            });
             t.finish(-20.0)
         }
         Sound::String => {
@@ -560,7 +773,15 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         Sound::Paper => {
             let mut t = make(0.5);
             t.crackle(0.0, 0.28, 70, (1300.0, 6500.0), 0.8);
-            t.air(Air { path: [2100.0, 3400.0, 1800.0], q: 0.7, length: 0.22, rise: 0.2, gain: 0.3, grain: (0.9, 95.0), ..AIR });
+            t.air(Air {
+                path: [2100.0, 3400.0, 1800.0],
+                q: 0.7,
+                length: 0.22,
+                rise: 0.2,
+                gain: 0.3,
+                grain: (0.9, 95.0),
+                ..AIR
+            });
             t.finish(-21.0)
         }
         Sound::KoSide => {
@@ -574,7 +795,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             splat(&mut t, 0.02, 1.8, 0.9);
             blast(&mut t, 1.6, 1.0);
             wake(&mut t, 1.4, 0.9);
-            great_bell(&mut t, 0.0, D4 * (1.0 + 0.002 * n), 0.9);
+            chord(&mut t, 0.0, D4 * (1.0 + 0.002 * n), 0.9);
             t.finish(-7.5)
         }
         Sound::KoBottom => {
@@ -589,7 +810,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             wake(&mut t, 0.7, 0.8);
             t.bubbles(0.08, 1.2, 40, (260.0, 1600.0), 0.45);
             t.aside(|t| t.bubbles(0.12, 1.3, 40, (260.0, 1800.0), 0.35));
-            great_bell(&mut t, 0.0, A3 * (1.0 + 0.002 * n), 0.9);
+            chord(&mut t, 0.0, A3 * (1.0 + 0.002 * n), 0.9);
             t.finish(-7.5)
         }
         Sound::KoTop => {
@@ -601,8 +822,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             crack(&mut t, 0.0, 1300.0, 2.8);
             t.air(Air { path: [600.0, 2400.0, 7500.0], q: 1.8, length: 0.9, rise: 0.25, gain: 1.0, ..AIR });
             wake(&mut t, 2.0, 0.9);
-            great_bell(&mut t, 0.0, A4 * (1.0 + 0.002 * n), 0.8);
-            glint(&mut t, 0.03, D7, 1.6, 0.2);
+            chord(&mut t, 0.0, A4 * (1.0 + 0.002 * n), 0.8);
             t.finish(-8.0)
         }
         Sound::KoStar => {
@@ -631,7 +851,17 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             t.drive(2.2);
             slap(&mut t, 0.0, 700.0, 2.0);
             splat(&mut t, 0.0, 1.4, 1.3);
-            t.air(Air { at: 0.35, path: [1250.0, 820.0, 560.0 + 40.0 * n], q: 9.0, length: 0.9, rise: 0.2, fall: 1.2, gain: 0.9, grain: (0.8, 38.0), ..AIR });
+            t.air(Air {
+                at: 0.35,
+                path: [1250.0, 820.0, 560.0 + 40.0 * n],
+                q: 9.0,
+                length: 0.9,
+                rise: 0.2,
+                fall: 1.2,
+                gain: 0.9,
+                grain: (0.8, 38.0),
+                ..AIR
+            });
             t.bubbles(0.5, 0.9, 9, (500.0, 1500.0), 0.1);
             t.finish(-10.0)
         }
@@ -642,16 +872,15 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             for (i, pitch) in [D4, A4, D5, A5].into_iter().enumerate() {
                 t.pluck(0.12 + 0.075 * i as f32, pitch * (1.0 + 0.001 * n), 0.65, 2.0, 0.5);
             }
-            glint(&mut t, 0.42, D6, 2.0, 0.22);
-            bloom(&mut t, 0.42, D4, 0.03);
             t.finish(-16.5)
         }
         Sound::Count => {
-            // One bell and one drum. `Control` raises them through the notes of the great bell.
+            // One string and one drum. `Control` raises them: D, F, A.
             let mut t = make(2.2);
             taiko(&mut t, 0.0, A2, 0.13, 0.5, 0.45);
             wood(&mut t, 0.0, D5 * 1.5, 1.0);
-            bell(&mut t, 0.0, D4, 0.4, 1.0);
+            t.pluck(0.0, D4, 0.95, 1.2, 1.0);
+            t.pluck(0.0, D5, 0.9, 0.9, 0.5);
             t.finish(-12.0)
         }
         Sound::Go => {
@@ -660,8 +889,8 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             taiko(&mut t, 0.03, D2 * 1.5, 0.2, 0.5, 0.7);
             t.drive(1.6);
             crack(&mut t, 0.0, 1100.0, 2.0);
-            great_bell(&mut t, 0.0, D5, 0.9);
-            bell(&mut t, 0.0, D4, 0.9, 0.9);
+            chord(&mut t, 0.0, D4, 0.9);
+            chord(&mut t, 0.0, D5, 0.7);
             t.air(Air { path: [1200.0, 4200.0, 8000.0], length: 0.6, rise: 0.1, gain: 0.6, ..AIR });
             wake(&mut t, 1.6, 0.7);
             t.finish(-8.5)
@@ -673,23 +902,23 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             for at in [0.0, 0.38] {
                 crack(&mut t, at, 800.0, 1.4);
             }
-            bell(&mut t, 0.0, D4, 1.2, 1.2);
+            chord(&mut t, 0.0, D4, 1.1);
             // A tritone below: the only dissonance in the game.
-            bell(&mut t, 0.38, D4 * std::f32::consts::FRAC_1_SQRT_2, 1.3, 1.3);
+            chord(&mut t, 0.38, D4 * std::f32::consts::FRAC_1_SQRT_2, 1.2);
             t.finish(-9.5)
         }
         Sound::GameEnd => {
-            // The countdown told backwards: the great bell gives its notes back one by one, over a slowing roll.
+            // The countdown told backwards: the strings give its notes back one by one, over a slowing roll.
             let mut t = make(6.5);
             for (i, at) in [0.0, 0.08, 0.17, 0.275, 0.395, 0.53].into_iter().enumerate() {
                 taiko(&mut t, at, 120.0, 0.08, 0.3, 0.2 + 0.05 * i as f32);
             }
             for (at, pitch, gain) in [(0.0, D5, 0.5), (0.17, A4, 0.6), (0.395, F4, 0.7)] {
-                bell(&mut t, at, pitch, 0.7, gain);
+                t.pluck(at, pitch, 0.95, 1.4, gain);
             }
             taiko(&mut t, 0.72, 74.0, 0.36, 0.8, 1.1);
             crack(&mut t, 0.72, 900.0, 1.6);
-            great_bell(&mut t, 0.72, D4, 1.4);
+            chord(&mut t, 0.72, D4, 1.3);
             t.finish(-8.5)
         }
         Sound::FinalSmash => {
@@ -699,7 +928,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             t.aside(|t| t.air(Air { path: [500.0, 2600.0, 9000.0], length: 0.4, rise: 0.94, gain: 0.9, ..AIR }));
             crack(&mut t, 0.0, 1300.0, 1.2);
             for (i, pitch) in [D4, F4, A4].into_iter().enumerate() {
-                bell(&mut t, 0.11 * i as f32, pitch, 0.45, 0.8 + 0.1 * i as f32);
+                t.pluck(0.11 * i as f32, pitch, 0.95, 1.2, 0.8 + 0.1 * i as f32);
             }
             t.finish(-10.5)
         }
@@ -716,12 +945,18 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             taiko(&mut t, 0.0, 190.0, 0.04, 0.1, 0.5);
             t.pluck(0.0, D4 * (1.0 + 0.001 * n), 0.8, 1.1, 0.5);
             t.pluck(0.05, A4, 0.8, 1.2, 0.5);
-            glint(&mut t, 0.05, D6, 0.9, 0.16);
             t.finish(-18.5)
         }
         Sound::MenuBack => {
             let mut t = make(0.7);
-            t.air(Air { path: [2400.0, 1500.0, 700.0], length: 0.13, rise: 0.2, gain: 0.5, grain: (0.6, 130.0), ..AIR });
+            t.air(Air {
+                path: [2400.0, 1500.0, 700.0],
+                length: 0.13,
+                rise: 0.2,
+                gain: 0.5,
+                grain: (0.6, 130.0),
+                ..AIR
+            });
             t.pluck(0.0, A3 * (1.0 + 0.001 * n), 0.45, 0.5, 0.7);
             wood(&mut t, 0.0, 430.0, 0.4);
             t.finish(-22.0)
@@ -734,10 +969,12 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             for (i, pitch) in [D4, A4, D5, A5, D6].into_iter().enumerate() {
                 t.pluck(0.19 + 0.04 * i as f32, pitch, 0.9, 2.2, 0.8);
             }
-            great_bell(&mut t, 0.17, D4, 0.9);
+            chord(&mut t, 0.17, D4, 0.9);
             t.finish(-10.5)
         }
         // A test plays every sound, so one that nobody makes is found there.
-        _ => scribe::render(sound, take, rate).or_else(|| ferry::render(sound, take, rate)).unwrap_or_else(|| make(0.1).finish(-60.0)),
+        _ => scribe::render(sound, take, rate)
+            .or_else(|| ferry::render(sound, take, rate))
+            .unwrap_or_else(|| make(0.1).finish(-60.0)),
     }
 }

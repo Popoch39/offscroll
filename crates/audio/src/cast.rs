@@ -30,6 +30,8 @@ pub(crate) struct Kit {
     /// What a limb and an edge add to the body of a hit.
     pub blow: Sound,
     pub edge: Sound,
+    /// The bell answers every smash, even one made without it.
+    pub smashes_ring: bool,
     /// What a projectile adds instead.
     pub shot_hit: Option<Sound>,
     pub charge: Sound,
@@ -110,6 +112,7 @@ static SHARED: Kit = Kit {
     weapon: WHOOSHES,
     blow: Sound::Splat,
     edge: Sound::Slash,
+    smashes_ring: false,
     shot_hit: None,
     charge: Sound::Charge,
     release: Sound::Release,
@@ -146,6 +149,7 @@ static SCRIBE: Kit = Kit {
     weapon: [(Sound::ScribeSwishLight, 1.0), (Sound::ScribeSwish, 1.0), (Sound::ScribeSwishHeavy, 1.0)],
     blow: Sound::ScribePat,
     edge: Sound::ScribeEdge,
+    smashes_ring: false,
     shot_hit: Some(Sound::ScribeSplash),
     charge: Sound::ScribeCharge,
     release: Sound::ScribeRelease,
@@ -193,6 +197,7 @@ static FERRY: Kit = Kit {
     weapon: [(Sound::FerrySwingLight, 1.0), (Sound::FerrySwing, 1.0), (Sound::FerrySwingHeavy, 1.0)],
     blow: Sound::FerryBlow,
     edge: Sound::FerryBlow,
+    smashes_ring: true,
     shot_hit: Some(Sound::ShotToll),
     charge: Sound::FerryCharge,
     release: Sound::FerryRelease,

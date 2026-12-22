@@ -2,10 +2,10 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::effects;
 use crate::instruments::{self, Instrument};
 use crate::sound::Sound;
 use crate::synth::Clip;
-use crate::effects;
 
 #[derive(Debug)]
 pub(crate) struct Bank {
@@ -83,10 +83,7 @@ fn record(jobs: &[Job], rate: f32) -> Vec<Clip> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut clips: Vec<(usize, Clip)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-        workers
-            .into_iter()
-            .flat_map(|w| w.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
-            .collect()
+        workers.into_iter().flat_map(|w| w.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
     });
     clips.sort_unstable_by_key(|(i, _)| *i);
     clips.into_iter().map(|(_, clip)| clip).collect()
