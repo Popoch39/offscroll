@@ -30,6 +30,9 @@ const MIST = 4u;
 const SHEET = 5u;
 const OUTLINE = 6u;
 const GLINT = 8u;
+const SMOKE = 9u;
+const SPLAT = 10u;
+const SHOCK = 11u;
 
 struct Varyings {
     @builtin(position) clip: vec4f,
@@ -144,13 +147,15 @@ fn drop(in: Varyings, absorption: vec3f) -> vec4f {
     let taper = mix(1.0, 0.06, falling(-1.0, 0.45, in.uv.x) * in.params.z);
     let d = length(vec2f(in.uv.x, in.uv.y / taper));
     let alpha = coverage(1.0 - d, pixel_size(d)) * in.params.x;
+    // The light a wet drop catches near its head.
+    let light = in.params.w * falling(0.1, 0.24, length((in.uv - vec2f(0.4, -0.34)) * vec2f(0.6, 1.0)));
     if in.params.y > 0.5 {
-        return paint(1.0, 0.055, absorption, alpha);
+        return paint(1.0, mix(0.055, 0.8, light), absorption, alpha);
     }
     if in.params.y < 0.0 {
         return paint(1.0, 1.0, absorption, alpha);
     }
-    return paint(0.07, 1.0, absorption, alpha);
+    return paint(mix(0.07, 0.75, light), 1.0, absorption, alpha);
 }
 
 fn bloom(in: Varyings, absorption: vec3f) -> vec4f {
@@ -200,6 +205,117 @@ fn glint(in: Varyings, absorption: vec3f) -> vec4f {
     return (core + around * (1.0 - core.a)) * in.params.x;
 }
 
+fn smoke(in: Varyings, absorption: vec3f) -> vec4f {
+    let r = length(in.uv);
+    if r > 1.0 {
+        discard;
+    }
+    let age = in.params.z;
+    let seed = in.seed;
+    // The billow turns on itself as it ages: the noise is read through another, slower noise.
+    let slow = in.uv * 0.055 + seed;
+    let bend = vec2f(grain(slow + vec2f(0.0, age * 0.03)), grain(slow + vec2f(0.37, 0.61 - age * 0.03))) - 0.5;
+    let q = in.uv + bend * (0.5 + 0.9 * age);
+    let billow = grain(q * 0.1 + seed * 1.7) * 0.62 + grain(q * 0.27 - bend * 0.1 + seed) * 0.38;
+    // Eaten from its rim and through its thin parts.
+    let inside = (1.0 - r) * 1.15 + (billow - 0.5) * 0.95 - 0.16 - age * 0.62;
+    if inside < 0.0 {
+        discard;
+    }
+    let body = smoothstep(0.0, 0.05 + 0.4 * age, inside) * falling(0.72, 1.0, r);
+    let folds = 0.5 + 0.7 * grain(q * 0.2 + bend * 0.25 + seed * 3.0);
+    let density = in.params.w * (folds + 0.5 * exp(-inside * 14.0) * (1.0 - age));
+    let alpha = (1.0 - exp(-density * 2.2)) * body * in.params.x;
+    if in.params.y > 0.5 {
+        return paint(1.0, 0.055, absorption, alpha);
+    }
+    return paint(0.09, 1.0, absorption, alpha);
+}
+
+fn hash(n: f32) -> f32 {
+    return fract(sin(n * 91.345 + 4.7) * 47453.5453);
+}
+
+// Union of two shapes that flow into each other, as liquids do.
+fn merge(a: f32, b: f32, k: f32) -> f32 {
+    let h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+fn splat(in: Varyings, absorption: vec3f) -> vec4f {
+    let open = in.params.z;
+    let dried = in.params.w;
+    let q = in.uv;
+    let r = length(q);
+    if r > 1.05 {
+        discard;
+    }
+    const ARMS = 13.0;
+    let turn = (atan2(q.y, q.x) / 6.2831853 + 0.5) * ARMS;
+    let ragged = (grain(q * 0.07 + in.seed) - 0.5) * 0.3 + (grain(q * 0.2 + in.seed) - 0.5) * 0.07;
+    var d = r - (0.33 + ragged) * open;
+    // Only the arm of this sector and its two neighbours can reach the pixel.
+    for (var i = -1.0; i <= 1.0; i += 1.0) {
+        let cell = floor(turn) + i;
+        let id = cell - floor(cell / ARMS) * ARMS + in.seed * 17.0;
+        // Most arms stay short, a few fly far.
+        let chance = hash(id);
+        let long = (0.34 + 0.6 * chance * chance * chance + 0.1 * hash(id + 3.1)) * open;
+        let toward = ((cell + 0.5 + (hash(id + 7.7) - 0.5) * 0.7) / ARMS - 0.5) * 6.2831853;
+        let axis = vec2f(cos(toward), sin(toward));
+        let along = dot(q, axis);
+        let across = abs(dot(q, vec2f(-axis.y, axis.x)));
+        let size = hash(id + 1.3);
+        let bead = (0.01 + 0.04 * size * size) * open;
+        // A neck that thins toward the bead it feeds, and lets go of it as the splash dries.
+        let neck = mix(0.08, 0.005, pow(clamp(along / max(long, 0.01), 0.0, 1.0), 0.7)) * (1.0 - dried * 0.8);
+        let arm = max(across - neck, max(along - long, -along));
+        d = merge(d, arm, 0.07);
+        d = merge(d, length(q - axis * long) - bead, 0.02);
+    }
+    var alpha = coverage(-d, pixel_size(d));
+    let n = grain(q * 0.16 + in.seed * 2.0) * 0.65 + grain(q * 0.7 + in.seed) * 0.35;
+    let front = dried * 1.2;
+    alpha *= smoothstep(front - 0.12, front - 0.02, n) * in.params.x;
+    // Pools darker at the rim, and catches the light while it is wet.
+    let pool = exp(d * 22.0);
+    let light = falling(0.0, 0.05, abs(length(q + vec2f(0.03, 0.05)) - 0.2 * open)) * smoothstep(0.62, 0.8, n)
+        * falling(0.05, 0.35, dried) * 0.7;
+    if in.params.y > 0.5 {
+        return paint(1.0, mix(mix(0.11, 0.045, pool), 0.75, light), absorption, alpha);
+    }
+    return paint(mix(mix(0.14, 0.05, pool), 0.7, light), 1.0, absorption, alpha);
+}
+
+fn shock(in: Varyings, absorption: vec3f) -> vec4f {
+    let r = length(in.uv);
+    if r > 1.0 {
+        discard;
+    }
+    let age = in.params.z;
+    let way = in.uv / max(r, 1e-3);
+    let ahead = 0.5 + 0.5 * way.x;
+    let thick = in.params.w * mix(0.12, 1.0, ahead * ahead) * (1.0 - 0.75 * age);
+    let edge = 0.99 - 0.04 * grain(way * 0.045 + in.seed);
+    let depth = (edge - r) / max(thick, 1e-3);
+    if depth < -0.2 || depth > 1.0 {
+        discard;
+    }
+    // Bristles run along the front, and it breaks up from behind.
+    let bristles = grain(vec2f(depth * 0.16, 0.0) + way * 0.05 + in.seed) * 0.6
+        + grain(vec2f(depth * 0.4, 0.3) + way * 0.16 + in.seed * 2.0) * 0.4;
+    let dry = age * 0.95 + depth * 0.6 - 0.16;
+    let alpha = coverage(edge - r, pixel_size(r)) * smoothstep(dry - 0.08, dry + 0.05, bristles)
+        * falling(0.75, 1.0, age) * smoothstep(0.0, 0.5, ahead + 0.35 - 0.5 * age) * in.params.x;
+    if in.params.y > 0.5 {
+        return paint(1.0, 0.06, absorption, alpha);
+    }
+    if in.params.y < 0.0 {
+        return paint(1.0, 1.0, absorption, alpha);
+    }
+    return paint(0.09, 1.0, absorption, alpha);
+}
+
 fn mist(in: Varyings, absorption: vec3f) -> vec4f {
     let q = in.uv;
     let n = grain(q * vec2f(0.35, 0.9) + vec2f(globals.time * 0.0035, 0.0) + in.seed) * 0.6
@@ -228,6 +344,9 @@ fn fragment(in: Varyings) -> @location(0) vec4f {
         case DROP: { return drop(in, absorption); }
         case BLOOM: { return bloom(in, absorption); }
         case GLINT: { return glint(in, absorption); }
+        case SMOKE: { return smoke(in, absorption); }
+        case SPLAT: { return splat(in, absorption); }
+        case SHOCK: { return shock(in, absorption); }
         case MIST: { return mist(in, absorption); }
         case SHEET: { return paint(1.0, 1.0, absorption, in.params.x); }
         default: { return capsule(in); }

@@ -133,6 +133,9 @@ impl Renderer {
             list.screen(Mode::Mist, [-1.0, 1.0], 1.0, 0.0);
             list.shape(Mode::Bloom, [0.0; 2], [500.0; 2], 0.0, [0.7, 0.5, 1.0]);
             list.shape(Mode::Drop, [0.0; 2], [500.0; 2], 0.0, [0.5, 0.0, 0.0]);
+            for mode in [Mode::Smoke, Mode::Splat, Mode::Shock] {
+                list.shape(mode, [0.0; 2], [500.0; 2], 0.0, [0.5, 0.5, 1.0]);
+            }
             let row = |x| StrokeRow { at: [x, 0.0], half_width: 400.0, dryness: 0.1, length: x };
             list.stroke(&[row(-900.0), row(900.0)], 1.0, 1.0);
             list.circle([0.0; 2], 400.0, [1.0; 4]);

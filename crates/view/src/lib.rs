@@ -14,6 +14,7 @@ mod math;
 mod meter;
 mod overlay;
 mod paint;
+mod particles;
 mod parts;
 mod props;
 mod react;
@@ -265,6 +266,7 @@ impl View {
             self.draw_tags(content, overlay.frames, list);
             self.draw_bubbles(content, list);
         }
+        self.draw_screen_splashes(list);
         self.draw_screen_falls(content, list);
         self.draw_overlay(content, overlay, list);
         if !overlay.no_hud {

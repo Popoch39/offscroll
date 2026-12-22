@@ -5,8 +5,9 @@
 use crate::View;
 use crate::hud::Screen;
 use crate::math::*;
+use crate::paint::Brush;
 use content::Content;
-use draw::{DrawList, Transform};
+use draw::{DrawList, Mode, Transform};
 use sim::Action;
 use sim::consts::STAR_KO_FRAMES;
 use sim::events::Knockout;
@@ -17,6 +18,11 @@ const TWINKLE: f32 = 0.72;
 const SPLAT: f32 = 0.2;
 /// From the feet to the middle of the body, in paint units.
 const MIDDLE: f32 = 300.0;
+/// Runs of ink under a splash on the screen, and cross-sections of each.
+const DRIPS: usize = 9;
+const DRIP_ROWS: usize = 24;
+/// Droplets around it.
+const SPECKS: usize = 34;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Fall {
@@ -74,6 +80,11 @@ impl View {
             let done = (frame / f32::from(STAR_KO_FRAMES)).clamp(last, 1.0);
             let fall = Fall { kind, x: paint(f.pos)[0], done };
             self.falls[i] = Some(fall);
+            if fall.kind == Knockout::Star
+                && let Some((middle, scale, _)) = fall.place(layout_x(&screen, fall.x))
+            {
+                self.effects.stardust(screen.at(middle), (scale * 4.0).min(1.4) * screen.unit(), dt, i as u8);
+            }
             let passed = |at: f32| last < at && fall.done >= at;
             if fall.kind == Knockout::Star && passed(TWINKLE) {
                 let x = layout_x(&screen, fall.x) * 0.75;
@@ -85,6 +96,20 @@ impl View {
             }
             self.actors[i].tumble(content, f, frame, dt);
         }
+    }
+
+    /// What a body thrown against the screen leaves on it: a splash that runs down the glass.
+    pub(crate) fn draw_screen_splashes(&mut self, list: &mut DrawList) {
+        let screen = Screen::new(list.view());
+        for (slot, fall) in self.falls.iter().enumerate() {
+            let Some(fall) = fall.filter(|f| f.kind == Knockout::Screen && f.done >= SPLAT) else {
+                continue;
+            };
+            let since = (fall.done - SPLAT) * f32::from(STAR_KO_FRAMES) / sim::TICKS_PER_SECOND as f32;
+            let middle = [layout_x(&screen, fall.x) * 0.7, 20.0];
+            splash_on_glass(list, &mut self.brush, &screen, middle, since, fall.done, slot as u8);
+        }
+        list.reset();
     }
 
     pub(crate) fn draw_star_falls(&self, content: &Content, list: &mut DrawList) {
@@ -110,6 +135,62 @@ impl View {
             self.actors[i].draw_at(list, content, &self.now.fighters[i], place);
         }
     }
+}
+
+fn splash_on_glass(
+    list: &mut DrawList,
+    brush: &mut Brush,
+    screen: &Screen,
+    middle: P2,
+    since: f32,
+    done: f32,
+    slot: u8,
+) {
+    let unit = screen.unit();
+    let dried = smoothstep(0.72, 1.0, done);
+    list.pigment = slot;
+    let wave = (since / 0.45).min(1.0);
+    if wave < 1.0 {
+        list.to_pigment = 0.0;
+        let r = lerp(200.0, 900.0, ease_out(wave)) * unit;
+        for toward in [0.0, 180.0] {
+            list.shape(Mode::Shock, screen.at(middle), [r; 2], toward, [wave, 0.1, 0.4]);
+        }
+    }
+    let open = ease_snap((since / 0.12).min(1.0));
+    list.to_pigment = 1.0;
+    // The runs start under the splash and slow down as they thin out.
+    for i in 0..DRIPS {
+        let u = i as f32 / (DRIPS - 1) as f32;
+        let chance = |k: f32| 0.5 + 0.5 * (i as f32 * 12.9 + f32::from(slot) * 3.7 + k).sin();
+        let from = [middle[0] + (u - 0.5) * 470.0 + 30.0 * (chance(1.0) - 0.5), middle[1] + 60.0];
+        let long = (170.0 + 420.0 * chance(4.0)) * (1.0 - (-(since - 0.05).max(0.0) * 2.6).exp());
+        let width = 8.0 + 11.0 * chance(8.0);
+        brush.clear();
+        for k in 0..=DRIP_ROWS {
+            let v = k as f32 / DRIP_ROWS as f32;
+            let left = (1.0 - v) * long;
+            // A thin neck, and the round drop that pulls it down.
+            let head = (1.0 - (1.0 - (left / (width * 2.6)).min(1.0)).powi(2)).max(0.0).sqrt();
+            let neck = 0.5 + 0.5 * smoothstep(width * 6.0, width * 2.0, left) + 0.5 * smoothstep(0.3, 0.0, v);
+            let sway = 5.0 * (v * 5.0 + chance(2.0) * 6.0).sin();
+            brush.row(screen.at([from[0] + sway, from[1] + v * long]), width * neck * head * unit, dried * 1.1 - 0.4);
+        }
+        brush.paint(list, u * 4.0, 1.0);
+    }
+    list.shape(Mode::Splat, screen.at(middle), [640.0 * unit; 2], 20.0, [open, dried, 0.3 + f32::from(slot)]);
+    for i in 0..SPECKS {
+        let chance = |k: f32| (0.5 + 0.5 * (i as f32 * 78.2 + k + f32::from(slot)).sin()).fract();
+        let toward = i as f32 * 137.5;
+        let far = (300.0 + 330.0 * chance(1.0)) * open;
+        let r = (4.0 + 17.0 * chance(5.0).powi(3)) * (1.0 - dried);
+        let at = screen.at(add(middle, polar(toward, far)));
+        list.to_pigment = if i % 3 == 0 { 0.0 } else { 1.0 };
+        list.shape(Mode::Drop, at, [r * 1.5 * unit, r * unit], toward, [0.5, 0.6, 0.0]);
+    }
+    list.to_pigment = 0.0;
+    let ink = screen.at([middle[0] + 40.0, middle[1] - 30.0]);
+    list.shape(Mode::Splat, ink, [450.0 * unit; 2], 75.0, [open, dried, 2.1 + f32::from(slot)]);
 }
 
 /// Keeps the fall on screen even when the fighter left from a corner.

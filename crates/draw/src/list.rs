@@ -351,7 +351,7 @@ impl DrawList {
         }
     }
 
-    /// Paints a procedural shape in a box: a [`Mode::Drop`] or a [`Mode::Bloom`]. `half` is half its size.
+    /// Paints a procedural shape in a box: a [`Mode::Drop`], a [`Mode::Bloom`]... `half` is half its size.
     /// See [`Mode`] for the meaning of `extra`.
     pub fn shape(&mut self, mode: Mode, at: [f32; 2], half: [f32; 2], angle: f32, extra: [f32; 3]) {
         let m = self.transform.then_inner(&Transform::new(at, angle, half));

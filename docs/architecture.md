@@ -38,6 +38,10 @@ draw ─> render ────────────────────┴
 - **Ink**: atlas texels store R = alpha * ink transmittance, G = alpha * pigment transmittance, B = alpha. Colour is
   resolved in the shader, so palettes cost nothing.
 
+- **Effects**: `tools/fx/film.sh` films each effect on a staged scene, and `tools/fx/index.html` (served by
+  `tools/clips/serve.mjs`) plays the videos and reloads them. What a hit throws hangs while its fighters are frozen, then
+  flies off with the victim: `view::particles::Beat`.
+
 ## Contracts between crates
 
 ```rust
@@ -52,7 +56,7 @@ impl DrawList {
     fn ribbon(&mut self, &Atlas, PartId, points: &[[f32; 2]], u: [f32; 2], width: impl Fn(f32) -> f32);
     fn patch(&mut self, &Atlas, PartId, grid: [usize; 2], area: [f32; 4], f: impl Fn(f32, f32) -> [f32; 2]);
     fn stroke(&mut self, rows: &[StrokeRow], seed, tone);
-    fn shape(&mut self, Mode, at, half: [f32; 2], angle, extra: [f32; 3]);   // drop, bloom, glint...
+    fn shape(&mut self, Mode, at, half: [f32; 2], angle, extra: [f32; 3]);   // drop, bloom, glint, smoke, splat, shock
     fn ribbon_cut(...);                   // same as ribbon, for ropes cut to length
     fn screen(&mut self, Mode, height: [f32; 2], repeat, seed);   // paper, mist
     fn fill(&mut self, color: [f32; 3]);

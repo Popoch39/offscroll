@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Offscroll effects</title>
+<style>
+  body { margin: 0; padding: 24px; background: #2a2723; color: #f0e8d6; font: 15px/1.5 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 20px; align-items: baseline; margin-bottom: 20px; }
+  h1 { font-size: 20px; margin: 0; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 20px; }
+  figure { margin: 0; }
+  video { width: 100%; display: block; background: #efe8d6; }
+  figcaption { padding: 6px 0; }
+</style>
+<header>
+  <h1>Offscroll effects</h1>
+  <label>Speed <select id="speed"><option value="1">1x</option><option value="0.5">0.5x</option><option value="0.2">0.2x</option></select></label>
+  <label>Take <select id="take"><option>now</option><option>before</option></select></label>
+</header>
+<main></main>
+<script>
+  // Served by tools/clips/serve.mjs, at /tools/fx/index.html. Reloads the videos when film.sh has run again.
+  const SCENES = ['hit-light', 'hit-medium', 'hit-strong', 'hit-finisher', 'hit-slash', 'hit-electric', 'hit-toll', 'ko-side',
+    'ko-bottom', 'ko-top', 'ko-star', 'ko-screen', 'shield', 'parry', 'clank', 'shield-break', 'slam', 'landing', 'dash', 'air-jump'];
+  const main = document.querySelector('main'), speed = document.querySelector('#speed'), take = document.querySelector('#take');
+  const videos = SCENES.map(name => {
+    const video = Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, controls: true });
+    const figure = document.createElement('figure'), caption = document.createElement('figcaption');
+    caption.textContent = name;
+    figure.append(video, caption);
+    main.append(figure);
+    return { name, video };
+  });
+  let stamp = '';
+  const pace = () => videos.forEach(({ video }) => { video.defaultPlaybackRate = video.playbackRate = Number(speed.value); });
+  const load = () => { videos.forEach(({ name, video }) => { video.src = `/target/fx/${take.value}/${name}.mp4?${stamp}`; }); pace(); };
+  speed.onchange = pace;
+  take.onchange = load;
+  setInterval(async () => {
+    const now = await fetch('/target/fx/stamp').then(r => r.ok ? r.text() : '', () => '');
+    if (now && now !== stamp) { stamp = now; load(); }
+  }, 1000);
+</script>

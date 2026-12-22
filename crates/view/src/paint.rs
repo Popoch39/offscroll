@@ -135,12 +135,21 @@ impl Effects {
             list.shape(Mode::Drop, p.at, half, 0.0, [0.0; 3]);
         }
         list.reset();
+        for p in self.splats.iter() {
+            load(list, p.tint);
+            let open = ease_snap((p.age / 0.09).min(1.0));
+            let dried = smoothstep(0.35, 1.0, p.age / p.life);
+            list.shape(Mode::Splat, p.at, p.half, p.angle, [open, dried, p.seed]);
+        }
+        list.reset();
+        self.draw_shocks(list, Layer::Behind);
         for t in self.trails.iter().filter(|t| t.rows.len() >= 2) {
             self.draw_trail(list, brush, t);
         }
-        for p in self.slashes.iter() {
+        for p in self.slashes.iter().filter(|p| p.age >= 0.0) {
             draw_slash(list, brush, p);
         }
+        self.draw_smokes(list);
         for p in self.slips.iter() {
             draw_slip(list, brush, p);
         }
@@ -158,7 +167,41 @@ impl Effects {
             list.sprite(atlas, part, [p.at[0], p.at[1] - s * 16.0], p.angle * p.side, [s * p.side, s]);
         }
         list.reset();
+        self.draw_glints(list, 1.0);
         self.draw_flashes(list, atlas, parts, 1.0);
+    }
+
+    /// Whole behind the fighters. In front, only its heart: a star must not hide them.
+    fn draw_glints(&self, list: &mut DrawList, size: f32) {
+        for p in self.glints.iter() {
+            list.pigment = p.slot;
+            // The light ones are small enough as they are.
+            let size = size.max(200.0 / p.half[0]).min(1.0);
+            list.shape(Mode::Glint, p.at, p.half.map(|h| h * size), p.angle, [p.age / p.life, 0.0, 0.0]);
+        }
+    }
+
+    fn draw_smokes(&self, list: &mut DrawList) {
+        for p in self.smokes.iter().filter(|p| p.age >= 0.0) {
+            load(list, p.tint);
+            let u = p.age / p.life;
+            let r = lerp(p.radius.0, p.radius.1, ease_out(u));
+            // The long ones are round again once they have slowed down.
+            let long = lerp(p.stretch, 1.0, u * 0.6);
+            let density = p.density * (1.0 - 0.6 * u);
+            list.shape(Mode::Smoke, p.at, [r * long, r], p.angle, [u, density, p.seed]);
+        }
+        list.reset();
+    }
+
+    fn draw_shocks(&self, list: &mut DrawList, layer: Layer) {
+        for p in self.shocks.iter().filter(|p| p.layer == layer && p.age >= 0.0) {
+            load(list, p.tint);
+            let u = p.age / p.life;
+            let r = lerp(p.radius.0, p.radius.1, ease_out(u));
+            list.shape(Mode::Shock, p.at, [r * p.squash, r], p.angle, [u, p.thickness, p.seed]);
+        }
+        list.reset();
     }
 
     fn draw_spikes(&self, list: &mut DrawList, atlas: &Atlas, parts: &Parts, layer: Layer) {
@@ -188,13 +231,26 @@ impl Effects {
         self.draw_flashes(list, atlas, parts, 0.4);
         self.draw_spikes(list, atlas, parts, Layer::Front);
         self.draw_rings(list, brush, Layer::Front);
-        for p in self.drops.iter() {
+        self.draw_shocks(list, Layer::Front);
+        for p in self.motes.iter().filter(|p| p.age >= 0.0) {
+            load(list, p.tint);
+            let u = p.age / p.life;
+            let v = length(p.velocity);
+            let r = p.radius * (1.0 - smoothstep(0.45, 1.0, u));
+            let half = [r * (1.0 + (v * 0.0016).min(5.0)), r];
+            list.shape(Mode::Drop, p.at, half, angle_of(p.velocity), [(v * 0.001).min(1.0), 0.0, 0.0]);
+        }
+        for p in self.drops.iter().filter(|p| p.age >= 0.0) {
             load(list, p.tint);
             let v = length(p.velocity);
             let stretch = 1.0 + (v * 0.0011).min(4.5);
-            let half = [p.radius * stretch, p.radius];
-            list.shape(Mode::Drop, p.at, half, angle_of(p.velocity), [(v * 0.001).min(1.0), 0.0, 0.0]);
+            // A slow drop quivers.
+            let quiver = 0.16 * (p.age * 46.0 + p.radius).sin() * (1.0 - (v * 0.0007).min(1.0));
+            let half = [p.radius * stretch * (1.0 + quiver), p.radius * (1.0 - quiver)];
+            let wet = smoothstep(9.0, 15.0, p.radius);
+            list.shape(Mode::Drop, p.at, half, angle_of(p.velocity), [(v * 0.001).min(1.0), wet, 0.0]);
         }
+        self.draw_glints(list, 0.62);
         list.reset();
     }
 
@@ -351,7 +407,13 @@ fn draw_slash(list: &mut DrawList, brush: &mut Brush, p: &Slash) {
         };
         let bend = p.bow * (1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0)) + zigzag;
         let at = mix(p.from, p.to, t * done);
-        let body = if p.jag > 0.0 { 1.0 - t } else { (t * (1.0 - t) * 4.0).max(0.0).powf(0.45) };
+        let body = if p.jag > 0.0 {
+            1.0 - t
+        } else if p.flick {
+            (t * 7.0).min(1.0).sqrt() * (1.0 - t).powf(0.75)
+        } else {
+            (t * (1.0 - t) * 4.0).max(0.0).powf(0.45)
+        };
         let width = p.width * body * (1.0 - 0.6 * u);
         brush.row([at[0] + side[0] * bend, at[1] + side[1] * bend], width, 0.02 + 1.15 * u * u + 0.2 * t);
     }

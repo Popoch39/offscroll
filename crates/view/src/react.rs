@@ -1,7 +1,7 @@
 //! What each event of the simulation looks like.
 
 use crate::View;
-use crate::effects::{Impact, Spray, Tint};
+use crate::effects::{Impact, Spray};
 use crate::math::*;
 use content::{Content, ProjectileLook};
 use sim::data::Grip;
@@ -111,7 +111,11 @@ impl View {
             }
             Event::Landed { fighter, at, hard } => {
                 let bulk = self.bulk_of(content, fighter);
-                self.effects.dust(paint(at), if hard { 1.1 } else { 0.6 } * bulk, 0.0);
+                if hard {
+                    self.effects.thud(paint(at), 1.1 * bulk);
+                } else {
+                    self.effects.dust(paint(at), 0.6 * bulk, 0.0);
+                }
                 self.actors[usize::from(fighter)].squash(if hard { 0.11 } else { 0.05 });
                 if hard && bulk > 1.4 {
                     self.camera.shake(90.0, 1500.0);
@@ -119,7 +123,7 @@ impl View {
             }
             Event::Dashed { fighter, at } => {
                 let lean = -self.now.fighters[usize::from(fighter)].facing;
-                self.effects.dust(paint(at), 0.9 * self.bulk_of(content, fighter), lean);
+                self.effects.dash(paint(at), 0.9 * self.bulk_of(content, fighter), lean);
             }
             Event::Skidded { fighter, at } => {
                 let lean = self.now.fighters[usize::from(fighter)].facing;
@@ -179,7 +183,7 @@ impl View {
             }
             Event::Knockout { fighter, at, kind, .. } => self.knock_out(fighter, paint(at), kind),
             Event::Respawned { fighter, at } => {
-                self.effects.ring(paint(at), (40.0, 260.0), 12.0, 0.5, Tint::pigment(fighter));
+                self.effects.arrive(paint(at), fighter);
             }
             // Announced by the plates and the titles, drawn from the clip, or only heard.
             Event::MoveStarted { .. }

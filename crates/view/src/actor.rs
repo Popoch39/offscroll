@@ -35,6 +35,8 @@ pub struct Actor {
     launch: Option<TrailId>,
     launch_tint: u8,
     since_smoke: f32,
+    /// Way flown since the last billow left behind, in launch speed times seconds.
+    since_wake: f32,
     since_charge: f32,
     /// Side stretch of the body, positive when squashed.
     squash: Wobble,
@@ -139,6 +141,7 @@ impl Actor {
             launch: None,
             launch_tint: slot,
             since_smoke: 0.0,
+            since_wake: 0.0,
             since_charge: 0.0,
             squash: Wobble::default(),
             limp: Limp::default(),
@@ -479,6 +482,7 @@ impl Actor {
     fn gather(&self, look: &FighterLook, fx: &mut Effects) {
         if let Some(at) = self.weapon(look) {
             fx.ring(at, (230.0, 20.0), 14.0, 0.22, Tint::pigment(self.slot));
+            fx.gather(at, 300.0, 14, self.slot);
         }
     }
 
@@ -507,6 +511,12 @@ impl Actor {
         }
         let at = self.point(look, "body").unwrap_or(self.at);
         fx.extend_trail(id, at);
+        // One billow every so often along the way, however fast the body flies or the screen refreshes.
+        self.since_wake += dt * speed;
+        if self.since_wake > 0.08 {
+            self.since_wake = 0.0;
+            fx.wake(at, -sim::math::angle_of(f.launch), speed, self.launch_tint);
+        }
         self.since_smoke += dt;
         if speed > 3.2 && self.since_smoke > 0.055 {
             self.since_smoke = 0.0;
