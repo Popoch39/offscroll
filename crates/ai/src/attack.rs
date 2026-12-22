@@ -61,7 +61,7 @@ enum Stance {
 fn stance(f: &Fighter) -> Stance {
     match f.action {
         Action::Shield | Action::ShieldStun | Action::ShieldDrop => Stance::Shielding,
-        Action::Dash | Action::Run | Action::RunStop => Stance::Running,
+        Action::Dash | Action::Run => Stance::Running,
         _ if f.grounded() => Stance::Standing,
         _ => Stance::Airborne,
     }

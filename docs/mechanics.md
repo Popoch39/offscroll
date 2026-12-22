@@ -577,7 +577,7 @@ Sources: https://www.ssbwiki.com/Meteor_smash · https://twitter.com/Ruben_dal/s
 | Same-direction re-dash | from frame 15 |
 | During initial dash | no shield, no tilt. Allowed: jump, dash attack, dash grab, up smash. On frames 1-6, the flick window, a smash input gives the smash attack and stops the dash (ours) |
 | Run | after the initial dash if held; shield, jump, dash attack, dash grab, up smash at once |
-| Run stop | about 19 frames of skid. No shield. Pushing back (x >= 0.66) turns it into a run turnaround |
+| Run stop | starts when the stick is let go (x < 0.25). About 19 frames of skid. No shield. Any grounded attack at once (jab, tilts, smashes), never a dash attack, even on the tick the stick is let go. Pushing back (x >= 0.66) turns it into a run turnaround |
 | Run turnaround | can be cancelled into any grounded attack ("pivot cancel") or a jump, which keeps the speed of the run (reverse aerial rush) |
 | Turn and jump | a full push back in the last 9 frames that no turn has answered turns a dash or a run around before it jumps (ours) |
 | Late reverse aerial rush | a jump on frames 1-8 of a dash that came out of a run turnaround still leaves the ground facing back, with the speed of the dash (ours) |
@@ -653,7 +653,7 @@ Sources: https://www.ssbwiki.com/Jump · https://www.ssbwiki.com/Short_hop · ht
 |---|---|---|
 | Jab | attack, neutral stick | 1 to 3 hits, or a rapid jab ended by a finisher |
 | Tilts | stick >= 0.25 + attack | forward, up, down |
-| Dash attack | attack during dash or run | |
+| Dash attack | attack during dash or run | not once the run is let go, see Run stop |
 | Smash attacks | flicked stick + attack, C-stick, or attack + special | chargeable; forward, up, down |
 | Aerials | attack in the air, 0.4 stick for direction | neutral, forward, back, up, down |
 | Specials | special + direction | neutral, side, up, down |

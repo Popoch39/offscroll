@@ -448,6 +448,8 @@ const FROM_DASH: Allowed = Allowed {
     ..NOTHING
 };
 const FROM_RUN: Allowed = Allowed { shield: true, ..FROM_DASH };
+/// The stick was let go: the fighter attacks as if standing.
+const FROM_SKID: Allowed = Allowed { attacks: true, dash_attack: false, ..FROM_DASH };
 const OUT_OF_SHIELD: Allowed = Allowed { up_special: true, up_smash: true, jump: true, ..NOTHING };
 
 fn act(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
@@ -472,7 +474,7 @@ fn act(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
                 f.start(Action::RunTurn, RUN_TURN);
                 run_turn(f, ctx, def, false);
             } else {
-                on_ground(f, ctx, def, Allowed { shield: false, attacks: false, ..FROM_DASH });
+                on_ground(f, ctx, def, FROM_SKID);
             }
         }
         Action::RunTurn => run_turn(f, ctx, def, ended),
@@ -882,7 +884,10 @@ fn turn_before_jump(f: &mut Fighter, ctx: &Ctx) {
 
 fn run(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
     turn_before_jump(f, ctx);
-    if on_ground(f, ctx, def, FROM_RUN) || ctx.locked {
+    // Let go and attack on the same tick: the skid has not started yet, but the run is over.
+    let let_go = f.input.stick.x.abs() < TILT_STICK;
+    let allowed = if let_go { Allowed { shield: true, ..FROM_SKID } } else { FROM_RUN };
+    if on_ground(f, ctx, def, allowed) || ctx.locked {
         return;
     }
     let forward = f.input.stick.x * f.facing;

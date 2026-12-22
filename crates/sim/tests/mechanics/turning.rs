@@ -46,6 +46,38 @@ fn a_released_run_still_skids_to_a_stop() {
 }
 
 #[test]
+fn a_released_run_attacks_as_if_standing() {
+    let attacks = [
+        (NEUTRAL, Slot::Jab),
+        (tilt(60, 0), Slot::TiltForward),
+        (tilt(0, 60), Slot::TiltUp),
+        (tilt(0, -60), Slot::TiltDown),
+    ];
+    // From the very tick the stick is let go to the last one of the skid.
+    for released in 0..=19 {
+        for (stick, slot) in attacks {
+            // A stick still pushed forward has not let go of the run.
+            if released == 0 && slot == Slot::TiltForward {
+                continue;
+            }
+            let mut g = running();
+            g.held[0] = NEUTRAL;
+            g.run(released);
+            g.tap(0, with(stick, ATTACK));
+            let f = g.f(0);
+            assert_eq!((f.action, f.mv, f.facing), (Action::Move, slot as u8, 1.0), "{slot:?}, {released} ticks later");
+        }
+    }
+}
+
+#[test]
+fn a_run_still_held_gives_a_dash_attack() {
+    let mut g = running();
+    g.tap(0, with(RIGHT, ATTACK));
+    assert_eq!((g.f(0).action, g.f(0).mv), (Action::Move, Slot::DashAttack as u8));
+}
+
+#[test]
 fn a_reverse_aerial_rush_ends_in_a_back_aerial_that_keeps_its_speed() {
     for way in CROSSINGS {
         for wait in 0..=8 {
