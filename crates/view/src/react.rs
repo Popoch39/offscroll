@@ -2,7 +2,6 @@
 
 use crate::View;
 use crate::effects::{Impact, Spray, Tint};
-use crate::fall::Fall;
 use crate::math::*;
 use content::{Content, ProjectileLook};
 use sim::data::Grip;
@@ -194,7 +193,6 @@ impl View {
 
     fn knock_out(&mut self, fighter: u8, at: P2, kind: Knockout) {
         if matches!(kind, Knockout::Star | Knockout::Screen) {
-            self.falls[usize::from(fighter)] = Some(Fall::new(kind, at[0]));
             return;
         }
         // The blast line can be off screen: the burst starts from the edge of what the camera shows.

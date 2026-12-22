@@ -6,9 +6,9 @@ use crate::math::*;
 use content::Content;
 use draw::DrawList;
 use rig::PAINT_PER_UNIT;
+use sim::Action;
 use sim::data::HitKind;
 use sim::math::Capsule;
-use sim::{Action, Fighter};
 
 /// Places checked along a hitbox.
 const SAMPLES: usize = 9;
@@ -17,21 +17,46 @@ const NEAR: f32 = 3.0;
 /// Radius from which a hitbox is a blast around the limb rather than the limb itself.
 const BLAST: f32 = 7.0;
 
-/// Whether the fighter reached a new frame of its move on this tick.
-pub fn advanced(before: &Fighter, now: &Fighter) -> bool {
-    let same = before.action_serial == now.action_serial && before.frame == now.frame;
-    now.action == Action::Move && now.hitlag == 0 && !same
+/// A hitbox that appeared and is still to be marked.
+#[derive(Clone, Copy, Debug)]
+pub struct Strike {
+    slot: u8,
+    shape: Capsule,
+}
+
+/// How far into a move its hitboxes have been looked at.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Watched {
+    serial: u16,
+    mv: u8,
+    frame: u16,
 }
 
 impl View {
-    /// Marks the hitboxes that appear on this tick.
-    pub(crate) fn show_strikes(&mut self, content: &Content, i: usize) {
-        let f = self.now.fighters[i];
-        let slot = i as u8;
-        for (hitbox, shape) in sim::combat::visible_hitboxes(&content.game, &f) {
-            if hitbox.frames.0 != f.frame || hitbox.kind != HitKind::Strike {
-                continue;
+    /// Notes the hitboxes that appear on this tick. The next frame marks them, even if another tick comes before it.
+    pub(crate) fn watch_strikes(&mut self, content: &Content, i: usize) {
+        let f = &self.now.fighters[i];
+        if f.action != Action::Move {
+            return;
+        }
+        let last = &mut self.watched[i];
+        if (last.serial, last.mv) != (f.action_serial, f.mv) {
+            *last = Watched { serial: f.action_serial, mv: f.mv, frame: 0 };
+        }
+        for (hitbox, shape) in sim::combat::visible_hitboxes(&content.game, f) {
+            // Online, a correction can jump over the first active frame.
+            let appears = hitbox.frames.0 > last.frame && hitbox.frames.0 <= f.frame;
+            if appears && hitbox.kind == HitKind::Strike && self.strikes.len() < self.strikes.capacity() {
+                self.strikes.push(Strike { slot: i as u8, shape });
             }
+        }
+        last.frame = last.frame.max(f.frame);
+    }
+
+    pub(crate) fn show_strikes(&mut self, content: &Content) {
+        for k in 0..self.strikes.len() {
+            let Strike { slot, shape } = self.strikes[k];
+            let i = usize::from(slot);
             let (a, b, radius) = (paint(shape.a), paint(shape.b), shape.r * PAINT_PER_UNIT);
             if self.effects.cut_slip(a, b, radius, slot) {
                 continue;
@@ -51,13 +76,14 @@ impl View {
                 );
             }
             self.scratch.begin(draw::View::default());
-            self.actors[i].draw(&mut self.scratch, content, &f, self.time);
+            self.actors[i].draw(&mut self.scratch, content, &self.now.fighters[i], self.time);
             if let Some((from, to)) = bare_stretch(&shape, &self.scratch) {
                 // The ends of the hitbox are round, those of the stroke are thin.
                 let end = polar(angle_of(sub(to, from)), radius);
                 self.effects.slash(sub(from, end), add(to, end), radius, 0.34, Tint::pigment(slot), 0.0);
             }
         }
+        self.strikes.clear();
     }
 }
 

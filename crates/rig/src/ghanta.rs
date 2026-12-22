@@ -7,8 +7,8 @@ use draw::{Atlas, DrawList, PartId};
 use crate::brush::Brush;
 use crate::chain::{Chain, Clock, Spring};
 use crate::math::{
-    Frame, Vec2, add, angle_between, bent, direction, distance, hypot, lerp, limb, limb_to, mix, near_zero, polar,
-    sin_cos, through, turned, wave,
+    Frame, Vec2, add, angle_between, bent, direction, distance, hypot, laid, lerp, limb, limb_to, mix, near_zero,
+    polar, sin_cos, through, turned, wave,
 };
 use crate::pose::{Face, Hand, P, Pose};
 use crate::skeleton::{Air, Look, Loose};
@@ -499,13 +499,14 @@ impl Parts {
         b.stretched(self.bell, at, angle, [1.0 + hum * 0.4, 1.0 - hum]);
     }
 
-    fn straws(&self, b: &mut Brush<'_>, straws: &[Straw], j: &Joints, k: f32) {
+    fn straws(&self, b: &mut Brush<'_>, straws: &[Straw], j: &Joints, k: f32, floor: f32) {
         for s in straws {
             let root = j.body.at(s.root[0], s.root[1]);
             let upper = lerp(s.upper[2], s.upper[0], k);
             let lower = lerp(s.lower[2], s.lower[0], k);
-            let middle = polar(root, upper, s.length * 0.45);
-            let end = polar(middle, (upper + lower) / 2.0 + (lower - upper) * 0.7, s.length * 0.55);
+            let middle = laid(root, polar(root, upper, s.length * 0.45), floor);
+            let end =
+                laid(middle, polar(middle, (upper + lower) / 2.0 + (lower - upper) * 0.7, s.length * 0.55), floor);
             let line: [Vec2; 5] = std::array::from_fn(|i| {
                 let t = i as f32 / 4.0;
                 mix(mix(root, middle, t), mix(middle, end, t), t)
@@ -598,9 +599,9 @@ impl Look<Body, Springs> for Parts {
         b.ribbon(self.torso, &line[..n], [-60.0, 400.0], |_| 1.0);
         leg(&mut b, j.near_leg, j.near_foot_angle);
         self.skirt(&mut b, s, j, k);
-        self.straws(&mut b, &s.straws[..STRAWS_UNDER], j, k);
+        self.straws(&mut b, &s.straws[..STRAWS_UNDER], j, k, s.floor);
         arm(&mut b, j.near_arm, j.near_hand_angle, q.near_hand);
-        self.straws(&mut b, &s.straws[STRAWS_UNDER..], j, k);
+        self.straws(&mut b, &s.straws[STRAWS_UNDER..], j, k, s.floor);
 
         let neck = [[388.0, -166.0], [384.0, -80.0], [370.0, 10.0], [342.0, 100.0], [306.0, 150.0]];
         self.lash(&mut b, &neck.map(|[x, y]| j.body.at(x, y)), 1.1);

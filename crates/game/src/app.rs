@@ -616,6 +616,29 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_played_by_hand_moves_the_whole_picture() {
+        let mut app = app();
+        fight(&mut app, true);
+        press_key(&mut app, Key::F2);
+        // The clock of the camera, the puppets and the effects.
+        let draw = |app: &mut App| {
+            app.update(FRAME, &mut |_| {});
+            let mut list = DrawList::new();
+            app.draw(&mut list, [1280.0, 720.0], FRAME.as_secs_f32());
+            (play(app).state().tick, list.view().time)
+        };
+        let still = draw(&mut app);
+        assert_eq!(draw(&mut app), still);
+        app.shared.devices.keys.set(Key::F3, true);
+        let mut moved = still;
+        for _ in 0..4 {
+            moved = draw(&mut app);
+        }
+        assert_eq!(moved.0, still.0 + 1);
+        assert!((moved.1 - still.1 - FRAME.as_secs_f32()).abs() < 1e-3, "{still:?} {moved:?}");
+    }
+
+    #[test]
     fn a_pause_does_not_move_the_picture() {
         let mut app = app();
         fight(&mut app, false);

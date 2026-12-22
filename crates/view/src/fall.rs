@@ -28,10 +28,6 @@ pub struct Fall {
 }
 
 impl Fall {
-    pub fn new(kind: Knockout, x: f32) -> Fall {
-        Fall { kind, x, done: 0.0 }
-    }
-
     /// Middle of the body in layout pixels, scale and turn in degrees. `None` when there is nothing to see.
     fn place(&self, x: f32) -> Option<(P2, f32, f32)> {
         let u = self.done;
@@ -63,16 +59,21 @@ impl View {
         let screen = Screen::new(&self.seen);
         for i in 0..self.falls.len() {
             let f = &self.now.fighters[i];
-            if !matches!(f.action, Action::StarKo | Action::ScreenKo) {
-                self.falls[i] = None;
-            }
-            let Some(fall) = &mut self.falls[i] else {
-                continue;
+            // Read from the action, not from the event: online, a correction can turn one kind of KO into another.
+            let kind = match f.action {
+                Action::StarKo => Knockout::Star,
+                Action::ScreenKo => Knockout::Screen,
+                _ => {
+                    self.falls[i] = None;
+                    continue;
+                }
             };
-            let last = fall.done;
+            let last = self.falls[i].filter(|fall| fall.kind == kind).map_or(0.0, |fall| fall.done);
             let frame = f32::from(f.frame) - 1.0 + alpha;
             // Never backward, when a frame comes just before the next tick.
-            fall.done = (frame / f32::from(STAR_KO_FRAMES)).clamp(last, 1.0);
+            let done = (frame / f32::from(STAR_KO_FRAMES)).clamp(last, 1.0);
+            let fall = Fall { kind, x: paint(f.pos)[0], done };
+            self.falls[i] = Some(fall);
             let passed = |at: f32| last < at && fall.done >= at;
             if fall.kind == Knockout::Star && passed(TWINKLE) {
                 let x = layout_x(&screen, fall.x) * 0.75;
@@ -126,8 +127,7 @@ mod tests {
         for kind in [Knockout::Star, Knockout::Screen] {
             let mut last: Option<P2> = None;
             for i in 0..=1000 {
-                let mut fall = Fall::new(kind, 0.0);
-                fall.done = i as f32 / 1000.0;
+                let fall = Fall { kind, x: 0.0, done: i as f32 / 1000.0 };
                 let Some((at, scale, _)) = fall.place(300.0) else {
                     continue;
                 };

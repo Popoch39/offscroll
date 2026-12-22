@@ -6,6 +6,7 @@ use crate::react::bulk;
 use content::{Content, FighterLook};
 use draw::{Atlas, DrawList, Mode, Transform};
 use rig::{Limp, Motion, PAINT_PER_UNIT, Pose, Puppet};
+use sim::consts::BODY_TURN;
 use sim::data::{Anim, Armor, FighterDef, Floor, Grip, MoveKind};
 use sim::pose::{HEADING_FRAMES, pose};
 use sim::{Action, Fighter};
@@ -46,6 +47,11 @@ pub struct Actor {
     hit: f32,
     jolt: f32,
     fade: Option<Fade>,
+    swing: Option<Swing>,
+    /// In someone's hands on the last frame.
+    held: bool,
+    /// The move whose dash line is being drawn: its serial and index.
+    slip: Option<(u16, u8)>,
     /// Seconds since a fast fall started, while its glint shows.
     glint: Option<f32>,
     /// In hitlag, with every loose part already where the hit caught it.
@@ -66,6 +72,16 @@ struct Fade {
     ticks: f32,
     /// Share of the new animation shown at once.
     at_once: f32,
+}
+
+/// What is left of the way a throw held the body. The released body takes its new pose at once, but turns to its flight
+/// at the pace of any launched body.
+#[derive(Clone, Copy, Debug)]
+struct Swing {
+    /// Degrees from the new direction back to the old one.
+    gap: f32,
+    /// Tick of the release.
+    start: u32,
 }
 
 /// What an actor needs to know about the frame.
@@ -131,6 +147,9 @@ impl Actor {
             hit: 0.0,
             jolt: 0.0,
             fade: None,
+            swing: None,
+            held: false,
+            slip: None,
             glint: None,
             frozen: false,
             shown: 1.0,
@@ -146,6 +165,8 @@ impl Actor {
         self.end_strokes(fx);
         (self.hit, self.jolt) = (0.0, 0.0);
         self.fade = None;
+        self.swing = None;
+        self.held = false;
         self.glint = None;
         self.anim = usize::MAX;
         self.squash = Wobble::default();
@@ -236,6 +257,12 @@ impl Actor {
             to.frame
         };
         let fresh = self.serial != f.action_serial || self.anim != to.anim;
+        let lean = look.rig.lean(&self.pose);
+        let released = self.held && is_thrown(f) && !cut;
+        self.held = f.action == Action::Grabbed;
+        if self.serial != f.action_serial {
+            self.swing = None;
+        }
         if fresh {
             self.end_limbs(fx);
             self.tick = -1.0;
@@ -252,6 +279,18 @@ impl Actor {
         }
         (self.serial, self.anim) = (f.action_serial, to.anim);
         look.sample(sim::state::Pose { anim: to.anim, frame }, &mut self.pose);
+        if released {
+            let lean = if turned { 180.0 - lean } else { lean };
+            self.swing = Some(Swing { gap: half_turn(lean - look.rig.lean(&self.pose)), start: m.tick });
+        }
+        if let Some(Swing { gap, start }) = self.swing {
+            let turn = BODY_TURN * since(m.tick.wrapping_sub(start), alpha);
+            if turn >= gap.abs() {
+                self.swing = None;
+            } else {
+                look.rig.roll(&mut self.pose, gap - turn * gap.signum());
+            }
+        }
         // Some clips turn the body themselves, others start on the new side. Halfway between two sides a body is
         // edge-on, which hides it, so the old pose always joins the side the new one is on.
         if let Some(fade) = self.fade.as_mut().filter(|_| turned || fresh)
@@ -289,8 +328,11 @@ impl Actor {
         (self.frozen, self.shown) = (frozen, alpha);
         let tick = look.timelines[to.anim].tick(frame);
         self.paint_limbs(look, to.anim, tick, fx);
-        self.play_cues(look, to.anim, tick, def.attributes.weight, fx);
+        self.play_cues(look, to.anim, tick, def.attributes.weight, (f.action_serial, f.mv), fx);
         self.tick = tick;
+        if self.slip.is_some_and(|dash| dash != (f.action_serial, f.mv) || f.action != Action::Move) {
+            self.end_slip(fx);
+        }
         fx.stretch_slip([self.at[0], self.at[1] - 190.0], self.slot, !self.pose.is_visible());
         self.charge(f, look, m.dt, fx);
         self.trail_launch(f, look, m.dt, fx);
@@ -339,8 +381,14 @@ impl Actor {
         }
     }
 
+    fn end_slip(&mut self, fx: &mut Effects) {
+        self.slip = None;
+        fx.end_slip(self.slot);
+    }
+
     fn end_strokes(&mut self, fx: &mut Effects) {
         self.end_limbs(fx);
+        self.end_slip(fx);
         if let Some(id) = self.launch.take() {
             fx.end_trail(id);
         }
@@ -373,7 +421,15 @@ impl Actor {
     }
 
     /// Effects written next to the clip. Steps, jumps and landings come from the simulation's events instead.
-    fn play_cues(&mut self, look: &FighterLook, anim: usize, tick: f32, weight: f32, fx: &mut Effects) {
+    fn play_cues(
+        &mut self,
+        look: &FighterLook,
+        anim: usize,
+        tick: f32,
+        weight: f32,
+        dash: (u16, u8),
+        fx: &mut Effects,
+    ) {
         let info = look.rig.clip_info(look.clips[anim]);
         let own_dust = anim >= Anim::COUNT || anim == Anim::Run as usize;
         for cue in &info.cues {
@@ -386,7 +442,11 @@ impl Actor {
                 "dust" if own_dust => fx.dust(self.at, cue.strength * bulk, 0.0),
                 "puddle" if own_dust => fx.puddle(self.at, self.slot),
                 "charge" => self.gather(look, fx),
-                "slip" => fx.start_slip([self.at[0], self.at[1] - 190.0], self.facing, self.slot),
+                "slip" => {
+                    self.end_slip(fx);
+                    fx.start_slip([self.at[0], self.at[1] - 190.0], self.facing, self.slot);
+                    self.slip = Some(dash);
+                }
                 // "cut" is painted along the hitbox it belongs to.
                 "toll" => {
                     let at = self.weapon(look).unwrap_or(self.at);
@@ -535,8 +595,17 @@ fn side(pose: &Pose) -> f32 {
 /// How much of the new animation shows. An action the player chose is already half there on the first tick, so it reads
 /// at once.
 fn fade_share(ticks: u32, alpha: f32, length: f32, at_once: f32) -> f32 {
-    let elapsed = (ticks as f32 - 1.0 + alpha).max(0.0);
-    at_once + (1.0 - at_once) * (elapsed / length).min(1.0)
+    at_once + (1.0 - at_once) * (since(ticks, alpha) / length).min(1.0)
+}
+
+/// Ticks shown since the end of the one that started something, `ticks` ago.
+fn since(ticks: u32, alpha: f32) -> f32 {
+    (ticks as f32 - 1.0 + alpha).max(0.0)
+}
+
+/// The same angle within half a turn of zero.
+fn half_turn(degrees: f32) -> f32 {
+    degrees - (degrees / 360.0).round() * 360.0
 }
 
 /// Thrown around or lying where it fell, with no say in how its body moves.
@@ -545,9 +614,9 @@ fn is_thrown(f: &Fighter) -> bool {
         || matches!(f.action, Action::Bounce | Action::Lying)
 }
 
-/// Hanging from someone's hands.
+/// Hanging from someone's hands, or crushed under them.
 fn is_carried(f: &Fighter) -> bool {
-    f.action == Action::Grabbed && f.grip == Grip::Carried
+    f.action == Action::Grabbed && f.grip != Grip::Upright
 }
 
 /// Stopped for a few ticks by the floor, a wall or the ceiling it was thrown into.
@@ -704,6 +773,83 @@ mod tests {
                 assert!(slams > 0, "never met the floor after {launch:?}");
             }
         }
+    }
+
+    /// Plays the four throws of each fighter on the other, and shows the victim before and after each quarter of a tick.
+    fn each_throw(mut look_at: impl FnMut(&Content, &str, &crate::View, &sim::MatchState)) {
+        use sim::input::button::GRAB;
+        let content = content::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).expect("loads");
+        for (thrower, stick) in (0..2).flat_map(|f| [[127, 0], [-127, 0], [0, 127], [0, -127]].map(|s| (f, s))) {
+            let throw = format!("{} throwing toward {stick:?}", content.game.fighters[usize::from(thrower)].name);
+            let mut entrants = [None; sim::MAX_FIGHTERS];
+            entrants[0] = Some(sim::Entrant { fighter: thrower, ..Default::default() });
+            entrants[1] = Some(sim::Entrant { fighter: 1 - thrower, ..Default::default() });
+            let setup = sim::MatchSetup { stage: 0, rules: sim::Rules::default(), entrants, seed: 3 };
+            let mut state = sim::new_match(&content.game, &setup);
+            state.phase = sim::Phase::Fight;
+            for (f, (x, facing)) in state.fighters.iter_mut().zip([(-6.0, 1.0), (4.0, -1.0)]) {
+                (f.pos, f.last_pos, f.facing) = (vec2(x, 0.0), vec2(x, 0.0), facing);
+            }
+            state.fighters[1].percent = 60.0;
+            let mut view = crate::View::new(&content, &state, &Default::default());
+            let (mut list, mut events) = (DrawList::new(), sim::events::Events::default());
+            let mut released = false;
+            for tick in 0..140 {
+                let mut inputs = [sim::Input::default(); sim::MAX_FIGHTERS];
+                inputs[0].buttons = if tick == 3 { GRAB } else { 0 };
+                inputs[0].stick = if (30..34).contains(&tick) { stick } else { [0; 2] };
+                sim::step(&content.game, &mut state, &inputs, &mut events);
+                view.tick(&content, &state, events.as_slice());
+                released |= is_thrown(&state.fighters[1]);
+                for alpha in [0.25, 0.5, 0.75, 1.0] {
+                    view.frame(&content, alpha, 1.0 / 240.0, [1280.0, 720.0], &crate::Overlay::default(), &mut list);
+                    look_at(&content, &throw, &view, &state);
+                }
+            }
+            assert!(released, "{throw} never let go");
+        }
+    }
+
+    #[test]
+    fn a_released_body_turns_away_from_how_it_was_held() {
+        let (mut last, mut released): (Option<(Action, f32)>, Option<u32>) = (None, None);
+        each_throw(|content, throw, view, state| {
+            if state.tick < 5 {
+                (last, released) = (None, None);
+            }
+            let (f, actor) = (&state.fighters[1], &view.actors[1]);
+            let look = &content.fighters[usize::from(f.def)];
+            let [hip, chest] = ["hip", "chest"].map(|p| look.rig.point(&actor.pose, p).expect("every body has one"));
+            let lean = angle_of([(chest[0] - hip[0]) * actor.facing, chest[1] - hip[1]]);
+            if let Some((before, from)) = last.replace((f.action, lean))
+                && before == Action::Grabbed
+                && is_thrown(f)
+            {
+                let turn = half_turn(lean - from);
+                assert!(turn.abs() < 5.0, "{throw} turns the body by {turn} degrees at once");
+                released = Some(state.tick);
+            }
+            // Half a turn at most, at the pace of a launched body.
+            if released.is_some_and(|start| state.tick == start + 17) {
+                assert!(actor.swing.is_none(), "{throw} is still turning");
+            }
+        });
+    }
+
+    #[test]
+    fn a_held_body_stays_above_the_floor() {
+        let mut body = Vec::new();
+        each_throw(|content, throw, view, state| {
+            let (f, actor) = (&state.fighters[1], &view.actors[1]);
+            if !is_carried(f) {
+                return;
+            }
+            body.clear();
+            content.fighters[usize::from(f.def)].rig.hurtboxes(&actor.pose, &mut body);
+            let low = body.iter().map(|(a, b, r)| a[1].max(b[1]) + r).fold(f32::MIN, f32::max) + actor.at[1];
+            // The capsules are a little thicker than the drawing.
+            assert!(low < 24.0, "{throw}: {low} below the floor, {:?}", f.grip);
+        });
     }
 
     #[test]

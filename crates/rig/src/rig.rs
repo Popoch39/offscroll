@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use draw::Atlas;
 
 use crate::clip::{Clip, ClipFile, ClipInfo, ClipSpec, Value, Values, apply};
-use crate::math::Vec2;
+use crate::math::{Vec2, angle_between};
 use crate::pose::{Face, P, Pose};
 use crate::skeleton::{Air, Skeleton};
 use crate::{FAR_BELOW, SUBSTEP};
@@ -120,6 +120,28 @@ impl Rig {
         self.skeleton.joints(pose).lowest(|p, r| low = low.max(p[1] + r));
         if low > floor {
             pose.raise((low - floor) * pose.placement().0[1]);
+        }
+    }
+
+    /// Direction of the trunk in degrees, clockwise on screen from the way the fighter faces: -90 when upright.
+    pub fn lean(&self, pose: &Pose) -> f32 {
+        let joints = self.skeleton.joints(pose);
+        let at = |name| joints.point(pose, name).map(|p| pose.place(p)).unwrap_or_default();
+        angle_between(at("hip"), at("chest"))
+    }
+
+    /// Turns the whole body about its hips. A clip that rests on its lowest point still does.
+    pub fn roll(&self, pose: &mut Pose, degrees: f32) {
+        let lowest = |pose: &Pose| {
+            let squash = pose.get(P::Sy);
+            let mut low = f32::MIN;
+            self.skeleton.joints(pose).lowest(|p, r| low = low.max(p[1] * squash + r));
+            low
+        };
+        let before = lowest(pose);
+        pose.set(P::Rot, pose.get(P::Rot) + degrees * pose.placement().0[0].signum());
+        if self.is_lifted(pose.clip) {
+            pose.raise(lowest(pose) - before);
         }
     }
 

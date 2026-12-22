@@ -220,6 +220,8 @@ pub struct Play {
     calm: u16,
     /// One tick asked for while frozen.
     advance: bool,
+    /// That tick was played, and is still to be drawn.
+    advanced: bool,
     /// The last tick of the clock moved nothing: the picture stays on the latest state.
     resting: bool,
 }
@@ -246,6 +248,7 @@ impl Play {
             missing: None,
             calm: 0,
             advance: false,
+            advanced: false,
             resting: false,
         };
         play.apply_video(shared);
@@ -741,6 +744,7 @@ impl Page for Play {
             if frozen && !std::mem::take(&mut self.advance) {
                 continue;
             }
+            self.advanced = frozen;
             match self.tick(shared) {
                 Ok(true) => {
                     if let Some(reason) = self.abandoned() {
@@ -774,7 +778,12 @@ impl Page for Play {
         let frozen = self.training.as_ref().is_some_and(|o| o.frozen);
         let alpha = self.alpha();
         let speed = self.training.as_ref().map_or(1.0, |o| o.speed as f32 / 100.0);
-        let dt = if still || frozen { 0.0 } else { canvas.dt * speed };
+        let dt = match std::mem::take(&mut self.advanced) {
+            _ if still => 0.0,
+            true => TICK,
+            false if frozen => 0.0,
+            false => canvas.dt * speed,
+        };
         // The plates would show through the menu's own text.
         let overlay = Overlay { no_hud: still, ..self.overlay() };
         self.view.frame(&shared.content, alpha, dt, canvas.size, &overlay, list);

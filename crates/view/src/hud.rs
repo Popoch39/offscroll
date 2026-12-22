@@ -11,18 +11,22 @@ use crate::paint::{Brush, Load};
 use crate::parts::Parts;
 use content::Content;
 use draw::{Align, Atlas, DrawList, Mode, Transform, View};
-use sim::consts::{FINAL_SMASH_METER, TICKS_PER_SECOND};
+use sim::consts::{COUNTDOWN, FINAL_SMASH_METER, TICKS_PER_SECOND};
 use sim::data::Mechanic;
-use sim::{Event, MAX_FIGHTERS, MatchState, NONE, Phase};
+use sim::{MAX_FIGHTERS, MatchState, NONE, Phase};
 
 const HALF_HEIGHT: f32 = 720.0;
 /// Width a plate was designed for.
 const PLATE: f32 = 600.0;
+/// Seconds after which nothing moves any more.
+const SETTLED: f32 = 99.0;
 /// Seconds an announcement stays.
 const COUNT_TIME: f32 = 0.75;
 const TITLE_TIME: f32 = 2.4;
 /// Fighters already move: short, and high enough not to cover them.
 const GO_TIME: f32 = 0.7;
+/// Ticks of the fight during which "GO!" may show, a little over `GO_TIME`.
+const GO_TICKS: u16 = 50;
 
 /// Maps the layout to paint space for one frame.
 #[derive(Clone, Copy, Debug)]
@@ -63,19 +67,19 @@ impl Screen {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Plate {
-    percent: f32,
-    stocks: u8,
-    strokes: u8,
+pub struct Plate {
+    pub percent: f32,
+    pub stocks: u8,
+    pub strokes: u8,
     /// 1 on a hit, then fades.
     pop: f32,
     /// Seconds since the last stock was lost.
-    since_loss: f32,
+    pub since_loss: f32,
     since_stroke: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Notice {
+pub enum Notice {
     Count(u8),
     Go,
     Game,
@@ -83,11 +87,37 @@ enum Notice {
     SuddenDeath,
 }
 
+impl Notice {
+    /// What this moment of the match calls for. Read from the state: online, an event may tell of something that a late
+    /// input takes back, or come without its twin once corrected.
+    fn of(state: &MatchState) -> Option<Notice> {
+        match state.phase {
+            Phase::Countdown => {
+                let left = COUNTDOWN.saturating_sub(state.phase_ticks).div_ceil(60) as u8;
+                match (state.phase_ticks, left) {
+                    // The title is read before the count goes on.
+                    (_, 3) if state.sudden_death => Some(Notice::SuddenDeath),
+                    (0, _) => None,
+                    _ => Some(Notice::Count(left)),
+                }
+            }
+            Phase::Fight => (state.phase_ticks < GO_TICKS).then_some(Notice::Go),
+            Phase::Finish | Phase::Over => {
+                let time_up = state.rules.time > 0 && state.time_left == 0 && !state.sudden_death;
+                Some(if time_up { Notice::Time } else { Notice::Game })
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Hud {
-    plates: [Plate; MAX_FIGHTERS],
+    pub plates: [Plate; MAX_FIGHTERS],
     titles: [String; MAX_FIGHTERS],
-    notice: Option<(Notice, f32)>,
+    /// What is announced, and for how many seconds.
+    pub notice: Option<(Notice, f32)>,
+    /// What the last tick called for, still there once the announcement has left.
+    called: Option<Notice>,
     clock: f32,
 }
 
@@ -113,7 +143,7 @@ fn seat(index: usize, players: usize, half_width: f32) -> Seat {
 impl Hud {
     pub fn new(content: &Content, state: &MatchState) -> Hud {
         let mut hud = Hud {
-            plates: [Plate { since_loss: 99.0, since_stroke: 99.0, ..Plate::default() }; MAX_FIGHTERS],
+            plates: [Plate { since_loss: SETTLED, since_stroke: SETTLED, ..Plate::default() }; MAX_FIGHTERS],
             titles: std::array::from_fn(|i| {
                 content
                     .game
@@ -122,6 +152,7 @@ impl Hud {
                     .map_or(String::new(), |d| d.name.to_uppercase())
             }),
             notice: None,
+            called: None,
             clock: 0.0,
         };
         hud.reset(state);
@@ -133,42 +164,36 @@ impl Hud {
         self.read(state);
         for plate in &mut self.plates {
             plate.pop = 0.0;
-            plate.since_loss = 99.0;
-            plate.since_stroke = 99.0;
+            plate.since_loss = SETTLED;
+            plate.since_stroke = SETTLED;
         }
-        self.notice = None;
+        self.called = Notice::of(state);
+        self.notice = self.called.map(|notice| (notice, SETTLED));
     }
 
-    pub fn tick(&mut self, state: &MatchState, events: &[Event]) {
+    pub fn tick(&mut self, state: &MatchState) {
         self.read(state);
-        for e in events {
-            let notice = match *e {
-                Event::Countdown(0) => Notice::Go,
-                Event::Countdown(n) => Notice::Count(n),
-                Event::SuddenDeath => Notice::SuddenDeath,
-                Event::MatchEnded { .. } if state.rules.time > 0 && state.time_left == 0 => Notice::Time,
-                Event::MatchEnded { .. } => Notice::Game,
-                _ => continue,
-            };
-            // Sudden death starts its own countdown on the same tick: let the title be read first.
-            let reading = matches!(self.notice, Some((Notice::SuddenDeath, age)) if age < 1.0);
-            if !(reading && matches!(notice, Notice::Count(_))) {
-                self.notice = Some((notice, 0.0));
-            }
+        let called = Notice::of(state);
+        if called != self.called {
+            self.called = called;
+            self.notice = called.map(|notice| (notice, 0.0));
         }
     }
 
     fn read(&mut self, state: &MatchState) {
         for (plate, f) in self.plates.iter_mut().zip(&state.fighters) {
+            // What goes back was a mistake that a late input corrected, or starts again from zero.
             let gained = f.percent - plate.percent;
             if gained > 0.0 {
                 plate.pop = plate.pop.max((gained / 14.0).clamp(0.3, 1.0));
+            } else if gained < 0.0 {
+                plate.pop = 0.0;
             }
-            if f.stocks < plate.stocks {
-                plate.since_loss = 0.0;
+            if f.stocks != plate.stocks {
+                plate.since_loss = if f.stocks < plate.stocks { 0.0 } else { SETTLED };
             }
-            if f.stroke_count() > plate.strokes {
-                plate.since_stroke = 0.0;
+            if f.stroke_count() != plate.strokes {
+                plate.since_stroke = if f.stroke_count() > plate.strokes { 0.0 } else { SETTLED };
             }
             (plate.percent, plate.stocks, plate.strokes) = (f.percent, f.stocks, f.stroke_count());
         }
@@ -214,7 +239,7 @@ impl Hud {
         let seat = seat(i, state.players(), screen.half_width);
         let (atlas, f, plate) = (&content.atlas, &state.fighters[i], &self.plates[i]);
         let slot = i as u8;
-        let out = f.stocks == 0 && state.phase != Phase::Countdown;
+        let out = f.stocks == 0;
         let faded = if out { 0.35 } else { 1.0 };
         let jolt = polar(self.clock * 5200.0, plate.pop * plate.pop * 9.0);
         screen.place(list, [seat.x + jolt[0], HALF_HEIGHT - 118.0 * seat.scale + jolt[1]], seat.scale);

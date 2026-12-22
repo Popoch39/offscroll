@@ -172,6 +172,8 @@ pub struct Slip {
     pub cut: Option<f32>,
     /// Half the width of the cut.
     pub width: f32,
+    /// Its fighter still dashes.
+    pub live: bool,
     /// The fighter is only ink for now, and the tip of the stroke stands for it.
     pub loaded: bool,
 }
@@ -822,7 +824,7 @@ impl Effects {
         let seed = self.dice.range(0.0, 5.0);
         // The stroke starts at the tail, so it has a body from the first frame.
         let from = [at[0] - 170.0 * facing, at[1]];
-        self.slips.push(Slip { from, to: at, slot, seed, age: 0.0, cut: None, width: 0.0, loaded: false });
+        self.slips.push(Slip { from, to: at, slot, seed, age: 0.0, cut: None, width: 0.0, live: true, loaded: false });
         self.dust([at[0], at[1] + 190.0], 1.3, facing);
         self.spray(
             at,
@@ -831,16 +833,27 @@ impl Effects {
         );
     }
 
+    fn open_slip(&mut self, slot: u8) -> Option<&mut Slip> {
+        self.slips.items.iter_mut().rev().find(|s| s.slot == slot && s.live && s.cut.is_none())
+    }
+
     /// Moves the free end of a dash that has not cut yet.
     pub fn stretch_slip(&mut self, to: P2, slot: u8, loaded: bool) {
-        if let Some(slip) = self.slips.items.iter_mut().rev().find(|s| s.slot == slot && s.cut.is_none()) {
+        if let Some(slip) = self.open_slip(slot) {
             (slip.to, slip.loaded) = (to, loaded);
+        }
+    }
+
+    /// The dash is over: what is left of its line dries where it is.
+    pub fn end_slip(&mut self, slot: u8) {
+        if let Some(slip) = self.open_slip(slot) {
+            (slip.live, slip.loaded) = (false, false);
         }
     }
 
     /// Opens the dash along the hitbox that it leaves behind. False when this player has no dash to cut.
     pub fn cut_slip(&mut self, from: P2, to: P2, radius: f32, slot: u8) -> bool {
-        let Some(slip) = self.slips.items.iter_mut().rev().find(|s| s.slot == slot && s.cut.is_none()) else {
+        let Some(slip) = self.open_slip(slot) else {
             return false;
         };
         slip.cut = Some(0.0);

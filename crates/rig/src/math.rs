@@ -83,6 +83,22 @@ pub fn turned(pivot: Vec2, p: Vec2, degrees: f32) -> Vec2 {
     if degrees == 0.0 { p } else { Frame::new(pivot, degrees).at(p[0] - pivot[0], p[1] - pivot[1]) }
 }
 
+/// Where a straight piece of cloth ends: at `to`, or lying along `floor` at full length when `to` is below it. A piece
+/// that starts below the floor, as on a ledge, hangs freely.
+pub fn laid(from: Vec2, to: Vec2, floor: f32) -> Vec2 {
+    let lowest = floor.max(from[1] + 4.0 * (from[1] - floor).max(0.0));
+    let length = distance(from, to);
+    if to[1] <= lowest || length == 0.0 {
+        return to;
+    }
+    let [c, s] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+    let drop = (lowest - from[1]) / length;
+    // Lying down takes some depth, so it never snaps to the ground.
+    let lying = ((s - drop) * 4.0).min(1.0);
+    let side = c / (c * c + 0.006).sqrt();
+    [from[0] + lerp(c, (1.0 - drop * drop).max(0.0).sqrt() * side, lying) * length, lowest]
+}
+
 /// Two-bone limb with a continuous bend (-1 to 1) and a little stretch past full reach, which reads as a smear.
 /// Returns the middle joint and the end.
 pub fn limb(from: Vec2, degrees: f32, reach: f32, l1: f32, l2: f32, bend: f32) -> (Vec2, Vec2) {

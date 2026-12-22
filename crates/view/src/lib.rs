@@ -33,7 +33,8 @@ use math::*;
 use paint::Brush;
 use parts::Parts;
 use rig::PAINT_PER_UNIT;
-use sim::{Action, Event, MAX_FIGHTERS, MatchState};
+use sim::{Action, Event, MAX_FIGHTERS, MatchState, Phase};
+use strike::{Strike, Watched};
 
 /// Longest time one frame advances the effects by, in seconds.
 const LONGEST_FRAME: f32 = 0.1;
@@ -72,8 +73,9 @@ pub struct View {
     hud: Hud,
     meter: Meter,
     actors: [Actor; MAX_FIGHTERS],
-    /// Fighters whose new hitboxes are still to be marked.
-    striking: [bool; MAX_FIGHTERS],
+    /// New hitboxes still to be marked.
+    strikes: Vec<Strike>,
+    watched: [Watched; MAX_FIGHTERS],
     /// Where a fighter is drawn to measure it.
     scratch: DrawList,
     falls: [Option<Fall>; MAX_FIGHTERS],
@@ -111,7 +113,8 @@ impl View {
                 let f = &state.fighters[i];
                 Actor::new(i as u8, &content.fighters[usize::from(f.def)], &content.atlas, f)
             }),
-            striking: [false; MAX_FIGHTERS],
+            strikes: Vec::with_capacity(32),
+            watched: Default::default(),
             scratch: DrawList::new(),
             falls: [None; MAX_FIGHTERS],
             tags: std::array::from_fn(|i| looks[i].tag.clone()),
@@ -126,11 +129,15 @@ impl View {
 
     /// Call after every simulation tick, with the events of that tick. After a rollback, only for the newest one.
     pub fn tick(&mut self, content: &Content, state: &MatchState, events: &[Event]) {
-        if state.tick != self.now.tick.wrapping_add(1) {
+        // A match that is over no longer counts its ticks: the same one comes again.
+        let waits = state.phase == Phase::Over && state.tick == self.now.tick;
+        if state.tick != self.now.tick.wrapping_add(1) && !waits {
             self.reset(state);
         }
         self.before = std::mem::replace(&mut self.now, *state);
-        self.striking = std::array::from_fn(|i| strike::advanced(&self.before.fighters[i], &state.fighters[i]));
+        for i in 0..MAX_FIGHTERS {
+            self.watch_strikes(content, i);
+        }
         for event in events {
             self.react(content, event);
         }
@@ -139,7 +146,7 @@ impl View {
                 actor.fast_fall();
             }
         }
-        self.hud.tick(state, events);
+        self.hud.tick(state);
         self.meter.tick(&content.game, state, events);
     }
 
@@ -152,6 +159,8 @@ impl View {
             actor.reset(&mut self.effects);
         }
         self.falls = [None; MAX_FIGHTERS];
+        self.strikes.clear();
+        self.watched = Default::default();
         self.negative = 0.0;
         self.hud.reset(state);
         self.meter = Meter::default();
@@ -202,11 +211,7 @@ impl View {
             actor.step(&moment, &mut self.effects);
         }
 
-        for i in 0..MAX_FIGHTERS {
-            if std::mem::take(&mut self.striking[i]) {
-                self.show_strikes(content, i);
-            }
-        }
+        self.show_strikes(content);
 
         let mut subjects = [Subject::default(); MAX_FIGHTERS];
         let mut count = 0;
@@ -509,6 +514,279 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "{missing:#?}");
+    }
+
+    fn tick(content: &Content, state: &mut MatchState, held: Input, events: &mut Events) {
+        let idle = Input::default();
+        sim::step(&content.game, state, &[held, idle, idle, idle], events);
+    }
+
+    /// The clip whose dash is drawn as a line, and what starts it.
+    const DASH: Input = Input { stick: [127, 0], cstick: [0; 2], buttons: button::SPECIAL };
+
+    fn show(view: &mut View, content: &Content, state: &MatchState, events: &[Event]) {
+        view.tick(content, state, events);
+        view.advance(content, 1.0, 1.0 / 60.0, SIZE);
+    }
+
+    #[test]
+    fn the_last_word_follows_the_match_and_not_its_events() {
+        let content = load();
+        let mut state = start(&content, 0, &[0, 1], Rules { time: 60, ..Rules::default() });
+        state.time_left = 0;
+        (state.phase, state.phase_ticks) = (sim::Phase::Fight, 500);
+        let mut view = View::new(&content, &state, &Default::default());
+        let mut said = |phase, phase_ticks, sudden_death, events: &[Event]| {
+            state.tick += 1;
+            (state.phase, state.phase_ticks, state.sudden_death) = (phase, phase_ticks, sudden_death);
+            show(&mut view, &content, &state, events);
+            view.hud.notice.map(|n| n.0)
+        };
+        use hud::Notice::*;
+        use sim::Phase::*;
+        let ended = [Event::MatchEnded { winner: 0 }];
+        assert_eq!(said(Fight, 501, false, &[]), None);
+        // Online, a KO that a late input takes back, then the same one a little later, with its event lost.
+        assert_ne!(said(Finish, 0, false, &ended), None);
+        assert_eq!(said(Fight, 503, false, &[]), None);
+        assert_eq!(said(Finish, 1, false, &[]), Some(Time));
+        // The time was already up when sudden death began.
+        assert_eq!(said(Countdown, 0, true, &[Event::SuddenDeath]), Some(SuddenDeath));
+        assert_eq!(said(Fight, 400, true, &[]), None);
+        assert_eq!(said(Finish, 0, true, &ended), Some(Game));
+    }
+
+    #[test]
+    fn a_match_that_is_over_keeps_its_last_picture() {
+        let content = load();
+        let mut state = start(&content, 0, &[0, 1], Rules { time: 0, ..Rules::default() });
+        (state.phase, state.phase_ticks) = (sim::Phase::Finish, 0);
+        let mut view = View::new(&content, &state, &Default::default());
+        state.tick += 1;
+        show(&mut view, &content, &state, &[Event::MatchEnded { winner: 0 }]);
+        state.phase = sim::Phase::Over;
+        state.tick += 1;
+        show(&mut view, &content, &state, &[Event::Jumped { fighter: 0, at: vec2(0.0, 0.0), in_air: true }]);
+        let drops = view.effects.drops.iter().count() + view.effects.rings.iter().count();
+        assert!(drops > 0 && view.hud.notice.is_some());
+        // The simulation no longer counts: online, the same tick comes again until everyone has the result.
+        show(&mut view, &content, &state, &[]);
+        assert_eq!(view.effects.drops.iter().count() + view.effects.rings.iter().count(), drops);
+        assert_eq!(view.hud.notice.map(|n| n.0), Some(hud::Notice::Game));
+    }
+
+    /// A match played by two computers: the inputs, state and events of each tick.
+    fn record(content: &Content, rules: Rules, seed: u64) -> Vec<([Input; MAX_FIGHTERS], MatchState, Vec<Event>)> {
+        let mut state = start(content, 0, &[0, 1], rules);
+        let mut players: [ai::Cpu; 2] = std::array::from_fn(|i| ai::Cpu::new(9, seed * 2 + i as u64));
+        let mut events = Events::default();
+        let mut film = vec![(Default::default(), state, Vec::new())];
+        while state.phase != Phase::Over && film.len() < 3000 {
+            let mut held = [Input::default(); MAX_FIGHTERS];
+            for (i, player) in players.iter_mut().enumerate() {
+                held[i] = player.think(&content.game, &state, i as u8);
+            }
+            sim::step(&content.game, &mut state, &held, &mut events);
+            film.push((held, state, events.as_slice().to_vec()));
+        }
+        // Everyone waits there for the results.
+        film.extend(std::iter::repeat_n((Default::default(), state, Vec::new()), 100));
+        film
+    }
+
+    /// What a view says of the match beyond the state itself.
+    fn told(view: &View) -> impl PartialEq + std::fmt::Debug {
+        let near = |seconds: f32| if seconds > 0.8 { "long ago" } else { "just now" };
+        (
+            view.hud.notice.map(|n| n.0),
+            view.hud.plates.map(|p| (p.percent, p.stocks, p.strokes, near(p.since_loss))),
+            format!("{:?}", view.falls),
+            view.effects.slips.iter().filter(|s| s.live && s.cut.is_none()).map(|s| s.slot).collect::<Vec<_>>(),
+            view.actors.each_ref().map(|a| a.visible),
+        )
+    }
+
+    /// Online, up to 8 ticks are shown before the inputs that make them wrong arrive. The events of those ticks are lost
+    /// here, and the wrong ones shown, which is worse than what the session does.
+    #[test]
+    fn a_wrong_prediction_leaves_nothing_behind() {
+        let content = load();
+        let bounds = content.game.stages[0].blast;
+        let (def, look) = (&content.game.fighters[0], &content.fighters[0]);
+        let cues = |mv: u8| &look.rig.clip_info(look.clips[def.move_animation(mv)]).cues;
+        let dash = (0..def.moves.len() as u8).find(|&mv| cues(mv).iter().any(|c| c.name == "slip")).expect("a dash");
+        let (mut corrections, mut lost_kos, mut wrong_ends, mut dashes) = (0, 0, 0, 0);
+        for seed in 0..6 {
+            let rules = Rules { stocks: 1 + seed as u8 % 2, time: 12 + seed as u16 * 4, ..Rules::default() };
+            let film = record(&content, rules, seed);
+            let mut dice = sim::rng::Rng::new(seed + 5);
+            let mut events = Events::default();
+            let mut views: [View; 2] = std::array::from_fn(|_| View::new(&content, &film[0].1, &Default::default()));
+            // First tick shown wrong, first tick shown right again, and the prediction between them.
+            let (mut from, mut to, mut guess) = (0, 1, film[0].1);
+            for t in 1..film.len() {
+                let (_, state, happened) = &film[t];
+                show(&mut views[0], &content, state, happened);
+                let ko_within = |ticks: usize| {
+                    film[t..film.len().min(t + ticks)].iter().any(|(_, _, events)| {
+                        events.iter().any(|e| matches!(e, Event::Knockout { .. } | Event::SuddenDeath))
+                    })
+                };
+                let wrong = ko_within(1 + dice.below(7) as usize) || (!ko_within(80) && dice.below(40) == 0);
+                if t > to + 65 && state.phase != Phase::Over && wrong {
+                    (from, to, guess) = (t, t + 1 + dice.below(8) as usize, film[t - 1].1);
+                    let f = &mut guess.fighters[dice.below(2) as usize];
+                    match dice.below(5) {
+                        0 => f.pos.x = bounds.right + 1.0,
+                        1 => {
+                            (f.pos.y, f.tumble, f.launch_speed) = (bounds.top + 1.0, true, 3.5);
+                            f.floor = sim::NONE;
+                            f.start_late(Action::Hitstun, 60);
+                            f.launch = vec2(0.0, 3.5);
+                        }
+                        2 => {
+                            let f = &mut guess.fighters[0];
+                            f.start_late(Action::Move, 62);
+                            (f.mv, f.frame, f.hitlag) = (dash, 11, 0);
+                            dashes += 1;
+                        }
+                        _ => {}
+                    }
+                    corrections += 1;
+                }
+                if (from..to).contains(&t) {
+                    let held = [0; 2].map(|_| {
+                        let [x, y] = [0; 2].map(|_| dice.below(255) as i32 - 127).map(|v| v as i8);
+                        Input { stick: [x, y], cstick: [0; 2], buttons: dice.below(64) as u16 }
+                    });
+                    let held = [held[0], held[1], Input::default(), Input::default()];
+                    sim::step(&content.game, &mut guess, &held, &mut events);
+                    show(&mut views[1], &content, &guess, events.as_slice());
+                    lost_kos += happened.iter().filter(|e| matches!(e, Event::Knockout { .. })).count();
+                    wrong_ends += u32::from(guess.phase == Phase::Finish && state.phase == Phase::Fight);
+                } else {
+                    show(&mut views[1], &content, state, happened);
+                }
+                if t >= to + 60 {
+                    let [truth, online] = views.each_ref().map(told);
+                    assert!(
+                        truth == online,
+                        "match {seed}, tick {t}, wrong from {from} to {to}: {truth:#?} {online:#?}"
+                    );
+                }
+            }
+        }
+        println!("{corrections} corrections, {lost_kos} KOs lost, {wrong_ends} ticks of wrong ends, {dashes} dashes");
+        assert!(corrections > 60 && lost_kos > 3 && wrong_ends > 10 && dashes > 5);
+    }
+
+    #[test]
+    fn an_eliminated_player_stays_faded_in_sudden_death() {
+        let content = load();
+        let mut state = start(&content, 0, &[0, 1, 0], Rules::default());
+        state.sudden_death = true;
+        (state.fighters[2].stocks, state.fighters[2].action) = (0, Action::Out);
+        let mut quads = [sim::Phase::Countdown, sim::Phase::Fight].map(|phase| {
+            state.phase = phase;
+            let mut view = View::new(&content, &state, &Default::default());
+            let mut list = DrawList::new();
+            list.begin(view.seen);
+            view.hud.notice = None;
+            view.hud.draw(&mut list, &content, &state, &view.parts, &mut view.brush);
+            list.vertices().len()
+        });
+        quads.sort_unstable();
+        assert_eq!(quads[0], quads[1]);
+    }
+
+    #[test]
+    fn a_strike_is_marked_when_it_connects_and_when_a_frame_plays_two_ticks() {
+        let content = load();
+        let mut hits = 0;
+        for (ticks_per_frame, late) in [(1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2)] {
+            for x in [20.0, 40.0, 60.0, 75.0, -20.0, -40.0, 0.0] {
+                let mut state = start(&content, 0, &[0, 1], Rules { training: true, ..Rules::default() });
+                state.phase = sim::Phase::Fight;
+                for (f, x) in state.fighters.iter_mut().zip([-60.0, x]) {
+                    (f.pos, f.last_pos, f.facing) = (vec2(x, 0.0), vec2(x, 0.0), 1.0);
+                }
+                let mut view = View::new(&content, &state, &Default::default());
+                let mut events = Events::default();
+                let mut cut = false;
+                for t in 0..75 {
+                    tick(&content, &mut state, if t == 5 { DASH } else { Input::default() }, &mut events);
+                    hits += usize::from(events.as_slice().iter().any(|e| matches!(e, Event::Hit { .. })));
+                    view.tick(&content, &state, events.as_slice());
+                    if t % ticks_per_frame == late {
+                        view.advance(&content, 1.0, ticks_per_frame as f32 / 60.0, SIZE);
+                    }
+                    cut |= view.effects.slips.iter().any(|s| s.cut.is_some());
+                }
+                assert!(cut, "no cut with a target at {x}, {ticks_per_frame} ticks a frame from {late}");
+            }
+        }
+        assert!(hits > 0, "the dash never connects");
+    }
+
+    #[test]
+    fn an_interrupted_dash_leaves_its_line_behind() {
+        let content = load();
+        let mut state = start(&content, 0, &[0, 1], Rules { training: true, ..Rules::default() });
+        state.phase = sim::Phase::Fight;
+        let mut view = View::new(&content, &state, &Default::default());
+        let mut events = Events::default();
+        let line = |view: &View| view.effects.slips.iter().map(|s| (s.to, s.cut.is_some())).next();
+        let mut left = 60;
+        while line(&view).is_none() && left > 0 {
+            tick(&content, &mut state, if left == 55 { DASH } else { Input::default() }, &mut events);
+            show(&mut view, &content, &state, events.as_slice());
+            left -= 1;
+        }
+        let before = line(&view).expect("the dash draws a line");
+        // Hit out of it, then back to attack at once.
+        let f = &mut state.fighters[0];
+        (f.action, f.floor, f.tumble, f.length, f.frame) = (Action::Hitstun, sim::NONE, true, 30, 0);
+        f.action_serial += 1;
+        for _ in 0..8 {
+            state.tick += 1;
+            state.fighters[0].pos += vec2(3.0, 3.0);
+            state.fighters[0].frame += 1;
+            show(&mut view, &content, &state, &[]);
+        }
+        assert_eq!(line(&view), Some(before));
+        let jab = content.game.fighters[0].moves[0].hitboxes[0].frames.0;
+        let f = &mut state.fighters[0];
+        (f.action, f.mv, f.floor, f.pos, f.length, f.frame) = (Action::Move, 0, 0, vec2(0.0, 0.0), 20, 0);
+        f.action_serial += 1;
+        for _ in 0..=jab {
+            state.tick += 1;
+            state.fighters[0].frame += 1;
+            show(&mut view, &content, &state, &[]);
+        }
+        assert_eq!(line(&view), Some(before));
+    }
+
+    #[test]
+    fn a_slow_ko_falls_even_if_its_event_was_lost() {
+        let content = load();
+        for action in [Action::StarKo, Action::ScreenKo] {
+            let mut state = start(&content, 0, &[0, 1], Rules::default());
+            state.phase = sim::Phase::Fight;
+            let mut view = View::new(&content, &state, &Default::default());
+            let f = &mut state.fighters[1];
+            (f.action, f.length, f.pos) = (action, sim::consts::STAR_KO_FRAMES, vec2(30.0, 200.0));
+            f.action_serial += 1;
+            for _ in 0..40 {
+                state.tick += 1;
+                state.fighters[1].frame += 1;
+                show(&mut view, &content, &state, &[]);
+            }
+            let mut list = DrawList::new();
+            list.begin(view.seen);
+            view.draw_star_falls(&content, &mut list);
+            view.draw_screen_falls(&content, &mut list);
+            assert!(!list.vertices().is_empty(), "{action:?} shows nothing");
+        }
     }
 
     #[test]
