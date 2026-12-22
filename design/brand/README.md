@@ -6,7 +6,7 @@ Open `index.html` for the guide: logo, colour, type, voice, store text and every
 | --- | --- |
 | `logo/` | SVG and PNG, stacked, horizontal and mark, on paper, on ink, black and white. `-small` is the cut for small sizes |
 | `fonts/` | Offscroll Brush (ours) and Alegreya Sans (Open Font License) |
-| `key-art/`, `steam/`, `social/`, `video/` | Finished pictures, named with their size in pixels. Not in git: build them first, the guide shows them |
+| `key-art/`, `steam/`, `social/`, `video/` | Finished pictures, named with their size in pixels. |
 | `src/` | Sources |
 
 Everything is generated, so edit the sources and rebuild:
