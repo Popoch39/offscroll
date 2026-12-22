@@ -2,7 +2,7 @@
 
 use crate::common::{IDLE, Sim, arena, load, press};
 use content::Content;
-use sim::data::Slot;
+use sim::data::{Grip, Slot};
 use sim::input::button;
 use sim::{Action, Event, Input, NONE, vec2};
 
@@ -49,6 +49,68 @@ fn side_special_reels_in_from_anywhere_and_through_shields() {
                 assert!((2..=3).contains(&hits), "{case}: the bell, then the launch, not {hits} hits");
                 assert!(sim.state.fighters[1].percent >= 13.0, "{case}: {}%", sim.state.fighters[1].percent);
                 assert_eq!((sim.state.fighters[0].partner, sim.state.fighters[1].partner), (NONE, NONE), "{case}");
+            }
+        }
+    }
+}
+
+/// The stick, held before the catch or pushed once the victim is in hand, chooses the throw. Forward by default.
+#[test]
+fn side_special_throws_where_the_stick_points() {
+    let content = load();
+    let me = ghanta(&content);
+    let pull = content.game.fighters[me].moves.iter().position(|m| m.name == "Dead Reckoning").expect("her pull");
+    let height_of = |victim: usize| content.game.fighters[victim].attributes.height;
+    let throws = [
+        (IDLE, pull, vec2(1.0, 1.0)),
+        (press(Slot::ThrowForward), pull, vec2(1.0, 1.0)),
+        (press(Slot::ThrowBack), Slot::ThrowBack as usize, vec2(-1.0, 1.0)),
+        (press(Slot::ThrowUp), Slot::ThrowUp as usize, vec2(0.0, 1.0)),
+        (press(Slot::ThrowDown), Slot::ThrowDown as usize, vec2(1.0, 1.0)),
+    ];
+    for victim in 0..content.game.fighters.len() {
+        for (aim, thrown_by, way) in throws {
+            for (gap, height) in [(8.0, 0.0), (20.0, 0.0), (52.0, 0.0), (35.0, 60.0)] {
+                for (facing, late) in [(1.0, false), (1.0, true), (-1.0, false), (-1.0, true)] {
+                    let stick = aim.stick;
+                    let case = format!("victim {victim} at {gap}, {height} up, stick {stick:?}, {facing}, {late}");
+                    let turned = |i: Input| Input { stick: [i.stick[0] * facing as i8, i.stick[1]], ..i };
+                    let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, gap * facing));
+                    sim.state.fighters[0].facing = facing;
+                    if height > 0.0 {
+                        sim.lift(0, vec2(0.0, height));
+                        sim.lift(1, vec2(gap * facing, height));
+                    }
+                    sim.tick(turned(press(Slot::SpecialSide)), IDLE);
+                    let (mut last, mut launched) = (None, None);
+                    for tick in 0..130 {
+                        let f = &sim.state.fighters[0];
+                        let ready = if late { usize::from(f.mv) == pull && f.frame >= 20 } else { tick > 12 };
+                        let held = sim.state.fighters[1].action == Action::Grabbed;
+                        sim.tick(if ready && launched.is_none() { turned(aim) } else { IDLE }, IDLE);
+                        let [holder, body, ..] = &sim.state.fighters;
+                        if body.action == Action::Grabbed {
+                            let middle = if body.grip == Grip::Carried { height_of(victim) * 0.5 } else { 0.0 };
+                            let at = body.pos + vec2(0.0, middle) - holder.pos;
+                            // The feet are no longer the held point when the grip changes.
+                            if let Some((grip, from)) = last.replace((body.grip, at))
+                                && grip == body.grip
+                            {
+                                let step = (at - from).length();
+                                assert!(step < 14.0, "{case}: moves {step} on frame {} of {}", holder.frame, holder.mv);
+                            }
+                        } else if held && launched.is_none() {
+                            launched = Some((usize::from(holder.mv), body.launch));
+                            assert_eq!(usize::from(holder.attack), Slot::SpecialSide as usize, "{case}");
+                        }
+                    }
+                    let (mv, launch) = launched.unwrap_or_else(|| panic!("{case}: never let go"));
+                    assert_eq!(mv, thrown_by, "{case}");
+                    let along = launch.x * facing;
+                    let sideways = if way.x == 0.0 { along.abs() < 0.1 } else { along * way.x > 0.0 };
+                    assert!(sideways && launch.y > 0.0, "{case}: launched {launch:?}");
+                    assert_eq!((sim.state.fighters[0].partner, sim.state.fighters[1].partner), (NONE, NONE), "{case}");
+                }
             }
         }
     }

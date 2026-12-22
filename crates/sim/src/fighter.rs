@@ -1252,8 +1252,21 @@ fn run_move(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
             if go {
                 f.chain_move(next.next, def, ctx.me, ctx.events);
                 run_move(f, ctx, def);
+                return;
             }
         }
+    }
+
+    if let Some(choice) = mv.choice.filter(|c| f.partner != NONE && f.frame >= c.window.0 && f.frame <= c.window.1) {
+        let entry = match throw_toward(f) {
+            Some(Slot::ThrowBack) => choice.back,
+            Some(Slot::ThrowUp) => choice.up,
+            Some(Slot::ThrowDown) => choice.down,
+            _ => return,
+        };
+        f.chain_move(entry.next, def, ctx.me, ctx.events);
+        f.frame = entry.from;
+        run_move(f, ctx, def);
     }
 }
 
@@ -1357,18 +1370,24 @@ fn holding(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
         f.start_move(Slot::Pummel as u8, def, ctx.me, ctx.events);
         return;
     }
+    if let Some(slot) = throw_toward(f) {
+        f.start_move(slot as u8, def, ctx.me, ctx.events);
+    }
+}
+
+/// The throw that the stick asks for.
+fn throw_toward(f: &Fighter) -> Option<Slot> {
     let s = f.input.stick;
     if s.x.abs().max(s.y.abs()) < DODGE_STICK {
-        return;
+        return None;
     }
-    let slot = if s.y.abs() > s.x.abs() {
+    Some(if s.y.abs() > s.x.abs() {
         if s.y > 0.0 { Slot::ThrowUp } else { Slot::ThrowDown }
     } else if s.x * f.facing > 0.0 {
         Slot::ThrowForward
     } else {
         Slot::ThrowBack
-    };
-    f.start_move(slot as u8, def, ctx.me, ctx.events);
+    })
 }
 
 /// Lowers `hold` for each new stick direction or button. After a button, the same one counts again 2 frames later

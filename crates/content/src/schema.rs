@@ -194,8 +194,21 @@ pub struct ThrowFile {
     /// Hits before the release, which hurt and freeze but do not let go.
     #[serde(default)]
     pub blows: Vec<(u16, BlowFile)>,
+    /// Other throws that the stick can turn this one into.
+    #[serde(default)]
+    pub choice: Option<ThrowChoiceFile>,
     #[serde(with = "HitFile")]
     pub hit: HitDef,
+}
+
+/// Each throw comes with the frame on which it is joined.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThrowChoiceFile {
+    pub window: (u16, u16),
+    pub back: (String, u16),
+    pub up: (String, u16),
+    pub down: (String, u16),
 }
 
 #[derive(Debug, Deserialize)]

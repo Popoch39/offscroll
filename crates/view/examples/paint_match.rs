@@ -157,6 +157,16 @@ fn ferry(name: &'static str, far: bool, stick: [f32; 2]) -> Scene {
     }
 }
 
+/// Reels the second fighter in, then throws it toward `stick`.
+fn aimed(name: &'static str, stick: [f32; 2]) -> Scene {
+    let mooring = ferry(name, true, R);
+    Scene {
+        script: vec![Hold(0, 3, 4, R, SPECIAL), Hold(0, 20, 60, stick, 0)],
+        shots: (30..=90).step_by(2).collect(),
+        ..mooring
+    }
+}
+
 /// The first fighter closes its hands on nothing: standing, out of a run, then out of a turnaround.
 fn grabs(name: &'static str, fighters: &'static [u8]) -> Scene {
     Scene {
@@ -356,6 +366,9 @@ fn scenes() -> Vec<Scene> {
         ferry("ghanta_mooring", true, R),
         ferry("ghanta_mooring_close", false, R),
         ferry("ghanta_maelstrom", false, D),
+        aimed("ghanta_mooring_back", L),
+        aimed("ghanta_mooring_up", U),
+        aimed("ghanta_mooring_down", D),
         Scene {
             script: vec![Hold(0, 3, 4, N, ATTACK)],
             shots: (4..=60).step_by(2).collect(),

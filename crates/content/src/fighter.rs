@@ -56,6 +56,22 @@ pub(crate) fn build(
         let grabs = mv.kind == MoveKind::Special && mv.hitboxes.iter().any(|h| h.kind == HitKind::Grab);
         let throws = mv.follow_up.is_some_and(|f| defs[usize::from(f.next)].kind == MoveKind::Throw);
         report.check(!grabs || throws, format!("moves.{id}.follow_up"), "a command grab must lead to a throw")?;
+        if let Some(c) = mv.choice {
+            let field = format!("moves.{id}.throw.choice");
+            // First frame on which a throw does something to its victim.
+            let acts = |m: &MoveDef| {
+                let act = m.events.iter().find(|e| matches!(e.kind, EventKind::Blow(_) | EventKind::Release));
+                act.map_or(0, |e| e.frame)
+            };
+            let (first, last) = c.window;
+            let early = first >= 1 && first <= last && last < acts(mv);
+            report.check(early, &field, "must close before the first blow")?;
+            let joins = [c.back, c.up, c.down].iter().all(|entry| {
+                let next = &defs[usize::from(entry.next)];
+                next.kind == MoveKind::Throw && entry.from >= 1 && entry.from <= acts(next)
+            });
+            report.check(joins, &field, "must join throws, no later than their first blow")?;
+        }
     }
 
     let mut projectiles = Vec::with_capacity(file.projectiles.len());
@@ -386,6 +402,15 @@ fn build_move(m: &MoveFile, baker: &Baker, names: &Names, cues: &mut Vec<String>
         }
         None => None,
     };
+    let choice = match m.throw.as_ref().and_then(|t| t.choice.as_ref()) {
+        Some(c) => {
+            let entry = |(next, from): &(String, u16)| -> Result<ThrowEntry, Error> {
+                Ok(ThrowEntry { next: names.mv(next, field("throw.choice"))?, from: *from })
+            };
+            Some(ThrowChoice { window: c.window, back: entry(&c.back)?, up: entry(&c.up)?, down: entry(&c.down)? })
+        }
+        None => None,
+    };
     let def = MoveDef {
         name: m.name.clone(),
         kind,
@@ -400,6 +425,7 @@ fn build_move(m: &MoveFile, baker: &Baker, names: &Names, cues: &mut Vec<String>
         helpless: m.helpless,
         ledge_from: m.ledge_from,
         carry,
+        choice,
         once_per_air: m.once_per_air,
         on_ground: m.on_ground.as_ref().map(|next| names.mv(next, field("on_ground"))).transpose()?,
     };

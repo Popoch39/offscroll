@@ -246,6 +246,8 @@ pub struct MoveDef {
     pub ledge_from: u16,
     /// Where and how a throw holds its victim, on each frame until the release.
     pub carry: Vec<Carry>,
+    /// Other throws that the stick can turn this one into.
+    pub choice: Option<ThrowChoice>,
     /// Works once until the user lands, is hit or grabs a ledge.
     pub once_per_air: bool,
     /// Move that takes the place of this one when its user stands on the ground. Both count as the same attack.
@@ -273,6 +275,22 @@ pub struct Carry {
     pub grip: Grip,
     /// Degrees that a carried body leans back from upright, 0 to 360: 90 on its back with the head away from the holder.
     pub turn: f32,
+}
+
+/// Throws that take over from another one while the stick is held their way. Forward and neutral change nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThrowChoice {
+    pub window: (u16, u16),
+    pub back: ThrowEntry,
+    pub up: ThrowEntry,
+    pub down: ThrowEntry,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThrowEntry {
+    pub next: u8,
+    /// Frame on which the throw is joined: its victim is already in hand.
+    pub from: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

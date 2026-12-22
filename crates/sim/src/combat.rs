@@ -1273,10 +1273,11 @@ fn seize(data: &GameData, state: &mut MatchState, events: &mut Events, a: usize,
 }
 
 /// Frames of a command throw to skip, so that it takes its victim from where it was caught: a short cast is reeled in
-/// sooner than a long one. Never past the first thing the throw does to the victim.
+/// sooner than a long one. Never past the first thing the throw does to the victim, nor into the choice of another throw.
 fn reeled_from(throw: &MoveDef, apart: f32) -> u16 {
     let acts = |e: &&MoveEvent| matches!(e.kind, EventKind::Blow(_) | EventKind::Release);
     let first = throw.events.iter().find(acts).map_or(0, |e| e.frame);
+    let first = throw.choice.map_or(first, |c| first.min(c.window.0));
     let off = |c: &Carry| (c.at.x - apart).abs();
     // `carry` starts on frame 1. A cast at full length skips nothing, not even what happens on that frame.
     let reel = (1..first).zip(&throw.carry);

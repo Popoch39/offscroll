@@ -414,7 +414,8 @@ Active and total frames (Mario, UFD), for scale:
 
 - Grabs ignore shields. Grabs miss fighters lying down after a knockdown, and reach airborne targets with a much smaller box: half the radius.
 - Grab meets hitbox on the same frame: the attack wins; the grabber takes the full hit, the attacker is released and takes 3%.
-- **Command grab**: a special whose hitboxes are grabs, followed by its own throw instead of a hold, so there is no pummel, no choice of throw and no mashing. All the rules above apply. A long one reels its victim in: the throw starts from the frame where it holds a victim that far away, so a close catch comes sooner and nobody is teleported (ours).
+- **Command grab**: a special whose hitboxes are grabs, followed by its own throw instead of a hold, so there is no pummel and no mashing. All the rules above apply. A long one reels its victim in: the throw starts from the frame where it holds a victim that far away, so a close catch comes sooner and nobody is teleported (ours).
+- **Aimed command grab** (Ghanta's side special): once the victim is in hand, holding the stick back, up or down goes on to that throw of hers, with the same threshold as after a normal grab. Neutral or forward keeps the grab's own throw, which goes forward. The choice is open on frames 19 to 24 of the pull, so the stick can be held before the catch, and it counts as the side special in the stale queue (ours).
 - Grab meets grab: both take 1% and bounce apart. Freeze 10 + rebound 15 frames (parameter names) **(unverified) [U6]**.
 
 ### Hold time and mashing

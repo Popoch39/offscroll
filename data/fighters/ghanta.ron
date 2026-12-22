@@ -180,6 +180,8 @@
                     (26, (by: Some("far"), offset: (4, 1), grip: Carried, turn: 372)),
                 ],
                 blows: [(26, (damage: 8, hitlag: 2, effect: Toll))],
+                // In her hand by then: the stick can still send it another way than forward.
+                choice: (window: (19, 24), back: ("ThrowBack", 10), up: ("ThrowUp", 8), down: ("ThrowDown", 3)),
                 hit: (damage: 6, angle: 40, growth: 78, base: 62),
             ),
             events: [(2, Cue("reel")), (26, Cue("toll")), (26, Cue("plant"))],
@@ -253,7 +255,7 @@
             events: [(23, Cue("hurl"))],
         ),
         (
-            id: "ThrowBack", name: "Overboard", clip: "throw_back", total: 58,
+            id: "ThrowBack", name: "Overboard", clip: "throw_back", total: 58, landing: Continue,
             // Over her head and down on the floor behind her, with her whole back in it.
             throw: (
                 release: 36,
@@ -272,7 +274,7 @@
             events: [(26, Cue("hurl")), (34, Cue("slam"))],
         ),
         (
-            id: "ThrowUp", name: "Bell Tower", clip: "throw_up", total: 60,
+            id: "ThrowUp", name: "Bell Tower", clip: "throw_up", total: 60, landing: Continue,
             // A knee, a toss, and the bell meets the body on its way down.
             throw: (
                 release: 34,
@@ -290,7 +292,7 @@
             events: [(17, Cue("cast")), (29, Cue("hurl"))],
         ),
         (
-            id: "ThrowDown", name: "Riverbed", clip: "throw_down", total: 56,
+            id: "ThrowDown", name: "Riverbed", clip: "throw_down", total: 56, landing: Continue,
             // Flat on the floor, then the bell comes down on top like an anchor.
             throw: (
                 release: 38,
