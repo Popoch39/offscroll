@@ -1,0 +1,15 @@
+[package]
+name = "input"
+description = "Devices, bindings and remapping, turned into simulation inputs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sim.workspace = true
+serde.workspace = true
+ron.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "view"
+description = "Presents a match: interpolation, camera, effects, HUD"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sim.workspace = true
+draw.workspace = true
+rig.workspace = true
+content.workspace = true
+
+[dev-dependencies]
+ai.workspace = true
+pollster.workspace = true
+render.workspace = true
+wgpu.workspace = true
+
+[lints]
+workspace = true
