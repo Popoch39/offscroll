@@ -147,8 +147,12 @@ flowchart LR
 ```sh
 cargo test --workspace                        # mechanics to the exact frame, determinism, rendering
 cargo clippy --workspace --all-targets
+cargo run --profile play -p game              # fast rebuilds while you change the code
 cargo run --release -p game -- --bench 20     # frame times, with 1% lows
 ```
+
+`--release` gives the fastest game but rebuilds slowly, so keep it for playing and measuring. The `play` profile is
+optimised too, and rebuilds in seconds.
 
 ## Art
 

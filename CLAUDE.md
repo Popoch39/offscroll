@@ -7,10 +7,18 @@ An original platform fighter that plays like Super Smash Bros. Ultimate. Ultimat
 **Engine: our own, in Rust**, with wgpu for rendering, SDL3 for the window, audio device and gamepads, and GGRS for rollback. It targets PC first. A browser build stays possible because only `crates/game` touches SDL3. `docs/architecture.md` describes the crates and their boundaries: read it before adding a file or a dependency between crates.
 
 ```
-cargo run --release -p game          # play
-cargo test --workspace               # tests
+cargo run -p game                           # default: run the game, check a change
+cargo test --workspace                      # tests
 cargo clippy --workspace --all-targets
+cargo run --release -p game -- --bench 20   # only to measure frame times
 ```
+
+**Build with `dev` (no flag) by default, not `--release`.** After a change in `sim`, `dev` and `play` rebuild in a few seconds, `--release` in about 20 s (thin LTO, one codegen unit, not incremental).
+
+- **`dev`, no flag**: everything that measures nothing, such as builds, tests, clippy, screenshots, replays and running the game to check a change. Dependencies are already fully optimised in it.
+- **`--profile play`**: when the game must run at full speed, to judge feel or for the user to play. Optimised like release, but incremental.
+- **`--release`**: only for performance measurements (`--bench`, the bench examples, 1% lows) and published builds. Never report frame times from `dev` or `play`.
+- Do not run `cargo clean` or change `RUSTFLAGS` to fix a build: both force a full rebuild.
 
 ## Commits and releases
 
