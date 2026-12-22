@@ -40,9 +40,8 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
   ledge options and edgeguarding.
 - **Controller first**, with a full keyboard layout, a shared keyboard for two, and every button remappable.
 
-|   |   |
-|:---:|:---:|
 | ![Title screen](docs/images/title.webp) | ![A finishing hit turns the world to its negative](docs/images/knockout.webp) |
+|:---:|:---:|
 | **Title screen** | **The hit that will KO** |
 | ![Four fighters on Drifting Raft](docs/images/four-players.webp) | ![Training mode with hurtboxes and a frame meter](docs/images/training.webp) |
 | **Four players on Drifting Raft** | **Training mode** |
