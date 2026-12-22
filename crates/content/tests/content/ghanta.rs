@@ -105,6 +105,31 @@ fn neutral_special_strikes_near_and_carries_far() {
     }
 }
 
+/// The bell at the end of the rope is the sweetspot. The arm that swings it still hits, for less, down to her body.
+#[test]
+fn forward_air_hits_all_along_the_arm_and_hardest_at_the_bell() {
+    let content = load();
+    let me = ghanta(&content);
+    for victim in 0..content.game.fighters.len() {
+        let blows: Vec<f32> = (4..=60)
+            .map(|gap| {
+                let mut sim = Sim::new(&content, arena(&content, me, victim, -30.0, 40.0));
+                sim.lift(0, vec2(-30.0, 60.0));
+                sim.lift(1, vec2(-30.0 + gap as f32 * 0.5, 60.0));
+                sim.tick(press(Slot::AirForward), IDLE);
+                (0..20).for_each(|_| sim.tick(IDLE, IDLE));
+                sim.state.fighters[1].percent
+            })
+            .collect();
+        let case = format!("victim {victim}: {blows:?}");
+        let reach = blows.iter().rposition(|b| *b > 0.0).expect("it hits") + 1;
+        assert!(blows[..reach].iter().all(|b| *b > 0.0), "a hole along the arm, {case}");
+        let (near, tip) = (blows[0], blows[reach - 1]);
+        assert!(near < 0.8 * tip, "no sourspot, {case}");
+        assert!(blows[..reach].is_sorted(), "weaker further out, {case}");
+    }
+}
+
 /// Whoever stands in the whirl is still there when the bell comes down.
 #[test]
 fn down_special_gathers_then_crushes() {

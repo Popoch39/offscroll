@@ -116,7 +116,11 @@
         ),
         (
             id: "AirForward", name: "Sluice", clip: "air_forward", total: 47, landing_lag: 13, autocancel: (4, 40),
-            hits: [(frames: (13, 16), point: "bell", radius: 5, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward))],
+            hits: [
+                (frames: (13, 16), point: "bell", radius: 5, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward)),
+                // Too close: the arm.
+                (frames: (13, 16), point: "bell", to: "body", radius: 3.4, hit: (damage: 9.5, angle: 361, growth: 76, base: 28, direction: Forward)),
+            ],
         ),
         (
             id: "AirBack", name: "Rudder", clip: "air_back", total: 43, landing_lag: 12, autocancel: (4, 37),
