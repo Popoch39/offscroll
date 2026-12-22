@@ -9,7 +9,6 @@
 
 A platform fighter painted in living ink, on an engine written from scratch in Rust.
 
-[![CI](https://github.com/Popoch39/offscroll/actions/workflows/ci.yml/badge.svg)](https://github.com/Popoch39/offscroll/actions/workflows/ci.yml)
 ![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-CC2A13)
 ![Rendering: wgpu](https://img.shields.io/badge/rendering-wgpu-141214)
 ![Netcode: rollback](https://img.shields.io/badge/netcode-rollback-1C7A64)
@@ -167,5 +166,6 @@ Offscroll Brush [font](design/brand/fonts).
 
 ## Status
 
-Offscroll is in early development, and the balance, the art and the roster are still moving. Found a bug?
+Offscroll is in early development, and the balance, the art and the roster are still moving. The
+[changelog](CHANGELOG.md) lists what each version brings. Found a bug?
 [Open an issue](https://github.com/Popoch39/offscroll/issues).

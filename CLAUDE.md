@@ -12,6 +12,14 @@ cargo test --workspace               # tests
 cargo clippy --workspace --all-targets
 ```
 
+## Commits and releases
+
+- **Conventional Commits**: `type(scope): what changes`, imperative, lower case, no final full stop. The title becomes a changelog line, so write what a player notices. The scope is optional: a crate or a fighter (`sim`, `net`, `zibel`).
+- In the changelog: `feat`, `fix`, `balance` (tuning of existing moves), `art`, `perf`. Left out: `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`. Mark a breaking change with `!`.
+- `.githooks/commit-msg` enforces it. Enable it once per clone: `git config core.hooksPath .githooks`.
+- **There is no CI**: run clippy and the tests before committing. `tools/release.sh` runs them again.
+- `tools/release.sh` makes a release: version, `CHANGELOG.md`, commit and tag. `--dry-run` previews it. It pushes nothing: publishing is the user's call.
+
 ## Performance: 144 fps is the floor
 
 - Hold 144 fps in **1% lows**, at 2560x1440, with 4 fighters and full effects, on the dev machine's integrated GPU (Intel Arc 140V). That is **6.9 ms per frame**, CPU and GPU. Averages hide stutter, so report 1% lows.
