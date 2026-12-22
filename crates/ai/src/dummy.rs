@@ -49,6 +49,8 @@ pub struct Drill {
     pub stance: Stance,
     pub influence: Influence,
     pub tech: Tech,
+    /// Air dodges on the first tick it can after each hit.
+    pub air_dodge: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -62,6 +64,8 @@ pub struct Dummy {
     tech: Tech,
     /// The tech button went down for this launch.
     pressed: bool,
+    /// Was hit, and has not dodged or landed since.
+    owes_dodge: bool,
     /// Lets a worn shield grow back.
     resting: bool,
 }
@@ -79,6 +83,7 @@ impl Dummy {
             influence: Influence::None,
             tech: Tech::Miss,
             pressed: false,
+            owes_dodge: false,
             resting: false,
         }
     }
@@ -91,6 +96,15 @@ impl Dummy {
             self.new_hit(state, me);
         }
         self.was_frozen = hit && f.hitlag > 0;
+
+        self.owes_dodge = match f.action {
+            Action::Hitstun | Action::Tumble => self.drill.air_dodge,
+            Action::Air | Action::AirJump => self.owes_dodge && self.drill.air_dodge,
+            _ => false,
+        };
+        if self.owes_dodge && can_air_dodge(data, state, me) {
+            return Input::new(Vec2::ZERO, button::SHIELD);
+        }
 
         // Down, then released, so a stick or a button held for long is a new press each time.
         let blink = state.tick.is_multiple_of(2);
@@ -166,4 +180,17 @@ impl Dummy {
             _ => Input::default(),
         }
     }
+}
+
+/// Shield pressed now starts an air dodge on the next tick. Pressed any sooner, it would only spend the tech.
+fn can_air_dodge(data: &GameData, state: &MatchState, me: u8) -> bool {
+    let me = usize::from(me);
+    let mut f = state.fighters[me];
+    if f.hitlag > 0 || f.grounded() {
+        return false;
+    }
+    let Some(stage) = data.stages.get(usize::from(state.stage)) else { return false };
+    let world = World { data, state, stage, me };
+    Lab::new().tick(&world, &mut f, me, Input::new(Vec2::ZERO, button::SHIELD));
+    f.action == Action::AirDodge
 }

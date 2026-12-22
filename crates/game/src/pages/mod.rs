@@ -12,6 +12,8 @@ pub use controls::ControlsPage;
 pub use menus::{MainMenu, RulesPage, Stages, Title};
 pub use online::Online;
 pub use options::OptionsPage;
+#[cfg(test)]
+pub use play::SHORTCUTS;
 pub use play::{Play, Versus};
 pub use results::{Outcome, Replays, Results, load as load_replay};
 pub use select::Select;

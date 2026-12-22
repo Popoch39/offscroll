@@ -39,7 +39,8 @@ fn showing_a_match_never_allocates() {
     let mut players: [ai::Cpu; 4] = std::array::from_fn(|i| ai::Cpu::new(9, i as u64 + 1));
     let mut view = View::new(&content, &state, &Default::default());
     let (mut list, mut events) = (DrawList::new(), Events::default());
-    let overlay = Overlay { hitboxes: true, hurtboxes: true, frames: true, inputs: true, ..Overlay::default() };
+    let overlay =
+        Overlay { hitboxes: true, hurtboxes: true, frames: true, inputs: true, combos: true, ..Overlay::default() };
     let mut allocated = 0;
     for _ in 0..3600 {
         let held = std::array::from_fn(|i| players[i].think(&content.game, &state, i as u8));

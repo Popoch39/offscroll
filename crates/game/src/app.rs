@@ -281,9 +281,7 @@ impl App {
             go @ Go::Quit => self.open(go),
             go => self.leaving = Some((go, 0.0)),
         }
-        if self.shared.devices.split_keyboard != self.shared.lobby.as_ref().is_some_and(Lobby::splits_keyboard) {
-            self.shared.devices.split_keyboard = !self.shared.devices.split_keyboard;
-        }
+        self.shared.devices.split_keyboard(self.shared.lobby.as_ref().is_some_and(Lobby::splits_keyboard));
     }
 
     /// The window lost the focus: a match pauses, and nothing stays pressed.
@@ -363,8 +361,9 @@ fn wipe(ui: &mut Ui, progress: f32) {
 mod tests {
     use super::*;
     use crate::bout::Driver;
+    use crate::lobby::Seat;
     use crate::speaker;
-    use input::{Key, Layout, PadButton, PadStyle};
+    use input::{Key, KeyboardSeat, Layout, PadButton, PadStyle};
     use std::time::Instant;
 
     const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -389,9 +388,13 @@ mod tests {
     }
 
     fn press(app: &mut App, button: PadButton) {
-        app.shared.devices.pad_mut(1).unwrap().state.set_button(button, true);
+        press_on(app, 1, button);
+    }
+
+    fn press_on(app: &mut App, pad: u32, button: PadButton) {
+        app.shared.devices.pad_mut(pad).unwrap().state.set_button(button, true);
         frames(app, 2);
-        app.shared.devices.pad_mut(1).unwrap().state.set_button(button, false);
+        app.shared.devices.pad_mut(pad).unwrap().state.set_button(button, false);
         // Long enough for a wipe.
         frames(app, 40);
     }
@@ -655,12 +658,151 @@ mod tests {
         app.shared.devices.plug(2, "Other".to_string(), PadStyle::Xbox, None);
         fight(&mut app, true);
         app.focus_lost();
-        for _ in 0..5 {
+        for _ in 0..6 {
             press(&mut app, PadButton::DpadDown);
         }
         // The one before the dummy.
         press(&mut app, PadButton::DpadLeft);
         assert_eq!(play(&app).plan().drivers[1], Some(Driver::Human { source: Source::Pad(2), profile: 1 }));
+    }
+
+    #[test]
+    fn a_free_controller_plugged_later_becomes_the_second_player() {
+        let mut app = app();
+        app.shared.devices.unplug(1);
+        fight_with_the_keyboard(&mut app, true);
+        app.focus_lost();
+        for _ in 0..6 {
+            press_key(&mut app, Key::Down);
+        }
+        press_key(&mut app, Key::Left);
+        assert_eq!(play(&app).plan().drivers[1], Some(Driver::Dummy), "nothing left to play with");
+        app.shared.devices.plug(2, "Other".to_string(), PadStyle::Xbox, None);
+        assert_eq!(play(&app).second_player_name(), "Player 2 · no controller");
+        frames(&mut app, 2);
+        assert_eq!(play(&app).plan().drivers[1], Some(Driver::Human { source: Source::Pad(2), profile: 1 }));
+        assert_eq!(play(&app).second_player_name(), "Player 2 · controller");
+    }
+
+    /// Like `fight`, for a player on the whole keyboard.
+    fn fight_with_the_keyboard(app: &mut App, training: bool) {
+        let mut plan = duel(app, training);
+        plan.drivers[0] = Some(Driver::Human { source: Source::Keys(KeyboardSeat::Alone), profile: 0 });
+        app.show(Box::new(pages::Play::local(&app.shared, plan)), None);
+        frames(app, 200);
+    }
+
+    #[test]
+    fn a_bound_button_is_not_a_training_shortcut() {
+        let mut app = app();
+        let mut pad = input::Bindings::pad(PadStyle::Xbox);
+        pad.bind_button(input::Action::Attack, PadButton::Back);
+        app.shared.store.settings.profiles[0].pad = Some(pad);
+        fight(&mut app, true);
+        let attacks = |app: &App| play(app).state().fighters[0].action == sim::Action::Move;
+        let tick = play(&app).state().tick;
+        hold(&mut app, PadButton::Back, true);
+        frames(&mut app, 4);
+        assert!(attacks(&app) && play(&app).state().tick > tick, "Back attacks, and resets nothing");
+        assert!(help(&app).contains("F4 reset"), "{}", help(&app));
+        // Another controller, that nobody plays with, still resets.
+        app.shared.devices.plug(2, "Other".to_string(), PadStyle::Xbox, None);
+        app.shared.devices.pad_mut(2).unwrap().state.set_button(PadButton::Back, true);
+        frames(&mut app, 3);
+        assert!(play(&app).state().tick < 5);
+        assert!(help(&app).contains("F4 or View reset"), "{}", help(&app));
+    }
+
+    fn help(app: &App) -> String {
+        play(app).shortcut_help(&app.shared, &pages::SHORTCUTS)
+    }
+
+    #[test]
+    fn a_bound_key_is_not_a_training_shortcut() {
+        let mut app = app();
+        let mut keys = input::Bindings::keyboard(KeyboardSeat::Alone);
+        keys.bind_key(input::Action::Attack, Key::F4);
+        keys.bind_key(input::Action::Special, Key::F2);
+        app.shared.store.settings.profiles[0].keys_alone = Some(keys);
+        fight_with_the_keyboard(&mut app, true);
+        // F3 only helps in a frozen match, and F2 no longer ends that.
+        for key in [Key::F4, Key::F2, Key::F3] {
+            let tick = play(&app).state().tick;
+            press_key(&mut app, key);
+            assert!(play(&app).state().tick >= tick + 40, "{key:?}");
+        }
+        assert_eq!(help(&app), "F1 boxes · View reset · F5 speed · F6 frame data");
+        // The controller has no key bound.
+        fight(&mut app, true);
+        press_key(&mut app, Key::F4);
+        assert!(play(&app).state().tick < 50);
+    }
+
+    #[test]
+    fn one_press_on_the_seat_row_moves_one_seat() {
+        let mut app = app();
+        app.shared.devices.unplug(1);
+        app.open(Go::Select { training: false });
+        press_key(&mut app, Key::Up);
+        // D moves the left hand, and the right hand has the arrows.
+        for (key, seat) in [
+            (Key::D, KeyboardSeat::Left),
+            (Key::D, KeyboardSeat::Right),
+            (Key::Right, KeyboardSeat::Alone),
+            (Key::Left, KeyboardSeat::Right),
+            (Key::Left, KeyboardSeat::Left),
+            (Key::A, KeyboardSeat::Alone),
+        ] {
+            press_key(&mut app, key);
+            let lobby = app.shared.lobby.as_ref().unwrap();
+            assert_eq!(lobby.slots[0].seat, Seat::Human(Source::Keys(seat)), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn escape_goes_back_from_a_split_keyboard() {
+        let mut app = app();
+        app.shared.devices.unplug(1);
+        app.open(Go::Select { training: false });
+        press_key(&mut app, Key::Up);
+        press_key(&mut app, Key::D);
+        // No hand holds Enter or Escape: the prompts name the keys of the half.
+        let guide = |app: &App| app.shared.lobby.as_ref().unwrap().guide(app.shared.devices.last_pressed());
+        assert_eq!(guide(&app), Source::Keys(KeyboardSeat::Left));
+        press_key(&mut app, Key::Enter);
+        assert_eq!(guide(&app), Source::Keys(KeyboardSeat::Left));
+        // The second player joins, and the first one is ready.
+        press_key(&mut app, Key::K);
+        assert_eq!(guide(&app), Source::Keys(KeyboardSeat::Right));
+        press_key(&mut app, Key::F);
+        press_key(&mut app, Key::Escape);
+        assert!(!app.shared.lobby.as_ref().unwrap().slots[0].ready);
+        assert_eq!(app.page.name(), "select");
+        press_key(&mut app, Key::Escape);
+        assert_eq!(app.page.name(), "menu");
+    }
+
+    #[test]
+    fn a_controller_that_takes_over_chooses_nothing() {
+        for (ups, page) in [(1, "menu"), (2, "select"), (3, "versus")] {
+            let mut app = app();
+            fight(&mut app, false);
+            app.focus_lost();
+            for _ in 0..ups {
+                press(&mut app, PadButton::DpadUp);
+            }
+            let tick = play(&app).state().tick;
+            app.shared.devices.unplug(1);
+            frames(&mut app, 2);
+            // The system gives a new number to the same controller.
+            app.shared.devices.plug(2, "Pad".to_string(), PadStyle::Xbox, None);
+            frames(&mut app, 2);
+            press_on(&mut app, 2, PadButton::South);
+            assert_eq!((app.page.name(), app.page.reads_ticks()), ("match", false), "{page}");
+            assert_eq!(play(&app).state().tick, tick);
+            press_on(&mut app, 2, PadButton::South);
+            assert_eq!(app.page.name(), page);
+        }
     }
 
     #[test]
@@ -1072,6 +1214,21 @@ mod tests {
         assert!(pair.host.page.reads_ticks(), "an online match never waits");
         pair.host.shared.devices.plug(1, "Pad".to_string(), PadStyle::Xbox, None);
         pair.play_to_the_end();
+    }
+
+    #[test]
+    fn a_controller_that_takes_over_does_not_leave_the_online_match() {
+        let mut pair = Pair::meet(41_014);
+        pair.start();
+        press(&mut pair.host, PadButton::Start);
+        press(&mut pair.host, PadButton::DpadDown);
+        pair.host.shared.devices.unplug(1);
+        frames(&mut pair.host, 2);
+        pair.host.shared.devices.plug(1, "Pad".to_string(), PadStyle::Xbox, None);
+        press(&mut pair.host, PadButton::South);
+        assert_eq!(pair.host.page.name(), "match");
+        press(&mut pair.host, PadButton::South);
+        assert_eq!(pair.host.page.name(), "online");
     }
 
     #[test]

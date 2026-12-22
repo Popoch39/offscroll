@@ -167,6 +167,7 @@ fn scenes() -> Vec<Scene> {
         trajectory: true,
         frames: true,
         inputs: true,
+        combos: true,
         no_hud: false,
     };
     vec![

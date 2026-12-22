@@ -25,4 +25,4 @@ that it stays sharp at 2560x1440 with the camera close.
 
 All parts are painted by our own brush engine from our own drawings. No picture, font or other third-party material is
 used. The glyphs (`t.<character>`) are brush strokes defined in `tools/bake/glyphs.js` and in the design's lettering:
-printable ASCII, arrows, and `× · – ’ … ✓`. Lowercase letters are small capitals.
+printable ASCII, arrows, and `× · – ’ … ✓ Ù ²`. Lowercase letters are small capitals.

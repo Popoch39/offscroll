@@ -27,6 +27,8 @@ struct Asked {
     quit: bool,
     focus_lost: bool,
     fullscreen: bool,
+    /// The window went full screen or came back, whoever did it.
+    resized: bool,
 }
 
 struct Pump {
@@ -43,6 +45,9 @@ impl Pump {
                 Event::Window { win_event: WindowEvent::CloseRequested, .. } => self.asked.quit = true,
                 Event::Window { win_event: WindowEvent::FocusLost | WindowEvent::Minimized, .. } => {
                     self.asked.focus_lost = true;
+                }
+                Event::Window { win_event: WindowEvent::EnterFullscreen | WindowEvent::LeaveFullscreen, .. } => {
+                    self.asked.resized = true;
                 }
                 Event::KeyDown { scancode: Some(Scancode::F11), repeat: false, .. } => self.asked.fullscreen = true,
                 Event::KeyDown { scancode: Some(Scancode::Return), keymod, repeat: false, .. }
@@ -146,11 +151,17 @@ pub fn run(options: &Options) -> Result<(), String> {
             app.frame_rate += (rate - app.frame_rate) * (elapsed.as_secs_f32() * 4.0).min(1.0);
         }
         pump.read(&mut app.shared.devices);
+        // The system may name the keyboard after the window opens, and players switch layouts.
+        app.shared.devices.layout = layout();
         if std::mem::take(&mut pump.asked.focus_lost) && bench.is_none() {
             app.focus_lost();
         }
         if let Some(audio) = audio {
             speaker.update(audio, elapsed);
+        }
+        if std::mem::take(&mut pump.asked.resized) {
+            // The window manager has the last word: the options show it, and no other setting undoes it.
+            app.shared.store.settings.video.fullscreen = display.is_fullscreen();
         }
         if std::mem::take(&mut pump.asked.fullscreen) {
             // From what the window really is: the window manager may have changed it.

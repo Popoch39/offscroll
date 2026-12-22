@@ -20,6 +20,8 @@ pub enum Partner {
 pub struct Options {
     pub boxes: bool,
     pub frame_data: bool,
+    /// Counts the hits of true combos.
+    pub combos: bool,
     pub speed: u32,
     /// The match only moves one tick at a time.
     pub frozen: bool,
@@ -35,6 +37,7 @@ impl Default for Options {
         Options {
             boxes: false,
             frame_data: true,
+            combos: true,
             speed: SPEEDS[0],
             frozen: false,
             partner: Partner::Dummy,

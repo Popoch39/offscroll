@@ -50,6 +50,9 @@ const SHORTCUT: usize = TAP_JUMP + 2;
 const DEFAULTS: usize = TAP_JUMP + 3;
 const COUNT: usize = DEFAULTS + 1;
 const PER_COLUMN: usize = COUNT.div_ceil(2);
+/// Size of a row.
+const WIDTH: f32 = 1060.0;
+const SIZE: f32 = 62.0;
 /// Seconds to press the new button before the page gives up.
 const PATIENCE: f32 = 5.0;
 
@@ -206,7 +209,7 @@ impl Page for ControlsPage {
             let left = -1130.0 + 1180.0 * column as f32;
             let step = 92.0;
             let top = -400.0 - step * (column * PER_COLUMN) as f32;
-            let rows = Rows { left, right: left + 1060.0, top, step, size: 62.0, list: &self.list };
+            let rows = Rows { left, right: left + WIDTH, top, step, size: SIZE, list: &self.list };
             let (label, value) = match i {
                 0 => ("Player", Some(format!("{}", self.player + 1))),
                 1 => ("Device", Some(KINDS[self.kind].1.to_string())),
@@ -225,7 +228,7 @@ impl Page for ControlsPage {
                     let (action, name) = ACTIONS[i - FIRST_ACTION];
                     let waiting = self.listening.is_some_and(|(a, _)| a == action);
                     let bound = names(&bindings, action, KINDS[self.kind].0, style, shared.devices.layout);
-                    (name, Some(if waiting { "Press…".to_string() } else { bound }))
+                    (name, Some(if waiting { "Press…".to_string() } else { ui.listed(&rows, name, &bound) }))
                 }
             };
             ui.row(&rows, i, label, value.as_deref(), true);
@@ -247,18 +250,58 @@ impl Page for ControlsPage {
 }
 
 /// Everything bound to an action. A stick direction without a button is the stick itself.
-fn names(bindings: &Bindings, action: Action, kind: Kind, style: PadStyle, layout: Layout) -> String {
-    let names: Vec<&str> = match kind {
-        Kind::Pad => bindings.pad.get(&action).into_iter().flatten().map(|b| b.label(style)).collect(),
-        Kind::Keys(_) => bindings.keys.get(&action).into_iter().flatten().map(|k| k.label(layout)).collect(),
-    };
-    if !names.is_empty() {
-        return names.join(", ");
+fn names(bindings: &Bindings, action: Action, kind: Kind, style: PadStyle, layout: Layout) -> Vec<&'static str> {
+    const DPAD: [PadButton; 4] = [PadButton::DpadUp, PadButton::DpadDown, PadButton::DpadLeft, PadButton::DpadRight];
+    let mut names = Vec::new();
+    match kind {
+        Kind::Pad => {
+            let bound = bindings.pad.get(&action).map_or(&[][..], Vec::as_slice);
+            let whole = DPAD.iter().all(|b| bound.contains(b));
+            if whole {
+                names.push("D-pad");
+            }
+            names.extend(bound.iter().filter(|b| !(whole && DPAD.contains(b))).map(|b| b.label(style)));
+        }
+        Kind::Keys(_) => names.extend(bindings.keys.get(&action).into_iter().flatten().map(|k| k.label(layout))),
     }
-    let stick = kind == Kind::Pad;
-    match action {
-        Action::Up | Action::Down | Action::Left | Action::Right if stick => "Stick".to_string(),
-        Action::CUp | Action::CDown | Action::CLeft | Action::CRight if stick => "C-stick".to_string(),
-        _ => "-".to_string(),
+    if names.is_empty() {
+        names.push(match action {
+            Action::Up | Action::Down | Action::Left | Action::Right if kind == Kind::Pad => "Stick",
+            Action::CUp | Action::CDown | Action::CLeft | Action::CRight if kind == Kind::Pad => "C-stick",
+            _ => "-",
+        });
+    }
+    names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::{Scenery, Ui};
+
+    #[test]
+    fn any_number_of_buttons_fits_its_row_and_can_be_read() {
+        let content = content::load(&crate::paths::content_root().unwrap()).unwrap();
+        let (mut list, scenery) = (DrawList::new(), Scenery::find(&content.atlas));
+        let ui = Ui::new(&mut list, &content.atlas, &scenery, 1.0);
+        let rows = Rows { left: 0.0, right: WIDTH, top: 0.0, step: 0.0, size: SIZE, list: &List::new(1) };
+        let styles = [PadStyle::Xbox, PadStyle::PlayStation, PadStyle::Switch];
+        let pads = styles.iter().map(|s| PadButton::ALL.iter().map(|b| b.label(*s)).collect::<Vec<_>>());
+        let keys = [Layout::Qwerty, Layout::Azerty].map(|l| Key::ALL.iter().map(|k| k.label(l)).collect::<Vec<_>>());
+        for mut all in pads.chain(keys) {
+            // The worst case: the longest names first.
+            all.sort_by(|a, b| ui.width(b, 1.0).total_cmp(&ui.width(a, 1.0)));
+            for (_, label) in ACTIONS {
+                for count in 1..=all.len() {
+                    let text = ui.listed(&rows, label, &all[..count]);
+                    let room = WIDTH - ui.width(label, SIZE) - ui.width(&text, SIZE * 0.6);
+                    assert!(room > SIZE, "{label}: {text}");
+                    assert!(text.starts_with(all[0]));
+                }
+            }
+        }
+        let bound = names(&Bindings::pad(PadStyle::Xbox), Action::Taunt, Kind::Pad, PadStyle::Xbox, Layout::Qwerty);
+        assert_eq!(ui.listed(&rows, "Taunt", &bound), "D-pad");
+        assert_eq!(ui.listed(&rows, "Attack", &["A", "B", "X"]), "A, B, X");
     }
 }

@@ -130,7 +130,7 @@ impl Online {
         let typed = std::mem::take(&mut shared.devices.typed);
         let address = &mut shared.store.settings.address;
         let before = address.len();
-        address.extend(typed.chars().filter(|c| !c.is_whitespace() && !c.is_control()));
+        address.extend(typed.chars().filter(char::is_ascii_graphic));
         let erased = shared.devices.keys.just_pressed() == Some(Key::Backspace);
         if erased {
             address.pop();

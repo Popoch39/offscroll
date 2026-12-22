@@ -21,6 +21,22 @@ pub enum Menu {
     Pause,
 }
 
+impl Menu {
+    /// The action that does this for a player who moves a cursor with their own keys.
+    pub fn action(self) -> Action {
+        match self {
+            Menu::Up => Action::Up,
+            Menu::Down => Action::Down,
+            Menu::Left => Action::Left,
+            Menu::Right => Action::Right,
+            Menu::Confirm | Menu::Start => Action::Attack,
+            Menu::Cancel | Menu::Pause => Action::Special,
+            Menu::Previous => Action::Grab,
+            Menu::Next => Action::Shield,
+        }
+    }
+}
+
 const DIRECTIONS: [Menu; 4] = [Menu::Up, Menu::Down, Menu::Left, Menu::Right];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,13 +104,8 @@ impl MenuSet {
     pub fn from_player(bindings: &Bindings, pad: &PadState, keys: &KeyState) -> MenuSet {
         let input = bindings.read(pad, keys);
         let mut set = MenuSet::from_stick(input.stick.map(|v| f32::from(v) / sim::consts::STICK_SATURATION));
-        for (item, action) in [
-            (Menu::Confirm, Action::Attack),
-            (Menu::Cancel, Action::Special),
-            (Menu::Previous, Action::Grab),
-            (Menu::Next, Action::Shield),
-        ] {
-            set.add(item, bindings.holds(action, pad, keys));
+        for item in [Menu::Confirm, Menu::Cancel, Menu::Previous, Menu::Next] {
+            set.add(item, bindings.holds(item.action(), pad, keys));
         }
         set
     }

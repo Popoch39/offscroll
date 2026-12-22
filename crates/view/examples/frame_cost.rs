@@ -44,6 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         trajectory: true,
         frames: true,
         inputs: true,
+        combos: true,
         no_hud: false,
     };
     for (name, overlay, thrown) in [

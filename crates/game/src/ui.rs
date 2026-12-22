@@ -2,7 +2,7 @@
 //!
 //! Every screen is laid out on a 2560x1440 sheet centred on (0, 0), Y down, and scaled to fit the window.
 
-use crate::devices::{self, Devices};
+use crate::devices::{self, Devices, Source};
 use draw::{Align, Atlas, DrawList, Mode, PartId, StrokeRow, Transform, View};
 use input::{Menu, MenuSet};
 
@@ -235,12 +235,34 @@ impl<'a> Ui<'a> {
 
     /// What the buttons do, at the bottom of the screen.
     pub fn prompts(&mut self, devices: &Devices, prompts: &[(Menu, &str)]) {
+        self.prompts_for(devices, devices.last_used(), prompts);
+    }
+
+    pub fn prompts_for(&mut self, devices: &Devices, source: Source, prompts: &[(Menu, &str)]) {
         let mut x = -1160.0;
         for (menu, action) in prompts {
-            let button = devices::prompt(devices, *menu);
+            let button = devices::prompt(devices, source, *menu);
             x += self.seal([x, 668.0], button, 34.0, Tint::Ink) + 22.0;
             x += self.text(action, [x, 668.0], 40.0, Align::Left, Tint::Wash) + 64.0;
         }
+    }
+
+    /// How much a value shrinks to leave the label and the arrows of its row alone. 1 when there is room.
+    fn squeeze(&self, rows: &Rows, label: &str, value: &str) -> f32 {
+        let room = rows.right - rows.left - self.width(label, rows.size) - rows.size * 2.2;
+        (room / self.width(value, rows.size).max(1.0)).min(1.0)
+    }
+
+    /// As many of these names as a row can show and still be read, then how many are left out.
+    pub fn listed(&self, rows: &Rows, label: &str, names: &[&str]) -> String {
+        const READABLE: f32 = 0.6;
+        let text = |shown: usize| {
+            let left_out = names.len() - shown;
+            let more = if left_out > 0 { format!(" +{left_out}") } else { String::new() };
+            names[..shown].join(", ") + &more
+        };
+        let fits = |shown: &usize| self.squeeze(rows, label, &text(*shown)) >= READABLE;
+        text((1..=names.len()).rev().find(fits).unwrap_or(names.len().min(1)))
     }
 
     /// A row of a settings list: the label on the left, the value between arrows on the right.
@@ -266,9 +288,10 @@ impl<'a> Ui<'a> {
         };
         self.faded_text(label, [left + focus * 18.0, y], size, Align::Left, ink, enter);
         if let Some(value) = value {
-            self.faded_text(value, [right - size * 0.7, y], size, Align::Right, ink, enter);
+            let small = size * self.squeeze(rows, label, value);
+            self.faded_text(value, [right - size * 0.7, y], small, Align::Right, ink, enter);
             if focus > 0.5 && enabled {
-                let width = self.width(value, size);
+                let width = self.width(value, small);
                 self.text(">", [right - size * 0.3, y], size * 0.8, Align::Center, Tint::Paper);
                 self.text("<", [right - size * 1.1 - width, y], size * 0.8, Align::Center, Tint::Paper);
             }
@@ -346,5 +369,48 @@ impl List {
 
     pub fn focus(&self, index: usize) -> f32 {
         self.focus.get(index).copied().unwrap_or(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use input::{Key, Layout, PadButton, PadStyle};
+    use std::path::Path;
+
+    /// Everything outside the comments of the sources, so a new text is checked the day it is written.
+    fn sources(folder: &Path, all: &mut String) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, all);
+            } else {
+                let code = std::fs::read_to_string(&path).unwrap();
+                all.extend(code.lines().map(|line| line.split("//").next().unwrap_or_default()));
+            }
+        }
+    }
+
+    #[test]
+    fn every_text_of_the_game_can_be_painted() {
+        let content = content::load(&crate::paths::content_root().unwrap()).unwrap();
+        let mut all: String =
+            Key::ALL
+                .iter()
+                .flat_map(|k| [k.label(Layout::Qwerty), k.label(Layout::Azerty)])
+                .chain(PadButton::ALL.iter().flat_map(|b| {
+                    [PadStyle::Xbox, PadStyle::PlayStation, PadStyle::Switch].map(|style| b.label(style))
+                }))
+                .chain(content.game.fighters.iter().map(|f| f.name.as_str()))
+                .chain(content.game.stages.iter().map(|s| s.name.as_str()))
+                .chain(content.fighters.iter().flat_map(|f| f.palettes.iter().map(|p| p.name.as_str())))
+                .collect();
+        // Addresses typed by the player.
+        all.extend('!'..='~');
+        for owner in ["game", "net", "view"] {
+            sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(owner).join("src"), &mut all);
+        }
+        let missing: std::collections::BTreeSet<char> =
+            all.chars().filter(|c| content.atlas.glyph(*c).is_none()).collect();
+        assert_eq!(missing, Default::default());
     }
 }

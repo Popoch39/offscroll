@@ -129,3 +129,24 @@ fn random_choices_change_between_hits() {
         assert!(seen.contains(&action), "never {action:?}");
     }
 }
+
+#[test]
+fn air_dodges_as_soon_as_hitstun_ends() {
+    // A light hit that only pops it up, then a launch into tumble.
+    for percent in [0.0, 60.0] {
+        let run = |air_dodge| {
+            let mut lesson = Lesson::new(Drill { air_dodge, ..Drill::default() }, percent, 80);
+            lesson.punch();
+            lesson.run(200)
+        };
+        let (still, dodging) = (run(false), run(true));
+        assert!(!still.contains(&Action::AirDodge));
+        let free = still.iter().rposition(|a| *a == Action::Hitstun).expect("it was hit") + 1;
+        assert!(matches!(still[free], Action::Air | Action::Tumble), "{:?}", still[free]);
+        assert_eq!(dodging[free - 1], Action::Hitstun);
+        assert_eq!(dodging[free], Action::AirDodge);
+        // Once per hit: it falls and lands on its own afterwards.
+        assert_eq!(dodging.windows(2).filter(|w| w[0] != w[1] && w[1] == Action::AirDodge).count(), 1);
+        assert_eq!(dodging.last(), Some(&Action::Idle));
+    }
+}

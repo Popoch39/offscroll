@@ -5,6 +5,7 @@
 
 mod actor;
 mod camera;
+mod combo;
 mod effects;
 mod fall;
 mod hud;
@@ -19,6 +20,7 @@ mod react;
 mod strike;
 mod world;
 
+pub use combo::{Combo, Combos};
 pub use meter::{CELLS, Cell, Meter, MoveCount};
 pub use overlay::Overlay;
 
@@ -72,6 +74,7 @@ pub struct View {
     camera: Camera,
     hud: Hud,
     meter: Meter,
+    combos: Combos,
     actors: [Actor; MAX_FIGHTERS],
     /// New hitboxes still to be marked.
     strikes: Vec<Strike>,
@@ -109,6 +112,7 @@ impl View {
             camera: Camera::new(content.game.stages[usize::from(state.stage)].camera),
             hud: Hud::new(content, state),
             meter: Meter::default(),
+            combos: Combos::default(),
             actors: std::array::from_fn(|i| {
                 let f = &state.fighters[i];
                 Actor::new(i as u8, &content.fighters[usize::from(f.def)], &content.atlas, f)
@@ -148,6 +152,7 @@ impl View {
         }
         self.hud.tick(state);
         self.meter.tick(&content.game, state, events);
+        self.combos.tick(&self.before, state, events);
     }
 
     /// Jumps to another moment: training reset, replay seek. The camera glides there, all effects go.
@@ -164,6 +169,7 @@ impl View {
         self.negative = 0.0;
         self.hud.reset(state);
         self.meter = Meter::default();
+        self.combos = Combos::default();
     }
 
     /// Frame data of the running match, for training mode.
@@ -291,6 +297,9 @@ impl View {
         }
         if overlay.frames {
             overlay::draw_meter(list, &content.atlas, &self.meter, self.now.players());
+        }
+        if overlay.combos && !overlay.no_hud {
+            overlay::draw_combos(list, &content.atlas, &self.combos);
         }
         if overlay.inputs {
             overlay::draw_inputs(list, &content.atlas, &self.now);
@@ -575,6 +584,18 @@ mod tests {
         assert_eq!(view.hud.notice.map(|n| n.0), Some(hud::Notice::Game));
     }
 
+    /// Past the top of the stage, for a fall to the background or to the screen, or past its side.
+    fn throw_out(content: &Content, f: &mut sim::Fighter, up: bool) {
+        let blast = content.game.stages[0].blast;
+        f.floor = sim::NONE;
+        f.start_late(Action::Hitstun, 60);
+        if up {
+            (f.pos.y, f.tumble, f.launch_speed, f.launch) = (blast.top + 1.0, true, 3.5, vec2(0.0, 3.5));
+        } else {
+            f.pos.x = blast.right + 1.0;
+        }
+    }
+
     /// A match played by two computers: the inputs, state and events of each tick.
     fn record(content: &Content, rules: Rules, seed: u64) -> Vec<([Input; MAX_FIGHTERS], MatchState, Vec<Event>)> {
         let mut state = start(content, 0, &[0, 1], rules);
@@ -582,6 +603,11 @@ mod tests {
         let mut events = Events::default();
         let mut film = vec![(Default::default(), state, Vec::new())];
         while state.phase != Phase::Over && film.len() < 3000 {
+            // Falls on purpose, in turn, so that their number does not depend on how well the fighters play.
+            let turn = film.len() / 170;
+            if state.phase == Phase::Fight && state.rules.stocks > 2 && film.len().is_multiple_of(170) {
+                throw_out(content, &mut state.fighters[turn % 2], turn % 4 < 2);
+            }
             let mut held = [Input::default(); MAX_FIGHTERS];
             for (i, player) in players.iter_mut().enumerate() {
                 held[i] = player.think(&content.game, &state, i as u8);
@@ -611,13 +637,12 @@ mod tests {
     #[test]
     fn a_wrong_prediction_leaves_nothing_behind() {
         let content = load();
-        let bounds = content.game.stages[0].blast;
         let (def, look) = (&content.game.fighters[0], &content.fighters[0]);
         let cues = |mv: u8| &look.rig.clip_info(look.clips[def.move_animation(mv)]).cues;
         let dash = (0..def.moves.len() as u8).find(|&mv| cues(mv).iter().any(|c| c.name == "slip")).expect("a dash");
         let (mut corrections, mut lost_kos, mut wrong_ends, mut dashes) = (0, 0, 0, 0);
-        for seed in 0..6 {
-            let rules = Rules { stocks: 1 + seed as u8 % 2, time: 12 + seed as u16 * 4, ..Rules::default() };
+        for seed in 0..8 {
+            let rules = Rules { stocks: 1 + seed as u8 % 2 * 2, time: 12 + seed as u16 * 4, ..Rules::default() };
             let film = record(&content, rules, seed);
             let mut dice = sim::rng::Rng::new(seed + 5);
             let mut events = Events::default();
@@ -637,13 +662,7 @@ mod tests {
                     (from, to, guess) = (t, t + 1 + dice.below(8) as usize, film[t - 1].1);
                     let f = &mut guess.fighters[dice.below(2) as usize];
                     match dice.below(5) {
-                        0 => f.pos.x = bounds.right + 1.0,
-                        1 => {
-                            (f.pos.y, f.tumble, f.launch_speed) = (bounds.top + 1.0, true, 3.5);
-                            f.floor = sim::NONE;
-                            f.start_late(Action::Hitstun, 60);
-                            f.launch = vec2(0.0, 3.5);
-                        }
+                        side_or_top @ 0..2 => throw_out(&content, f, side_or_top == 1),
                         2 => {
                             let f = &mut guess.fighters[0];
                             f.start_late(Action::Move, 62);

@@ -1,5 +1,6 @@
 //! Training mode display: boxes, ledges, launch paths, frame data and inputs.
 
+use crate::combo::Combos;
 use crate::hud::Screen;
 use crate::label::label;
 use crate::math::*;
@@ -25,6 +26,8 @@ pub struct Overlay {
     /// Frame strip, frame counts and advantage.
     pub frames: bool,
     pub inputs: bool,
+    /// Hits and damage of the last true combo.
+    pub combos: bool,
     /// Leaves the plates, the timer and the announcements out.
     pub no_hud: bool,
 }
@@ -226,6 +229,25 @@ pub fn draw_meter(list: &mut DrawList, atlas: &Atlas, meter: &Meter, players: us
         list.pigment = attacker;
         list.to_pigment = if ticks >= 0 { 1.0 } else { 0.0 };
         list.text(atlas, text.as_str(), [left + width + 24.0, 12.0], 46.0, Align::Left);
+    }
+    list.transform = Transform::IDENTITY;
+    list.reset();
+}
+
+/// The last true combo each fighter took, from two hits on. Pale once the victim had a way out.
+pub fn draw_combos(list: &mut DrawList, atlas: &Atlas, combos: &Combos) {
+    let screen = Screen::new(list.view());
+    // The row of a victim never moves, whoever else is hit.
+    for (row, combo) in combos.all().iter().enumerate().filter(|(_, c)| c.hits >= 2) {
+        screen.place(list, [screen.half_width - 90.0, -190.0 + row as f32 * 190.0], 1.0);
+        list.line([-250.0, 0.0], [0.0, 0.0], 170.0, PAPER);
+        list.alpha = if combo.running { 1.0 } else { 0.6 };
+        list.pigment = combo.attacker;
+        list.to_pigment = 1.0;
+        list.text(atlas, label!("{} HITS", combo.hits).as_str(), [-125.0, 8.0], 84.0, Align::Center);
+        list.to_pigment = 0.0;
+        list.text(atlas, label!("{:.1}%", combo.damage).as_str(), [-125.0, 58.0], 44.0, Align::Center);
+        list.reset();
     }
     list.transform = Transform::IDENTITY;
     list.reset();

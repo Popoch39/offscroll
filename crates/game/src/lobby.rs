@@ -149,19 +149,30 @@ impl Lobby {
         self.slots.iter().any(|s| matches!(s.seat, Seat::Human(Source::Keys(KeyboardSeat::Left | KeyboardSeat::Right))))
     }
 
+    /// With a split keyboard the whole one no longer exists, and the other way round.
+    fn speaks(&self, source: Source) -> bool {
+        match source {
+            Source::Keys(KeyboardSeat::Alone) => !self.splits_keyboard(),
+            Source::Keys(_) => self.splits_keyboard(),
+            Source::Pad(_) => true,
+        }
+    }
+
+    /// The device the prompts describe: the last one used, unless it is the part of the keyboard nobody plays with.
+    pub fn guide(&self, last: Source) -> Source {
+        let keys = || self.hands.iter().map(|h| h.source).find(|s| matches!(s, Source::Keys(_)));
+        if self.speaks(last) { last } else { keys().unwrap_or(last) }
+    }
+
     pub fn press(&mut self, source: Source, menu: MenuSet) -> Reply {
         if menu.is_empty() {
             return Reply::Nothing;
         }
-        // With a split keyboard the whole one no longer exists, and the other way round.
-        let speaks = match source {
-            Source::Keys(KeyboardSeat::Alone) => !self.splits_keyboard(),
-            Source::Keys(_) => self.splits_keyboard(),
-            Source::Pad(_) => true,
-        };
-        if !speaks {
-            // Escape still leaves the screen for keyboard players.
-            return Reply::Nothing;
+        if !self.speaks(source) {
+            // Neither half has Escape, but it still goes back.
+            let keys = self.hands.iter().position(|h| matches!(h.source, Source::Keys(_)));
+            let whole = source == Source::Keys(KeyboardSeat::Alone);
+            return keys.filter(|_| whole && menu.has(Menu::Cancel)).map_or(Reply::Nothing, |hand| self.cancel(hand));
         }
         match self.hands.iter().position(|h| h.source == source) {
             Some(hand) => self.edit(hand, menu),

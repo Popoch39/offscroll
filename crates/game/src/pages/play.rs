@@ -4,7 +4,7 @@ use super::{Outcome, Page, click, fighter_name, sheet, sideways};
 use crate::app::{Canvas, Go, Shared, Time};
 use crate::bout::{Bout, Driver, Plan};
 use crate::clock::{FULL_SPEED, TickClock};
-use crate::devices::Source;
+use crate::devices::{Devices, Pad, Source};
 use crate::portrait::Portrait;
 use crate::replay::Replay;
 use crate::settings::PLAYERS;
@@ -170,11 +170,13 @@ enum Item {
     Restart,
     Boxes,
     FrameData,
+    Combos,
     Speed,
     Partner,
     Stance,
     Influence,
     Tech,
+    AirDodge,
     Percent,
     Hold,
     Fighters,
@@ -184,20 +186,31 @@ enum Item {
 const VERSUS: [Item; 4] = [Item::Resume, Item::Restart, Item::Fighters, Item::Leave];
 const WATCHING: [Item; 3] = [Item::Resume, Item::Restart, Item::Leave];
 const ONLINE: [Item; 2] = [Item::Resume, Item::Leave];
-const TRAINING: [Item; 13] = [
+const TRAINING: [Item; 15] = [
     Item::Resume,
     Item::Restart,
     Item::Boxes,
     Item::FrameData,
+    Item::Combos,
     Item::Speed,
     Item::Partner,
     Item::Stance,
     Item::Influence,
     Item::Tech,
+    Item::AirDodge,
     Item::Percent,
     Item::Hold,
     Item::Fighters,
     Item::Leave,
+];
+
+pub const SHORTCUTS: [(Key, &str); 6] = [
+    (Key::F1, "boxes"),
+    (Key::F2, "freeze"),
+    (Key::F3, "next frame"),
+    (Key::F4, "reset"),
+    (Key::F5, "speed"),
+    (Key::F6, "frame data"),
 ];
 
 #[derive(Debug)]
@@ -434,13 +447,64 @@ impl Play {
         self.state().tick as f32 - 1.0 + self.alpha()
     }
 
+    /// Whether nobody plays with this key: a training shortcut gives way to the player's own binding.
+    fn is_free_key(&self, shared: &Shared, key: Key) -> bool {
+        !self.humans().any(|(source, profile)| match source {
+            Source::Keys(seat) => shared.store.settings.profiles[profile].keys(seat).uses_key(key),
+            Source::Pad(_) => false,
+        })
+    }
+
+    /// The same for the Back button of this controller.
+    fn is_free_button(&self, shared: &Shared, pad: &Pad) -> bool {
+        !self.humans().any(|(source, profile)| {
+            source == Source::Pad(pad.id)
+                && shared.store.settings.profiles[profile].pad(pad.style).uses_button(PadButton::Back)
+        })
+    }
+
+    fn humans(&self) -> impl Iterator<Item = (Source, usize)> + '_ {
+        let drivers = match &self.game {
+            Game::Local(bout) => bout.plan.drivers,
+            Game::Online(_) => [None; PLAYERS],
+        };
+        drivers.into_iter().flatten().filter_map(|driver| match driver {
+            Driver::Human { source, profile } => Some((source, profile)),
+            _ => None,
+        })
+    }
+
+    /// The shortcuts that work now, such as "F1 boxes · F2 freeze".
+    pub fn shortcut_help(&self, shared: &Shared, wanted: &[(Key, &str)]) -> String {
+        let back = shared.devices.pads.iter().find(|p| self.is_free_button(shared, p));
+        let back = back.map(|p| PadButton::Back.label(p.style));
+        // What Back does: the next frame of a frozen match, otherwise a reset.
+        let on_pad = if self.training.is_some_and(|o| o.frozen) { Key::F3 } else { Key::F4 };
+        let freezes = self.is_free_key(shared, Key::F2);
+        let mut help: Vec<String> = Vec::new();
+        for (key, what) in wanted {
+            let free = self.is_free_key(shared, *key) && (*key != Key::F3 || freezes);
+            let names = [free.then(|| key.label(shared.devices.layout)), back.filter(|_| *key == on_pad)];
+            let names: Vec<&str> = names.into_iter().flatten().collect();
+            if !names.is_empty() {
+                help.push(format!("{} {what}", names.join(" or ")));
+            }
+        }
+        help.join(" · ")
+    }
+
     /// Keys and buttons that only exist in training mode.
     fn shortcuts(&mut self, shared: &mut Shared) {
+        let mut pads = shared.devices.pads.iter().filter(|p| p.state.just_pressed() == Some(PadButton::Back));
+        let back = pads.any(|p| self.is_free_button(shared, p));
+        let key = shared.devices.keys.just_pressed().filter(|k| self.is_free_key(shared, *k));
+        // Only F2 ends a freeze: without it, there is none.
+        let stuck =
+            self.training.is_some_and(|o| o.frozen || key == Some(Key::F3)) && !self.is_free_key(shared, Key::F2);
         let Some(options) = &mut self.training else { return };
-        let back = shared.devices.pads.iter().any(|p| p.state.just_pressed() == Some(PadButton::Back));
         let mut reset = back && !options.frozen;
         self.advance |= back && options.frozen;
-        match shared.devices.keys.just_pressed() {
+        match key {
             Some(Key::F1) => options.boxes = !options.boxes,
             Some(Key::F2) => options.frozen = !options.frozen,
             Some(Key::F3) => {
@@ -455,6 +519,7 @@ impl Play {
             Some(Key::F6) => options.frame_data = !options.frame_data,
             _ => {}
         }
+        options.frozen &= !stuck;
         if reset {
             self.restart(shared);
         }
@@ -469,6 +534,7 @@ impl Play {
                 trajectory: o.boxes,
                 frames: o.frame_data,
                 inputs: o.frame_data,
+                combos: o.combos,
                 no_hud: false,
             },
             None => Overlay::default(),
@@ -476,7 +542,8 @@ impl Play {
     }
 
     /// Pauses when a player's controller disappears, and gives their place to the next free device that confirms.
-    fn watch_controllers(&mut self, shared: &mut Shared) {
+    /// Returns true when a device took a place: its press must do nothing else.
+    fn watch_controllers(&mut self, shared: &mut Shared) -> bool {
         let mut lost = None;
         let mut taken_over = false;
         match &mut self.game {
@@ -506,10 +573,19 @@ impl Play {
                         Some(source) => {
                             let controls = shared.controls(source, profile);
                             bout.set_driver(i, Driver::Human { source, profile }, controls);
+                            taken_over = true;
                         }
                         None => lost = Some(i),
                     }
                     break;
+                }
+                let waits = self.training.is_some_and(|o| o.partner == Partner::Human)
+                    && bout.plan.drivers[1] == Some(Driver::Dummy);
+                if waits
+                    && lost.is_none()
+                    && let Some(driver) = second_player(&shared.devices, bout.plan.drivers[0])
+                {
+                    set_partner(bout, shared, driver);
                 }
             }
         }
@@ -520,6 +596,7 @@ impl Play {
             self.open_pause();
         }
         self.missing = lost;
+        taken_over
     }
 
     fn pause_menu(&mut self, shared: &mut Shared, dt: f32) -> Go {
@@ -597,6 +674,7 @@ impl Play {
         match item {
             Item::Boxes => o.boxes = !o.boxes,
             Item::FrameData => o.frame_data = !o.frame_data,
+            Item::Combos => o.combos = !o.combos,
             Item::Speed => {
                 let at = SPEEDS.iter().position(|s| *s == o.speed).unwrap_or(0) as i32;
                 o.speed = SPEEDS[(at + by).rem_euclid(SPEEDS.len() as i32) as usize];
@@ -617,6 +695,7 @@ impl Play {
             Item::Stance => o.drill.stance = training::cycle(&STANCES, o.drill.stance, forward),
             Item::Influence => o.drill.influence = training::cycle(&INFLUENCES, o.drill.influence, forward),
             Item::Tech => o.drill.tech = training::cycle(&TECHS, o.drill.tech, forward),
+            Item::AirDodge => o.drill.air_dodge = !o.drill.air_dodge,
             Item::Percent => o.percent = (i32::from(o.percent) + by * 10).rem_euclid(310) as u16,
             Item::Hold => o.hold = !o.hold,
             _ => return false,
@@ -624,24 +703,14 @@ impl Play {
         let options = *o;
         if let Game::Local(bout) = &mut self.game {
             bout.dummy.drill = options.drill;
-            let mine = bout.plan.drivers[0];
-            let driver = match options.partner {
-                Partner::Dummy => Driver::Dummy,
-                Partner::Cpu(level) => Driver::Cpu(level),
-                Partner::Human => {
-                    let taken = |s: &Source| matches!(mine, Some(Driver::Human { source, .. }) if s.overlaps(source));
-                    let sources = shared.devices.sources().map(|(s, _)| s).filter(|s| !taken(s));
-                    // Two players rarely share a keyboard when there is a controller.
-                    let free = sources.min_by_key(|s| matches!(s, Source::Keys(_)));
-                    free.map_or(Driver::Dummy, |source| Driver::Human { source, profile: 1 })
-                }
-            };
             if item == Item::Partner {
-                let controls = match driver {
-                    Driver::Human { source, profile } => shared.controls(source, profile),
-                    Driver::Cpu(_) | Driver::Dummy => Controls::default(),
+                let driver = match options.partner {
+                    Partner::Dummy => Driver::Dummy,
+                    Partner::Cpu(level) => Driver::Cpu(level),
+                    // The dummy stands in until there is something to play with.
+                    Partner::Human => second_player(&shared.devices, bout.plan.drivers[0]).unwrap_or(Driver::Dummy),
                 };
-                bout.set_driver(1, driver, controls);
+                set_partner(bout, shared, driver);
             }
             if item == Item::Percent {
                 bout.state.fighters[1].percent = f32::from(options.percent);
@@ -677,8 +746,25 @@ impl Play {
     }
 }
 
+/// Training: the partner on the first device that is not the player's.
+fn second_player(devices: &Devices, player: Option<Driver>) -> Option<Driver> {
+    let taken = |s: &Source| matches!(player, Some(Driver::Human { source, .. }) if s.overlaps(source));
+    let free = devices.sources().map(|(s, _)| s).filter(|s| !taken(s));
+    // Two players rarely share a keyboard when there is a controller.
+    let source = free.min_by_key(|s| matches!(s, Source::Keys(_)))?;
+    Some(Driver::Human { source, profile: 1 })
+}
+
+fn set_partner(bout: &mut Bout, shared: &Shared, driver: Driver) {
+    let controls = match driver {
+        Driver::Human { source, profile } => shared.controls(source, profile),
+        Driver::Cpu(_) | Driver::Dummy => Controls::default(),
+    };
+    bout.set_driver(1, driver, controls);
+}
+
 /// Rumble for the hits a player gives and takes.
-fn feel(devices: &mut crate::devices::Devices, source: Source, me: u8, events: &[Event]) {
+fn feel(devices: &mut Devices, source: Source, me: u8, events: &[Event]) {
     for event in events {
         match *event {
             Event::Hit { victim, damage, hitlag, .. } if victim == me => {
@@ -711,10 +797,10 @@ impl Page for Play {
     }
 
     fn update(&mut self, shared: &mut Shared, time: &mut Time) -> Go {
-        self.watch_controllers(shared);
+        let taken_over = self.watch_controllers(shared);
         let online = matches!(self.game, Game::Online(_));
         if self.pause.is_some() && !online {
-            return self.pause_menu(shared, time.dt);
+            return if taken_over { Go::Stay } else { self.pause_menu(shared, time.dt) };
         }
         let speed = match (&self.game, &self.training) {
             (Game::Online(online), _) => (FULL_SPEED as f32 / online.pace.max(0.5)).round() as u32,
@@ -727,8 +813,11 @@ impl Page for Play {
             shared.devices.tick(TICK);
             // Until the match has really moved.
             self.resting = true;
+            let taken_over = online && self.watch_controllers(shared);
             if self.pause.is_some() {
-                go = self.pause_menu(shared, TICK);
+                if !taken_over {
+                    go = self.pause_menu(shared, TICK);
+                }
             } else if shared.devices.menu().has(Menu::Pause) {
                 shared.sound.play(Sound::MenuConfirm);
                 self.open_pause();
@@ -784,12 +873,15 @@ impl Page for Play {
             false if frozen => 0.0,
             false => canvas.dt * speed,
         };
-        // The plates would show through the menu's own text.
-        let overlay = Overlay { no_hud: still, ..self.overlay() };
+        let mut overlay = self.overlay();
+        if still {
+            // The plates and the frame data would show through the menu's own text.
+            overlay = Overlay { no_hud: true, frames: false, inputs: false, combos: false, ..overlay };
+        }
         self.view.frame(&shared.content, alpha, dt, canvas.size, &overlay, list);
         ui::overlay(list);
         let mut ui = Ui::new(list, &shared.content.atlas, &shared.scenery, canvas.age);
-        self.banner(&mut ui);
+        self.banner(&mut ui, shared);
         if let Some(pause) = &self.pause {
             self.draw_pause(&mut ui, shared, pause);
         }
@@ -809,7 +901,7 @@ impl Page for Play {
 
 impl Play {
     /// One line at the top for what the match itself cannot say.
-    fn banner(&self, ui: &mut Ui) {
+    fn banner(&self, ui: &mut Ui, shared: &Shared) {
         let line = |ui: &mut Ui, text: &str| {
             let half = ui.width(text, 54.0) * 0.5 + 60.0;
             ui.stroke([-half, -598.0], [half, -602.0], 44.0, 1.0, 5.0, Tint::Ink, [0.0, 0.15]);
@@ -818,7 +910,8 @@ impl Play {
         match &self.game {
             Game::Local(bout) if bout.diverged.is_some() => line(ui, "This replay no longer matches the original"),
             Game::Local(_) if self.training.as_ref().is_some_and(|o| o.frozen) => {
-                line(ui, "Frozen · F3 next frame · F2 resume")
+                let help = self.shortcut_help(shared, &[(Key::F3, "next frame"), (Key::F2, "resume")]);
+                line(ui, &format!("Frozen · {help}"))
             }
             Game::Online(online) => match (online.waiting_for, &online.notice) {
                 (Some(player), _) => {
@@ -832,6 +925,14 @@ impl Play {
         }
     }
 
+    pub fn second_player_name(&self) -> &'static str {
+        match self.humans().nth(1) {
+            Some((Source::Pad(_), _)) => "Player 2 · controller",
+            Some((Source::Keys(_), _)) => "Player 2 · keyboard",
+            None => "Player 2 · no controller",
+        }
+    }
+
     fn draw_pause(&self, ui: &mut Ui, shared: &Shared, pause: &Pause) {
         ui.age = pause.age;
         ui.list.alpha = 0.72 * ease_out(pause.age / 0.12);
@@ -840,7 +941,7 @@ impl Play {
         ui.title(if self.training.is_some() { "Training" } else { "Pause" });
         let training = self.training.unwrap_or_default();
         let long = pause.items.len() > 6;
-        let (step, size) = if long { (80.0, 58.0) } else { (150.0, 110.0) };
+        let (step, size) = if long { (69.0, 54.0) } else { (150.0, 110.0) };
         let rows =
             Rows { left: -760.0, right: 760.0, top: if long { -390.0 } else { -230.0 }, step, size, list: &pause.list };
         let on = |b: bool| Some(if b { "On" } else { "Off" }.to_string());
@@ -850,13 +951,14 @@ impl Play {
                 Item::Restart => (if self.training.is_some() { "Reset positions" } else { "Restart" }, None),
                 Item::Boxes => ("Hitboxes", on(training.boxes)),
                 Item::FrameData => ("Frame data", on(training.frame_data)),
+                Item::Combos => ("True combo counter", on(training.combos)),
                 Item::Speed => ("Speed", Some(format!("{}%", training.speed))),
                 Item::Partner => (
                     "Partner",
                     Some(match training.partner {
                         Partner::Dummy => "Dummy".to_string(),
                         Partner::Cpu(level) => format!("CPU {level}"),
-                        Partner::Human => "Player 2".to_string(),
+                        Partner::Human => self.second_player_name().to_string(),
                     }),
                 ),
                 Item::Stance => ("Dummy stance", Some(training::label(&STANCES, training.drill.stance).to_string())),
@@ -864,6 +966,7 @@ impl Play {
                     ("Dummy DI", Some(training::label(&INFLUENCES, training.drill.influence).to_string()))
                 }
                 Item::Tech => ("Dummy tech", Some(training::label(&TECHS, training.drill.tech).to_string())),
+                Item::AirDodge => ("Dummy air dodge", on(training.drill.air_dodge)),
                 Item::Percent => ("Partner damage", Some(format!("{}%", training.percent))),
                 Item::Hold => ("Keep that damage", on(training.hold)),
                 Item::Fighters => ("Fighters", None),
@@ -877,8 +980,8 @@ impl Play {
             let text = format!("P{} lost the controller · press confirm on another one", player + 1);
             ui.text(&text, [0.0, 668.0], 52.0, Align::Center, Tint::Ink);
         } else if self.training.is_some() {
-            let hint = "F1 boxes · F2 freeze · F3 next frame · F4 reset · F5 speed · F6 frame data";
-            ui.text(hint, [0.0, 668.0], 42.0, Align::Center, Tint::Wash);
+            let hint = self.shortcut_help(shared, &SHORTCUTS);
+            ui.text(&hint, [0.0, 668.0], 42.0, Align::Center, Tint::Wash);
         } else {
             ui.prompts(&shared.devices, &[(Menu::Confirm, "Choose"), (Menu::Cancel, "Resume")]);
         }

@@ -295,6 +295,14 @@ impl Bindings {
         rebind(&mut self.keys, action, key);
     }
 
+    pub fn uses_button(&self, button: PadButton) -> bool {
+        self.pad.values().flatten().any(|b| *b == button)
+    }
+
+    pub fn uses_key(&self, key: Key) -> bool {
+        self.keys.values().flatten().any(|k| *k == key)
+    }
+
     /// True if two players on one keyboard would fight over a key.
     pub fn shares_keys_with(&self, other: &Bindings) -> bool {
         self.keys.values().flatten().any(|key| other.keys.values().flatten().any(|k| k == key))

@@ -100,6 +100,7 @@ impl Page for Select {
         let mut ui = sheet(shared, list, canvas);
         ui.backdrop(0.45);
         let Some(lobby) = &shared.lobby else { return };
+        let guide = lobby.guide(shared.devices.last_pressed());
         ui.title(if lobby.training { "Training" } else { "Fighters" });
         for i in 0..PLAYERS {
             self.column(&mut ui, shared, lobby, i);
@@ -107,7 +108,7 @@ impl Page for Select {
         if lobby.everyone_ready() {
             let p = 0.85 + 0.15 * (canvas.clock * 5.0).sin();
             ui.brush([-520.0, -10.0], [560.0, -30.0], 105.0, 1.0, 9.0, Tint::Ink);
-            let button = crate::devices::prompt(&shared.devices, Menu::Start);
+            let button = crate::devices::prompt(&shared.devices, guide, Menu::Start);
             ui.faded_text(&format!("Ready! Press {button}"), [0.0, 18.0], 120.0, Align::Center, Tint::Paper, p);
         }
         let hints = [
@@ -116,7 +117,7 @@ impl Page for Select {
             (Menu::Next, "Next slot"),
             (Menu::Cancel, "Back"),
         ];
-        ui.prompts(&shared.devices, &hints);
+        ui.prompts_for(&shared.devices, guide, &hints);
     }
 }
 
@@ -208,7 +209,8 @@ impl Select {
         }
         let mine = lobby.hands.iter().any(|h| h.slot == i);
         if !mine && !matches!(slot.seat, Seat::Human(_)) {
-            let button = crate::devices::prompt(&shared.devices, Menu::Next);
+            let guide = lobby.guide(shared.devices.last_pressed());
+            let button = crate::devices::prompt(&shared.devices, guide, Menu::Next);
             let what = if open { "to change it" } else { "to add a CPU" };
             ui.text(&format!("{button} {what}"), [x, 598.0], 38.0, Align::Center, Tint::Wash);
         }

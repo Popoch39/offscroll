@@ -54,7 +54,7 @@ pub struct Devices {
     /// Menu presses of every device together.
     all: MenuSet,
     /// A half keyboard is in use, so the letter keys belong to two players.
-    pub split_keyboard: bool,
+    split_keyboard: bool,
     last_used: Option<Source>,
     /// Text typed since the last time someone took it. Only grows while the window accepts text.
     pub typed: String,
@@ -247,6 +247,20 @@ impl Devices {
         }
     }
 
+    /// Gives the keyboard to one or two players.
+    pub fn split_keyboard(&mut self, split: bool) {
+        if self.split_keyboard == split {
+            return;
+        }
+        self.split_keyboard = split;
+        // The key that did it is still down, and now belongs to another cursor: it must not act twice.
+        for i in 0..self.cursors.len() {
+            if matches!(self.cursors[i].source, Source::Keys(KeyboardSeat::Left | KeyboardSeat::Right)) {
+                self.cursors[i].navigator = Navigator::holding(self.held(self.cursors[i].source));
+            }
+        }
+    }
+
     /// Menu presses of any device.
     pub fn menu(&self) -> MenuSet {
         self.all
@@ -257,12 +271,18 @@ impl Devices {
         self.cursors.iter().map(|c| (c.source, c.fired))
     }
 
-    /// Which device the on-screen prompts should describe.
+    /// Which device the on-screen prompts should describe. The whole keyboard for both halves: most pages know only
+    /// that one.
     pub fn last_used(&self) -> Source {
-        match self.last_used {
-            Some(Source::Pad(id)) => Source::Pad(id),
-            _ => Source::Keys(KeyboardSeat::Alone),
+        match self.last_pressed() {
+            Source::Pad(id) => Source::Pad(id),
+            Source::Keys(_) => Source::Keys(KeyboardSeat::Alone),
         }
+    }
+
+    /// The same for a page where each half has its own cursor.
+    pub fn last_pressed(&self) -> Source {
+        self.last_used.unwrap_or(Source::Keys(KeyboardSeat::Alone))
     }
 
     /// What the player does on this tick of the match.
@@ -308,9 +328,9 @@ impl Devices {
     }
 }
 
-/// Name of the button that does this in menus, for the prompts at the bottom of the screen.
-pub fn prompt(devices: &Devices, menu: Menu) -> &'static str {
-    match devices.last_used() {
+/// Name of the button of this device that does this in menus, for the prompts at the bottom of the screen.
+pub fn prompt(devices: &Devices, source: Source, menu: Menu) -> &'static str {
+    match source {
         Source::Pad(id) => {
             let style = devices.pad(id).map_or(PadStyle::Xbox, |p| p.style);
             let swapped = style == PadStyle::Switch;
@@ -336,7 +356,17 @@ pub fn prompt(devices: &Devices, menu: Menu) -> &'static str {
             };
             button.label(style)
         }
-        Source::Keys(_) => match menu {
+        Source::Keys(seat @ (KeyboardSeat::Left | KeyboardSeat::Right)) => match (menu, seat, devices.layout) {
+            (Menu::Up | Menu::Down | Menu::Left | Menu::Right, KeyboardSeat::Left, Layout::Qwerty) => "WASD",
+            (Menu::Up | Menu::Down | Menu::Left | Menu::Right, KeyboardSeat::Left, Layout::Azerty) => "ZQSD",
+            (Menu::Up | Menu::Down | Menu::Left | Menu::Right, ..) => "Arrows",
+            _ => {
+                let bindings = Bindings::keyboard(seat);
+                let key = bindings.keys.get(&menu.action()).and_then(|keys| keys.first());
+                key.map_or("-", |key| key.label(devices.layout))
+            }
+        },
+        Source::Keys(KeyboardSeat::Alone) => match menu {
             Menu::Confirm | Menu::Start => "Enter",
             Menu::Cancel | Menu::Pause => "Esc",
             Menu::Previous => Key::Q.label(devices.layout),
@@ -431,11 +461,34 @@ mod tests {
         d.tick(DT);
         assert!(pressed(&d, Source::Keys(KeyboardSeat::Right)).is_empty());
         d.keys.set(Key::K, false);
-        d.split_keyboard = true;
+        d.split_keyboard(true);
         d.tick(DT);
         d.keys.set(Key::K, true);
         d.tick(DT);
         assert!(pressed(&d, Source::Keys(KeyboardSeat::Right)).has(Menu::Confirm));
+    }
+
+    /// Presses the key named by each prompt of a half, and checks that it does what the prompt says.
+    #[test]
+    fn the_prompts_of_a_half_keyboard_name_keys_that_work() {
+        for layout in [Layout::Qwerty, Layout::Azerty] {
+            let mut d = Devices::new(layout);
+            d.split_keyboard(true);
+            for seat in [KeyboardSeat::Left, KeyboardSeat::Right] {
+                let source = Source::Keys(seat);
+                for menu in [Menu::Confirm, Menu::Cancel, Menu::Next, Menu::Previous] {
+                    let label = prompt(&d, source, menu);
+                    let key = *Key::ALL.iter().find(|k| k.label(layout) == label).unwrap();
+                    d.keys.set(key, true);
+                    d.tick(DT);
+                    assert!(pressed(&d, source).has(menu), "{label}");
+                    assert_eq!(d.last_pressed(), source);
+                    d.keys.set(key, false);
+                    d.tick(DT);
+                }
+            }
+        }
+        assert_eq!(prompt(&Devices::new(Layout::Azerty), Source::Keys(KeyboardSeat::Left), Menu::Up), "ZQSD");
     }
 
     #[test]

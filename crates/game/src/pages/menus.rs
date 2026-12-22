@@ -56,7 +56,7 @@ impl Page for Title {
         ui.faded_text("LIVING INK", [-55.0, -473.0], 205.0, Align::Center, Tint::Paper, p);
         // Breathes slowly, never disappears.
         let glow = 0.75 + 0.25 * (canvas.clock * 2.4).sin();
-        let button = crate::devices::prompt(&shared.devices, Menu::Confirm);
+        let button = crate::devices::prompt(&shared.devices, shared.devices.last_used(), Menu::Confirm);
         ui.faded_text(&format!("Press {button}"), [0.0, 610.0], 76.0, Align::Center, Tint::Ink, glow * p);
     }
 }
