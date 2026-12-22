@@ -13,7 +13,7 @@ use sim::data::{GameData, HitKind};
 use sim::input::button;
 use sim::knockback::decay;
 use sim::math::{Capsule, Vec2, vec2};
-use sim::{Action, Fighter, MatchState};
+use sim::{Action, Fighter, MAX_FIGHTERS, MatchState};
 
 /// What to show on top of the match. Everything is off by default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,18 +64,78 @@ pub fn draw_boxes(list: &mut DrawList, data: &GameData, f: &Fighter, shown: P2, 
             capsule(list, c, GUARD);
         }
         for (hitbox, c) in visible_hitboxes(data, f) {
-            let color = match hitbox.kind {
-                HitKind::Strike => HIT,
-                HitKind::Grab => GRAB,
-                HitKind::Wind => WIND,
-            };
-            capsule(list, c, color);
+            capsule(list, c, hit_color(hitbox.kind));
         }
     }
     if overlay.ledges && !f.grounded() && !f.action.is_on_ledge() {
         let reach = data.fighters[usize::from(f.def)].attributes.ledge_reach;
         let toward = f.pos.x + f.facing * reach.x;
         frame(list, place(vec2(f.pos.x, f.pos.y)), place(vec2(toward, f.pos.y + reach.y)), LEDGE);
+    }
+}
+
+/// Most hitboxes are out for two to four ticks, too short to be seen at full speed. Their outlines stay behind and fade.
+#[derive(Clone, Copy, Debug)]
+pub struct Traces {
+    marks: [Mark; Traces::MOST],
+    next: usize,
+    /// Action and frame of each fighter whose hitboxes were last kept, so a freeze does not repeat them.
+    kept: [(u16, u16); MAX_FIGHTERS],
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    shape: Capsule,
+    color: Color,
+    /// In ticks.
+    age: u32,
+}
+
+impl Default for Traces {
+    fn default() -> Traces {
+        let faded = Mark { shape: Capsule::circle(Vec2::ZERO, 0.0), color: HIT, age: Traces::LIFE };
+        Traces { marks: [faded; Traces::MOST], next: 0, kept: Default::default() }
+    }
+}
+
+impl Traces {
+    const MOST: usize = 64;
+    /// Ticks a mark takes to fade.
+    const LIFE: u32 = 30;
+    /// Opacity of a new mark, next to 1 for a hitbox that can still hit.
+    const FAINT: f32 = 0.5;
+
+    /// Call after each tick, whether the marks are shown or not.
+    pub fn tick(&mut self, data: &GameData, state: &MatchState) {
+        for mark in &mut self.marks {
+            mark.age = mark.age.saturating_add(1);
+        }
+        for (f, kept) in state.fighters.iter().zip(&mut self.kept) {
+            if std::mem::replace(kept, (f.action_serial, f.frame)) == (f.action_serial, f.frame) {
+                continue;
+            }
+            for (hitbox, shape) in visible_hitboxes(data, f) {
+                self.marks[self.next] = Mark { shape, color: hit_color(hitbox.kind), age: 0 };
+                self.next = (self.next + 1) % Traces::MOST;
+            }
+        }
+    }
+
+    pub fn draw(&self, list: &mut DrawList) {
+        // A new mark lies under the hitbox itself, which already shows.
+        for m in self.marks.iter().filter(|m| (1..Traces::LIFE).contains(&m.age)) {
+            list.alpha = Traces::FAINT * (1.0 - m.age as f32 / Traces::LIFE as f32);
+            list.capsule(paint(m.shape.a), paint(m.shape.b), m.shape.r * PAINT_PER_UNIT, m.color);
+        }
+        list.alpha = 1.0;
+    }
+}
+
+fn hit_color(kind: HitKind) -> Color {
+    match kind {
+        HitKind::Strike => HIT,
+        HitKind::Grab => GRAB,
+        HitKind::Wind => WIND,
     }
 }
 
@@ -330,6 +390,40 @@ mod tests {
         assert!(count < LOOK_AHEAD && last.y >= 0.0 && last.y < 3.0, "{count} {last:?}");
         let (count, stunned) = predict(&data, 0, &launched(vec2(9.0, 4.0)), &mut path);
         assert!(path[count - 1].x > 200.0 && stunned < count);
+    }
+
+    #[test]
+    fn a_hitbox_leaves_a_mark_that_fades() {
+        let content = content::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).expect("loads");
+        let entrants = [Some(sim::Entrant::default()), None, None, None];
+        let setup = sim::MatchSetup { stage: 0, rules: sim::Rules::default(), entrants, seed: 1 };
+        let mut state = sim::new_match(&content.game, &setup);
+        // The forward tilt.
+        let tilt = 2;
+        let mv = &content.game.fighters[usize::from(state.fighters[0].def)].moves[tilt];
+        let (first, last) = mv.hitboxes.iter().fold((u16::MAX, 0), |(a, b), h| (a.min(h.frames.0), b.max(h.frames.1)));
+        let f = &mut state.fighters[0];
+        (f.action, f.mv, f.action_serial) = (Action::Move, tilt as u8, 9);
+        let (mut traces, mut list) = (Traces::default(), DrawList::new());
+        let mut shown = |state: &MatchState| {
+            traces.tick(&content.game, state);
+            list.begin(draw::View::default());
+            traces.draw(&mut list);
+            list.quads()
+        };
+        state.fighters[0].frame = first - 1;
+        assert_eq!(shown(&state), 0, "nothing before the first active frame");
+        state.fighters[0].frame = first;
+        assert_eq!(shown(&state), 0, "the hitbox itself is on screen");
+        let once = shown(&state);
+        assert!(once > 0);
+        assert_eq!(shown(&state), once, "a freeze adds nothing");
+        state.fighters[0].frame = last + 1;
+        assert_eq!(shown(&state), once, "still there once the move no longer hits");
+        for _ in 0..Traces::LIFE {
+            shown(&state);
+        }
+        assert_eq!(shown(&state), 0, "gone after a while");
     }
 
     #[test]

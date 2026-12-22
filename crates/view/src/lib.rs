@@ -32,6 +32,7 @@ use effects::Effects;
 use fall::Fall;
 use hud::Hud;
 use math::*;
+use overlay::Traces;
 use paint::Brush;
 use parts::Parts;
 use rig::PAINT_PER_UNIT;
@@ -75,6 +76,7 @@ pub struct View {
     hud: Hud,
     meter: Meter,
     combos: Combos,
+    traces: Traces,
     actors: [Actor; MAX_FIGHTERS],
     /// New hitboxes still to be marked.
     strikes: Vec<Strike>,
@@ -113,6 +115,7 @@ impl View {
             hud: Hud::new(content, state),
             meter: Meter::default(),
             combos: Combos::default(),
+            traces: Traces::default(),
             actors: std::array::from_fn(|i| {
                 let f = &state.fighters[i];
                 Actor::new(i as u8, &content.fighters[usize::from(f.def)], &content.atlas, f)
@@ -153,6 +156,7 @@ impl View {
         self.hud.tick(state);
         self.meter.tick(&content.game, state, events);
         self.combos.tick(&self.before, state, events);
+        self.traces.tick(&content.game, state);
     }
 
     /// Jumps to another moment: training reset, replay seek. The camera glides there, all effects go.
@@ -170,6 +174,7 @@ impl View {
         self.hud.reset(state);
         self.meter = Meter::default();
         self.combos = Combos::default();
+        self.traces = Traces::default();
     }
 
     /// Frame data of the running match, for training mode.
@@ -285,6 +290,9 @@ impl View {
         let (data, stage) = (&content.game, usize::from(self.now.stage));
         if overlay.ledges {
             overlay::draw_ledges(list, data, stage);
+        }
+        if overlay.hitboxes {
+            self.traces.draw(list);
         }
         for (actor, f) in self.actors.iter().zip(&self.now.fighters).filter(|(_, f)| f.is_present()) {
             overlay::draw_boxes(list, data, f, actor.at, overlay);
