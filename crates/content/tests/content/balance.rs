@@ -202,7 +202,7 @@ fn recovers(content: &Content, fighter: usize, x: f32, y: f32) -> bool {
 }
 
 /// What `recovery_reach` measures for each fighter of the roster, as decided: launching anyone sideways must pay.
-const REACHES: [[f32; 4]; 2] = [[140.0, 120.0, 105.0, 90.0], [100.0, 80.0, 70.0, 55.0]];
+const REACHES: [[f32; 4]; 2] = [[140.0, 120.0, 105.0, 90.0], [125.0, 105.0, 95.0, 80.0]];
 
 /// Lowest point, 40 units away from the ledge, from which a fighter gets back with its jump and specials.
 fn recovery_depth(content: &Content, fighter: usize) -> f32 {
