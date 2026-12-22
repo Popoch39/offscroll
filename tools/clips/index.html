@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="/design/living-ink/">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Every clip of the game</title>
+<link rel="stylesheet" href="viewer.css">
+<style>#moves { overflow-y: auto } #note { position: absolute; inset: auto 1rem 1rem; padding: .6rem 1rem; background: #a4271f; color: #fff }</style>
+</head>
+<body>
+<aside>
+  <nav id="tabs" aria-label="Fighter"></nav>
+  <div id="who"></div>
+  <ul id="moves" aria-label="Moves"></ul>
+  <fieldset id="palettes"><legend>Palette</legend></fieldset>
+</aside>
+<main>
+  <canvas id="stage" aria-label="Animation stage"></canvas>
+  <div id="load" role="status"><canvas id="loadInk" width="900" height="120"></canvas><span>Grinding ink</span></div>
+  <output id="perf" hidden></output>
+  <output id="note" role="alert" hidden></output>
+</main>
+<footer>
+  <div class="keys">
+    <button id="play" aria-label="Pause" title="Space">Pause</button>
+    <button id="back" aria-label="Previous frame" title="Left arrow">&minus;1</button>
+    <button id="fwd" aria-label="Next frame" title="Right arrow">+1</button>
+  </div>
+  <div id="line"><div id="track"></div><input id="seek" type="range" min="0" max="100" step="0.25" value="0" aria-label="Frame"><div id="info"><span id="frame"></span><span id="data"></span></div></div>
+  <div id="speed" role="radiogroup" aria-label="Speed"></div>
+  <div class="keys">
+    <button id="boxes" aria-pressed="false" title="H">Hitboxes</button>
+    <button id="sound" aria-pressed="false" title="M">Sound</button>
+    <button id="flash" aria-pressed="true" title="Screen shake and KO negative">Flashes</button>
+  </div>
+</footer>
+<script src="../proposals/ink-wash/src/engine.js"></script>
+<script src="../proposals/ink-wash/src/fx.js"></script>
+<script src="../proposals/ink-wash/src/ghanta.js"></script>
+<script src="src/bake/part.js"></script>
+<script src="src/bake/zibel.js"></script>
+<script src="src/bake/ghanta.js"></script>
+<script src="src/bake/world.js"></script>
+<script src="src/gl.js"></script>
+<script src="src/rig.js"></script>
+<script src="src/clips/zibel.js"></script>
+<script src="src/clips/ghanta.js"></script>
+<script src="src/zibel.js"></script>
+<script src="src/ghanta.js"></script>
+<script src="src/fx.js"></script>
+<script src="src/scene.js"></script>
+
+<script src="src/boot.js"></script>
+<script src="src/audio.js"></script>
+<script src="/tools/clips/ron.js"></script>
+<script src="/tools/clips/scenes.js"></script>
+</body>
+</html>

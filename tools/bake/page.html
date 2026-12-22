@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Atlas baker</title><body>
+<!-- Served by bake.mjs. The painters are the design's own scripts, read as they are. -->
+<script src="/design/proposals/ink-wash/src/engine.js"></script>
+<script src="/design/proposals/ink-wash/src/fx.js"></script>
+<script src="/design/proposals/ink-wash/src/ghanta.js"></script>
+<script src="/design/living-ink/src/bake/part.js"></script>
+<script src="/design/living-ink/src/bake/zibel.js"></script>
+<script src="/design/living-ink/src/bake/ghanta.js"></script>
+<script src="/design/living-ink/src/bake/world.js"></script>
+<script src="/tools/bake/glyphs.js"></script>
+<script>
+const post = (path, body) => fetch(path, { method: 'POST', body }).then(r => { if (!r.ok) throw new Error(path + ': ' + r.status); });
+(async () => {
+  const { only, scales } = await (await fetch('/settings')).json();
+  const list = [...ZIBEL_PARTS, ...GHANTA_PARTS, ...WORLD_PARTS, ...GLYPH_PARTS].filter(p => !only || p.name.startsWith(only));
+  for (const p of list) {
+    // The last rule that matches wins. A rule is a factor on the scale chosen by the design.
+    const factor = scales.reduce((k, [prefix, value]) => p.name.startsWith(prefix) ? value : k, 1), s = Math.min((p.s || 1) * factor, 4060 / (p.x1 - p.x0));
+    const c = bakePart({ ...p, s }), rgba = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, rgb = new Uint8Array(c.width * c.height * 3);
+    for (let i = 0, j = 0; i < rgba.length; i += 4) { rgb[j++] = rgba[i]; rgb[j++] = rgba[i + 1]; rgb[j++] = rgba[i + 2]; }
+    await post('/part?' + new URLSearchParams({ name: p.name, w: c.width, h: c.height, s, x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1, advance: p.advance || 0 }), rgb);
+  }
+  await post('/done', '');
+})().catch(e => post('/failed', String(e && e.stack || e)));
+</script>
