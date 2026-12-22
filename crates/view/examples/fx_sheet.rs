@@ -22,7 +22,7 @@ const START: u32 = 6;
 /// Changes the match on each tick, counted from the start of the effect, and says what happened.
 type Script = fn(u32, &mut MatchState, &mut Events);
 
-const SCENES: [(&str, Script); 20] = [
+const SCENES: [(&str, Script); 21] = [
     ("hit-light", |t, s, e| hit(t, s, e, Blow { knockback: 40.0, damage: 4.0, ..Blow::default() })),
     ("hit-medium", |t, s, e| hit(t, s, e, Blow { knockback: 95.0, damage: 11.0, ..Blow::default() })),
     ("hit-strong", |t, s, e| hit(t, s, e, Blow { knockback: 160.0, damage: 18.0, ..Blow::default() })),
@@ -48,7 +48,11 @@ const SCENES: [(&str, Script); 20] = [
     ("landing", |t, _, e| once(t, e, Event::Landed { fighter: 0, at: vec2(-10.0, 0.0), hard: true })),
     ("dash", |t, _, e| once(t, e, Event::Dashed { fighter: 0, at: vec2(-10.0, 0.0) })),
     ("air-jump", |t, _, e| once(t, e, Event::Jumped { fighter: 0, at: vec2(-10.0, 12.0), in_air: true })),
+    // Played with the stick: see `main`.
+    ("run", |_, _, _| {}),
 ];
+/// Ticks the heavy fighter runs for, before the edge of the stage.
+const RUN: u32 = 45;
 
 struct Blow {
     knockback: f32,
@@ -150,7 +154,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         let (mut list, mut events) = (DrawList::new(), Events::default());
         for tick in 0..LENGTH {
             events.clear();
-            sim::step(&content.game, &mut state, &[Input::default(); sim::MAX_FIGHTERS], &mut events);
+            let mut inputs = [Input::default(); sim::MAX_FIGHTERS];
+            if *name == "run" && (START..START + RUN).contains(&tick) {
+                inputs[1].stick = [-127, 0];
+            }
+            sim::step(&content.game, &mut state, &inputs, &mut events);
             if let Some(t) = tick.checked_sub(START) {
                 script(t, &mut state, &mut events);
             }

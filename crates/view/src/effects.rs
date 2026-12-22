@@ -998,6 +998,25 @@ impl Effects {
         }
     }
 
+    /// One stride of a run: a pale puff left behind the foot. It comes back several times a second, so it stays
+    /// far lighter than a landing. `lean` is -1 or 1, away from the run.
+    pub fn stride(&mut self, at: P2, strength: f32, lean: f32) {
+        let billow = Billow {
+            radius: (24.0 * strength, self.dice.range(60.0, 85.0) * strength),
+            speed: self.dice.range(500.0, 800.0) * strength,
+            stretch: 1.6,
+            density: 0.2,
+            life: 0.26,
+            tint: Tint::ink(0),
+        };
+        self.smoke([at[0] + lean * 30.0, at[1] - 20.0 * strength], if lean < 0.0 { 188.0 } else { -8.0 }, billow, 0.0);
+        self.spray(
+            [at[0], at[1] - 4.0],
+            -90.0 + lean * 55.0,
+            Spray { count: 2, speed: 340.0 * strength, spread: 50.0, radius: 5.0, tint: Some(Tint::ink(0)), slot: 0 },
+        );
+    }
+
     /// The start of a run: dust thrown back, and the air drawn in thin lines. `lean` is -1 or 1, away from the run.
     pub fn dash(&mut self, at: P2, strength: f32, lean: f32) {
         self.dust(at, strength, lean);

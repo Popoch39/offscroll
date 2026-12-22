@@ -123,7 +123,7 @@ impl View {
             }
             Event::Dashed { fighter, at } => {
                 let lean = -self.now.fighters[usize::from(fighter)].facing;
-                self.effects.dash(paint(at), 0.9 * self.bulk_of(content, fighter), lean);
+                self.effects.dash(paint(at), 0.75, lean);
             }
             Event::Skidded { fighter, at } => {
                 let lean = self.now.fighters[usize::from(fighter)].facing;

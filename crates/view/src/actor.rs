@@ -448,6 +448,7 @@ impl Actor {
             }
             let bulk = bulk(weight);
             match cue.name.as_str() {
+                "dust" if own_dust && info.looping => fx.stride(self.at, cue.strength * bulk, -self.facing),
                 "dust" if own_dust => fx.dust(self.at, cue.strength * bulk, 0.0),
                 "puddle" if own_dust => fx.puddle(self.at, self.slot),
                 "charge" => self.gather(look, fx),
