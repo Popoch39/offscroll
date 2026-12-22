@@ -30,10 +30,10 @@ pub(crate) struct Kit {
     /// What a limb and an edge add to the body of a hit.
     pub blow: Sound,
     pub edge: Sound,
-    /// The same for a bell that hits without tolling.
+    /// The same for a bell used as a hammer, held so it does not ring.
     pub clang: Sound,
-    /// The bell answers every smash, even one made without it.
-    pub smashes_ring: bool,
+    /// The great bell tolls when a hit of this fighter will KO, and at no other time.
+    pub knell: bool,
     /// What a projectile adds instead.
     pub shot_hit: Option<Sound>,
     pub charge: Sound,
@@ -115,7 +115,7 @@ static SHARED: Kit = Kit {
     blow: Sound::Splat,
     edge: Sound::Slash,
     clang: Sound::Splat,
-    smashes_ring: false,
+    knell: false,
     shot_hit: None,
     charge: Sound::Charge,
     release: Sound::Release,
@@ -153,7 +153,7 @@ static SCRIBE: Kit = Kit {
     blow: Sound::ScribePat,
     edge: Sound::ScribeEdge,
     clang: Sound::ScribePat,
-    smashes_ring: false,
+    knell: false,
     shot_hit: Some(Sound::ScribeSplash),
     charge: Sound::ScribeCharge,
     release: Sound::ScribeRelease,
@@ -201,12 +201,12 @@ static FERRY: Kit = Kit {
     blow: Sound::FerryBlow,
     edge: Sound::FerryBlow,
     clang: Sound::FerryClang,
-    smashes_ring: true,
+    knell: true,
     shot_hit: Some(Sound::ShotToll),
     charge: Sound::FerryCharge,
     release: Sound::FerryRelease,
-    // The echo and the wave fade by themselves, and the bell has already been heard.
-    shots: &[(None, None), (None, None)],
+    // The echo swells by itself, and both fade by themselves.
+    shots: &[(None, None), (Some(Sound::ShotToll), None)],
     waiting: Some((0, Sound::FerryEcho)),
     cues: &[
         ("cast", Sound::FerryCast),
@@ -214,6 +214,7 @@ static FERRY: Kit = Kit {
         ("whirl", Sound::FerrySwingHeavy),
         ("hurl", Sound::FerryHurl),
         ("plant", Sound::FerryPlant),
+        ("toll", Sound::FerryPlant),
         ("slam", Sound::FerrySlam),
         ("final", Sound::FerryTemple),
     ],

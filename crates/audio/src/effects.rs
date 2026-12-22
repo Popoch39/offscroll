@@ -1,8 +1,8 @@
 //! The recipe of every sound effect: ink, brush, paper, wood, taiko and bronze.
 //! Pitched material uses D and A, which belong to both music tracks.
 //!
-//! Bells belong to the ferrywoman: her smashes, her bell specials and her Final Smash. Nothing else rings like one, so
-//! those blows are recognised at once. What everyone hears is drums and strings: D F A D are the countdown, and played
+//! Only one sound rings like a bell: the knell, on a hit of the ferrywoman that will KO. The rest of the time her bell
+//! knocks, so the ear does not tire and the KO is recognised at once. What everyone hears is drums and strings: D F A D are the countdown, and played
 //! backwards they end the match.
 
 use crate::sound::Sound;
@@ -163,7 +163,7 @@ pub(crate) fn bloom(t: &mut Take, at: f32, pitch: f32, gain: f32) {
     }
 }
 
-/// The signature of the ferrywoman: the bell, the octave under it, and the bloom.
+/// The great bell of the ferrywoman: the bell, the octave under it, and the bloom.
 pub(crate) fn great_bell(t: &mut Take, at: f32, pitch: f32, gain: f32) {
     bell(t, at, pitch, 1.1, gain);
     bell(t, at, pitch * 0.5, 0.8, gain * 0.5);
@@ -299,17 +299,21 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
             t.drive(2.2);
             t.finish(-16.0)
         }
-        Sound::Toll => {
-            let mut t = make(4.5);
-            bell(&mut t, 0.0, D4 * [1.0, 0.998, 1.002][take % 3], 0.8, 1.0);
-            bloom(&mut t, 0.0, D4, 0.045);
-            t.finish(-12.0)
-        }
-        Sound::GreatToll => {
-            let mut t = make(6.0);
-            crack(&mut t, 0.0, 1500.0, 0.8);
+        Sound::Knell => {
+            // The great bell of a drowned temple, heard only when a hit will KO: the ground gives way under the stroke,
+            // three octaves of bronze ring over it, and the light opens above.
+            let mut t = make(8.0);
+            bell(&mut t, 0.0, D4 * 0.5, 1.5, 1.3);
+            bell(&mut t, 0.0, D4 * 0.25, 1.2, 0.9);
+            t.filter(Band::Low, 1800.0, 0.7);
+            sub(&mut t, 0.0, 170.0, 36.7, 0.6, 0.9);
+            taiko(&mut t, 0.0, 58.0, 0.3, 0.5, 0.8);
+            t.drive(1.5);
+            crack(&mut t, 0.0, 1300.0, 1.2);
             great_bell(&mut t, 0.0, D4 * (1.0 + 0.002 * n), 1.0);
-            t.finish(-9.0)
+            bloom(&mut t, 0.35, D4 * 1.5, 0.05);
+            wake(&mut t, 0.8, 0.5);
+            t.finish(-7.0)
         }
         Sound::Seal => {
             // The stamp that signs a painting: wood on paper on stone, then a string chord.

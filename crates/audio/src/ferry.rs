@@ -386,15 +386,15 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             t.finish(-16.0)
         }
         Sound::FerryClang => {
-            // The bell used as a hammer: bronze that sings for a moment under a heavy knock, and stops before it tires.
-            let mut t = make(1.1);
+            // The bell used as a hammer, held against her: a dull knock of thick metal, with no note left to ring.
+            let mut t = make(0.6);
             taiko(&mut t, 0.0, 88.0 + 3.0 * n, 0.09, 0.2, 1.0);
             sub(&mut t, 0.0, 150.0, 48.0, 0.1, 0.5);
             t.drive(1.6);
             crack(&mut t, 0.0, 1050.0, 1.0);
-            clonk(&mut t, 0.0, 0.9);
-            bell(&mut t, 0.0, D4 * [1.0, 1.5, 1.0, 2.0][take % 4], 0.16, 0.8);
-            t.finish(-14.0)
+            wood(&mut t, 0.0, 380.0 + 30.0 * n, 0.8);
+            clonk(&mut t, 0.0, 0.4);
+            t.finish(-15.0)
         }
         // ---------------------------------------------------------------- moves
         Sound::FerryCharge => {
@@ -513,17 +513,14 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             t.finish(-22.0)
         }
         Sound::FerryTemple => {
-            // The drowned temple: its great bell, heard through the river, then the river itself.
+            // The drowned temple: the river bed gives way, then the river itself. Its bell waits for a KO.
             let mut t = make(6.0);
-            bell(&mut t, 0.0, D4 * 0.5, 1.2, 1.6);
-            bell(&mut t, 0.0, D4 * 0.25, 1.0, 1.0);
-            t.filter(Band::Low, 1500.0, 0.8);
             taiko(&mut t, 0.0, 52.0, 0.34, 0.6, 1.0);
             sub(&mut t, 0.0, 200.0, 32.0, 0.5, 0.8);
+            blast(&mut t, 0.6, 1.0);
             flood(&mut t, 0.02, 1.8, 1.0);
             t.drive(1.7);
             crack(&mut t, 0.0, 900.0, 1.6);
-            great_bell(&mut t, 0.0, D4, 1.0);
             t.aside(|t| flood(t, 0.05, 1.9, 0.5));
             t.finish(-7.5)
         }

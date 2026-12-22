@@ -558,7 +558,7 @@ mod tests {
         let (mut control, mut mixer) = mixer(RATE);
         control.play(Sound::Parry);
         for _ in 0..150 {
-            control.play(Sound::Toll);
+            control.play(Sound::ShotToll);
         }
         seconds(&mut mixer, 0.05, 128);
         let parry = |v: &&Voice| v.active && v.hold > 0 && v.priority == Sound::Parry.priority();
@@ -571,7 +571,7 @@ mod tests {
         let (mut control, mut mixer) = mixer(RATE);
         control.volumes(Volumes { effects: 0.0, ..Default::default() });
         seconds(&mut mixer, 0.5, 256);
-        control.play(Sound::Toll);
+        control.play(Sound::Knell);
         // The hall keeps a floor near -360 dB on purpose.
         assert!(power(&seconds(&mut mixer, 0.5, 256)) < 1e-12);
         control.volumes(Volumes::default());

@@ -50,8 +50,7 @@ sounds! {
     Splat: Effects 5 0.08 5,
     Slash: Effects 6 0.14 4,
     Spark: Effects 6 0.10 4,
-    Toll: Effects 7 0.30 3,
-    GreatToll: Effects 8 0.40 2,
+    Knell: Effects 9 0.60 2,
     Seal: Effects 7 0.25 2,
     Finish: Effects 9 0.30 2,
     // Defence
@@ -188,7 +187,7 @@ impl Sound {
     /// How far the pitch wanders from one play to the next. Bells and strings stay in tune with the music.
     pub(crate) fn looseness(self) -> f32 {
         match self {
-            Sound::Toll | Sound::GreatToll | Sound::Seal | Sound::Parry => 0.002,
+            Sound::Knell | Sound::Seal | Sound::Parry => 0.002,
             Sound::Counter | Sound::Reflect | Sound::Respawn => 0.004,
             Sound::ShotToll | Sound::Cut | Sound::String | Sound::KoStar | Sound::GuardBreak => 0.006,
             Sound::Count | Sound::Go | Sound::SuddenDeath | Sound::GameEnd | Sound::FinalSmash => 0.0,
@@ -210,8 +209,8 @@ impl Sound {
             // What decides a match stays at full strength.
             _ if self.priority() >= 9 => 0.0,
             Sound::HitLight | Sound::HitMedium | Sound::HitHeavy => 0.5,
-            // Bells ring for long and add up.
-            Sound::Toll | Sound::GreatToll | Sound::ShotToll | Sound::FerryEcho => 2.0,
+            // What a bell sends ahead comes often and adds up.
+            Sound::ShotToll | Sound::FerryEcho => 2.0,
             _ => 1.5,
         }
     }
@@ -223,9 +222,8 @@ impl Sound {
             "flick" | "cast" | "reel" => return Some(Sound::Release),
             "vanish" | "spill" => return Some(Sound::Puddle),
             "spin" | "hurl" | "whirl" => return Some(Sound::Gust),
-            "slam" | "plant" => return Some(Sound::Stomp),
+            "slam" | "plant" | "toll" => return Some(Sound::Stomp),
             "final" => return Some(Sound::Go),
-            "toll" => return Some(Sound::GreatToll),
             _ => {}
         }
         let plain = |s: &str| s.chars().filter(|c| *c != '_').map(|c| c.to_ascii_lowercase()).collect::<String>();

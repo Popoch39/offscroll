@@ -28,7 +28,7 @@ fn main() {
             // Long sounds started again before they end, so the voices stay busy.
             if i % 100 == 0 {
                 for j in 0..effects {
-                    control.play([Sound::Toll, Sound::GameEnd, Sound::SuddenDeath, Sound::KoBottom][j % 4]);
+                    control.play([Sound::Knell, Sound::GameEnd, Sound::SuddenDeath, Sound::KoBottom][j % 4]);
                 }
             }
             let started = Instant::now();
