@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Part baker</title><style>html,body{margin:0;background:#cdd0cc}canvas{display:block}</style><body>
+<script src="../../../proposals/ink-wash/src/engine.js"></script><script src="../../../proposals/ink-wash/src/fx.js"></script><script src="../../../proposals/ink-wash/src/ghanta.js"></script>
+<script src="part.js"></script><script src="zibel.js"></script><script src="ghanta.js"></script><script src="world.js"></script>
+<script>
+// Contact sheet of baked parts: ?only=z.head&w=2000
+const q = new URLSearchParams(location.search), only = q.get('only'), W = +(q.get('w') || 2000), sheet = document.createElement('canvas'), t0 = performance.now();
+const all = [].concat(...['ZIBEL_PARTS', 'GHANTA_PARTS', 'WORLD_PARTS'].map(n => { try { return eval(n); } catch { return []; } })).filter(p => !only || only.split(',').some(o => p.name.startsWith(o)));
+let x = 8, y = 8, row = 0; const put = all.map(p => { const c = previewPart(bakePart(p), p.ch); if (x + c.width > W) { x = 8; y += row + 8; row = 0; } const r = [c, x, y]; x += c.width + 8; row = Math.max(row, c.height); return r; });
+sheet.width = W; sheet.height = y + row + 8; const g = sheet.getContext('2d'); g.fillStyle = '#cdd0cc'; g.fillRect(0, 0, W, sheet.height); for (const r of put) g.drawImage(...r); document.body.append(sheet); document.title = 'done ' + sheet.height + ' ' + Math.round(performance.now() - t0) + 'ms';
+</script>
