@@ -274,7 +274,7 @@ pub const JUMP_STICK: f32 = 0.25;
 /// Horizontal speed of an air jump: share of the air speed with the stick, share of the current speed without.
 pub const AIR_JUMP_STICK: f32 = 0.9;
 pub const AIR_JUMP_KEEP: f32 = 0.5;
-/// Attack and jump pressed within this many frames of each other make a short-hop aerial.
+/// A jump pressed at most this many frames after an attack still comes before it, for a jump then an aerial.
 pub const JUMP_ATTACK_TOGETHER: u8 = 2;
 pub const FAST_FALL_STICK: f32 = -0.66;
 pub const FAST_FALL_FLICK: u8 = 4;

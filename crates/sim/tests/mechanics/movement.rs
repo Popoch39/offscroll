@@ -411,6 +411,113 @@ fn a_held_button_runs_however_early_it_was_pressed() {
     assert_eq!(g.f(0).action, Action::JumpSquat);
 }
 
+/// Jump, then up and attack `gap` frames later, both let go before `lag` more frames have passed.
+fn buffer_jump_then_up_attack(g: &mut Game, gap: u32, lag: u32) {
+    if gap == 0 {
+        g.tap(0, with(UP, with(JUMP, ATTACK)));
+    } else {
+        g.tap(0, JUMP);
+        g.run(gap - 1);
+        g.tap(0, with(UP, ATTACK));
+    }
+    g.run(lag);
+}
+
+#[test]
+fn a_jump_and_an_aerial_buffered_in_an_aerial_both_come_out() {
+    for tap_jump in [true, false] {
+        for gap in 0..=6 {
+            let mut g = Game::new();
+            g.f_mut(0).controls.tap_jump = tap_jump;
+            g.float(0, 0.0, 170.0, 1.0);
+            g.f_mut(0).jumps_left = 1;
+            g.start_move(0, Slot::AirNeutral);
+            let total = u32::from(g.f(0).length);
+            // The attack is pressed three frames before the move ends.
+            g.run(total - 3 - gap);
+            buffer_jump_then_up_attack(&mut g, gap, 3);
+            let context = format!("tap jump {tap_jump}, attack {gap} frames after the jump");
+            assert_eq!((g.f(0).action, g.f(0).jumps_left), (Action::AirJump, 0), "{context}");
+            g.step();
+            assert_eq!((g.f(0).action, g.f(0).mv), (Action::Move, Slot::AirUp as u8), "{context}");
+        }
+    }
+}
+
+#[test]
+fn an_aerial_buffered_without_a_jump_left_still_comes_out() {
+    let mut g = Game::new();
+    g.float(0, 0.0, 170.0, 1.0);
+    g.f_mut(0).jumps_left = 0;
+    g.start_move(0, Slot::AirNeutral);
+    g.run(u32::from(g.f(0).length) - 5);
+    buffer_jump_then_up_attack(&mut g, 2, 3);
+    assert_eq!((g.f(0).action, g.f(0).mv, g.f(0).frame), (Action::Move, Slot::AirUp as u8, 1));
+}
+
+#[test]
+fn up_and_attack_buffered_with_tap_jump_keep_the_air_jump() {
+    let mut g = Game::new();
+    g.float(0, 0.0, 170.0, 1.0);
+    g.f_mut(0).jumps_left = 1;
+    g.start_move(0, Slot::AirNeutral);
+    g.run(u32::from(g.f(0).length) - 4);
+    g.tap(0, UP);
+    g.tap(0, with(UP, ATTACK));
+    g.run(3);
+    assert_eq!((g.f(0).action, g.f(0).mv, g.f(0).jumps_left), (Action::Move, Slot::AirUp as u8, 1));
+}
+
+#[test]
+fn a_jump_and_an_attack_buffered_in_landing_lag_are_a_short_hop_aerial() {
+    for (gap, early) in [(0, 9), (0, 5), (3, 5), (6, 1), (9, 0)] {
+        let mut g = Game::new();
+        g.run(1);
+        g.f_mut(0).start_late(Action::Land, 20);
+        g.run(20 - early - gap);
+        if gap == 0 {
+            g.tap(0, with(JUMP, ATTACK));
+        } else {
+            g.tap(0, JUMP);
+            g.run(gap - 1);
+            g.tap(0, ATTACK);
+        }
+        g.run(early);
+        let context = format!("attack {gap} frames after the jump, {early} before the end");
+        assert_eq!(g.f(0).action, Action::JumpSquat, "{context}");
+        g.run(3);
+        assert_eq!((g.f(0).action, g.f(0).mv), (Action::Move, Slot::AirNeutral as u8), "{context}");
+        assert!(g.f(0).short_hop, "{context}");
+    }
+}
+
+/// As when nothing is buffered: up smash while the jump would still be crouching, up aerial after that.
+#[test]
+fn a_flicked_up_attack_buffered_after_a_jump_is_an_aerial_once_the_jump_would_have_left() {
+    for (gap, slot) in [(3, Slot::SmashUp), (4, Slot::AirUp)] {
+        let mut g = Game::new();
+        g.run(1);
+        g.f_mut(0).start_late(Action::Land, 20);
+        g.run(20 - 2 - gap);
+        buffer_jump_then_up_attack(&mut g, gap, 2);
+        g.until("an attack", |g| g.f(0).action == Action::Move);
+        assert_eq!(g.f(0).mv, slot as u8, "attack {gap} frames after the jump");
+    }
+}
+
+#[test]
+fn an_attack_buffered_well_before_a_jump_comes_first() {
+    let mut g = Game::new();
+    g.run(1);
+    g.f_mut(0).start_late(Action::Land, 20);
+    g.run(14);
+    g.tap(0, ATTACK);
+    g.run(3);
+    g.tap(0, JUMP);
+    g.run(2);
+    assert_eq!((g.f(0).action, g.f(0).mv), (Action::Move, Slot::Jab as u8));
+}
+
 #[test]
 fn a_wall_jump_leaps_after_five_frames() {
     let mut g = Game::new();

@@ -665,13 +665,13 @@ fn on_ground(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, allowed: Allowed)
         return true;
     }
 
-    // Jump and attack together mean a short-hop aerial, unless up was flicked for an up smash.
+    // Jump then attack, or both together, mean a short-hop aerial, unless up was flicked for an up smash.
     let attack = f.input.wants(Command::Attack);
     let jump = allowed.jump && f.input.wants(Command::Jump);
-    let together = attack && jump && f.input.peek(Command::Attack).age <= JUMP_ATTACK_TOGETHER && !f.input.tap_jumped;
-    if attack && !together {
-        let press = f.input.peek(Command::Attack);
-        let up_smash = press.smash && press.stick.y >= SMASH_STICK && press.stick.y >= press.stick.x.abs();
+    let together = jump && f.input.jumps_into_attack();
+    let press = f.input.peek(Command::Attack);
+    let up_smash = press.smash && press.stick.y >= SMASH_STICK && press.stick.y >= press.stick.x.abs();
+    if attack && (!together || (up_smash && !f.input.attack_missed_jumpsquat())) {
         if up_smash && allowed.up_smash {
             f.input.consume(Command::Attack);
             f.input.consume(Command::Jump);
@@ -698,6 +698,9 @@ fn on_ground(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, allowed: Allowed)
         }
     }
     if jump {
+        if together {
+            f.input.hold_attack_for_jump();
+        }
         f.input.consume(Command::Jump);
         f.start(Action::JumpSquat, JUMPSQUAT);
         return true;
@@ -981,21 +984,39 @@ fn in_air(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
         air_dodge(f, ctx, def);
         return true;
     }
+    if f.input.jumps_into_attack() && jump_in_air(f, ctx, def) {
+        return true;
+    }
     if f.input.wants(Command::Attack) {
         let stick = f.input.peek(Command::Attack).stick;
         f.input.consume(Command::Attack);
+        if f.input.tap_jumped {
+            // The up of this attack is not a jump as well.
+            f.input.consume(Command::Jump);
+        }
         aerial(f, ctx, def, stick);
         return true;
     }
     if f.input.wants(Command::Jump) {
-        if wall_jump(f, ctx, def) || footstool(f, ctx, def) || air_jump(f, ctx, def) {
-            f.input.consume(Command::Jump);
+        if jump_in_air(f, ctx, def) {
             return true;
         }
     } else if flicked_off_wall(f) && wall_jump(f, ctx, def) {
         return true;
     }
     false
+}
+
+/// Uses the waiting jump on a wall, a head or the air. An attack that came with it waits for the next frame.
+fn jump_in_air(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
+    if !(wall_jump(f, ctx, def) || footstool(f, ctx, def) || air_jump(f, ctx, def)) {
+        return false;
+    }
+    if f.input.jumps_into_attack() {
+        f.input.hold_attack_for_jump();
+    }
+    f.input.consume(Command::Jump);
+    true
 }
 
 fn aerial(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, stick: Vec2) {

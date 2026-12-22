@@ -308,6 +308,8 @@ impl InputBuffer {
             && self.stick.y >= TAP_JUMP_STICK
             && old_stick.y < TAP_JUMP_STICK
             && self.tilt_age[1] <= TAP_JUMP_FLICK
+            // A jump button still waiting keeps its place: this is the up of the attack that follows it.
+            && (self.tap_jumped || !self.wants(Command::Jump))
         {
             self.press(Command::Jump);
             self.double_jump_press = false;
@@ -360,6 +362,30 @@ impl InputBuffer {
         let press = self.peek(command);
         self.consume(command);
         Some(press)
+    }
+
+    /// Jump and attack both wait, and the button of the jump came first or at most `JUMP_ATTACK_TOGETHER` frames
+    /// after the attack: the jump comes out first, then the attack in the air. A tap jump is only the up of the attack.
+    pub fn jumps_into_attack(&self) -> bool {
+        let [attack, jump] = [Command::Attack, Command::Jump].map(|c| self.age[c as usize]);
+        self.wants(Command::Attack)
+            && self.wants(Command::Jump)
+            && !self.tap_jumped
+            && jump.saturating_add(JUMP_ATTACK_TOGETHER) >= attack
+    }
+
+    /// The attack was pressed after the crouch of the jump before it would have ended: too late for an up smash.
+    pub fn attack_missed_jumpsquat(&self) -> bool {
+        let [attack, jump] = [Command::Attack, Command::Jump].map(|c| self.age[c as usize]);
+        u16::from(jump.saturating_sub(attack)) > JUMPSQUAT
+    }
+
+    /// The jump of `jumps_into_attack` begins: the attack waits for it, however early it was pressed.
+    pub fn hold_attack_for_jump(&mut self) {
+        if self.attack_missed_jumpsquat() {
+            self.press_smash = false;
+        }
+        self.age[Command::Attack as usize] = 0;
     }
 
     pub fn consume(&mut self, command: Command) {

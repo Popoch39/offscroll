@@ -783,6 +783,8 @@ Sources: https://www.ssbwiki.com/Blast_line Â· https://www.ssbwiki.com/Star_KO Â
 | Held buffer | an input held into the 9-frame window also runs, however early it was pressed. A C-stick counts like a button |
 | Not bufferable | full-hop aerial; neutral getup and drop from the ledge |
 | Buffer priority | special > shield > attack > jump > stick; on the ledge jump > attack > roll. Documented for the previous game's identical system **(unverified) [U18]** |
+| Jump and attack both buffered | a jump button pressed before the attack, or at most 2 frames after it, comes first; the aerial follows, however long the jump takes to leave the ground. Up flicked for an up smash still smashes when the attack came at most 3 frames after the jump, as it would unbuffered. In the air without a jump left, the attack comes out alone (ours) |
+| Tap jump and attack both buffered | the up belongs to the attack: no jump is used. It never replaces a jump button already buffered (ours) |
 | Smash flick window, forward | 6 frames (sensitivity low 5, high 7) |
 | Smash flick window, up / down | 4 frames (3, 5) |
 | Tap jump | stick y >= 0.7 within 3 frames. Option on/off; when off, up still jumps from the ledge |
