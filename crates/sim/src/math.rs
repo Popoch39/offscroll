@@ -114,11 +114,16 @@ pub fn approach(x: f32, target: f32, step: f32) -> f32 {
 }
 
 pub fn sin(degrees: f32) -> f32 {
-    libm::sinf(degrees * (core::f32::consts::PI / 180.0))
+    exact_zero(libm::sinf(degrees * (core::f32::consts::PI / 180.0)))
 }
 
 pub fn cos(degrees: f32) -> f32 {
-    libm::cosf(degrees * (core::f32::consts::PI / 180.0))
+    exact_zero(libm::cosf(degrees * (core::f32::consts::PI / 180.0)))
+}
+
+/// Pi is rounded, so the cosine of 90 degrees comes out as -4e-8: enough to give a vertical launch a side.
+fn exact_zero(x: f32) -> f32 {
+    if x.abs() < 1e-6 { 0.0 } else { x }
 }
 
 /// Vector of the given length at an angle in degrees. 0 is +X, 90 is up.

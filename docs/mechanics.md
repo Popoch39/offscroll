@@ -410,7 +410,7 @@ Active and total frames (Mario, UFD), for scale:
 | Dash | 9-10 | 42 | slowest recovery |
 | Pivot (during a turnaround) | 10-11 | 36 | longest range |
 
-- Grabs ignore shields. Grabs miss fighters lying down after a knockdown, and reach airborne targets with a much smaller box.
+- Grabs ignore shields. Grabs miss fighters lying down after a knockdown, and reach airborne targets with a much smaller box: half the radius.
 - Grab meets hitbox on the same frame: the attack wins; the grabber takes the full hit, the attacker is released and takes 3%.
 - Grab meets grab: both take 1% and bounce apart. Freeze 10 + rebound 15 frames (parameter names) **(unverified) [U6]**.
 

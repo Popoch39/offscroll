@@ -466,7 +466,7 @@ fn gather_fighter_hits(data: &GameData, state: &mut MatchState, clashes: &Clashe
                     base_damage: base_damage(&attacker, &h.hit),
                     stale: attacker.staleness,
                     owner_percent: attacker.percent,
-                    first: !attacker.connected,
+                    first: !attacker.counted,
                     knockback_scale: attacker.power_knockback,
                     short_hop: attacker.short_hop_attack,
                     signed: false,
@@ -703,6 +703,10 @@ fn credit(state: &mut MatchState, hit: &Hit, on_shield: bool) {
             return;
         }
         shot.counted = true;
+    } else {
+        // In a trade, the attack may be over already.
+        let f = &mut state.fighters[usize::from(hit.owner)];
+        f.counted |= f.action == Action::Move;
     }
     push_stale(&mut state.fighters[usize::from(hit.owner)], hit.mv, on_shield);
 }
@@ -1095,7 +1099,7 @@ fn hit_held(data: &GameData, state: &mut MatchState, by: u8, hitbox: u8) -> Opti
         base_damage: hit.damage,
         stale: attacker.staleness,
         owner_percent: attacker.percent,
-        first: !attacker.connected,
+        first: !attacker.counted,
         knockback_scale: 1.0,
         short_hop: false,
         signed: false,
@@ -1145,6 +1149,8 @@ fn gather_grabs(data: &GameData, state: &MatchState) -> [u8; MAX_FIGHTERS] {
         for (_, shape, swept) in active_hitboxes(data, attacker).filter(|(h, ..)| h.kind == HitKind::Grab) {
             for (v, victim) in state.fighters.iter().enumerate() {
                 let distance = gap(attacker, victim);
+                let size = if victim.grounded() { 1.0 } else { GRAB_AIRBORNE_SIZE };
+                let [shape, swept] = [shape, swept].map(|s| Capsule { r: s.r * size, ..s });
                 let closer = distance < nearest || (distance == nearest && odd(state.tick));
                 if v != a
                     && closer
@@ -1287,7 +1293,11 @@ fn place(data: &GameData, state: &mut MatchState, v: usize) {
     let offset = carry.at - vec2(0.0, middle * carry.middle);
     f.pos = holder.pos + offset.faced(holder.facing);
     let over_floor = floors.get(usize::from(holder.floor)).is_some_and(|fl| f.pos.x >= fl.x0 && f.pos.x <= fl.x1);
-    f.floor = if offset.y <= 0.0 && over_floor { holder.floor } else { NONE };
+    if offset.y > 0.0 || !over_floor {
+        f.floor = NONE;
+    } else if f.floor != holder.floor {
+        f.touch_ground(holder.floor, &data.fighters[usize::from(f.def)]);
+    }
     // The floor stops what the hands push lower.
     if f.floor != NONE {
         f.pos.y = holder.pos.y;
@@ -1321,7 +1331,12 @@ fn hold(data: &GameData, state: &mut MatchState, events: &mut Events) {
             let f = &mut state.fighters[v];
             f.partner = NONE;
             f.grab_immunity = GRAB_IMMUNITY;
-            f.start_late(if f.grounded() { Action::Idle } else { Action::Air }, 0);
+            if f.grounded() {
+                f.touch_ground(f.floor, &data.fighters[usize::from(f.def)]);
+                f.start_late(Action::Idle, 0);
+            } else {
+                f.start_late(Action::Air, 0);
+            }
             continue;
         }
         place(data, state, v);

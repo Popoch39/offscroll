@@ -2,7 +2,7 @@
 
 use crate::harness::*;
 use sim::data::Slot;
-use sim::input::{Controls, InputBuffer};
+use sim::input::{CStick, Controls, InputBuffer};
 use sim::*;
 use std::f32::consts::FRAC_1_SQRT_2 as DIAGONAL;
 
@@ -94,6 +94,70 @@ fn an_impossible_stick_drifts_no_faster() {
         g.run(30);
         g
     });
+}
+
+/// Forward, up, down and back, for a fighter facing this way.
+fn four_ways(facing: f32) -> [Vec2; 4] {
+    [vec2(facing, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0), vec2(-facing, 0.0)]
+}
+
+/// The moves that the four ways of the C-stick give on the very next tick, each from the situation set up by `ready`.
+fn cstick_moves(mode: CStick, facing: f32, ready: impl Fn(&mut Game)) -> [(u8, u16, f32); 4] {
+    four_ways(facing).map(|way| {
+        let mut g = Game::new();
+        g.stand(0, 0.0, 0.0, facing);
+        g.stand(1, 60.0, 0.0, -1.0);
+        g.f_mut(0).controls.cstick = mode;
+        ready(&mut g);
+        assert_eq!(g.f(0).facing, facing);
+        let main = g.held[0];
+        g.tap(0, main.with_cstick(way));
+        (g.f(0).mv, g.f(0).frame, g.f(0).facing)
+    })
+}
+
+#[test]
+fn the_cstick_gives_tilts_or_smashes_on_the_ground() {
+    use Slot::*;
+    for facing in [1.0, -1.0] {
+        for (mode, [forward, up, down]) in
+            [(CStick::Tilt, [TiltForward, TiltUp, TiltDown]), (CStick::Smash, [SmashForward, SmashUp, SmashDown])]
+        {
+            // Back is a forward attack to the other side.
+            let expected = [(forward, facing), (up, facing), (down, facing), (forward, -facing)];
+            let expected = expected.map(|(slot, side)| (slot as u8, 1, side));
+            assert_eq!(cstick_moves(mode, facing, |_| {}), expected, "{mode:?}, facing {facing}");
+        }
+    }
+}
+
+#[test]
+fn the_cstick_gives_the_same_aerials_in_both_modes() {
+    use Slot::*;
+    for facing in [1.0, -1.0] {
+        for mode in [CStick::Tilt, CStick::Smash] {
+            let expected = [AirForward, AirUp, AirDown, AirBack].map(|slot| (slot as u8, 1, facing));
+            let got = cstick_moves(mode, facing, |g| g.float(0, 0.0, 60.0, facing));
+            assert_eq!(got, expected, "{mode:?}, facing {facing}");
+        }
+    }
+}
+
+#[test]
+fn the_cstick_gives_a_dash_attack_out_of_a_run_and_an_up_smash_in_smash_mode() {
+    use Slot::*;
+    for facing in [1.0, -1.0] {
+        for (mode, up) in [(CStick::Tilt, DashAttack), (CStick::Smash, SmashUp)] {
+            let expected = [DashAttack, up, DashAttack, DashAttack].map(|slot| (slot as u8, 1, facing));
+            let got = cstick_moves(mode, facing, |g| {
+                g.stand(0, -60.0 * facing, 0.0, facing);
+                g.held[0] = if facing > 0.0 { RIGHT } else { LEFT };
+                g.until_action(0, Action::Run);
+                g.run(5);
+            });
+            assert_eq!(got, expected, "{mode:?}, facing {facing}");
+        }
+    }
 }
 
 fn read(input: Input) -> InputBuffer {

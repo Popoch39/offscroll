@@ -703,6 +703,86 @@ fn four_throws() {
     }
 }
 
+#[test]
+fn a_vertical_launch_turns_nobody_round() {
+    // An up throw, thrown to each side: the victim goes on facing its thrower.
+    for facing in [1.0, -1.0] {
+        let mut g = Game::new();
+        g.stand(0, -5.0 * facing, 0.0, facing);
+        g.stand(1, 5.0 * facing, 0.0, -facing);
+        g.start_move(0, Slot::Grab);
+        g.until_action(1, Action::Grabbed);
+        g.tap(0, UP);
+        g.until_action(1, Action::Hitstun);
+        assert_eq!((g.f(1).launch.x, g.f(1).facing), (0.0, -facing));
+    }
+    // An up tilt from in front, then from behind.
+    for facing in [1.0, -1.0] {
+        let mut g = Game::new();
+        g.face_off();
+        g.f_mut(1).facing = facing;
+        g.start_move(0, Slot::TiltUp);
+        g.until_hit();
+        assert!(g.f(1).launch.y > 0.0);
+        assert_eq!((g.f(1).launch.x, g.f(1).facing), (0.0, facing));
+    }
+}
+
+/// The greatest distance, to a hundredth, at which a standing grab catches a fighter this high above the floor.
+fn grab_range(height: f32) -> f32 {
+    let caught = |distance: &i32| {
+        let mut g = Game::new();
+        let x = *distance as f32 / 100.0;
+        g.stand(0, 0.0, 0.0, 1.0);
+        g.stand(1, x, 0.0, -1.0);
+        if height > 0.0 {
+            g.float(1, x, height, -1.0);
+        }
+        g.start_move(0, Slot::Grab);
+        g.f_mut(0).frame = 5;
+        g.step();
+        g.f(1).action == Action::Grabbed
+    };
+    (0..3000).rev().find(caught).expect("a grab that catches") as f32 / 100.0
+}
+
+#[test]
+fn a_grab_reaches_airborne_fighters_with_half_its_radius() {
+    let (standing, airborne) = (grab_range(0.0), grab_range(2.0));
+    // The grab of the fixture is a circle of radius 4, level with the chest.
+    close(standing - airborne, 2.0, 0.02);
+}
+
+#[test]
+fn a_held_fighter_set_on_the_floor_has_landed() {
+    // The holder is struck, or the held fighter is, by a hit that leaves it on the floor.
+    for target in [0, 1] {
+        let mut g = Game::with_fighters(&[0, 0, 0]);
+        g.stand(0, -5.0, 0.0, 1.0);
+        g.stand(2, -40.0, 0.0, 1.0);
+        g.float(1, 2.0, 2.0, -1.0);
+        let f = g.f_mut(1);
+        (f.ledge_grabs, f.trumped, f.wall_jumps, f.footstools) = (3, true, 2, 1);
+        f.trip_lock = 100;
+        g.start_move(0, Slot::Grab);
+        g.f_mut(0).frame = 5;
+        g.step();
+        assert_eq!((g.f(1).action, g.f(1).grounded()), (Action::Grabbed, true));
+
+        let flat = g.hit(Slot::TiltForward);
+        (flat.angle, flat.damage, flat.growth, flat.base) = (0, 12.0, 0.0, 30.0);
+        let x = g.f(target).pos.x;
+        let side = if target == 0 { 1.0 } else { -1.0 };
+        g.stand(2, x - 10.0 * side, 0.0, side);
+        g.start_move(2, Slot::TiltForward);
+        g.until_hit();
+        let f = g.f(1);
+        let expected = if target == 0 { Action::Idle } else { Action::Hitstun };
+        assert_eq!((f.action, f.grounded(), f.partner), (expected, true, NONE));
+        assert_eq!((f.ledge_grabs, f.trumped, f.wall_jumps, f.footstools), (0, false, 0, 0), "struck: {target}");
+    }
+}
+
 /// A forward throw that turns its victim over from frame 3 to frame 7, then hits it against the floor on frame 8.
 fn slam() -> Game {
     let mut g = grab(20.0);

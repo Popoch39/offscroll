@@ -201,6 +201,8 @@ state! {
         /// Per hit group: bit per fighter already hit.
         pub hit_mask: [u8; 8] = [0; 8],
         pub connected: bool = false,
+        /// This use of the move is in the stale queue.
+        pub counted: bool = false,
         pub charge: u16 = 0,
         pub charging: bool = false,
         pub move_gravity: f32 = 1.0,

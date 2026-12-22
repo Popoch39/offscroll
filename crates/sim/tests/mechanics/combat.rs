@@ -836,6 +836,45 @@ fn a_bell_rings_again_where_it_struck() {
     assert_eq!(12 + 5 + again, 31, "after a delay of 30 frames");
 }
 
+/// Entries of the forward tilt in the stale queue of fighter 0.
+fn tilts_counted(g: &Game) -> usize {
+    g.f(0).stale.iter().filter(|s| s.mv == Slot::TiltForward as u8).count()
+}
+
+#[test]
+fn a_move_and_its_echo_enter_the_stale_queue_once() {
+    let mut g = Game::with_fighters(&[2, 0]);
+    g.face_off();
+    g.start_move(0, Slot::TiltForward);
+    let Event::Hit { at, .. } = g.until_hit() else { unreachable!() };
+    assert_eq!(tilts_counted(&g), 1);
+    g.run(17);
+    g.stand(1, at.x, 0.0, -1.0);
+    let before = g.f(1).percent;
+    g.until("the second ring", |g| g.f(1).percent > before);
+    assert_eq!(tilts_counted(&g), 1);
+}
+
+#[test]
+fn a_move_that_only_met_an_invincible_body_first_still_counts_once() {
+    let mut g = Game::with_fighters(&[2, 0, 0]);
+    g.stand(0, -5.0, 0.0, 1.0);
+    g.stand(1, 5.0, 0.0, -1.0);
+    g.stand(2, 60.0, 0.0, -1.0);
+    g.f_mut(1).invincible = 200;
+    g.start_move(0, Slot::TiltForward);
+    g.until("the first contact", |g| g.f(0).hitlag > 0);
+    assert_eq!(tilts_counted(&g), 0);
+    g.stand(2, 5.0, 0.0, -1.0);
+    let Event::Hit { victim: 2, at, .. } = g.until_hit() else { panic!("struck someone else") };
+    assert_eq!(tilts_counted(&g), 1);
+    g.run(17);
+    g.stand(2, at.x, 0.0, -1.0);
+    let before = g.f(2).percent;
+    g.until("the second ring", |g| g.f(2).percent > before);
+    assert_eq!(tilts_counted(&g), 1);
+}
+
 #[test]
 fn the_final_smash_meter_fills_and_drains() {
     let rules = Rules { time: 0, final_smash: true, ..Rules::default() };

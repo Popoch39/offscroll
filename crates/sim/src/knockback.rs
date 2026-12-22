@@ -159,7 +159,7 @@ pub fn is_meteor(angle: f32) -> bool {
 
 /// Rotates and scales a launch with the stick held on the last frame of hitlag (DI, then LSI).
 pub fn influence(v: Vec2, stick: Vec2) -> Vec2 {
-    if v.x < 0.0 {
+    if v.x < 0.0 || (v.x == 0.0 && stick.x < 0.0) {
         // Same arithmetic on both sides, so mirrored fights stay identical to the last bit.
         return influence(v.faced(-1.0), stick.faced(-1.0)).faced(-1.0);
     }

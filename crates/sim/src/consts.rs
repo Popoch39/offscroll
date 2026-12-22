@@ -137,6 +137,8 @@ pub const GRAB_MASH_BUTTON: f32 = 14.4;
 pub const GRAB_MIN_HOLD: u16 = 19;
 pub const GRAB_RELEASE: u16 = 29;
 pub const GRAB_RELEASE_SPEED: f32 = 1.9;
+/// Radius of a grab against an airborne target.
+pub const GRAB_AIRBORNE_SIZE: f32 = 0.5;
 /// Released upward, after this many jump presses or without ground.
 pub const GRAB_RELEASE_JUMPS: u8 = 4;
 pub const GRAB_RELEASE_AIR: Speed = Speed { x: 0.8, y: 2.0 };

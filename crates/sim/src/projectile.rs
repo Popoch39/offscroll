@@ -18,7 +18,8 @@ pub fn shape(def: &ProjectileDef, shot: &Projectile) -> Capsule {
     Capsule { a: shot.pos + tail, b: shot.pos, r: grown }
 }
 
-/// Starts a projectile. Without a `mv`, it belongs to the owner's current move.
+/// Starts a projectile. Without a `mv`, it belongs to the owner's current move. With one, it prolongs a hit of that move,
+/// which the stale queue has already counted.
 pub fn spawn(data: &GameData, state: &mut MatchState, owner: u8, id: u8, at: Vec2, angle: f32, mv: Option<u8>) {
     let f = state.fighters[usize::from(owner)];
     let Some(def) = data.fighters[usize::from(f.def)].projectiles.get(usize::from(id)) else { return };
@@ -42,6 +43,7 @@ pub fn spawn(data: &GameData, state: &mut MatchState, owner: u8, id: u8, at: Vec
         def: id,
         mv: mv.unwrap_or(f.mv),
         attack: f.attack,
+        counted: mv.is_some(),
         pos: at,
         last_pos: at,
         vel: polar(angle, def.speed).faced(f.facing),

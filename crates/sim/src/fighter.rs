@@ -91,6 +91,7 @@ impl Fighter {
         self.move_speed = Vec2::ZERO;
         self.hit_mask = [0; 8];
         self.connected = false;
+        self.counted = false;
         self.charge = 0;
         self.charging = false;
         self.move_gravity = 1.0;
