@@ -20,6 +20,9 @@ pub enum Acquired {
     Skip
 }
 
+/// For a surface that no [[Screen]] took.
+pub fn Surface.destroy(s: Surface) needs { Gpu } { Gpu.release_surface(s.handle) }
+
 /// A window's surface, kept usable whatever happens to the window.
 ///
 /// Every frame: `acquire`, read inputs, advance the game, build the draw list, `present`. All the waiting happens in

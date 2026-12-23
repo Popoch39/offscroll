@@ -3,11 +3,13 @@ namespace render
 /// Texels on each side of a tile. Most of the pages is empty, and an empty tile is neither kept nor sent to the GPU.
 const TILE: u32 = 64
 const TILE_BYTES: u64 = 4096
+/// Bytes of a row of its blocks.
+const TILE_ROW: u64 = 256
 
 /// "INKATLAS".
 priv const MAGIC: u64 = 0x5341_4c54_414b_4e49
 /// Change it with anything here or in `bc7.blood` that gives other bytes.
-priv const VERSION: u64 = 1
+priv const VERSION: u64 = 2
 /// Words before the table of tiles.
 priv const HEAD: u64 = 7
 
@@ -16,10 +18,16 @@ pub struct AtlasImage {
     priv texels: [u32; 2]
     priv layers: u32
     priv levels: u32
-    /// Where each tile goes: level, page, row and column of tiles, 16 bits each from the highest.
+    /// Where each strip of tiles goes: see `place`.
     priv places: Vec<u64>
-    /// The tiles, in the same order.
+    /// The strips, in the same order, each row of blocks from its first tile to its last.
     priv blocks: Vec<u8>
+}
+
+/// A strip of `length` tiles side by side, packed for the C side: 8 bits each for the level and the page, then 16 each for
+/// the row and the column of its first tile, and its length.
+fn place(level: u64, page: u64, row: u64, column: u64, length: u64) -> u64 {
+    level << 56 | page << 48 | row << 32 | column << 16 | length
 }
 
 priv struct PageFile { path: str, bytes: Vec<u8> }
@@ -81,7 +89,10 @@ priv fn unpack(atlas: draw.Atlas, key: u64, bytes: [u8]) -> Option<AtlasImage> {
     let count = std.bytes.load_u64_le(bytes, (HEAD - 1) * 8)
     if count > bytes.len() / TILE_BYTES { return .None }
     let blocks = (HEAD + count) * 8
-    if bytes.len() != blocks + count * TILE_BYTES { return .None }
+    if bytes.len() < blocks { return .None }
+    let tiles: u64 = 0
+    for i in 0..count { tiles += std.bytes.load_u64_le(bytes, (HEAD + i) * 8) & 0xffff }
+    if bytes.len() != blocks + tiles * TILE_BYTES { return .None }
     let out = AtlasImage {
         texels: atlas.size(),
         layers: atlas.pages().len().to_u32(),
@@ -98,7 +109,7 @@ priv fn unpack(atlas: draw.Atlas, key: u64, bytes: [u8]) -> Option<AtlasImage> {
 /// One page at one level.
 struct Level { size: [u32; 2], rgba: Vec<u8> }
 
-struct Tile { from: view Level, place: u64, column: u32, row: u32 }
+struct Tile { from: view Level, page: u64, column: u32, row: u32 }
 
 pub fn AtlasImage.from_pages(atlas: draw.Atlas, move pages: Vec<Image>) -> AtlasImage needs { std.tasks.Tasks } fails { Error } {
     if pages.is_empty() { fail Error.Image("the atlas has no page") }
@@ -120,16 +131,25 @@ pub fn AtlasImage.from_pages(atlas: draw.Atlas, move pages: Vec<Image>) -> Atlas
             let from: view Level = level[layer]
             for row in 0..(from.size[1] + TILE - 1) / TILE {
                 for column in 0..(from.size[0] + TILE - 1) / TILE {
-                    let place = l.to_u64() << 48 | layer << 32 | row.to_u64() << 16 | column.to_u64()
-                    tiles.push(Tile { from, place, column, row })
+                    tiles.push(Tile { from, page: layer, column, row })
                 }
             }
         }
         let done = std.tasks.par_map_dynamic(tiles, 8, { t => compressed(t) })
-        for i in 0..done.len() {
-            if done[i].is_empty() { continue }
-            out.places.push(tiles[i].place)
-            out.blocks.append_copy(done[i])
+        let i: u64 = 0
+        while i < done.len() {
+            let first: view Tile = tiles[i]
+            let end = i
+            while end < done.len() && !done[end].is_empty() && tiles[end].row == first.row && tiles[end].page == first.page { end += 1 }
+            if end == i {
+                i += 1
+                continue
+            }
+            out.places.push(place(l.to_u64(), first.page, first.row.to_u64(), first.column.to_u64(), end - i))
+            for at in 0..(TILE / 4).to_u64() {
+                for t in i..end { out.blocks.push_bytes(done[t].view_of()[at * TILE_ROW..(at + 1) * TILE_ROW]) }
+            }
+            i = end
         }
     }
     out

@@ -35,9 +35,23 @@ pub struct Renderer {
 /// Name of the graphics card and of the API that drives it.
 pub struct AdapterInfo { pub name: str, pub backend: str }
 
-/// Compiles every pipeline and draws once with each brush, so nothing is left to prepare during a match.
-/// Without a surface, the renderer only works offscreen.
-pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error } {
+/// The part of a [[Renderer]] that does not wait for the atlas: the device, the pipelines and the textures made here.
+pub struct Studio {
+    priv adapter: u64
+    priv device: u64
+    priv queue: u64
+    priv target_format: u32
+    priv sizes: Sizes
+    priv faults: u64
+    priv globals: u64
+    priv layout: u64
+    priv ink: u64
+    priv sheet: u64
+    priv sheets: Sheets
+}
+
+/// Opens the graphics card and compiles every pipeline. Without a surface, the renderer only works offscreen.
+pub fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error } {
     let error: Vec<u8> = Vec.filled(MESSAGE_ROOM, 0u8)
     let length: u64 = 0
     let window = if surface is .Some(s) { s.handle } else { 0 }
@@ -61,20 +75,53 @@ pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2]
     }
     let queue = Gpu.queue(device)
     Gpu.device_sizes(device, mut sizes)
+    let layout = bindings_layout(device)
+    let (ink, sheet) = pipelines(device, layout, target_format)
+    Studio {
+        adapter,
+        device,
+        queue,
+        target_format,
+        sizes,
+        faults,
+        globals: Gpu.buffer(device, c"globals", std.mem.size_of<Globals>(), BUFFER_UNIFORM | BUFFER_COPY_DST, 0),
+        layout,
+        ink,
+        sheet,
+        sheets: Sheets.new(device, queue),
+    }
+}
+
+/// For a studio that no renderer took.
+pub fn Studio.destroy(move s: Studio) needs { Gpu } {
+    s.sheets.destroy()
+    Gpu.release_buffer(s.globals)
+    Gpu.release_layout(s.layout)
+    Gpu.release_pipeline(s.ink)
+    Gpu.release_pipeline(s.sheet)
+    Gpu.release_queue(s.queue)
+    Gpu.release_device(s.device)
+    Gpu.release_adapter(s.adapter)
+}
+
+/// Compiles every pipeline and draws once with each brush, so nothing is left to prepare during a match.
+/// Without a surface, the renderer only works offscreen.
+pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error } {
+    Renderer.open(Studio.new(instance, surface)?, size, atlas)?
+}
+
+/// Brings the atlas into the studio, and draws once with each brush.
+pub fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu } fails { Error } {
+    let sizes = studio.sizes
     let w = atlas.texels[0]
     let h = atlas.texels[1]
     let pages = atlas.layers
     if std.num.max(w, h) > sizes.side_2d || pages > sizes.layers {
-        Gpu.release_queue(queue)
-        Gpu.release_device(device)
-        Gpu.release_adapter(adapter)
+        studio.destroy()
         fail Error.Image("this GPU cannot hold $pages atlas pages of ${w}x$h")
     }
-
-    let globals = Gpu.buffer(device, c"globals", std.mem.size_of<Globals>(), BUFFER_UNIFORM | BUFFER_COPY_DST, 0)
-    let layout = bindings_layout(device)
-    let art = Art.new(device, queue, layout, globals, atlas)
-    let (ink, sheet) = pipelines(device, layout, target_format)
+    let Studio { adapter, device, queue, target_format, faults, globals, layout, ink, sheet, sheets, .. } = move studio
+    let art = Art.new(device, queue, layout, globals, atlas, move sheets)
     Gpu.release_layout(layout)
     let (vertices, indices) = quad_buffers(device, draw.DrawList.FIRST_QUADS)
     let renderer = Renderer {
@@ -142,7 +189,7 @@ priv fn warm_up(mut r: Renderer) needs { Gpu } fails { Error } {
         r.render(list, target.view)
     }
     target.destroy()
-    r.wait()
+    // Nobody waits for these frames: the pipelines were compiled before they could be drawn with.
     r.check()?
 }
 

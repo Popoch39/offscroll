@@ -21,11 +21,30 @@ pub fn open_window(title: str, size: [u32; 2], fullscreen: bool) -> platform.Win
     window
 }
 
-priv fn Graphics.start(window: platform.Window, atlas: render.AtlasImage, vsync: VSync) -> Graphics needs { platform.Sdl, render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
-    let instance = render.Instance.from_env()
-    let surface = window.surface(instance) catch { e => fail Failure { why: e.message() } }
-    let size = window.pixels()
-    let renderer = render.Renderer.new(instance, .Some(surface), size, atlas) catch { e => fail Failure { why: e.message() } }
+/// The GPU behind the window, before the painted parts are there.
+pub struct Easel { priv instance: render.Instance, priv surface: render.Surface, priv studio: render.Studio }
+
+/// Opening the graphics card takes about as long as reading the data files, so both can be done at once.
+pub fn Easel.new(window: platform.Window) -> Easel needs { platform.Sdl, render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
+    if move render.Instance.lean() is .Some(instance) {
+        if (try Easel.on(window, instance)) is .Ok(easel) { return easel }
+        instance.destroy()
+    }
+    Easel.on(window, render.Instance.from_env()) catch { e => fail Failure { why: e.message() } }
+}
+
+priv fn Easel.on(window: platform.Window, instance: render.Instance) -> Easel needs { platform.Sdl, render.Gpu, std.tasks.Tasks } fails { render.Error } {
+    let surface = window.surface(instance)?
+    let studio = render.Studio.new(instance, .Some(surface)) catch { e => {
+        surface.destroy()
+        fail e
+    } }
+    Easel { instance: instance.clone(), surface, studio }
+}
+
+priv fn Easel.paint(move e: Easel, size: [u32; 2], atlas: render.AtlasImage, vsync: VSync) -> Graphics needs { render.Gpu } fails { Failure } {
+    let Easel { instance, surface, studio } = move e
+    let renderer = render.Renderer.open(move studio, size, atlas) catch { e => fail Failure { why: e.message() } }
     let screen = render.Screen.new(renderer, surface, size, mode_of(vsync))
     Graphics { screen, renderer, instance }
 }
@@ -39,10 +58,16 @@ priv fn Graphics.stop(move g: Graphics) needs { render.Gpu } {
 
 pub fn Display.new(move window: platform.Window) -> Display { Display { window: move window } }
 
-/// Starts the GPU, or starts it again in the same window after its device was lost.
-pub fn Display.start(mut d: Display, atlas: render.AtlasImage, vsync: VSync) needs { platform.Sdl, render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
+/// Shows the painted parts on the GPU.
+pub fn Display.start(mut d: Display, move easel: Easel, atlas: render.AtlasImage, vsync: VSync) needs { platform.Sdl, render.Gpu } fails { Failure } {
+    d.gpu.push((move easel).paint(d.window.pixels(), atlas, vsync)?)
+}
+
+/// Starts the GPU again in the same window after its device was lost.
+pub fn Display.restart(mut d: Display, atlas: render.AtlasImage, vsync: VSync) needs { platform.Sdl, render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
     d.stop()
-    d.gpu.push(Graphics.start(d.window, atlas, vsync)?)
+    let easel = Easel.new(d.window)?
+    d.start(move easel, atlas, vsync)?
 }
 
 priv fn Display.stop(mut d: Display) needs { render.Gpu } { while d.gpu.try_pop() is .Some(gpu) { gpu.stop() } }

@@ -250,8 +250,8 @@ void gpu_write_texture(WGPUQueue queue, WGPUTexture texture, uint32_t layer, con
     wgpuQueueWriteTexture(queue, &to, texels, size, &layout, &(WGPUExtent3D){width, height, 1});
 }
 
-// Fills the tiles of a BC7 texture that have something on them. `places` holds the level, the layer, the row and the
-// column of each, 16 bits each from the highest. False when there is no memory for it.
+// Fills the strips of tiles of a BC7 texture that have something on them. `places` says where, as `place` in
+// atlas_image.blood packs it. False when there is no memory for it.
 bool gpu_write_tiles(WGPUDevice device, WGPUQueue queue, WGPUTexture texture, uint32_t side, const uint64_t *places,
                      size_t count, const uint8_t *blocks, size_t size) {
     if (count == 0) return true;
@@ -261,19 +261,21 @@ bool gpu_write_tiles(WGPUDevice device, WGPUQueue queue, WGPUTexture texture, ui
     wgpuBufferUnmap(buffer);
     uint32_t width = wgpuTextureGetWidth(texture), height = wgpuTextureGetHeight(texture);
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, NULL);
+    uint64_t offset = 0;
     for (size_t i = 0; to && i < count; i++) {
-        uint32_t level = places[i] >> 48, layer = places[i] >> 32 & 0xffff;
-        uint32_t x = (places[i] & 0xffff) * side, y = (places[i] >> 16 & 0xffff) * side;
+        uint32_t level = places[i] >> 56, layer = places[i] >> 48 & 0xff, length = (places[i] & 0xffff) * side;
+        uint32_t x = (places[i] >> 16 & 0xffff) * side, y = (places[i] >> 32 & 0xffff) * side;
         // The smallest levels still fill whole blocks of 4 texels.
         uint32_t right = ((width >> level) + 3) / 4 * 4, bottom = ((height >> level) + 3) / 4 * 4;
-        if (x >= right || y >= bottom) continue;
         WGPUTexelCopyBufferInfo from = {
-            .layout = {.offset = size / count * i, .bytesPerRow = side * 4, .rowsPerImage = side / 4}, .buffer = buffer};
+            .layout = {.offset = offset, .bytesPerRow = length * 4, .rowsPerImage = side / 4}, .buffer = buffer};
+        offset += (uint64_t)length * side;
+        if (x >= right || y >= bottom || offset > size) continue;
         WGPUTexelCopyTextureInfo into = {
             .texture = texture, .mipLevel = level, .origin = {x, y, layer}, .aspect = WGPUTextureAspect_All};
         wgpuCommandEncoderCopyBufferToTexture(
             encoder, &from, &into,
-            &(WGPUExtent3D){right - x < side ? right - x : side, bottom - y < side ? bottom - y : side, 1});
+            &(WGPUExtent3D){right - x < length ? right - x : length, bottom - y < side ? bottom - y : side, 1});
     }
     gpu_submit(queue, encoder);
     wgpuBufferRelease(buffer);

@@ -97,16 +97,22 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     if options.windowed { store.settings.video.fullscreen = false }
     let video = store.settings.video
     let window = open_window(TITLE, options.size, video.fullscreen)?
-    let Loaded { content, image } = load_all()?
+    let folder = cache_dir()
     let display = Display.new(window)
-    display.start(image, video.vsync)?
+    let loaded = scope {
+        let files = fork { try load_all(folder) }
+        let easel = try Easel.new(display.window)
+        let found = std.tasks.Task.join_ok(move files)
+        (move found, move easel)
+    }
+    let Loaded { content, image, root } = loaded.0?
+    display.start(loaded.1?, image, video.vsync)?
     let (control, speaker, ready) = open_speaker()
     let audible = heard && bench.is_none()
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
     let seed = std.sys.Clock.wall().ns.to_u64()
     let app = App.new(content, store, Devices.new(platform.layout()), move control, seed)
     app.shared.program = program_path() ?? ""
-    let folder = cache_dir()
     scope {
         // Nobody waits for them: the first launch of a build is silent for half a second.
         let sounds = fork { fetch_sounds(ready.share(), folder) }
@@ -117,7 +123,7 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
                 open_first(mut app, options)?
                 display.window.show()
                 std.sys.Stdio.eprintln("ready in ${(std.perf.now_ns() - started) / 1000000} ms")
-                loop_window(mut app, mut display, mut speaker, image, audible, bench)?
+                loop_window(mut app, mut display, mut speaker, root, audible, bench)?
                 if bench.is_none() {
                     if forced { app.shared.store.settings.video.fullscreen = true }
                     // Nothing is drawn any more, so the caller shows this one.
@@ -159,7 +165,7 @@ priv fn loop_window(
     mut app: App,
     mut display: Display,
     mut speaker: Speaker,
-    image: render.AtlasImage,
+    root: str,
     audible: bool,
     bench: Option<u32>,
 ) needs { System, Pump, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
@@ -175,7 +181,9 @@ priv fn loop_window(
             .Ok(ready) => ready,
             .Err(.DeviceLost) => {
                 std.sys.Stdio.eprintln("the graphics device was lost, starting it again")
-                display.start(image, app.shared.store.settings.video.vsync)?
+                // Read again: it is not worth its memory until then.
+                let image = load_atlas(app.shared.content.atlas, root, cache_dir())?
+                display.restart(image, app.shared.store.settings.video.vsync)?
                 false
             },
             .Err(e) => fail Failure { why: e.message() },

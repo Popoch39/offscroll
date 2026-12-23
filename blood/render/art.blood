@@ -21,15 +21,28 @@ priv fn bindings_layout(device: u64) -> u64 needs { Gpu } {
     Gpu.layout(device, c"ink", VERTEX_FRAGMENT, slots)
 }
 
-pub fn Art.new(device: u64, queue: u64, layout: u64, globals: u64, image: AtlasImage) -> Art needs { Gpu, std.tasks.Tasks } {
+/// The noise and the grain of the sheet.
+struct Sheets { noise: u64, paper: u64 }
+
+pub fn Sheets.new(device: u64, queue: u64) -> Sheets needs { Gpu, std.tasks.Tasks } {
     let side = NOISE_SIZE.to_u32()
+    Sheets {
+        noise: texture(device, queue, c"noise", [side, side], ilog2(side) + 1, noise()),
+        paper: texture(device, queue, c"paper", [PAPER_SIZE[0].to_u32(), PAPER_SIZE[1].to_u32()], 1, paper()),
+    }
+}
+
+pub fn Sheets.destroy(move s: Sheets) needs { Gpu } {
+    Gpu.release_texture(s.noise)
+    Gpu.release_texture(s.paper)
+}
+
+pub fn Art.new(device: u64, queue: u64, layout: u64, globals: u64, image: AtlasImage, move sheets: Sheets) -> Art needs { Gpu } {
     let usage = render.texture_use.TEXTURE_BINDING | render.texture_use.COPY_DST
     let atlas = Gpu.texture(device, c"atlas", image.texels[0], image.texels[1], image.layers, image.levels, render.format.BC7_UNORM, usage)
     // Without the memory for it wgpu reports a fault, which `check` sees.
     let _ = Gpu.write_tiles(device, queue, atlas, TILE, image.places, image.blocks)
-    let noise = texture(device, queue, c"noise", [side, side], ilog2(side) + 1, noise())
-    let sheet = texture(device, queue, c"paper", [PAPER_SIZE[0].to_u32(), PAPER_SIZE[1].to_u32()], 1, paper())
-    let views: [u64; 3] = [Gpu.view(atlas, 0, VIEW_2D_ARRAY, 0, ALL, 0, ALL), whole_view(noise), whole_view(sheet)]
+    let views: [u64; 3] = [Gpu.view(atlas, 0, VIEW_2D_ARRAY, 0, ALL, 0, ALL), whole_view(sheets.noise), whole_view(sheets.paper)]
     // Turning bodies and bent ribbons squeeze parts along one axis, which plain mip levels would blur along both.
     let clamp = Gpu.sampler(device, c"atlas", CLAMP_TO_EDGE, LINEAR, LINEAR, 8)
     let tile = Gpu.sampler(device, c"tile", REPEAT, LINEAR, LINEAR, 1)
@@ -43,7 +56,7 @@ pub fn Art.new(device: u64, queue: u64, layout: u64, globals: u64, image: AtlasI
     ]
     Art {
         bindings: Gpu.bind_group(device, c"ink", layout, resources),
-        textures: [atlas, noise, sheet],
+        textures: [atlas, sheets.noise, sheets.paper],
         views,
         samplers: [clamp, tile],
     }

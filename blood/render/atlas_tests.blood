@@ -17,7 +17,7 @@ test "only painted tiles are kept, at every level" {
         let image = small_atlas(atlas)?
         assert image.levels == 4
         // Row 1 and column 2 of the second page, then half as far at each level.
-        assert image.places == [1 << 32 | 1 << 16 | 2, 1 << 48 | 1 << 32 | 1, 2 << 48 | 1 << 32, 3 << 48 | 1 << 32]
+        assert image.places == [place(0, 1, 1, 2, 1), place(1, 1, 0, 1, 1), place(2, 1, 0, 0, 1), place(3, 1, 0, 0, 1)]
         assert image.blocks.len() == image.places.len() * TILE_BYTES
     }
 }

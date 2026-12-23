@@ -138,6 +138,7 @@ pub struct Blend { pub operation: u32, pub source: u32, pub target: u32 }
 pub struct Counts { pub formats: u32 = 0, pub modes: u32 = 0 }
 
 /// Values of webgpu.h and wgpu.h.
+priv const VULKAN: u64 = 1
 priv const DEFAULT_FLAGS: u64 = 0x100_0000
 priv const FLAGS_WITH_ENV: u64 = 0x800_0000
 priv const HIGH_PERFORMANCE: u32 = 2
@@ -198,6 +199,13 @@ pub fn Instance.from_env() -> Instance needs { Gpu, std.sys.Env } {
     Instance { handle: Gpu.instance(backends, DEFAULT_FLAGS | FLAGS_WITH_ENV) }
 }
 
+/// Vulkan alone, unless the player chose: the OpenGL driver that wgpu would load beside it takes 30 MB and four threads.
+/// `.None` where Vulkan is not what to try first.
+pub fn Instance.lean() -> Option<Instance> needs { Gpu, std.sys.Env } {
+    if std.os.macos() || std.sys.Env.var("WGPU_BACKEND").is_some() { return .None }
+    .Some(Instance { handle: Gpu.instance(VULKAN, DEFAULT_FLAGS | FLAGS_WITH_ENV) })
+}
+
 pub fn Instance.destroy(move i: Instance) needs { Gpu } { Gpu.release_instance(i.handle) }
 
 /// A comma-separated list, as wgpu reads it. 0 stands for every backend.
@@ -205,7 +213,7 @@ priv fn backends(names: str) -> u64 {
     let found: u64 = 0
     for name in names.split(",") {
         let known: u64 = match std.text.lower(name.trim()) {
-            "vulkan" | "vk" => 1,
+            "vulkan" | "vk" => VULKAN,
             "opengl" | "gles" | "gl" => 2,
             "metal" | "mtl" => 4,
             "dx12" | "d3d12" => 8,

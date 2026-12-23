@@ -75,7 +75,7 @@ pub fn screenshot(path: str, scene: str, tick: Option<u32>, lineup: Option<Match
     let known = false
     for s in SCENES { if s == scene { known = true } }
     if !known { fail Failure { why: "unknown scene ${scene}: there are ${scene_list(", ")}" } }
-    let Loaded { content, image } = load_all()?
+    let Loaded { content, image, .. } = load_all(cache_dir())?
     let (instance, renderer) = start_renderer(image, size)?
     let app = start_app(content)
     let list = draw.DrawList.new()
@@ -156,7 +156,7 @@ pub fn played_out(app: App, plan: Plan) -> Outcome {
 
 /// Four CPUs, drawn as fast as the GPU allows, at a steady 144 simulated frames per second.
 pub fn bench_offscreen(seconds: u32, size: [u32; 2]) needs { System, render.Gpu } fails { Failure } {
-    let Loaded { content, image } = load_all()?
+    let Loaded { content, image, .. } = load_all(cache_dir())?
     let (instance, renderer) = start_renderer(image, size)?
     let app = start_app(content)
     app.shared.timings.push(Ticks.new(seconds.to_u64() * 60 * 20 + 600))
