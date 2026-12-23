@@ -15,10 +15,19 @@ fn grabbed(sim: &Sim) -> bool {
 }
 
 /// Active frames of each hitbox, first and last, then the total.
+type Row = (Slot, &'static [(u16, u16)], u16);
+
+fn check_frames(content: &Content, rows: &[Row]) {
+    for &(slot, frames, total) in rows {
+        let mv = &content.game.fighters[ghanta(content)].moves[slot as usize];
+        let active: Vec<_> = mv.hitboxes.iter().map(|h| h.frames).collect();
+        assert_eq!((active.as_slice(), mv.total), (frames, total), "{}", mv.name);
+    }
+}
+
 #[test]
-fn ground_attacks_keep_their_frame_data() {
-    type Row = (Slot, &'static [(u16, u16)], u16);
-    const ROWS: [Row; 8] = [
+fn attacks_keep_their_frame_data() {
+    const ROWS: [Row; 10] = [
         (Slot::Jab, &[(5, 6)], 23),
         (Slot::DashAttack, &[(11, 14), (15, 20)], 40),
         (Slot::TiltForward, &[(10, 12)], 36),
@@ -27,15 +36,12 @@ fn ground_attacks_keep_their_frame_data() {
         (Slot::SmashForward, &[(20, 23), (20, 23)], 61),
         (Slot::SmashUp, &[(10, 14), (10, 14)], 47),
         (Slot::SmashDown, &[(11, 13), (12, 14)], 49),
+        (Slot::SpecialNeutral, &[(13, 16)], 47),
+        (Slot::SpecialDown, &[(9, 26), (9, 26), (31, 34), (31, 33)], 64),
     ];
     let content = load();
-    let moves = &content.game.fighters[ghanta(&content)].moves;
-    for (slot, frames, total) in ROWS {
-        let mv = &moves[slot as usize];
-        let active: Vec<_> = mv.hitboxes.iter().map(|h| h.frames).collect();
-        assert_eq!((active.as_slice(), mv.total), (frames, total), "{}", mv.name);
-    }
-    let throw = &moves[Slot::ThrowDown as usize];
+    check_frames(&content, &ROWS);
+    let throw = &content.game.fighters[ghanta(&content)].moves[Slot::ThrowDown as usize];
     let acts = throw.events.iter().filter(|e| matches!(e.kind, EventKind::Blow(_) | EventKind::Release));
     assert_eq!((acts.map(|e| e.frame).collect::<Vec<_>>(), throw.total), (vec![20, 36, 38], 52), "{}", throw.name);
 }
@@ -359,29 +365,147 @@ fn neutral_special_strikes_near_and_carries_far() {
     }
 }
 
-/// The bell at the end of the rope is the sweetspot. The arm that swings it still hits, for less, down to her body.
+/// The sound brings whoever it reaches closer, on either side of her, and slides a shield the same way.
 #[test]
-fn forward_air_hits_all_along_the_arm_and_hardest_at_the_bell() {
+fn the_wave_draws_in() {
+    let content = load();
+    let me = ghanta(&content);
+    let shield = Input::new(vec2(0.0, 0.0), button::SHIELD);
+    for victim in 0..content.game.fighters.len() {
+        for guard in [IDLE, shield] {
+            for facing in [1.0, -1.0] {
+                let case = format!("victim {victim}, shield {}, facing {facing}", guard == shield);
+                let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, 50.0 * facing));
+                sim.state.fighters[0].facing = facing;
+                sim.tick(press(Slot::SpecialNeutral), guard);
+                let (mut struck, mut nearest) = (false, 50.0f32);
+                for _ in 0..90 {
+                    sim.tick(IDLE, guard);
+                    struck |= sim.hit()
+                        || sim.events.as_slice().iter().any(|e| matches!(e, Event::Shielded { victim: 1, .. }));
+                    nearest = nearest.min(sim.state.fighters[1].pos.x * facing);
+                }
+                println!("{case}: {:.1} closer", 50.0 - nearest);
+                assert!(struck, "{case}: no wave");
+                assert!(50.0 - nearest > if guard == shield { 0.5 } else { 8.0 }, "{case}: only down to {nearest}");
+            }
+        }
+    }
+}
+
+/// Up close, the blow decides: the sound that follows it never brings the victim back.
+#[test]
+fn the_blow_of_neutral_special_sends_away() {
     let content = load();
     let me = ghanta(&content);
     for victim in 0..content.game.fighters.len() {
-        let blows: Vec<f32> = (4..=60)
-            .map(|gap| {
-                let mut sim = Sim::new(&content, arena(&content, me, victim, -30.0, 40.0));
-                sim.lift(0, vec2(-30.0, 60.0));
-                sim.lift(1, vec2(-30.0 + gap as f32 * 0.5, 60.0));
-                sim.tick(press(Slot::AirForward), IDLE);
-                (0..20).for_each(|_| sim.tick(IDLE, IDLE));
-                sim.state.fighters[1].percent
-            })
-            .collect();
-        let case = format!("victim {victim}: {blows:?}");
-        let reach = blows.iter().rposition(|b| *b > 0.0).expect("it hits") + 1;
-        assert!(blows[..reach].iter().all(|b| *b > 0.0), "a hole along the arm, {case}");
-        let (near, tip) = (blows[0], blows[reach - 1]);
-        assert!(near < 0.8 * tip, "no sourspot, {case}");
-        assert!(blows[..reach].is_sorted(), "weaker further out, {case}");
+        for gap in [10.0, 14.0, 18.0, 24.0] {
+            for percent in [0.0, 40.0, 80.0] {
+                let mut sim = Sim::new(&content, arena(&content, me, victim, -40.0, gap));
+                sim.state.fighters[1].percent = percent;
+                sim.tick(press(Slot::SpecialNeutral), IDLE);
+                let mut farthest = 0.0f32;
+                for _ in 0..70 {
+                    sim.tick(IDLE, IDLE);
+                    farthest = farthest.max(sim.state.fighters[1].pos.x + 40.0);
+                }
+                let case = format!("victim {victim} at {gap}, {percent}%");
+                assert!(farthest > gap + 25.0, "{case}: out to {farthest}");
+            }
+        }
     }
+}
+
+/// Struck by its own sound sent back, a Ghanta comes toward the one who sent it back.
+#[test]
+fn a_reflected_wave_draws_toward_the_reflector() {
+    let content = load();
+    let me = ghanta(&content);
+    let mut sim = Sim::new(&content, arena(&content, me, me, -25.0, 50.0));
+    sim.state.fighters[1].facing = -1.0;
+    sim.tick(press(Slot::SpecialNeutral), IDLE);
+    let (mut reflected, mut struck, mut nearest) = (false, false, 50.0f32);
+    for tick in 0..110 {
+        // Her reflector is up on frames 7 to 18, when the wave comes in.
+        sim.tick(IDLE, if tick == 13 { press(Slot::SpecialNeutral) } else { IDLE });
+        let events = sim.events.as_slice();
+        reflected |= events.iter().any(|e| matches!(e, Event::Reflected { fighter: 1, .. }));
+        struck |= reflected && events.iter().any(|e| matches!(e, Event::Hit { attacker: 1, victim: 0, .. }));
+        nearest = nearest.min(sim.state.fighters[1].pos.x - sim.state.fighters[0].pos.x);
+    }
+    assert!(reflected, "the wave is not sent back");
+    assert_eq!(sim.state.fighters[1].percent, 0.0);
+    assert!(struck && nearest < 42.0, "struck {struck}, still {nearest} away");
+}
+
+/// Whoever is behind her once the hits are over has time for a forward smash, the slowest blow there is.
+#[test]
+fn avoided_specials_are_punished() {
+    let content = load();
+    let me = ghanta(&content);
+    for slot in [Slot::SpecialNeutral, Slot::SpecialDown] {
+        let hitboxes = &content.game.fighters[me].moves[slot as usize].hitboxes;
+        let last = hitboxes.iter().map(|h| h.frames.1).max().expect("it hits");
+        for victim in 0..content.game.fighters.len() {
+            let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, 80.0));
+            sim.tick(press(slot), IDLE);
+            while sim.state.fighters[0].frame < last {
+                sim.tick(IDLE, IDLE);
+            }
+            sim.state.fighters[1].pos.x = -14.0;
+            sim.state.fighters[1].last_pos.x = -14.0;
+            sim.tick(IDLE, IDLE);
+            sim.start(1, Slot::SmashForward as u8);
+            let mut punished = false;
+            while sim.state.fighters[0].action == Action::Move && !punished {
+                sim.tick(IDLE, IDLE);
+                punished = sim.events.as_slice().iter().any(|e| matches!(e, Event::Hit { victim: 0, .. }));
+            }
+            assert!(punished, "{slot:?}: victim {victim} is too late");
+        }
+    }
+}
+
+/// The bell at the end of the rope is the sweetspot. The arm that swings it still hits, for less, down to her body.
+#[test]
+fn forward_and_back_air_hit_all_along_the_arm_and_hardest_at_the_bell() {
+    let content = load();
+    let me = ghanta(&content);
+    let sides = [(Slot::AirForward, 1.0), (Slot::AirBack, -1.0)];
+    for (slot, side, facing) in sides.into_iter().flat_map(|(slot, side)| [(slot, side, side), (slot, side, -side)]) {
+        for victim in 0..content.game.fighters.len() {
+            let blows: Vec<f32> = (4..=60)
+                .map(|gap| {
+                    let mut sim = Sim::new(&content, arena(&content, me, victim, -30.0, 40.0));
+                    sim.lift(0, vec2(-30.0, 60.0));
+                    sim.lift(1, vec2(-30.0 + side * gap as f32 * 0.5, 60.0));
+                    sim.state.fighters[1].facing = facing;
+                    sim.tick(press(slot), IDLE);
+                    (0..20).for_each(|_| sim.tick(IDLE, IDLE));
+                    sim.state.fighters[1].percent
+                })
+                .collect();
+            let turned_away = facing == side;
+            let case = format!("{} on victim {victim}, turned away {turned_away}: {blows:?}", slot.name());
+            let reach = blows.iter().rposition(|b| *b > 0.0).expect("it hits") + 1;
+            assert!(blows[..reach].iter().all(|b| *b > 0.0), "a hole along the arm, {case}");
+            let (near, tip) = (blows[0], blows[reach - 1]);
+            // Up close and turned away from her, a long head hangs right where the bell passes.
+            assert!(turned_away || near < 0.8 * tip, "no sourspot, {case}");
+            assert!(blows[..reach].is_sorted(), "weaker further out, {case}");
+        }
+    }
+}
+
+#[test]
+fn aerials_keep_their_frame_data() {
+    const ROWS: [Row; 4] = [
+        (Slot::AirNeutral, &[(6, 10), (11, 22)], 44),
+        (Slot::AirForward, &[(12, 15), (12, 15)], 46),
+        (Slot::AirBack, &[(9, 12), (9, 12)], 41),
+        (Slot::AirUp, &[(9, 13)], 42),
+    ];
+    check_frames(&load(), &ROWS);
 }
 
 /// Whoever stands in the whirl is still there when the bell comes down.
@@ -412,19 +536,62 @@ fn down_special_gathers_then_crushes() {
     assert!(dropped.is_empty(), "{dropped:#?}");
 }
 
+/// The whirl reaches at least this far in front of her and behind her, and nobody it touches gets away.
+#[test]
+fn down_special_draws_in_from_afar() {
+    let content = load();
+    let me = ghanta(&content);
+    let mut dropped = Vec::new();
+    for victim in 0..content.game.fighters.len() {
+        for percent in [0.0, 60.0, 120.0] {
+            let (mut behind, mut front) = (0.0f32, 0.0f32);
+            for step in -70..=70 {
+                let gap = step as f32 * 0.5;
+                let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, gap));
+                sim.state.fighters[1].percent = percent;
+                sim.tick(press(Slot::SpecialDown), IDLE);
+                let (mut gathered, mut crushed) = (false, false);
+                while sim.state.fighters[0].action == Action::Move {
+                    sim.tick(IDLE, IDLE);
+                    gathered |= sim.hit() && sim.state.fighters[0].frame < 31;
+                    crushed |= sim.hit() && sim.state.fighters[0].frame >= 31;
+                }
+                if gathered {
+                    (behind, front) = (behind.min(gap), front.max(gap));
+                    if !crushed {
+                        dropped.push(format!("victim {victim} at {gap}, {percent}%"));
+                    }
+                }
+            }
+            println!("victim {victim}, {percent}%: gathered from {behind} to {front}");
+            // It was -21 to 9 on the smallest body before the pull reached further.
+            assert!(behind <= -25.0 && front >= 15.0, "victim {victim}, {percent}%: only {behind} to {front}");
+        }
+    }
+    assert!(dropped.is_empty(), "{dropped:#?}");
+}
+
+/// The armor is up on frame 3, and not one frame sooner.
 #[test]
 fn down_special_goes_through_a_weak_blow() {
     let content = load();
     let me = ghanta(&content);
-    let mut sim = Sim::new(&content, arena(&content, me, 0, 0.0, 12.0));
-    sim.state.fighters[1].facing = -1.0;
-    sim.tick(press(Slot::SpecialDown), IDLE);
-    (0..5).for_each(|_| sim.tick(IDLE, IDLE));
-    sim.start(1, Slot::Jab as u8);
-    let mut armored = false;
-    for _ in 0..12 {
-        sim.tick(IDLE, IDLE);
-        armored |= sim.events.as_slice().iter().any(|e| matches!(e, Event::Armored { victim: 0, .. }));
+    for (lands_on, holds) in [(1, false), (2, false), (3, true)] {
+        let mut sim = Sim::new(&content, arena(&content, me, 0, 0.0, 12.0));
+        sim.state.fighters[1].facing = -1.0;
+        sim.start(1, Slot::Jab as u8);
+        let startup = content.game.fighters[0].moves[Slot::Jab as usize].hitboxes[0].frames.0;
+        (0..startup - lands_on).for_each(|_| sim.tick(IDLE, IDLE));
+        sim.start(0, Slot::SpecialDown as u8);
+        let (mut armored, mut struck) = (false, false);
+        for _ in 0..lands_on {
+            sim.tick(IDLE, IDLE);
+            let events = sim.events.as_slice();
+            armored |= events.iter().any(|e| matches!(e, Event::Armored { victim: 0, .. }));
+            struck |= events.iter().any(|e| matches!(e, Event::Hit { victim: 0, .. }));
+        }
+        let f = &sim.state.fighters[0];
+        assert_eq!((armored, struck), (holds, !holds), "struck on frame {lands_on}: {:?} {}", f.action, f.frame);
+        assert_eq!(f.action == Action::Move, holds, "struck on frame {lands_on}");
     }
-    assert!(armored && sim.state.fighters[0].action == Action::Move, "{:?}", sim.state.fighters[0].action);
 }

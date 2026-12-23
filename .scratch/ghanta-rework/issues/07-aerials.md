@@ -10,10 +10,10 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Status:** ready-for-agent
 
-- [ ] Startup, active and total frames of every changed move are asserted to the exact frame
-- [ ] Back air hits every fighter at every distance from her body to the bell, and hardest at the bell
-- [ ] Neutral air links into at least one move at 0, 20 and 40%
-- [ ] Back air KOs a middleweight near 90% at the ledge
-- [ ] No aerial repeats itself into an endless combo
-- [ ] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+- [x] Startup, active and total frames of every changed move are asserted to the exact frame
+- [x] Back air hits every fighter at every distance from her body to the bell, and hardest at the bell
+- [x] Neutral air links into at least one move at 0, 20 and 40%
+- [x] Back air KOs a middleweight near 90% at the ledge
+- [x] No aerial repeats itself into an endless combo
+- [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision

@@ -723,6 +723,7 @@ A bell hit leaves an echo at its point of impact.
 - **It never prevents a KO.** A hit that draws in passes over a fighter still frozen by the hit that launches it, and over one whose launch crosses a blast line before its hitstun ends.
 - Only a hit of the fighter leaves one, and only on a body: an echo, the wave of Toll and a blocked hit leave none.
 - An echo enters the stale queue with the hit it comes from, once.
+- The wave of Toll draws in the same way, toward whoever owns it: once reflected, toward the reflector. It leaves on the first active frame of the blow, so it passes whoever the blow has just frozen, and the blow decides their launch.
 
 ## Armor and invulnerability
 

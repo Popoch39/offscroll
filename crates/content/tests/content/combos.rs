@@ -283,6 +283,24 @@ fn follow_ups(content: &Content, a: usize, v: usize, starter: Slot, percent: f32
     FOLLOW_UPS.iter().filter(|next| holds(next)).map(|next| next.name()).collect()
 }
 
+#[test]
+fn the_neutral_air_of_ghanta_starts_combos_on_everyone() {
+    let content = &load();
+    let fighters = &content.game.fighters;
+    let me = fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    let mut dropped = Vec::new();
+    for (v, victim) in fighters.iter().enumerate() {
+        for percent in [0.0, 20.0, 40.0] {
+            let links = follow_ups(content, me, v, Slot::AirNeutral, percent);
+            println!("  {} at {percent}%: {links:?}", victim.name);
+            if links.is_empty() {
+                dropped.push(format!("{} at {percent}%", victim.name));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "neutral air leads to nothing on {dropped:?}");
+}
+
 /// Her answers up close, on every fighter and not only on the next one of the roster.
 #[test]
 fn ghanta_starts_combos_from_the_ground() {
