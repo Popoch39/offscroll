@@ -55,7 +55,7 @@ pub fn Effects.impact(mut fx: Effects, hit: Impact) {
     }
     match effect {
         sim.Effect.Normal => {}
-        sim.Effect.Slash => {
+        sim.Effect.Slash | sim.Effect.Cleave => {
             // Shorter on the way down, or it would run through the floor.
             let reach = polar(angle - 62.0, radius * (0.9 + power * 0.5))
             fx.cut(sub(at, [reach[0] * 0.45, reach[1] * 0.45]), add(at, reach), 16.0 + power * 32.0, freeze + 0.42, pigment)

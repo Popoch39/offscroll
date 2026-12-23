@@ -790,6 +790,7 @@ priv fn effect_name(x: sim.Effect) -> str {
         .Slash => "Slash",
         .Electric => "Electric",
         .Toll => "Toll",
+        .Cleave => "Cleave",
     }
 }
 

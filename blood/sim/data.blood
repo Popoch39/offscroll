@@ -343,6 +343,8 @@ pub enum Effect {
     Electric,
     /// Rings like a bell.
     Toll,
+    /// A slash with the strongest part of the blade. Only its look and its sound tell it from `Slash`.
+    Cleave,
 }
 
 @derive(Copy, Eq, std.arena.Ordinal)

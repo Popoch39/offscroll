@@ -378,6 +378,19 @@ test "striking the bell does not ring it" {
     assert same(heard, [.FerryPlant])
 }
 
+test "only the best part of the blade cleaves" {
+    for damage in [5.0f32, 12.0, 19.0] {
+        for (effect, wanted, other) in [(sim.Effect.Cleave, Sound.KingCleave, Sound.KingEdge), (sim.Effect.Slash, Sound.KingEdge, Sound.KingCleave)] {
+            let s = cast_scene()
+            s.data.fighters[0].name = "Brame"
+            s.state.fighters[0].hitlag = 5
+            let heard = s.tick([hit(damage, effect, false)])
+            s.end()
+            assert count_of(heard, wanted) == 1 && count_of(heard, other) == 0
+        }
+    }
+}
+
 test "a fighter with a voice does not rustle" {
     let s = cast_scene()
     let heard: Vec<Sound> = []

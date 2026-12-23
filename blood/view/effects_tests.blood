@@ -50,7 +50,7 @@ test "nothing grows past its first size" {
     let floors = [ground()]
     let trails: Vec<TrailId> = []
     for i in 0..2000 {
-        for effect in [sim.Effect.Normal, sim.Effect.Slash, sim.Effect.Electric, sim.Effect.Toll] {
+        for effect in [sim.Effect.Normal, sim.Effect.Slash, sim.Effect.Electric, sim.Effect.Toll, sim.Effect.Cleave] {
             fx.impact(hit(1.0, effect))
         }
         fx.blast([0.0, 0.0], 0.0, 1.0, 0, FULL)
