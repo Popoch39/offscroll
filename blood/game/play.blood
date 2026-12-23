@@ -252,6 +252,22 @@ priv fn Play.is_free_button(p: Play, shared: Shared, pad: Pad) -> bool {
     true
 }
 
+/// Both shoulder buttons and the attack button together, in any order: the training reset of the genre. No match needs
+/// the three at once, so it works whatever they are bound to.
+priv fn resets_position(pad: Pad) -> bool {
+    let confirm = pad.style.confirm_button()
+    if !(pad.state.holds(.LeftShoulder) && pad.state.holds(.RightShoulder) && pad.state.holds(confirm)) { return false }
+    let .Some(last) = pad.state.just_pressed() else { return false }
+    last == confirm || last == input.PadButton.LeftShoulder || last == input.PadButton.RightShoulder
+}
+
+/// The name of that shortcut, such as "LB+RB+A".
+priv fn reset_label(style: input.PadStyle) -> str {
+    let left = input.PadButton.LeftShoulder.label(style)
+    let right = input.PadButton.RightShoulder.label(style)
+    "${left}+${right}+${style.confirm_button().label(style)}"
+}
+
 /// A key that only exists in training mode, and what it does.
 pub struct Shortcut { pub key: input.Key, pub what: str }
 
@@ -283,6 +299,10 @@ pub fn Play.shortcut_help(p: Play, shared: Shared, wanted: [Shortcut]) -> str {
             if !names.is_empty() { names.push(" or ") }
             names.push(label)
         }
+        if shortcut.key == input.Key.F4 && !shared.devices.pads.is_empty() {
+            if !names.is_empty() { names.push(" or ") }
+            names.push(reset_label(shared.devices.pads[0].style))
+        }
         if names.is_empty() { continue }
         if !help.is_empty() { help.push(" · ") }
         help.push(names)
@@ -296,14 +316,16 @@ pub fn Play.shortcut_help(p: Play, shared: Shared, wanted: [Shortcut]) -> str {
 priv fn Play.shortcuts(mut p: Play, mut shared: Shared) {
     let .Some(options) = p.training else { return }
     let back = false
+    let reset = false
     for pad in shared.devices.pads {
+        if resets_position(pad) { reset = true }
         if pad.state.just_pressed() == .Some(input.PadButton.Back) && p.is_free_button(shared, pad) { back = true }
     }
     let key = shared.devices.keys.just_pressed()
     if key is .Some(k) { if !p.is_free_key(shared, k) { key = .None } }
     // Only F2 ends a freeze: without it, there is none.
     let stuck = (options.frozen || key == .Some(input.Key.F3)) && !p.is_free_key(shared, .F2)
-    let reset = back && !options.frozen
+    if back && !options.frozen { reset = true }
     if back && options.frozen { p.advance = true }
     match key {
         .Some(.F1) => { options.boxes = !options.boxes },

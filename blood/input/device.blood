@@ -110,6 +110,9 @@ pub fn PadButton.label(b: PadButton, style: PadStyle) -> str {
     }
 }
 
+/// The button that confirms in menus and attacks by default: A on Xbox and Switch, Cross on PlayStation.
+pub fn PadStyle.confirm_button(style: PadStyle) -> PadButton { if style == PadStyle.Switch { .East } else { .South } }
+
 @derive(Copy, Eq, std.arena.Ordinal)
 pub enum PadAxis {
     LeftX,
