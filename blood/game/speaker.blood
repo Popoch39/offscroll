@@ -17,7 +17,7 @@ pub fn game_fill(user: u64, mut out: [f32]) {
 }
 
 /// Mixes into `out`. False when somebody else holds the mixer, or when it is gone.
-priv fn fill_from(handle: u64, mut out: [f32]) -> bool {
+fn fill_from(handle: u64, mut out: [f32]) -> bool {
     // Out and back in: the closure of `with_box_mut` may not write to the locals around it.
     match move std.hot.try_box_take<audio.Mixer>(handle) {
         .Some(mixer) => {
@@ -63,7 +63,7 @@ pub fn open_speaker() -> (audio.Control, Speaker) needs { std.tasks.Tasks } {
     (move control, Speaker { mixer: handle })
 }
 
-priv fn Speaker.stop(mut s: Speaker) needs { platform.Sdl } {
+fn Speaker.stop(mut s: Speaker) needs { platform.Sdl } {
     while s.playing.try_pop() is .Some(playing) { playing.stop() }
 }
 

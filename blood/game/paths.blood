@@ -73,7 +73,9 @@ pub fn content_root() -> Option<str> needs { std.sys.Fs, std.sys.FsSys } {
 }
 
 priv fn is_folder(path: str) -> bool needs { std.sys.Fs } {
-    if (try std.sys.Fs.stat(path)) is .Ok(s) { s.kind == std.sys.FileKind.Dir } else { false }
+    // `stat` describes a link itself, and the folder may be one.
+    let .Ok(real) = (try std.sys.Fs.resolve(path)) else { return false }
+    if (try std.sys.Fs.stat(real)) is .Ok(s) { s.kind == std.sys.FileKind.Dir } else { false }
 }
 
 pub fn find_content(start: str) -> Option<str> needs { std.sys.Fs } {

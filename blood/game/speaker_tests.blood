@@ -1,0 +1,47 @@
+namespace game
+
+priv fn loudest(mut s: Speaker) -> f32 {
+    let heard: [f32; 4800] = [0.0; 4800]
+    assert fill_from(s.mixer, mut heard)
+    let most: f32 = 0.0
+    for sample in heard { most = most.max(sample.abs()) }
+    most
+}
+
+test "a late device does not play what it missed" {
+    provide { std.tasks.PoolTasks } {
+        let (control, speaker) = open_speaker()
+        for _ in 0..50u64 { control.play(.MenuConfirm) }
+        for _ in 0..300u64 { speaker.idle(17_000_000) }
+        assert loudest(mut speaker) < 0.001
+        control.play(.MenuConfirm)
+        assert loudest(mut speaker) > 0.001
+        // The thread of the device must not wait for the allocator.
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { let _ = loudest(mut speaker) }
+        assert std.perf.heap_allocs() == before
+        control.release()
+        speaker.close_silent()
+    }
+}
+
+// The pretend device of SDL calls from a thread, like a real one.
+test "a game that began without a device plays on the first that comes" {
+    provide { std.sys.Host, std.tasks.PoolTasks, platform.Sdl, SoundThread } {
+        assert platform.Sdl.set_hint(c"SDL_AUDIO_DRIVER", c"dummy")
+        platform.start_audio()?
+        let (control, speaker) = open_speaker()
+        assert speaker.playing.is_empty()
+        speaker.update(0)
+        assert !speaker.playing.is_empty()
+        // It takes the samples: a sound is over after a while, without anybody else asking for it.
+        for _ in 0..50u64 { control.play(.MenuConfirm) }
+        std.sys.Clock.sleep(std.time.millis(5100))
+        speaker.stop()
+        assert speaker.playing.is_empty()
+        assert loudest(mut speaker) < 0.001
+        control.release()
+        speaker.close()
+        platform.quit()
+    }
+}
