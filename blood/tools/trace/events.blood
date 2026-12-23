@@ -1,0 +1,170 @@
+/// Hashes events, which the state hash leaves out.
+namespace tool_trace
+
+priv fn digest_event(event: sim.Event, mut h: sim.Digester) {
+    match event {
+        .Hit { attacker, victim, at, damage, knockback, angle, effect, hitlag, lethal, signed } => {
+            h.write(0)
+            h.write(attacker.to_u64())
+            h.write(victim.to_u64())
+            h.vec(at)
+            h.float(damage)
+            h.float(knockback)
+            h.float(angle)
+            h.write(effect.index())
+            h.write(hitlag.to_u64())
+            h.flag(lethal)
+            h.flag(signed)
+        }
+        .Shielded { attacker, victim, at, damage } => {
+            h.write(1)
+            h.write(attacker.to_u64())
+            h.write(victim.to_u64())
+            h.vec(at)
+            h.float(damage)
+        }
+        .Parried { attacker, victim, at } => {
+            h.write(2)
+            h.write(attacker.to_u64())
+            h.write(victim.to_u64())
+            h.vec(at)
+        }
+        .Armored { victim, at } => {
+            h.write(3)
+            h.write(victim.to_u64())
+            h.vec(at)
+        }
+        .Countered { fighter, at } => {
+            h.write(4)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Reflected { fighter, at } => {
+            h.write(5)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Clanked { at, damage } => {
+            h.write(6)
+            h.vec(at)
+            h.float(damage)
+        }
+        .ShieldBroken { fighter, at } => {
+            h.write(7)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .MoveStarted { fighter, mv } => {
+            h.write(8)
+            h.write(fighter.to_u64())
+            h.write(mv.to_u64())
+        }
+        .ChargeStarted { fighter } => {
+            h.write(9)
+            h.write(fighter.to_u64())
+        }
+        .Cue { fighter, cue } => {
+            h.write(10)
+            h.write(fighter.to_u64())
+            h.write(cue.to_u64())
+        }
+        .Jumped { fighter, at, in_air } => {
+            h.write(11)
+            h.write(fighter.to_u64())
+            h.vec(at)
+            h.flag(in_air)
+        }
+        .WallJumped { fighter, at } => {
+            h.write(12)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Footstooled { fighter, victim, at } => {
+            h.write(13)
+            h.write(fighter.to_u64())
+            h.write(victim.to_u64())
+            h.vec(at)
+        }
+        .Landed { fighter, at, hard } => {
+            h.write(14)
+            h.write(fighter.to_u64())
+            h.vec(at)
+            h.flag(hard)
+        }
+        .Dashed { fighter, at } => {
+            h.write(15)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Skidded { fighter, at } => {
+            h.write(16)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Dodged { fighter, at } => {
+            h.write(17)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Teched { fighter, at } => {
+            h.write(18)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Bounced { fighter, at, speed } => {
+            h.write(19)
+            h.write(fighter.to_u64())
+            h.vec(at)
+            h.float(speed)
+        }
+        .LedgeGrabbed { fighter, at } => {
+            h.write(20)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Grabbed { attacker, victim, at } => {
+            h.write(21)
+            h.write(attacker.to_u64())
+            h.write(victim.to_u64())
+            h.vec(at)
+        }
+        .GrabBroken { fighter, at } => {
+            h.write(22)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Fired { fighter, projectile, at } => {
+            h.write(23)
+            h.write(fighter.to_u64())
+            h.write(projectile.to_u64())
+            h.vec(at)
+        }
+        .ProjectileEnded { owner, look, at } => {
+            h.write(24)
+            h.write(owner.to_u64())
+            h.write(look.to_u64())
+            h.vec(at)
+        }
+        .Knockout { fighter, by, at, kind } => {
+            h.write(25)
+            h.write(fighter.to_u64())
+            h.write(by.to_u64())
+            h.vec(at)
+            h.write(kind.index())
+        }
+        .Respawned { fighter, at } => {
+            h.write(26)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
+        .Countdown(value) => {
+            h.write(27)
+            h.write(value.to_u64())
+        }
+        .SuddenDeath => h.write(28),
+        .MatchEnded { winner } => {
+            h.write(29)
+            h.write(winner.to_u64())
+        }
+    }
+}

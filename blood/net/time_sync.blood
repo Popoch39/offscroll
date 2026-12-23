@@ -1,0 +1,26 @@
+/// How far each side runs ahead of the other, averaged over half a second.
+namespace net
+
+const FRAME_WINDOW_SIZE: u64 = 30
+
+struct TimeSync {
+    local: [i32; 30] = [0; 30]
+    remote: [i32; 30] = [0; 30]
+}
+
+fn TimeSync.advance_frame(mut t: TimeSync, frame: i32, local_adv: i32, remote_adv: i32) {
+    t.local[frame.to_u64() % FRAME_WINDOW_SIZE] = local_adv
+    t.remote[frame.to_u64() % FRAME_WINDOW_SIZE] = remote_adv
+}
+
+fn TimeSync.average_frame_advantage(t: TimeSync) -> i32 {
+    let local_sum: i32 = 0
+    let remote_sum: i32 = 0
+    for x in t.local { local_sum += x }
+    for x in t.remote { remote_sum += x }
+    let window = FRAME_WINDOW_SIZE.to_f32()
+    let local_avg = local_sum.to_f32() / window
+    let remote_avg = remote_sum.to_f32() / window
+    // Meet in the middle.
+    ((remote_avg - local_avg) / 2.0).to_i32()
+}

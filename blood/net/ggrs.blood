@@ -1,0 +1,120 @@
+/// Rollback, ported from the parts of GGRS 0.13 (MIT or Apache-2.0, https://github.com/gschup/ggrs) that the game
+/// uses. The types are those of the game's configuration: an input is the 64 bits of `sim.Input`, the state is
+/// `sim.MatchState`, and peers are known by player number.
+///
+/// Left out, because the game never asks for them: spectators, sparse saving and lockstep.
+namespace net
+
+const NULL_FRAME: i32 = -1
+
+@derive(Copy, Eq)
+enum DesyncDetection {
+    /// Checksums of confirmed frames are exchanged every `interval` frames.
+    On { interval: u32 },
+    Off,
+}
+
+@derive(Copy, Eq)
+enum PlayerType {
+    Local,
+    Remote(u8),
+}
+
+@derive(Copy, Eq)
+enum SessionState {
+    /// Establishing a connection to all remote clients.
+    Synchronizing,
+    Running,
+}
+
+@derive(Copy, Eq)
+enum InputStatus {
+    /// The input of this player for this frame is certain.
+    Confirmed,
+    Predicted,
+    /// The player has disconnected at or before this frame: the input is the default one.
+    Disconnected,
+}
+
+@derive(Copy, Eq)
+enum GgrsEvent {
+    Synchronizing { addr: u8, total: u32, count: u32 },
+    Synchronized { addr: u8 },
+    Disconnected { addr: u8 },
+    /// Milliseconds left before the peer is disconnected.
+    NetworkInterrupted { addr: u8, disconnect_timeout: u64 },
+    NetworkResumed { addr: u8 },
+    WaitRecommendation { skip_frames: u32 },
+    DesyncDetected { frame: i32, local_checksum: u64, remote_checksum: u64, addr: u8 },
+}
+
+/// Work for the owner of the session, in order. A `cell` is a place in the session's `SavedStates`.
+@derive(Copy, Eq)
+enum GgrsRequest {
+    SaveGameState { cell: u64, frame: i32 },
+    LoadGameState { cell: u64, frame: i32 },
+    AdvanceFrame { inputs: [u64; 4], statuses: [InputStatus; 4] },
+}
+
+@derive(Eq)
+enum GgrsError {
+    InvalidRequest { info: str },
+    /// A sync test simulated a frame twice, with different results.
+    MismatchedChecksum { current_frame: i32, mismatched_frames: Vec<i32> },
+    /// The session is not synchronized with all peers yet.
+    NotSynchronized,
+    /// Statistics need a second of data.
+    NotEnoughData,
+}
+
+impl std.Show for GgrsError {
+    fn show(x: Self, mut s: str) {
+        match x {
+            .InvalidRequest { info } => s.push("Invalid Request: $info"),
+            .MismatchedChecksum { current_frame, mismatched_frames } => {
+                s.push("Detected checksum mismatch during rollback on frame $current_frame, mismatched frames: [")
+                for i in 0..mismatched_frames.len() {
+                    if i > 0 { s.push(", ") }
+                    s.push_i64(mismatched_frames[i].to_i64())
+                }
+                s.push("]")
+            }
+            .NotSynchronized => s.push("The session is not yet synchronized with all remote sessions."),
+            .NotEnoughData => s.push("Not enough data has been collected yet. Retry after at least one second."),
+        }
+    }
+}
+
+fn invalid(info: str) -> GgrsError { GgrsError.InvalidRequest { info: info.clone() } }
+
+/// A game state, saved for a possible rollback.
+struct GameState {
+    /// The frame this state belongs to.
+    frame: i32 = NULL_FRAME
+    data: Option<sim.MatchState> = .None
+    checksum: Option<u64> = .None
+}
+
+/// The input of one player for one frame.
+@derive(Copy, Eq)
+struct PlayerInput {
+    frame: i32 = NULL_FRAME
+    input: u64 = 0
+}
+
+fn PlayerInput.new(frame: i32, input: u64) -> PlayerInput { PlayerInput { frame, input } }
+
+fn PlayerInput.input_matches(a: PlayerInput, b: PlayerInput) -> bool { a.input == b.input }
+
+/// How a player stands, as seen by one client.
+@derive(Copy, Eq)
+struct ConnectionStatus {
+    disconnected: bool = false
+    last_frame: i32 = NULL_FRAME
+}
+
+@derive(Copy, Eq)
+struct FrameChecksum {
+    frame: i32
+    checksum: u64
+}

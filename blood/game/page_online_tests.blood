@@ -1,0 +1,17 @@
+namespace game
+
+priv const TWO_FIGHTERS: [[u8; 8]; 2] = [[0, 1, 2, 3, 4, 5, 6, 7], [1, 0, 3, 2, 5, 4, 7, 6]]
+
+test "a later seat gives way to the same pigment" {
+    let host = net.Player { fighter: 0, palette: 0 }
+    let guest = net.Player { fighter: 1, palette: 1 }
+    assert clash(TWO_FIGHTERS, [.Some(host), .Some(guest), .None, .None])
+    let palette = free_seat_palette(TWO_FIGHTERS, [.Some(host), .None, .None, .None], .None, guest, guest.palette, 1)
+    assert !clash(TWO_FIGHTERS, [.Some(host), .Some(net.Player { fighter: 1, palette }), .None, .None])
+}
+
+test "a free choice is kept" {
+    let me = net.Player { fighter: 0, palette: 3 }
+    let other = net.Player { fighter: 0, palette: 1 }
+    assert free_seat_palette(TWO_FIGHTERS, [.Some(other), .Some(me), .None, .None], .Some(1), me, 3, 1) == 3
+}

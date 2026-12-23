@@ -1,0 +1,35 @@
+/// What two machines must have in common to play together.
+namespace net
+
+@derive(Copy, Eq)
+pub struct Identity {
+    build: u64
+    content: u64
+    fighters: u8
+    stages: u8
+}
+
+/// `build` names the exact version of the code, and `content` is the hash of `data`.
+pub fn Identity.new(build: str, content: u64, data: sim.GameData) -> Identity {
+    let hash = sim.Digester {}
+    let bytes: [u8] = build
+    for byte in bytes { hash.write(byte.to_u64()) }
+    Identity {
+        build: hash.finish(),
+        content,
+        fighters: std.num.min(data.fighters.len(), 255).to_u8(),
+        stages: std.num.min(data.stages.len(), 255).to_u8(),
+    }
+}
+
+fn random_u64() -> u64 needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes = std.sys.Random.bytes(8)?
+    let number: u64 = 0
+    for byte in bytes { number = (number << 8) | byte.to_u64() }
+    number
+}
+
+/// Hard to guess, so a stranger cannot forge packets.
+fn secret() -> u64 needs { std.sys.Random } fails { Error } {
+    random_u64() catch { e => fail Error.Io(std.sys.io_of(e.code, "random numbers")) }
+}

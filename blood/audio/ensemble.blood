@@ -1,0 +1,226 @@
+/// The band that plays the score, one sixteenth at a time.
+namespace audio
+
+/// One note for the mixer.
+@derive(Copy, Eq)
+pub struct Note {
+    pub instrument: Instrument
+    pub midi: f32
+    pub take: u64
+    pub gain: f32
+    pub pan: f32
+    /// Seconds.
+    pub delay: f32
+    /// Seconds before the note is let go. Infinite to let it ring.
+    pub length: f32
+}
+
+/// More notes than one sixteenth can hold.
+pub const CHORD_ROOM: u64 = 32
+
+/// Where the band is in its `Style`, which every call takes: a `Copy` value cannot own it.
+@derive(Copy)
+pub struct Ensemble {
+    /// Seconds in a sixteenth.
+    pub step_length: f32
+    section: u64 = 0
+    bar: u64 = 0
+    step: u64 = 0
+    rng: sim.Rng
+    theme: u64 = 0
+    lead: u64 = 0
+    figure: u64 = 0
+    bass: u64 = 0
+    groove: u64 = 0
+    fill: u64 = 0
+}
+
+const D4_KEY: f32 = 62.0
+const LET_RING: f32 = std.f32.INFINITY
+
+pub fn Ensemble.new(style: Style, track: Track) -> Ensemble {
+    Ensemble { step_length: 60.0 / style.tempo / 4.0, rng: sim.Rng.new(track.index() + 11) }
+}
+
+/// Plays one sixteenth into `out` and moves to the next.
+pub fn Ensemble.step(mut b: Ensemble, style: Style, mut out: Vec<Note>) {
+    let section = style.sections[style.form[b.section]]
+    if b.step == 0 { b.choose(style, section) }
+    let chord = style.chords[chord_index(b, style, section)]
+    // Off-beats lean back a little.
+    let late = if b.step % 2 == 1 { style.swing * b.step_length } else { 0.0 }
+
+    if b.step == 0 { b.downbeat(style, section, chord.root, mut out) }
+    if b.theme < section.theme.len() {
+        b.play_theme(style, section, section.theme[b.theme][b.bar % 8], late, mut out)
+    }
+    if b.lead < section.lead.len() { b.play_lead(style, section.lead[b.lead], mut out) }
+    if section.figures > 0.0 {
+        let degree = letter(chord.figures[b.figure % chord.figures.len()], b.step)
+        if degree is .Some(degree) {
+            let accent: f32 = if b.step == 0 { 1.0 } else { 0.8 }
+            let gain = section.figures * accent * 0.75
+            let midi = scale_note(style, degree) - 12.0
+            b.play(style, mut out, .Zither, midi, gain, late, LET_RING)
+        }
+    }
+    if section.bass > 0.0 { b.play_bass(style, section.bass, chord.root, late, mut out) }
+    b.play_drums(style, section, late, mut out)
+    b.advance(style, section.bars)
+}
+
+/// Picks what to play when a bar begins.
+priv fn Ensemble.choose(mut b: Ensemble, style: Style, section: Section) {
+    if b.bar == 0 {
+        b.theme = b.other(b.theme, section.theme.len())
+        b.lead = b.other(b.lead, section.lead.len())
+        b.fill = b.other(b.fill, section.fills.len())
+    }
+    if b.bar % section.hold == 0 { b.groove = b.other(b.groove, section.grooves.len()) }
+    if b.bar % 4 == 0 { b.bass = b.other(b.bass, style.bass.len()) }
+    b.figure = b.rng.below(6).to_u64()
+}
+
+/// Any choice but the last one.
+priv fn Ensemble.other(mut b: Ensemble, last: u64, count: u64) -> u64 {
+    if count <= 1 { return 0 }
+    if last >= count { return b.rng.below(count.to_u32()).to_u64() }
+    (last + 1 + b.rng.below(count.to_u32() - 1).to_u64()) % count
+}
+
+priv fn chord_index(b: Ensemble, style: Style, section: Section) -> u64 {
+    let wanted = section.chords.byte(b.bar % section.chords.len())
+    for i in 0..style.chords.len() { if style.chords[i].letter == wanted { return i } }
+    0
+}
+
+/// The MIDI note of a degree of the scale.
+priv fn scale_note(style: Style, degree: u64) -> f32 {
+    D4_KEY + style.scale[degree % 5] + 12.0 * (degree / 5).to_f32()
+}
+
+/// Long notes and accents that mark the form.
+priv fn Ensemble.downbeat(mut b: Ensemble, style: Style, section: Section, root: f32, mut out: Vec<Note>) {
+    let bar_length = b.step_length * 16.0
+    if section.reeds > 0.0 {
+        // Root, fifth and octave in the middle register: open enough for every phrase above.
+        let base = if root < 41.0 { root + 12.0 } else { root }
+        for (interval, gain) in [(0.0f32, 0.8f32), (7.0, 0.7), (12.0, 0.6)] {
+            b.play(style, mut out, .Reeds, base + interval, section.reeds * gain, 0.0, bar_length)
+        }
+    }
+    if b.bar + 1 == section.bars && section.fills.len() > 0 {
+        b.play(style, mut out, .Sweep, D4_KEY, 0.8, bar_length - SWEEP_LENGTH, LET_RING)
+    }
+}
+
+priv fn Ensemble.play_theme(mut b: Ensemble, style: Style, section: Section, bar: str, late: f32, mut out: Vec<Note>) {
+    let .Some(degree) = letter(bar, b.step) else { return }
+    let accent: f32 = if b.step % 8 == 0 { 1.0 } else { 0.84 }
+    let delay = late
+    // A quick upper neighbour before the note, as a player's left hand would add.
+    if b.step % 4 == 0 && b.rng.chance(14) {
+        b.play(style, mut out, .Zither, scale_note(style, degree + 1), 0.45, delay, 0.05)
+        delay += 0.055
+    }
+    let midi = scale_note(style, degree)
+    b.play(style, mut out, .Zither, midi, accent, delay, LET_RING)
+    if section.doubled { b.play(style, mut out, .Zither, midi - 12.0, accent * 0.6, delay + 0.008, LET_RING) }
+}
+
+priv fn Ensemble.play_lead(mut b: Ensemble, style: Style, phrase: [str; 8], mut out: Vec<Note>) {
+    let .Some(degree) = letter(phrase[b.bar % 8], b.step) else { return }
+    let next = b.bar % 8 * 16 + b.step + 1
+    let held: u64 = 0
+    while next < 128 && phrase[next / 16].byte(next % 16) == '-' {
+        held += 1
+        next += 1
+    }
+    // Let go slightly early, to breathe.
+    let length = b.step_length * (held.to_f32() + 0.86)
+    let gain: f32 = if held >= 6 { 1.0 } else { 0.88 }
+    b.play(style, mut out, .Flute, scale_note(style, degree), gain, 0.0, length)
+}
+
+priv fn Ensemble.play_bass(mut b: Ensemble, style: Style, level: f32, root: f32, late: f32, mut out: Vec<Note>) {
+    let line: view str = style.bass[b.bass]
+    let interval: f32 = match line.byte(b.step) {
+        'r' => 0.0,
+        'f' => 7.0,
+        'o' => 12.0,
+        _ => { return },
+    }
+    let accent: f32 = if b.step == 0 { 1.0 } else { 0.8 }
+    // One string: each note lasts until the next one.
+    let next = b.step + 1
+    while next < line.len() && line.byte(next) == '.' { next += 1 }
+    let length = b.step_length * (next - b.step).to_f32() - 0.03
+    b.play(style, mut out, .Bass, root + interval, level * accent, late, length)
+}
+
+priv fn Ensemble.play_drums(mut b: Ensemble, style: Style, section: Section, late: f32, mut out: Vec<Note>) {
+    if b.bar + 1 == section.bars && b.fill < section.fills.len() {
+        b.play_groove(style, section.fills[b.fill], late, mut out)
+    } else if b.groove < section.grooves.len() {
+        b.play_groove(style, section.grooves[b.groove], late, mut out)
+    }
+}
+
+priv fn Ensemble.play_groove(
+    mut b: Ensemble,
+    style: Style,
+    groove: [(Instrument, str)],
+    late: f32,
+    mut out: Vec<Note>,
+) {
+    for i in 0..groove.len() {
+        let strength = groove[i].1.byte(b.step)
+        if strength < '0' || strength > '9' { continue }
+        let gain = powf((strength - '0').to_f32() / 9.0, 1.4)
+        b.play(style, mut out, groove[i].0, D4_KEY, gain, late, LET_RING)
+    }
+}
+
+/// Adds the small differences of a human hand.
+priv fn Ensemble.play(
+    mut b: Ensemble,
+    style: Style,
+    mut out: Vec<Note>,
+    instrument: Instrument,
+    midi: f32,
+    gain: f32,
+    delay: f32,
+    length: f32,
+) {
+    let loose = b.rng.below(1000).to_f32() / 1000.0
+    let touch = b.rng.below(1000).to_f32() / 1000.0
+    let seat = instrument.seat()
+    out.push(Note {
+        instrument,
+        midi,
+        take: b.rng.below(12).to_u64(),
+        gain: gain * (0.9 + 0.1 * touch) * seat.gain * style.level,
+        pan: seat.pan,
+        delay: delay + loose * 0.006,
+        length,
+    })
+}
+
+priv fn Ensemble.advance(mut b: Ensemble, style: Style, bars: u64) {
+    b.step += 1
+    if b.step == 16 {
+        b.step = 0
+        b.bar += 1
+    }
+    if b.bar == bars {
+        b.bar = 0
+        b.section += 1
+    }
+    // The introduction is only for the first time.
+    if b.section == style.form.len() { b.section = 1 }
+}
+
+priv fn letter(bar: str, step: u64) -> Option<u64> {
+    let c = bar.byte(step)
+    if c >= 'a' && c <= 'z' { .Some((c - 'a').to_u64()) } else { .None }
+}

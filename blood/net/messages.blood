@@ -1,0 +1,53 @@
+/// What two sessions tell each other.
+namespace net
+
+@derive(Copy, Eq)
+struct InputMessage {
+    /// How the sender sees each player. Only the first `players` are used.
+    peer_connect_status: [ConnectionStatus; 4] = [ConnectionStatus {}; 4]
+    players: u64 = 0
+    disconnect_requested: bool = false
+    start_frame: i32 = NULL_FRAME
+    ack_frame: i32 = NULL_FRAME
+}
+
+@derive(Copy, Eq)
+enum MessageBody {
+    /// The number has to come back.
+    SyncRequest { random_request: u32 },
+    SyncReply { random_reply: u32 },
+    /// The inputs, encoded, are in the `bytes` of the message.
+    Input(InputMessage),
+    InputAck { ack_frame: i32 },
+    /// Frame advantage of the other player, and the sender's clock in milliseconds.
+    QualityReport { frame_advantage: i16, ping: u64 },
+    QualityReply { pong: u64 },
+    ChecksumReport { checksum: u64, frame: i32 },
+    KeepAlive,
+}
+
+struct Message {
+    /// The sender, or the receiver of a message on its way out.
+    peer: u8 = 0
+    magic: u16 = 0
+    body: MessageBody = MessageBody.KeepAlive
+    bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Messages in order. Their places are used again once the queue is cleared, so that a match does not allocate.
+struct MessageQueue {
+    slots: Vec<Message> = []
+    len: u64 = 0
+}
+
+fn MessageQueue.push(mut q: MessageQueue, peer: u8, magic: u16, body: MessageBody, bytes: [u8]) {
+    if q.len == q.slots.len() { q.slots.push(Message {}) }
+    q.slots[q.len].peer = peer
+    q.slots[q.len].magic = magic
+    q.slots[q.len].body = body
+    q.slots[q.len].bytes.clear()
+    q.slots[q.len].bytes.push_bytes(bytes)
+    q.len += 1
+}
+
+fn MessageQueue.clear(mut q: MessageQueue) { q.len = 0 }

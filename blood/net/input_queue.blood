@@ -1,0 +1,153 @@
+/// The inputs of one player, waiting to be used, and the prediction of those that have not arrived.
+namespace net
+
+/// The length of the queue. A frame can be requested as long as it is not older than this.
+const INPUT_QUEUE_LENGTH: u64 = 128
+
+struct InputQueue {
+    /// The head of the queue: new inputs go here.
+    head: u64 = 0
+    tail: u64 = 0
+    length: u64 = 0
+    first_frame: bool = true
+
+    last_added_frame: i32 = NULL_FRAME
+    /// Last frame given by the user, before the delay is applied.
+    last_user_frame: i32 = NULL_FRAME
+    /// The first frame that was predicted wrong.
+    first_incorrect_frame: i32 = NULL_FRAME
+    last_requested_frame: i32 = NULL_FRAME
+
+    /// Frames between the call and the frame an input is for.
+    frame_delay: u64 = 0
+
+    inputs: [PlayerInput; 128] = [PlayerInput {}; 128]
+    prediction: PlayerInput = PlayerInput {}
+}
+
+priv fn prev_pos(head: u64) -> u64 { if head == 0 { INPUT_QUEUE_LENGTH - 1 } else { head - 1 } }
+
+/// Returns the inputs that fill the gap when the delay grows in the middle of a session.
+fn InputQueue.set_frame_delay(mut q: InputQueue, delay: u64) -> Vec<PlayerInput> {
+    let old_delay = q.frame_delay
+    q.frame_delay = delay
+    let fills: Vec<PlayerInput> = []
+    if delay <= old_delay || q.last_added_frame == NULL_FRAME { return fills }
+    let last_input = q.inputs[prev_pos(q.head)].input
+    for i in 0..(delay - old_delay).to_i32() { fills.push(PlayerInput.new(q.last_added_frame + 1 + i, last_input)) }
+    fills
+}
+
+fn InputQueue.reset_prediction(mut q: InputQueue) {
+    q.prediction.frame = NULL_FRAME
+    q.first_incorrect_frame = NULL_FRAME
+    q.last_requested_frame = NULL_FRAME
+}
+
+/// The confirmed input of a frame that has one.
+fn InputQueue.confirmed_input(q: InputQueue, requested_frame: i32) -> PlayerInput {
+    let found = q.inputs[requested_frame.to_u64() % INPUT_QUEUE_LENGTH]
+    // The requested frame should not be before a prediction. We should not have asked for a known incorrect frame.
+    assert found.frame == requested_frame
+    found
+}
+
+/// Forgets the inputs up to and including `frame`.
+fn InputQueue.discard_confirmed_frames(mut q: InputQueue, last: i32) {
+    // Never past the last frame that was requested, otherwise we might delete what is still needed.
+    let frame = if q.last_requested_frame != NULL_FRAME { std.num.min(last, q.last_requested_frame) } else { last }
+    let oldest = q.inputs[q.tail].frame
+    if frame >= q.last_added_frame {
+        // All but the most recent.
+        q.tail = q.head
+        q.length = 1
+    } else if frame > oldest {
+        let offset = (frame - oldest).to_u64()
+        q.tail = (q.tail + offset) % INPUT_QUEUE_LENGTH
+        q.length -= offset
+    }
+}
+
+/// The input of a frame, predicted if it has not arrived.
+fn InputQueue.input(mut q: InputQueue, requested_frame: i32) -> (u64, InputStatus) {
+    // No one should ever ask for an input when there is a prediction error: that is going further down the wrong path.
+    assert q.first_incorrect_frame == NULL_FRAME
+
+    // `add_input` needs it to leave the prediction mode.
+    q.last_requested_frame = requested_frame
+    assert requested_frame >= q.inputs[q.tail].frame
+
+    if q.prediction.frame < 0 {
+        let offset = (requested_frame - q.inputs[q.tail].frame).to_u64()
+        if offset < q.length {
+            let found = q.inputs[(offset + q.tail) % INPUT_QUEUE_LENGTH]
+            assert found.frame == requested_frame
+            return (found.input, .Confirmed)
+        }
+        // The frame is not in the queue: predict that the player goes on holding the same thing, from the last frame
+        // that was added.
+        q.prediction = if requested_frame == 0 || q.last_added_frame == NULL_FRAME {
+            PlayerInput.new(q.prediction.frame, 0)
+        } else {
+            q.inputs[prev_pos(q.head)]
+        }
+        q.prediction.frame += 1
+    }
+    assert q.prediction.frame != NULL_FRAME
+    (q.prediction.input, .Predicted)
+}
+
+/// Adds an input, and returns the frame it is for, or `NULL_FRAME` when it was dropped.
+fn InputQueue.add_input(mut q: InputQueue, input: PlayerInput) -> i32 {
+    // Compared before the delay is applied, so that changing the delay in the middle of a session breaks nothing.
+    if q.last_user_frame != NULL_FRAME && input.frame != q.last_user_frame + 1 { return NULL_FRAME }
+    q.last_user_frame = input.frame
+
+    let new_frame = q.advance_queue_head(input.frame)
+    if new_frame != NULL_FRAME { q.add_input_by_frame(input, new_frame) }
+    new_frame
+}
+
+/// Puts an input at the head of the queue.
+priv fn InputQueue.add_input_by_frame(mut q: InputQueue, input: PlayerInput, frame_number: i32) {
+    let previous_position = prev_pos(q.head)
+    assert q.last_added_frame == NULL_FRAME || frame_number == q.last_added_frame + 1
+    assert frame_number == 0 || q.inputs[previous_position].frame == frame_number - 1
+
+    q.inputs[q.head] = PlayerInput.new(frame_number, input.input)
+    q.head = (q.head + 1) % INPUT_QUEUE_LENGTH
+    q.length += 1
+    assert q.length <= INPUT_QUEUE_LENGTH
+    q.first_frame = false
+    q.last_added_frame = frame_number
+
+    // We have been predicting: see whether the input matches.
+    if q.prediction.frame != NULL_FRAME {
+        assert frame_number == q.prediction.frame
+        if q.first_incorrect_frame == NULL_FRAME && !q.prediction.input_matches(input) {
+            q.first_incorrect_frame = frame_number
+        }
+        // Once the last requested frame has arrived and every prediction was right, the prediction ends.
+        if q.prediction.frame == q.last_requested_frame && q.first_incorrect_frame == NULL_FRAME {
+            q.prediction.frame = NULL_FRAME
+        } else {
+            q.prediction.frame += 1
+        }
+    }
+}
+
+/// Moves the head to where an input of this frame goes, and applies the delay.
+priv fn InputQueue.advance_queue_head(mut q: InputQueue, user_frame: i32) -> i32 {
+    let previous_position = prev_pos(q.head)
+    let expected_frame = if q.first_frame { 0 } else { q.inputs[previous_position].frame + 1 }
+    let input_frame = user_frame + q.frame_delay.to_i32()
+    // The delay has dropped since the last input: there is no room for this one.
+    if expected_frame > input_frame { return NULL_FRAME }
+    // The delay has grown: repeat the last input to fill the space left.
+    while expected_frame < input_frame {
+        q.add_input_by_frame(q.inputs[previous_position], expected_frame)
+        expected_frame += 1
+    }
+    assert input_frame == 0 || input_frame == q.inputs[prev_pos(q.head)].frame + 1
+    input_frame
+}

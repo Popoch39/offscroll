@@ -1,0 +1,124 @@
+/// Procedural textures: the noise that dries brushes and the grain of the sheet.
+namespace render
+
+pub const NOISE_SIZE: u64 = 256
+pub const PAPER_SIZE: [u64; 2] = [2048, 1152]
+
+/// Mulberry32.
+pub struct Rng { state: u32 }
+
+pub fn Rng.next(mut r: Rng) -> f32 {
+    r.state = r.state.wrapping_add(0x6d2b_79f5)
+    let s = r.state
+    let t = (s ^ (s >> 15)).wrapping_mul(1 | s)
+    t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t
+    ((t ^ (t >> 14)).to_f64() / 4294967296.0).to_f32()
+}
+
+priv fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// Smooth value noise on a square lattice of `size` random values, which repeats every `size` units.
+pub struct Lattice { size: u64, values: Vec<f32> }
+
+pub fn Lattice.new(size: u64, mut rng: Rng) -> Lattice {
+    let values: Vec<f32> = Vec.with_capacity(size * size)
+    for _ in 0..size * size { values.push(rng.next()) }
+    Lattice { size, values: move values }
+}
+
+@inline
+priv fn ease(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+
+/// Column or row of the lattice. The size is a power of two, so the mask is a remainder that is never negative.
+@inline
+priv fn wrap(l: Lattice, i: i32) -> u64 { (i & (l.size.to_i32() - 1)).to_u64() }
+
+pub fn Lattice.at(l: Lattice, x: f32, y: f32) -> f32 {
+    let x0 = x.floor()
+    let y0 = y.floor()
+    let fx = ease(x - x0)
+    let fy = ease(y - y0)
+    let left = wrap(l, x0.to_i32())
+    let right = wrap(l, x0.to_i32() + 1)
+    let top = wrap(l, y0.to_i32()) * l.size
+    let bottom = wrap(l, y0.to_i32() + 1) * l.size
+    lerp(
+        lerp(l.values[top + left], l.values[top + right], fx),
+        lerp(l.values[bottom + left], l.values[bottom + right], fx),
+        fy,
+    )
+}
+
+@derive(Copy)
+priv struct Ranked { value: f32, texel: u32 }
+
+/// Tileable noise with a flat histogram, so a dryness threshold of 0.3 removes exactly 30% of the paint.
+pub fn noise() -> Vec<u8> {
+    let cells: u64 = 32
+    let rng = Rng { state: 11 }
+    let coarse = Lattice.new(cells, mut rng)
+    let fine = Lattice.new(cells * 2, mut rng)
+    let step = cells.to_f32() / NOISE_SIZE.to_f32()
+    let count = NOISE_SIZE * NOISE_SIZE
+    let order: Vec<Ranked> = Vec.with_capacity(count)
+    for i in 0..count {
+        let x = (i % NOISE_SIZE).to_f32() * step
+        let y = (i / NOISE_SIZE).to_f32() * step
+        order.push(Ranked { value: coarse.at(x, y) * 0.7 + fine.at(x * 2.0, y * 2.0) * 0.3, texel: i.to_u32() })
+    }
+    // Every value is positive, so the bits sort like the numbers.
+    order.sort_by { a, b => a.value.to_bits().cmp(b.value.to_bits()) }
+    let out: Vec<u8> = Vec.filled(count, 0u8)
+    for rank in 0..count { out[order[rank].texel.to_u64()] = (rank * 255 / count).to_u8() }
+    out
+}
+
+/// The pattern was drawn on a sheet 1024 units wide.
+priv const SHEET_WIDTH: f32 = 1024.0
+priv const JOIN: f32 = 192.0
+priv const FRAC_PI_2: f32 = 1.570_796_326_794_896_6
+
+/// Fibres and tooth of the sheet, 0.5 on average. Tiles sideways: a screen wider than 16:9 shows more than one sheet.
+pub fn paper() -> Vec<u8> needs { std.tasks.Tasks } {
+    let rng = Rng { state: 7 }
+    let grain = Lattice.new(256, mut rng)
+    let w = PAPER_SIZE[0]
+    let h = PAPER_SIZE[1]
+    let out: Vec<u8> = Vec.filled(w * h, 0u8)
+    let threads = std.num.max(std.tasks.Tasks.width(), 1)
+    let band = (h + threads - 1) / threads
+    std.tasks.par_for_chunks_mut<u8>(mut out.view_of_mut(), band * w, |n: u64, mut rows: [u8]| -> () {
+        for i in 0..rows.len() / w { paper_row(grain, n * band + i, mut rows[i * w..(i + 1) * w]) }
+    })
+    out
+}
+
+priv fn paper_row(grain: Lattice, j: u64, mut out: [u8]) {
+    let unit = SHEET_WIDTH / PAPER_SIZE[0].to_f32()
+    let y = j.to_f32() * unit
+    for i in 0..out.len() {
+        let x = i.to_f32() * unit
+        let n = relief(grain, x, y)
+        let join = (x - (SHEET_WIDTH - JOIN)) / JOIN
+        if join > 0.0 {
+            // Turns into what lies left of the sheet. Sine and cosine keep the grain as strong all along.
+            let angle = join * FRAC_PI_2
+            n = n * num.cosf(angle) + relief(grain, x - SHEET_WIDTH, y) * num.sinf(angle)
+        }
+        out[i] = ((0.5 + n).clamp(0.0, 1.0) * 255.0).to_u8()
+    }
+}
+
+priv fn relief(grain: Lattice, x: f32, y: f32) -> f32 {
+    let clouds = (fbm(grain, x * 0.009, y * 0.009) - 0.5) * 0.5
+    let tooth = (grain.at(x * 0.9, y * 0.8) - 0.5) * 0.28
+    let fibres = (grain.at(x * 0.11, y * 0.62 + 40.0) - 0.5) * 0.2
+    let fleck = grain.at(x * 0.05 + y * 0.9, y * 0.05 - x * 0.03) > 0.93
+    clouds + tooth + fibres - (if fleck { 0.12 } else { 0.0 })
+}
+
+priv fn fbm(grain: Lattice, x: f32, y: f32) -> f32 {
+    grain.at(x, y) * 0.55
+        + grain.at(x * 2.1 + 17.0, y * 2.1 + 5.0) * 0.29
+        + grain.at(x * 4.3 + 3.0, y * 4.3 + 31.0) * 0.16
+}

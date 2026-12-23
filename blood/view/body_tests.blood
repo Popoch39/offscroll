@@ -1,0 +1,188 @@
+/// Bodies thrown, held and climbing, followed through the real simulation.
+namespace view
+
+test "a body thrown down lands on the floor and never sinks into it" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let launches = [sim.vec2(0.0, -3.4), sim.vec2(2.0, -2.6), sim.vec2(-2.0, -2.6), sim.vec2(1.5, -1.0)]
+        for fighter in 0..data.fighters.len() {
+            for launch in launches { crash(data, fighter, launch) }
+        }
+    }
+}
+
+fn crash(data: content.Content, fighter: u64, launch: sim.Vec2) {
+    let state = new_match_of(data, 0, [fighter.to_u8()], sim.Rules {})
+    state.phase = .Fight
+    let start = state.fighters[0]
+    start.start_late(.Hitstun, 60)
+    start.pos = sim.vec2(0.0, 20.0)
+    start.last_pos = start.pos
+    start.floor = sim.NONE
+    start.tumble = true
+    start.launch = launch
+    start.launch_speed = launch.length()
+    start.launch_decay = sim.launch_decay(launch)
+    start.clock = sim.HitstunClock.steady()
+    start.heading = sim.angle_of(launch.faced(start.facing).sub(sim.vec2(0.9, 0.0)))
+    state.fighters[0] = start
+    let view = View.new(data, state, plain_looks())
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    let slams: u64 = 0
+    let body: Vec<rig.Hurtbox> = []
+    for _ in 0..90 {
+        events.clear()
+        sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
+        view.tick(data, state, events.as_slice())
+        let f = state.fighters[0]
+        let slammed = false
+        for e in events.as_slice() { if e is .Bounced { .. } { slammed = true } }
+        if slammed && f.pos.y < 1.0 {
+            slams += 1
+            let low = std.f32.MAX
+            for c in sim.hurtboxes(data.game, f) { low = low.min(c.a.y.min(c.b.y) - c.r) }
+            assert low.abs() < 1.5
+        }
+        for alpha in [0.4f32, 1.0] {
+            view.frame(data, alpha, 1.0 / 144.0, SMALL, Overlay {}, mut list)
+            if !is_thrown(f) { continue }
+            body.clear()
+            data.fighters[fighter].rig.hurtboxes(view.actors[0].pose, mut body)
+            // The capsules are a little thicker than the drawing: less than one unit of the simulation.
+            assert view.actors[0].at[1] + lowest_point(body) < 30.0
+        }
+    }
+    // It met the floor.
+    assert slams > 0
+}
+
+/// Plays the four throws of two fighters on each other, and shows the victim before and after each quarter of a tick.
+fn each_throw(data: content.Content, look_at: |View, sim.MatchState| -> ()) {
+    let sticks: [[i8; 2]; 4] = [[127, 0], [-127, 0], [0, 127], [0, -127]]
+    for thrower in 0u8..2 {
+        for stick in sticks {
+            let state = new_match_of(data, 0, [thrower, 1 - thrower], sim.Rules {})
+            state.phase = .Fight
+            state.fighters[0].pos = sim.vec2(-6.0, 0.0)
+            state.fighters[0].last_pos = state.fighters[0].pos
+            state.fighters[0].facing = 1.0
+            state.fighters[1].pos = sim.vec2(4.0, 0.0)
+            state.fighters[1].last_pos = state.fighters[1].pos
+            state.fighters[1].facing = -1.0
+            state.fighters[1].percent = 60.0
+            let view = View.new(data, state, plain_looks())
+            let list = draw.DrawList.new()
+            let events = sim.Events {}
+            let released = false
+            for tick in 0u32..140 {
+                let held = sim.Input {}
+                if tick == 3 { held.buttons = sim.button.GRAB }
+                if tick >= 30 && tick < 34 { held.stick = stick }
+                sim.step(data.game, mut state, [held, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
+                view.tick(data, state, events.as_slice())
+                if is_thrown(state.fighters[1]) { released = true }
+                for alpha in [0.25f32, 0.5, 0.75, 1.0] {
+                    view.frame(data, alpha, 1.0 / 240.0, SMALL, Overlay {}, mut list)
+                    look_at(view, state)
+                }
+            }
+            assert released
+        }
+    }
+}
+
+test "a released body turns away from how it was held" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let last: Option<(sim.Action, f32)> = .None
+        let released: Option<u32> = .None
+        let releases: u64 = 0
+        each_throw(data) { view, state =>
+            if state.tick < 5 {
+                last = .None
+                released = .None
+            }
+            let f = state.fighters[1]
+            let pose = view.actors[1].pose
+            let body = data.fighters[f.def.to_u64()].rig
+            let hip = body.point(pose, "hip").unwrap_or([0.0, 0.0])
+            let chest = body.point(pose, "chest").unwrap_or([0.0, 0.0])
+            let lean = angle_of([(chest[0] - hip[0]) * view.actors[1].facing, chest[1] - hip[1]])
+            if last is .Some((before, from)) && before == sim.Action.Grabbed && is_thrown(f) {
+                assert half_turn(lean - from).abs() < 5.0
+                released = .Some(state.tick)
+                releases += 1
+            }
+            last = .Some((f.action, lean))
+            // Half a turn at most, at the pace of a launched body.
+            if released is .Some(start) && state.tick == start + 17 { assert view.actors[1].swing.is_none() }
+        }
+        assert releases > 0
+    }
+}
+
+test "a held body stays above the floor" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let body: Vec<rig.Hurtbox> = []
+        let carried: u64 = 0
+        each_throw(data) { view, state =>
+            let f = state.fighters[1]
+            if is_carried(f) {
+                carried += 1
+                body.clear()
+                data.fighters[f.def.to_u64()].rig.hurtboxes(view.actors[1].pose, mut body)
+                // The capsules are a little thicker than the drawing.
+                assert view.actors[1].at[1] + lowest_point(body) < 24.0
+            }
+        }
+        assert carried > 0
+    }
+}
+
+fn joint(view: View, data: content.Content, fighter: u64, name: str) -> [f32; 2] {
+    view.actors[0].point(data.fighters[fighter], name).unwrap_or([std.f32.MAX, 0.0])
+}
+
+/// The simulation moves the fighter onto the stage at once, and the clip climbs there.
+test "nothing jumps when a fighter attacks from the ledge" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for (fighter, loose) in [(0u64, "tail"), (1, "bell")] {
+            let state = new_match_of(data, 0, [fighter.to_u8()], sim.Rules {})
+            state.phase = .Fight
+            let ledge = data.game.stages[0].ledges[0]
+            state.fighters[0].start(.Air, 0)
+            state.fighters[0].pos = sim.vec2(ledge.corner.x - 6.0 * ledge.inward, ledge.corner.y - 16.0)
+            state.fighters[0].last_pos = state.fighters[0].pos
+            state.fighters[0].facing = ledge.inward
+            state.fighters[0].floor = sim.NONE
+            let view = View.new(data, state, plain_looks())
+            let list = draw.DrawList.new()
+            let events = sim.Events {}
+            let last: Option<[[f32; 2]; 3]> = .None
+            let attacked = false
+            for tick in 0..90 {
+                let held = sim.Input { buttons: if tick == 50 { sim.button.ATTACK } else { 0 } }
+                tick_with(data, mut state, held, mut events)
+                view.tick(data, state, events.as_slice())
+                if state.fighters[0].action == sim.Action.Move { attacked = true }
+                for alpha in [0.25f32, 0.5, 0.75, 1.0] {
+                    view.frame(data, alpha, 1.0 / 240.0, SMALL, Overlay {}, mut list)
+                    let now = [
+                        joint(view, data, fighter, "hip"),
+                        joint(view, data, fighter, "head"),
+                        joint(view, data, fighter, loose),
+                    ]
+                    // Until the strike itself, which is meant to be fast.
+                    if tick >= 40 && tick < 66 && last is .Some(was) {
+                        for k in 0..3 { assert length(sub(now[k], was[k])) < 110.0 }
+                    }
+                    last = .Some(now)
+                }
+            }
+            assert attacked
+        }
+    }
+}

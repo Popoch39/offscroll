@@ -1,0 +1,175 @@
+/// Loads and checks game data, and bakes hitboxes and hurtboxes for the simulation.
+namespace content
+
+pub const PALETTES: u64 = 8
+
+/// Everything a match needs, read-only. Fighters and stages keep the order of `data/roster.ron`.
+pub struct Content {
+    pub game: sim.GameData
+    /// Fingerprint of `game`. Two players can only fight if theirs are equal.
+    pub hash: u64
+    pub atlas: draw.Atlas
+    /// Indexed like `GameData.fighters`.
+    pub fighters: Vec<FighterLook>
+    /// Indexed like `GameData.stages`.
+    pub stages: Vec<StageLook>
+}
+
+pub struct FighterLook {
+    pub rig: rig.Rig
+    /// Indexed like `FighterDef.animations`.
+    pub clips: Vec<rig.ClipId>
+    /// Clip tick shown on each frame, indexed like `clips`.
+    pub timelines: Vec<Timeline>
+    pub palettes: Vec<Palette>
+    pub title: str
+    pub portrait: Vec<Portrait>
+    /// Names behind `sim.Event.Cue`.
+    pub cues: Vec<str>
+}
+
+/// The picture of a simulation pose. Hitboxes and hurtboxes were baked through this same function.
+pub fn FighterLook.sample(l: FighterLook, pose: sim.Pose, mut out: rig.Pose) {
+    let tick = l.timelines[pose.anim].tick(pose.frame)
+    l.rig.sample(l.clips[pose.anim], tick, mut out)
+}
+
+/// A painted part of the head shown on a damage plate, around the centre of the plate, Y down.
+@derive(Copy, Eq)
+pub struct Portrait {
+    pub part: draw.PartId
+    pub at: [f32; 2]
+    pub angle: f32
+    pub scale: [f32; 2]
+}
+
+@derive(Eq)
+pub struct Palette {
+    pub name: str
+    pub pigment: [f32; 3]
+}
+
+/// What `sim.ProjectileDef.look` stands for.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum ProjectileLook {
+    /// A flicked drop of ink, stretched along its flight.
+    Dart
+    /// The second ring of a bell hit: invisible at first, then a growing circle.
+    Echo
+}
+
+pub const ProjectileLook.COUNT: u64 = 2
+
+pub fn ProjectileLook.from_id(id: u8) -> Option<ProjectileLook> {
+    if id.to_u64() < ProjectileLook.COUNT { .Some(std.arena.Ordinal.of(id.to_u64())) } else { .None }
+}
+
+/// What is wrong, in which file, and where in that file.
+@derive(Eq)
+pub struct Error {
+    pub file: str
+    /// Path of the field, such as `moves.Jab.hits[0].frames`. Empty when the whole file is at fault.
+    pub field: str
+    pub message: str
+}
+
+impl std.Show for Error {
+    fn show(x: Self, mut s: str) {
+        s.push(x.file)
+        s.push(": ")
+        if !x.field.is_empty() {
+            s.push(x.field)
+            s.push(": ")
+        }
+        s.push(x.message)
+    }
+}
+
+/// Builds errors for one file.
+priv struct Report { file: str }
+
+priv fn error(r: Report, field: str, message: str) -> Error {
+    Error { file: r.file.clone(), field: field.clone(), message: message.clone() }
+}
+
+priv fn check(r: Report, ok: bool, field: str, message: str) fails { Error } {
+    if !ok { fail error(r, field, message) }
+}
+
+/// Reads `data/` and `assets/` under `root`.
+pub fn load(root: str) -> Content needs { std.sys.Fs } fails { Error } {
+    let roster_at = Report { file: std.path.join(root, "data/roster.ron") }
+    let roster: Roster = parse(roster_at)?
+    check(roster_at, !roster.fighters.is_empty(), "fighters", "no fighter")?
+    check(roster_at, !roster.stages.is_empty(), "stages", "no stage")?
+
+    let atlas_at = Report { file: std.path.join(root, "assets/atlas.ron") }
+    let atlas_text = read(atlas_at)?
+    let atlas = draw.Atlas.parse(atlas_text) catch { draw.Bad { message } => fail error(atlas_at, "", message) }
+
+    let game = sim.GameData {}
+    let fighters: Vec<FighterLook> = []
+    let stages: Vec<StageLook> = []
+    for id in roster.fighters {
+        let at = Report { file: std.path.join(root, "data/fighters/$id.ron") }
+        let file: FighterFile = parse(at)?
+        let body = load_rig(root, file, at)?
+        body.check(atlas) catch { rig.Bad { message } => fail error(atlas_at, "parts", message) }
+        let (def, look) = build_fighter(move file, move body, atlas, at)?
+        game.fighters.push(def)
+        fighters.push(look)
+    }
+    for id in roster.stages {
+        let at = Report { file: std.path.join(root, "data/stages/$id.ron") }
+        let file: StageFile = parse(at)?
+        let (def, look) = build_stage(move file, atlas, at)?
+        game.stages.push(def)
+        stages.push(look)
+    }
+    let print = hash(game)
+    Content { game, hash: print, atlas, fighters, stages }
+}
+
+priv fn load_rig(root: str, file: FighterFile, report: Report) -> rig.Rig needs { std.sys.Fs } fails { Error } {
+    if file.clips.is_empty() { fail error(report, "clips", "no clip file") }
+    let first = clip_file(root, file.clips[0])
+    let text = read(first)?
+    let out = rig.Rig.parse(text) catch { rig.Bad { message } => fail error(first, "", message) }
+    for i in 1..file.clips.len() {
+        let at = clip_file(root, file.clips[i])
+        let more = read(at)?
+        out.extend(more) catch { rig.Bad { message } => fail error(at, "", message) }
+    }
+    out
+}
+
+priv fn clip_file(root: str, name: str) -> Report { Report { file: std.path.join(root, "data/clips/$name.ron") } }
+
+/// System errors are worded like Rust's.
+priv fn read(at: Report) -> str needs { std.sys.Fs } fails { Error } {
+    std.sys.Fs.read_text(at.file) catch {
+        std.sys.IoError { kind, .. } => {
+            let code: u64 = match kind {
+                .NotFound => 2,
+                .Denied => 13,
+                .NotDir => 20,
+                .IsDir => 21,
+                _ => 0,
+            }
+            let message = kind.message()
+            fail error(at, "", if code == 0 { message } else { "$message (os error $code)" })
+        },
+        std.Malformed { .. } => fail error(at, "", "stream did not contain valid UTF-8"),
+    }
+}
+
+priv fn parse<T: Read>(at: Report) -> T needs { std.sys.Fs } fails { Error } {
+    let text = read(at)?
+    try {
+        let v = ron.parse(text)?
+        T.read(v)?
+    } catch {
+        ron.Bad { line, message } => fail error(at, "line ${std.num.max(line, 1)}", message),
+    }
+}

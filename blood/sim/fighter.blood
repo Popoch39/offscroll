@@ -1,0 +1,352 @@
+/// One fighter's tick: action state machine, then movement.
+///
+/// Frame convention: an action's first tick is frame 1. An action of length N ends when its frame would become
+/// N + 1, and on that same tick the fighter acts again. Results of combat start at frame 0, so the next tick is
+/// their frame 1.
+namespace sim
+
+/// Effects of one fighter on another, applied once everyone has moved.
+@derive(Copy)
+pub enum Interaction {
+    Footstool { by: u8, victim: u8 },
+    Trump { victim: u8 },
+    Fire { by: u8, id: u8, offset: Vec2, angle: f32 },
+    Release { by: u8 },
+    Blow { by: u8, hitbox: u8 },
+}
+
+/// What a fighter can see of the match during its own update.
+pub struct Ctx {
+    pub data: view GameData
+    pub stage: view StageDef
+    /// Everyone as they were at the start of the tick.
+    pub others: [Fighter; 4]
+    pub me: u64
+    /// Inputs are read but nobody can act: countdown and results.
+    pub locked: bool
+    pub tick: u32
+    pub interactions: Interactions
+}
+
+pub struct Interactions {
+    pub list: [Option<Interaction>; 24] = [.None; 24]
+    pub len: u64 = 0
+}
+
+pub fn Interactions.push(mut s: Interactions, i: Interaction) {
+    if s.len < 24 {
+        s.list[s.len] = .Some(i)
+        s.len += 1
+    }
+}
+
+pub fn Ctx.id(c: Ctx) -> u8 { c.me.to_u8() }
+
+pub fn body(f: Fighter, def: FighterDef) -> Body {
+    let a: view Attributes = def.attributes
+    let height = match f.action {
+        .Crouch => a.height * CROUCH_HEIGHT,
+        .Lying | .Bounce | .JabLock => a.height * LYING_HEIGHT,
+        _ => a.height,
+    }
+    Body { half_width: a.half_width, height }
+}
+
+// ---------------------------------------------------------------- action changes
+
+/// Starts an action during the fighter's own update: this tick is its frame 1.
+pub fn Fighter.start(mut f: Fighter, action: Action, length: u16) {
+    f.action = action
+    f.frame = 1
+    f.length = length
+    f.action_serial = f.action_serial.wrapping_add(1)
+    f.mv = NONE
+    f.attack = NONE
+    f.move_speed = Vec2.ZERO
+    f.hit_mask = [0; 8]
+    f.connected = false
+    f.counted = false
+    f.charge = 0
+    f.charging = false
+    f.move_gravity = 1.0
+    f.move_drift = 1.0
+    f.move_traction = 1.0
+    f.reversed = false
+    f.armor = .None
+    f.armor_left = 0
+    f.reflect_left = 0
+    f.counter_left = 0
+    f.power = 1.0
+    f.power_knockback = 1.0
+    f.counter_damage = 0.0
+    f.stride = 1.0
+    f.tripped = false
+    f.grip = .Upright
+    f.turn = 0.0
+    // Still true during an air dodge bought out of a tumble, which can turn into a tech.
+    f.tumble = f.tumble && action is .Hitstun | .Tumble | .AirDodge
+}
+
+/// Starts an action after the update phase: the next tick is its frame 1.
+pub fn Fighter.start_late(mut f: Fighter, action: Action, length: u16) {
+    f.start(action, length)
+    f.frame = 0
+}
+
+pub fn Fighter.start_move(mut f: Fighter, attack: u8, def: FighterDef, me: u64, mut events: Events) {
+    let id = attack
+    if f.grounded() && def.moves.get_view(attack.to_u64()) is .Some(m) { id = m.on_ground ?? attack }
+    let .Some(mv) = def.moves.get_view(id.to_u64()) else { return }
+    f.start(.Move, std.num.max(mv.total, 1))
+    f.mv = id
+    f.attack = attack
+    f.staleness = stale_of(f, attack)
+    f.short_hop_attack = f.short_hop && !f.grounded() && mv.kind == .Aerial
+    events.push(.MoveStarted { fighter: me.to_u8(), mv: id })
+}
+
+/// Goes on to another move of the same attack, at the same speed.
+pub fn Fighter.chain_move(mut f: Fighter, id: u8, def: FighterDef, me: u64, mut events: Events) {
+    let attack = f.attack
+    let move_speed = f.move_speed
+    f.start_move(id, def, me, mut events)
+    f.attack = attack
+    f.move_speed = move_speed
+}
+
+/// Standing, or falling when there is no ground.
+pub fn Fighter.go_neutral(mut f: Fighter) { if f.grounded() { f.start(.Idle, 0) } else { f.start(.Air, 0) } }
+
+pub fn Fighter.leave_ground(mut f: Fighter) {
+    f.floor = NONE
+    f.airtime = 0
+    f.fall_frames = 0
+    f.fast_fall = false
+    f.short_hop = false
+    f.push = 0.0
+}
+
+/// Gives back everything that is limited per airtime.
+pub fn Fighter.restore_air_options(mut f: Fighter, def: FighterDef) {
+    f.jumps_left = def.attributes.air_jumps
+    f.air_dodged = false
+    f.specials_spent = 0
+    f.fast_fall = false
+    f.short_hop = false
+    f.short_hop_attack = false
+    f.jump_rise = 0
+}
+
+pub fn Fighter.touch_ground(mut f: Fighter, floor: u8, def: FighterDef) {
+    f.floor = floor
+    f.restore_air_options(def)
+    f.wall_jumps = 0
+    f.footstools = 0
+    f.ledge_grabs = 0
+    f.trumped = false
+    f.airtime = 0
+    f.drop_ticks = 0
+    f.drop_floor = NONE
+    f.consecutive_hits = 0
+}
+
+pub fn Fighter.clear_launch(mut f: Fighter) {
+    f.launch = Vec2.ZERO
+    f.launch_decay = Vec2.ZERO
+    f.launch_speed = 0.0
+    // Same as in a new `Fighter`.
+    f.heading = 180.0
+    f.tumble = false
+    f.vertical = false
+    f.meteor = false
+    f.untechable = false
+    f.pending_di = false
+}
+
+/// Turns the body to its flight at once, when it is thrown.
+pub fn Fighter.aim_body(mut f: Fighter) { f.heading = wanted_heading(f) }
+
+/// Direction a launched body wants to face the air with, see `Fighter.heading`.
+priv fn wanted_heading(f: Fighter) -> f32 {
+    let speed = f.vel.add(f.launch).faced(f.facing)
+    angle_of(vec2(speed.x - BODY_LEAN, speed.y))
+}
+
+/// Rolls the body toward its flight, by the shortest way.
+priv fn turn_body(mut f: Fighter) {
+    let off = wanted_heading(f) - f.heading
+    if off > 180.0 { off -= 360.0 } else if off < -180.0 { off += 360.0 }
+    f.heading = wrap_degrees(f.heading + off.clamp(-BODY_TURN, BODY_TURN))
+}
+
+priv fn set_intangible(mut f: Fighter, frames: u16) { f.intangible = std.num.max(f.intangible, frames) }
+
+priv fn total_y(f: Fighter) -> f32 { f.vel.y + f.launch.y }
+
+priv fn launched(f: Fighter) -> bool { f.action is .Hitstun }
+
+/// How far the stick is pushed behind the fighter.
+priv fn back(f: Fighter) -> f32 { f.input.stick.x * -f.facing }
+
+/// Fully pushed back within the buffer window, even if the stick has moved since.
+priv fn pushed_back(f: Fighter) -> bool { f.input.push_age(-f.facing) <= BUFFER }
+
+/// The stick was fully pushed back during this dash or turnaround, and not forward since. However long ago: their
+/// start forgets older pushes, and the last flick asked must never be lost.
+priv fn turn_waits(f: Fighter) -> bool { f.input.push_age(-f.facing) < f.input.push_age(f.facing) }
+
+/// A dash flicked now and let go waits for the end of this action. Never in the air: drift would turn into dashes.
+priv fn keeps_flicked_dash(f: Fighter) -> bool {
+    f.action is .Move | .Land | .SpotDodge | .RollForward | .RollBack && f.grounded()
+}
+
+/// Faces the other way and keeps its speed.
+priv fn turn_around(mut f: Fighter) {
+    f.facing = -f.facing
+    f.input.spend_pushes()
+}
+
+// ---------------------------------------------------------------- update
+
+pub fn update(mut f: Fighter, mut ctx: Ctx, mut events: Events) {
+    let data: view GameData = ctx.data
+    let def: view FighterDef = data.fighters[f.def.to_u64()]
+    f.last_pos = f.pos
+    f.frozen = f.hitlag > 0
+    if !keeps_flicked_dash(f) { f.input.dash_age = NEVER }
+    if f.action.is_absent() || f.action.is_respawning() { return }
+    if f.frozen {
+        in_hitlag(mut f, ctx, def)
+        return
+    }
+    tick_timers(mut f)
+
+    let new_frame = true
+    if f.charging {
+        if f.input.holds_attack() && f.charge < CHARGE_FRAMES + CHARGE_HOLD {
+            f.charge += 1
+            new_frame = false
+        } else {
+            f.charging = false
+        }
+    }
+    if new_frame { f.frame = f.frame.saturating_add(1) }
+
+    act(mut f, mut ctx, def, mut events)
+    if f.action is .Move && new_frame { run_move(mut f, mut ctx, def, mut events) }
+    if f.action.is_on_ledge() { return }
+    if f.grounded() {
+        move_on_ground(mut f, ctx, def)
+    } else {
+        move_in_air(mut f, mut ctx, def, mut events)
+    }
+}
+
+priv fn tick_timers(mut f: Fighter) {
+    f.intangible = num.sat_sub_u16(f.intangible, 1)
+    f.invincible = num.sat_sub_u16(f.invincible, 1)
+    f.reflect_left = num.sat_sub_u16(f.reflect_left, 1)
+    f.counter_left = num.sat_sub_u16(f.counter_left, 1)
+    f.armor_left = num.sat_sub_u16(f.armor_left, 1)
+    if f.armor_left == 0 { f.armor = .None }
+    f.no_drift = num.sat_sub_u8(f.no_drift, 1)
+    f.late_rush = num.sat_sub_u8(f.late_rush, 1)
+    f.drop_ticks = num.sat_sub_u8(f.drop_ticks, 1)
+    f.footstool_lock = num.sat_sub_u8(f.footstool_lock, 1)
+    f.shield_regen_delay = num.sat_sub_u8(f.shield_regen_delay, 1)
+    f.parry_lock = num.sat_sub_u8(f.parry_lock, 1)
+    f.grab_delay = num.sat_sub_u8(f.grab_delay, 1)
+    f.tech_window = num.sat_sub_u8(f.tech_window, 1)
+    f.tech_lock = num.sat_sub_u8(f.tech_lock, 1)
+    f.trip_lock = num.sat_sub_u8(f.trip_lock, 1)
+    f.mash_lock = num.sat_sub_u8(f.mash_lock, 1)
+    f.grab_immunity = num.sat_sub_u8(f.grab_immunity, 1)
+    f.ledge_lock = num.sat_sub_u8(f.ledge_lock, 1)
+    if f.drop_ticks == 0 { f.drop_floor = NONE }
+
+    let no_regen = f.action is .Shield | .ShieldStun | .BreakLaunch | .BreakStand | .Dizzy
+    if !no_regen && f.shield_regen_delay == 0 && f.shield < SHIELD_MAX {
+        f.shield = (f.shield + SHIELD_REGEN).min(SHIELD_MAX)
+    }
+
+    if f.dodge_stale > 0 {
+        // One level per 120 frames since the last dodge began, and one more once it has been over for 60.
+        let rested = f.dodge_end == 1
+        f.dodge_end = num.sat_sub_u16(f.dodge_end, 1)
+        f.dodge_clock += 1
+        let recovered = f.dodge_clock == DODGE_RECOVERY
+        if recovered { f.dodge_clock = 0 }
+        f.dodge_stale = num.sat_sub_u8(f.dodge_stale, num.bit(rested) + num.bit(recovered))
+    }
+
+    if (f.input.pressed & button.SHIELD) != 0 { press_tech(mut f) }
+}
+
+priv fn press_tech(mut f: Fighter) {
+    if f.tech_lock == 0 {
+        // One more, because timers run down before contacts are checked.
+        f.tech_window = TECH_WINDOW + 1
+        f.tech_lock = TECH_LOCKOUT
+    }
+}
+
+// ---------------------------------------------------------------- hitlag
+
+priv fn in_hitlag(mut f: Fighter, ctx: Ctx, def: FighterDef) {
+    if (f.input.pressed & button.SHIELD) != 0 { press_tech(mut f) }
+    // A body frozen against a wall is also in hitstun and hitlag, but has no launch pending and cannot SDI.
+    let can_sdi = (f.action is .Hitstun && f.pending_di) || f.action is .ShieldStun
+    if can_sdi && f.hitlag < f.hitlag_total { smash_di(mut f, ctx, def) }
+    f.hitlag -= 1
+    if f.hitlag == 0 && f.pending_di { release_launch(mut f, ctx, def) }
+}
+
+/// The launch begins: the stick bends it one last time.
+pub fn release_launch(mut f: Fighter, ctx: Ctx, def: FighterDef) {
+    f.pending_di = false
+    if f.tumble {
+        f.launch = influence(f.launch, f.input.stick)
+        f.launch_speed = f.launch.length()
+    }
+    if f.hit_effect == .Electric && f.input.stick.length() >= SDI_THRESHOLD {
+        shift(mut f, ctx, def, f.input.stick.normalized().scale(ASDI_DISTANCE))
+    }
+    f.launch_decay = launch_decay(f.launch)
+}
+
+priv fn smash_di(mut f: Fighter, ctx: Ctx, def: FighterDef) {
+    let shielded = f.action is .ShieldStun
+    f.sdi_clock = f.sdi_clock.saturating_add(1)
+    let flicked = f.input.stick_moved && (f.input.tilt_age[0] <= SDI_FLICK || f.input.tilt_age[1] <= SDI_FLICK)
+    if flicked { f.sdi_queued = sdi_direction(f.input.stick) }
+    if f.sdi_queued == Vec2.ZERO || (!shielded && f.sdi_clock < SDI_INTERVAL) || f.sdi_count >= SDI_MAX { return }
+    let push = f.sdi_queued.scale(SDI_DISTANCE)
+    if shielded {
+        push = push.scale(SHIELD_SDI)
+    } else {
+        let scale = f.sdi_scale
+        for _ in 0..f.consecutive_hits / SDI_LONG_COMBO.0 { scale *= SDI_LONG_COMBO.1 }
+        push = push.scale(scale)
+    }
+    let first_chance = f.sdi_count == 0 && f.hitlag_total - f.hitlag == 1
+    let lifts = push.y > 0.0 &&
+        (first_chance || f.hit_effect == .Electric || f.consecutive_hits >= SDI_LIFT_HITS)
+    if f.grounded() || (f.sdi_ground && !lifts) { push.y = 0.0 } else { f.sdi_ground = false }
+    f.sdi_queued = Vec2.ZERO
+    f.sdi_clock = 0
+    f.sdi_count += 1
+    shift(mut f, ctx, def, push)
+}
+
+/// Moves a fighter outside its own physics, still blocked by the stage and by platform edges.
+priv fn shift(mut f: Fighter, ctx: Ctx, def: FighterDef, by: Vec2) {
+    if f.floor.to_u64() < ctx.stage.floors.len() {
+        let floor = ctx.stage.floors[f.floor.to_u64()]
+        f.pos.x = (f.pos.x + by.x).clamp(floor.x0, floor.x1)
+    } else {
+        // Stay airborne: the fighter lands through its normal movement, where techs are checked.
+        let to = f.pos
+        move_airborne(ctx.stage, mut to, by, body(f, def), { _ => false })
+        f.pos = to
+    }
+}

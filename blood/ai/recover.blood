@@ -1,0 +1,334 @@
+/// Finds a way back to the stage by trying sequences of jumps and specials on a copy of the fighter.
+namespace ai
+
+/// Longest way back examined.
+priv const ROUTE_PATIENCE: u32 = 200
+priv const ACTS: u64 = 4
+/// Below the smash, dash and tap jump thresholds, above the one of specials.
+priv const SPECIAL_TILT: f32 = 0.62
+
+@derive(Copy)
+priv enum Act {
+    Jump,
+    /// Aimed `lean` degrees from the vertical toward the stage. `turn` flicks back first to face it.
+    Up { lean: f32, turn: bool },
+    Side,
+    /// Directional air dodge, `lift` degrees above the straight line to the ledge.
+    Dodge { lift: f32 },
+}
+
+/// An act, with the ticks to wait once the previous one is over.
+@derive(Copy)
+priv struct Leg {
+    act: Act = Act.Jump
+    wait: u8 = 0
+}
+
+@derive(Copy)
+priv struct Route {
+    legs: [Leg; 4] = [Leg {}; 4]
+    count: u64 = 0
+}
+
+/// Progress along a route.
+@derive(Copy)
+priv struct Walk {
+    route: Route = Route {}
+    next: u64 = 0
+    waited: u8 = 0
+    /// Act in progress and its age, when there is one.
+    acting: bool = false
+    act: Act = Act.Jump
+    age: u8 = 0
+}
+
+priv fn button_of(act: Act) -> u16 {
+    match act {
+        .Jump => sim.button.JUMP,
+        .Up { .. } | .Side => sim.button.SPECIAL,
+        .Dodge { .. } => sim.button.SHIELD,
+    }
+}
+
+priv fn walk_on(mut w: Walk, world: World, f: sim.Fighter) -> sim.Input {
+    let stick = steer(world, f)
+    let inward = -sim.sign(f.pos.x)
+    if w.acting {
+        if follow_through(world, f, w.act, w.age, inward) is .Some(input) {
+            w.age += 1
+            return input
+        }
+        w.acting = false
+    }
+    if is_busy(f) || w.next >= w.route.count { return sim.Input.new(stick, 0) }
+    let leg = w.route.legs[w.next]
+    let button = button_of(leg.act)
+    // A button still held has to come up before it can go down again.
+    if w.waited < leg.wait || f.input.holds(button) {
+        w.waited = w.waited.saturating_add(1)
+        return sim.Input.new(stick, 0)
+    }
+    w.next += 1
+    w.waited = 0
+    w.acting = true
+    w.act = leg.act
+    w.age = 1
+    let aimed = match leg.act {
+        .Jump => stick,
+        .Up { .. } => sim.vec2(0.0, SPECIAL_TILT),
+        .Side => sim.vec2(inward * SPECIAL_TILT, 0.0),
+        .Dodge { lift } => sim.polar(sim.angle_of(ledge_side(world, f).sub(f.pos)) + lift * inward, 1.0),
+    }
+    sim.Input.new(aimed, button)
+}
+
+/// Stick on the ticks after the press, while it still matters.
+priv fn follow_through(world: World, f: sim.Fighter, act: Act, age: u8, inward: f32) -> Option<sim.Input> {
+    let .Up { lean, turn } = act else { return .None }
+    if f.action != .Move { return .None }
+    if turn && age == 1 { return .Some(sim.Input.new(sim.vec2(inward, 0.0), 0)) }
+    let .Some(mv) = def_of(world, f).moves.get_view(f.mv.to_u64()) else { return .None }
+    let aim: Option<u16> = .None
+    for e in mv.events {
+        if e.kind is .Aim { .. } && e.when.allows(f.grounded()) { aim = .Some(std.num.max(aim ?? 0, e.frame)) }
+    }
+    let .Some(last) = aim else { return .None }
+    if f.frame >= last { return .None }
+    .Some(sim.Input.new(sim.polar(90.0 - lean * inward, SPECIAL_TILT), 0))
+}
+
+/// Where the feet should go to grab the closest ledge.
+priv fn ledge_side(world: World, f: sim.Fighter) -> sim.Vec2 {
+    let a: view sim.Attributes = def_of(world, f).attributes
+    let .Some(ledge) = closest_ledge(world, f) else { return sim.Vec2.ZERO }
+    ledge.corner.add(sim.vec2(-ledge.inward * a.half_width, -a.ledge_reach.y * 0.5))
+}
+
+priv fn closest_ledge(world: World, f: sim.Fighter) -> Option<sim.Ledge> {
+    let best: Option<sim.Ledge> = .None
+    let shortest: f32 = 0.0
+    for l in world.stage.ledges {
+        let distance = l.corner.sub(f.pos).length_squared()
+        if best.is_none() || num.total_order(distance) < num.total_order(shortest) {
+            best = .Some(l)
+            shortest = distance
+        }
+    }
+    best
+}
+
+/// Drifts to the stage from above, and stays clear of its underside from below.
+priv fn steer(world: World, f: sim.Fighter) -> sim.Vec2 {
+    let .Some(ledge) = closest_ledge(world, f) else { return sim.vec2(-sim.sign(f.pos.x), 0.0) }
+    let inward = ledge.inward
+    let half_width = def_of(world, f).attributes.half_width
+    // Outside distance to the ledge.
+    let gap = (ledge.corner.x - f.pos.x) * inward
+    if f.pos.y >= ledge.corner.y {
+        // Landing right on the corner may miss it.
+        return sim.vec2(if gap > -half_width { inward } else { inward * 0.3 }, 0.0)
+    }
+    let wanted = half_width + 0.8
+    sim.vec2(((gap - wanted) * 0.6).clamp(-1.0, 1.0) * inward, 0.0)
+}
+
+priv fn cost_of(act: Act) -> f32 {
+    match act {
+        .Jump => 4.0,
+        .Side => 8.0,
+        .Up { .. } => 14.0,
+        .Dodge { .. } => 24.0,
+    }
+}
+
+/// Points for arriving safely, or how close the attempt came, below zero.
+priv fn rate(world: World, mut lab: Lab, from: sim.Fighter, walk: Walk) -> f32 {
+    let f = from
+    let w = walk
+    let blast = world.stage.blast
+    let goal = ledge_side(world, f)
+    let closest: f32 = std.f32.MAX
+    for t in 0..ROUTE_PATIENCE {
+        let input = walk_on(mut w, world, f)
+        lab.tick(mut f, world.me, input)
+        if f.grounded() || f.action.is_on_ledge() {
+            let kept = std.num.min(from.jumps_left, f.jumps_left).to_f32() * 6.0
+            let slow: f32 = if f.action is .Land { f.length.to_f32() * 0.7 } else { 0.0 }
+            let spent: f32 = 0.0
+            for i in 0..w.next { spent += cost_of(w.route.legs[i].act) }
+            // A jump still in hand keeps opponents guessing.
+            let held: f32 = if w.route.count > 0 { std.num.min(w.route.legs[0].wait, 30).to_f32() * 0.6 } else { 0.0 }
+            return 300.0 + kept + held - spent - slow - t.to_f32() * 0.5
+        }
+        if f.pos.y < blast.bottom + 2.0 || f.pos.x < blast.left + 2.0 || f.pos.x > blast.right - 2.0 { break }
+        closest = closest.min(f.pos.sub(goal).length())
+    }
+    -closest
+}
+
+priv const BASICS: u64 = 12
+/// Ways tried in vain before following the least bad one.
+priv const DESPAIR: u64 = 90
+
+priv fn leg(act: Act, wait: u8) -> Leg { Leg { act, wait } }
+
+priv fn up(lean: f32, wait: u8) -> Leg { Leg { act: .Up { lean, turn: false }, wait } }
+
+priv fn dodge(lift: f32, wait: u8) -> Leg { Leg { act: .Dodge { lift }, wait } }
+
+priv fn route(legs: [Leg]) -> Route {
+    let r = Route {}
+    for i in 0..legs.len() { r.legs[i] = legs[i] }
+    r.count = legs.len()
+    r
+}
+
+priv fn basic(i: u64) -> Route {
+    match i {
+        0 => Route {},
+        1 => route([leg(.Jump, 0)]),
+        2 => route([leg(.Jump, 0), up(35.0, 24)]),
+        3 => route([up(35.0, 0)]),
+        4 => route([leg(.Jump, 0), up(10.0, 10)]),
+        5 => route([leg(.Jump, 0), leg(.Side, 14), up(40.0, 0)]),
+        6 => route([up(70.0, 0)]),
+        7 => route([leg(.Side, 0), leg(.Jump, 0), up(35.0, 24)]),
+        8 => route([leg(.Jump, 0), up(60.0, 30)]),
+        9 => route([dodge(0.0, 0)]),
+        10 => route([leg(.Side, 0), up(40.0, 0)]),
+        _ => route([leg(.Jump, 12), dodge(10.0, 16)]),
+    }
+}
+
+priv fn is_unspent(f: sim.Fighter, slot: sim.Slot) -> bool {
+    (f.specials_spent & (1 << (slot.index() - sim.Slot.SpecialNeutral.index()).to_u8())) == 0
+}
+
+priv fn is_usable(f: sim.Fighter, act: Act) -> bool {
+    match act {
+        .Jump => f.jumps_left > 0,
+        .Up { .. } => is_unspent(f, .SpecialUp),
+        .Side => is_unspent(f, .SpecialSide),
+        .Dodge { .. } => !f.air_dodged,
+    }
+}
+
+priv fn wild(mut rng: sim.Rng, f: sim.Fighter) -> Route {
+    // The order of the draws is the one of the Rust code, so both take the same decisions from a seed.
+    let lean = rng.below(90).to_f32()
+    let turn = rng.chance(25)
+    let lift = rng.below(70).to_f32() - 20.0
+    let acts: [Act; 4] = [.Jump, .Up { lean, turn }, .Side, .Dodge { lift }]
+    let odds: [u32; 4] = [80, 85, 60, 30]
+    for k in 0..3u64 {
+        let i = 3 - k
+        let j = rng.below(i.to_u32() + 1).to_u64()
+        let act = acts[i]
+        acts[i] = acts[j]
+        acts[j] = act
+        let percent = odds[i]
+        odds[i] = odds[j]
+        odds[j] = percent
+    }
+    let r = Route {}
+    for i in 0..ACTS {
+        if is_usable(f, acts[i]) && rng.chance(odds[i]) {
+            r.legs[r.count] = leg(acts[i], 0)
+            r.count += 1
+        }
+    }
+    for i in 0..r.count {
+        // Short waits are the useful ones most of the time.
+        let limit: u32 = if rng.chance(50) { 8 } else { 44 }
+        r.legs[i].wait = rng.below(limit).to_u8()
+    }
+    r
+}
+
+/// A small change to a route that nearly works.
+priv fn tweak(mut rng: sim.Rng, f: sim.Fighter, start: Route) -> Route {
+    if start.count == 0 { return wild(mut rng, f) }
+    let r = start
+    let i = rng.below(r.count.to_u32()).to_u64()
+    let bends = match r.legs[i].act {
+        .Up { .. } | .Dodge { .. } => rng.chance(50),
+        _ => false,
+    }
+    if !bends {
+        r.legs[i].wait = num.sat_sub_u8(r.legs[i].wait + rng.below(13).to_u8(), 6)
+        return r
+    }
+    let change = rng.below(41).to_f32() - 20.0
+    r.legs[i].act = match r.legs[i].act {
+        .Up { lean, turn } => .Up { lean: (lean + change).clamp(0.0, 95.0), turn },
+        .Dodge { lift } => .Dodge { lift: lift + change },
+        act => act,
+    }
+    r
+}
+
+/// Whether some simple way back exists from there.
+priv fn can_return(world: World, mut lab: Lab, f: sim.Fighter) -> bool {
+    for i in [2u64, 0, 3, 4, 8] {
+        if !lab.is_tired() && rate(world, mut lab, f, Walk { route: basic(i) }) > 0.0 { return true }
+    }
+    false
+}
+
+/// The way back being followed. Keeps looking for a better one until it lands.
+@derive(Copy)
+priv struct Return {
+    found: bool = false
+    walk: Walk = Walk {}
+    score: f32 = 0.0
+    tried: u64 = 0
+}
+
+priv fn find_way_back(mut r: Return, world: World, mut lab: Lab, mut rng: sim.Rng, tries: u8) -> sim.Input {
+    let f: view sim.Fighter = world.state.fighters[world.me]
+    // Opponents may have disturbed the plan.
+    if r.found { r.score = rate(world, mut lab, f, r.walk) }
+    // Falling to its death, anyone thinks faster.
+    let lost = !r.found || r.score < 0.0
+    for _ in 0..(if lost { tries * 2 } else { tries }) {
+        if lab.is_tired() { break }
+        let route: Route = Route {}
+        if r.tried < BASICS {
+            route = basic(r.tried)
+        } else if r.found && r.score > 0.0 {
+            // Once on a good way, only a change for the better is worth the hesitation.
+            break
+        } else if r.found && r.walk.next == 0 && rng.chance(50) {
+            route = tweak(mut rng, f, r.walk.route)
+        } else {
+            route = wild(mut rng, f)
+        }
+        r.tried += 1
+        if !is_open(f, route) { continue }
+        let walk = Walk { route }
+        // The small random part varies the way back when several are as good.
+        let score = rate(world, mut lab, f, walk) + rng.below(9).to_f32()
+        if !r.found || score > r.score + 3.0 {
+            r.found = true
+            r.walk = walk
+            r.score = score
+        }
+    }
+    let drift = sim.Input.new(steer(world, f), 0)
+    if !r.found { return drift }
+    // Nothing is spent on a way that leads nowhere until enough others were tried.
+    if r.score < 0.0 && r.walk.next == 0 && r.tried < DESPAIR { return drift }
+    if r.tried < BASICS && r.score > 0.0 && r.walk.next == 0 && r.walk.route.count > 0 {
+        // No hurry: a cheaper way may exist.
+        let later = r.walk
+        later.route.legs[0].wait += 5
+        if rate(world, mut lab, f, later) > 0.0 { return drift }
+    }
+    walk_on(mut r.walk, world, f)
+}
+
+/// Every act of the route is still available.
+priv fn is_open(f: sim.Fighter, route: Route) -> bool {
+    for i in 0..route.count { if !is_usable(f, route.legs[i].act) { return false } }
+    true
+}

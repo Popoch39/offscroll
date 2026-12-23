@@ -1,0 +1,294 @@
+namespace draw
+
+priv const ATLAS: str = r#"(
+    size: (1024, 512),
+    padding: 16,
+    em: 100.0,
+    pages: ["atlas-0.png", "atlas-1.png"],
+    parts: {
+        "body.head": (page: 1, at: (16, 32), scale: 2.0, bounds: (-10.0, -20.0, 30.0, 40.0)),
+        "body.tail": (at: (200, 16), bounds: (-10.0, -5.0, 210.0, 5.0)),
+        "t.A": (at: (500, 100), scale: 2.0, bounds: (0.0, -70.0, 60.0, 0.0), advance: 64.0),
+        "t.é": (at: (700, 100), scale: 2.0, bounds: (0.0, -90.0, 50.0, 0.0), advance: 56.0),
+        "t. ": (advance: 30.0),
+    },
+)"#
+
+priv const VIEW: View = View { center: [0.0, 0.0], zoom: 1.0, size: [2560.0, 1440.0], time: 0.0 }
+
+priv fn fresh_list() -> DrawList {
+    let list = DrawList.new()
+    list.begin(VIEW)
+    list
+}
+
+priv fn near(a: [f32; 2], b: [f32; 2]) -> bool { (a[0] - b[0]).abs() < 0.001 && (a[1] - b[1]).abs() < 0.001 }
+
+priv fn part_of(atlas: Atlas, name: str) -> PartId { atlas.part(name) ?? PartId { index: 65535 } }
+
+/// Position painted at a given point of a part, from the affine map its quad describes.
+priv fn painted(quad: [Vertex], atlas: Atlas, name: str, x: f32, y: f32) -> [f32; 2] {
+    let uv = atlas.get(part_of(atlas, name)).uv(x, y)
+    let o = quad[0]
+    let i = quad[1]
+    let j = quad[2]
+    let u = (uv[0] - o.uv[0]) / (i.uv[0] - o.uv[0])
+    let v = (uv[1] - o.uv[1]) / (j.uv[1] - o.uv[1])
+    [
+        o.pos[0] + (i.pos[0] - o.pos[0]) * u + (j.pos[0] - o.pos[0]) * v,
+        o.pos[1] + (i.pos[1] - o.pos[1]) * u + (j.pos[1] - o.pos[1]) * v,
+    ]
+}
+
+test "a vertex has the layout the renderer uploads" {
+    assert std.mem.size_of<Vertex>() == 40
+    assert std.mem.align_of<Vertex>() == 4
+    // With @repr(C) and no padding, the offsets are 0, 8, 16, 32 and 36.
+    assert Mode.Atlas.index() == 0
+    assert Mode.Shock.index() == 11
+}
+
+test "a heavy frame does not grow the list" {
+    let list = fresh_list()
+    let before = std.perf.heap_allocs()
+    for _ in 0..DrawList.FIRST_QUADS { list.circle([0.0, 0.0], 10.0, [0.0, 0.0, 0.0, 1.0]) }
+    assert std.perf.heap_allocs() == before
+    assert list.quads() == DrawList.FIRST_QUADS
+}
+
+test "the atlas maps part units to texels" {
+    let atlas = Atlas.parse(ATLAS)?
+    let head = atlas.get(part_of(atlas, "body.head"))
+    assert head.page == 1
+    assert near(head.uv(-10.0, -20.0), [16.0 / 1024.0, 32.0 / 512.0])
+    assert near(head.uv(30.0, 40.0), [96.0 / 1024.0, 152.0 / 512.0])
+    assert atlas.part("body.nothing").is_none()
+}
+
+priv fn refusal(from: str, to: str) -> str {
+    try {
+        let _ = Atlas.parse(ATLAS.replace(from, to))?
+        "accepted"
+    } catch { Bad { message } => message }
+}
+
+test "atlas errors name the part" {
+    assert refusal("at: (16, 32)", "at: (8, 32)").contains("parts.body.head: at")
+    assert refusal("page: 1", "page: 2").contains("parts.body.head: page")
+    assert refusal("(-10.0, -20.0,", "(90.0, -20.0,").contains("parts.body.head: bounds")
+    assert refusal("em: 100.0", "em: 0.0").contains("em")
+    assert refusal("padding", "paddding").contains("paddding")
+}
+
+test "a sprite places the part origin and keeps its scale" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    list.transform = Transform.new([100.0, 50.0], 0.0, [-1.0, 1.0])
+    list.sprite(atlas, part_of(atlas, "body.head"), [10.0, 0.0], 90.0, [2.0, 3.0])
+    assert list.vertices().len() == 4
+    assert list.vertices()[0].tag == [0, 0, 1, 0]
+    assert near(painted(list.vertices(), atlas, "body.head", 0.0, 0.0), [90.0, 50.0])
+    // Clockwise on screen: the part's X axis points down, then the mirror flips left and right.
+    assert near(painted(list.vertices(), atlas, "body.head", 10.0, 0.0), [90.0, 70.0])
+    assert near(painted(list.vertices(), atlas, "body.head", 0.0, 10.0), [120.0, 50.0])
+}
+
+test "a sprite edge grows by one pixel within the padding" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    let head = part_of(atlas, "body.head")
+    list.sprite(atlas, head, [0.0, 0.0], 0.0, [1.0, 1.0])
+    assert near(list.vertices()[0].pos, [-11.0, -21.0])
+    list.begin(View { zoom: 0.01, ..VIEW })
+    list.sprite(atlas, head, [0.0, 0.0], 0.0, [1.0, 1.0])
+    assert near(list.vertices()[0].pos, [-18.0, -28.0])
+}
+
+test "a straight ribbon costs one quad per segment" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    let tail = part_of(atlas, "body.tail")
+    let line: [[f32; 2]; 3] = [[0.0, 0.0], [120.0, 0.0], [200.0, 0.0]]
+    list.ribbon(atlas, tail, line, [0.0, 200.0], { _ => 1.0 })
+    // Two segments and the two ends of the part that stick out.
+    assert list.quads() == 4
+    let part = atlas.get(tail)
+    list.begin(VIEW)
+    list.ribbon_cut(atlas, tail, line, [50.0, 150.0], { _ => 1.0 })
+    assert list.quads() == 2
+    let v = list.vertices()
+    assert (v[0].uv[0] - part.uv(50.0, 0.0)[0]).abs() < 0.000001
+    assert (v[1].uv[0] - part.uv(110.0, 0.0)[0]).abs() < 0.000001
+    assert (v[7].uv[0] - part.uv(150.0, 0.0)[0]).abs() < 0.000001
+}
+
+test "a ribbon reaches past both ends of a bent line" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    let line: [[f32; 2]; 3] = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0]]
+    list.ribbon(atlas, part_of(atlas, "body.tail"), line, [0.0, 200.0], { _ => 1.0 })
+    let left = std.f32.MAX
+    let bottom = std.f32.MIN
+    for v in list.vertices() {
+        left = left.min(v.pos[0])
+        bottom = bottom.max(v.pos[1])
+    }
+    assert (left + 10.0).abs() < 0.001 && (bottom - 110.0).abs() < 0.001
+}
+
+/// Twice the signed area of a triangle.
+priv fn winding(a: Vertex, b: Vertex, c: Vertex) -> f32 {
+    (b.pos[0] - a.pos[0]) * (c.pos[1] - a.pos[1]) - (b.pos[1] - a.pos[1]) * (c.pos[0] - a.pos[0])
+}
+
+test "a ribbon bent tighter than its width never folds over" {
+    let atlas = Atlas.parse(r#"(size: (1024, 1024), padding: 16, pages: ["a.png"], parts: {
+        "limb": (at: (16, 16), bounds: (0.0, -80.0, 340.0, 80.0)),
+    })"#)?
+    // A knee: two straight bones joined by a short curve.
+    let knee: [[f32; 2]; 9] = [
+        [0.0, 0.0], [60.0, 60.0], [100.0, 100.0], [115.0, 120.0], [120.0, 145.0], [115.0, 170.0], [100.0, 190.0],
+        [60.0, 230.0], [0.0, 290.0],
+    ]
+    for side in 0..2u64 {
+        let line = knee
+        if side == 1 {
+            for i in 0..9u64 { line[i][0] = -line[i][0] }
+        }
+        let list = fresh_list()
+        list.ribbon(atlas, part_of(atlas, "limb"), line, [0.0, 340.0], { _ => 1.0 })
+        let v = list.vertices()
+        assert list.quads() > 8
+        for i in 0..list.quads() {
+            assert winding(v[i * 4], v[i * 4 + 1], v[i * 4 + 2]) >= -0.5
+            assert winding(v[i * 4 + 2], v[i * 4 + 1], v[i * 4 + 3]) >= -0.5
+        }
+    }
+}
+
+test "a ribbon of a collapsed line draws nothing" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    let tail = part_of(atlas, "body.tail")
+    let point: [[f32; 2]; 5] = [[1.0, 1.0]; 5]
+    list.ribbon(atlas, tail, point[0..0], [0.0, 200.0], { _ => 1.0 })
+    list.ribbon(atlas, tail, point[0..1], [0.0, 200.0], { _ => 1.0 })
+    list.ribbon(atlas, tail, point, [0.0, 200.0], { _ => 1.0 })
+    assert list.quads() == 0
+}
+
+test "a patch covers its grid" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    list.patch(atlas, part_of(atlas, "body.head"), [3, 2], [-10.0, -20.0, 30.0, 40.0]) { u, v => [u * 90.0, v * 60.0] }
+    assert list.quads() == 6
+    let v = list.vertices()
+    assert near(v[0].pos, [0.0, 0.0])
+    assert near(v[23].pos, [90.0, 60.0])
+    assert near(v[5].pos, [60.0, 0.0])
+}
+
+priv fn stroke_row(x: f32) -> StrokeRow { StrokeRow { at: [x, 0.0], half_width: 9.0, dryness: x / 100.0, length: x } }
+
+test "a stroke has one quad between two rows" {
+    let list = fresh_list()
+    let rows: [StrokeRow; 3] = [stroke_row(0.0), stroke_row(50.0), stroke_row(100.0)]
+    list.stroke(rows[0..0], 0.0, 1.0)
+    list.stroke(rows, 3.0, 1.0)
+    assert list.quads() == 2
+    let v = list.vertices()
+    assert near(v[0].pos, [0.0, -10.0]) && near(v[2].pos, [0.0, 10.0])
+    assert (v[0].uv[1] + 10.0 / 9.0).abs() < 0.00001
+    assert v[4].params[2] == 0.5 && v[5].params[2] == 1.0
+}
+
+test "text uses glyph parts and advances" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    let width = list.text(atlas, "A é", [0.0, 0.0], 50.0, .Left)
+    assert (width - 75.0).abs() < 0.001
+    assert list.quads() == 2
+    assert near(painted(list.vertices()[4..], atlas, "t.é", 0.0, 0.0), [47.0, 0.0])
+
+    list.begin(VIEW)
+    let _ = list.text(atlas, "A", [10.0, 0.0], 100.0, .Right)
+    assert near(painted(list.vertices(), atlas, "t.A", 0.0, 0.0), [-54.0, 0.0])
+}
+
+test "quads outside the view or broken are dropped" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    let head = part_of(atlas, "body.head")
+    list.sprite(atlas, head, [1320.0, 0.0], 0.0, [1.0, 1.0])
+    list.sprite(atlas, head, [std.f32.NAN, 0.0], 0.0, [1.0, 1.0])
+    list.circle([0.0, 0.0], std.f32.NAN, [1.0; 4])
+    list.circle([0.0, 0.0], 0.0, [1.0; 4])
+    list.alpha = 0.0
+    list.sprite(atlas, head, [0.0, 0.0], 0.0, [1.0, 1.0])
+    assert list.quads() == 0
+    list.alpha = 1.0
+    list.sprite(atlas, head, [1285.0, 0.0], 0.0, [1.0, 1.0])
+    assert list.quads() == 1
+}
+
+test "a zero-sized window is harmless" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    list.begin(View { size: [0.0, 0.0], ..VIEW })
+    list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
+    list.fill([0.0; 3])
+    let _ = list.text(atlas, "A", [0.0, 0.0], 50.0, .Center)
+    let rows: [StrokeRow; 3] = [StrokeRow {}; 3]
+    list.stroke(rows, 0.0, 1.0)
+    for v in list.vertices() {
+        assert v.pos[0].is_finite() && v.pos[1].is_finite() && v.uv[0].is_finite() && v.uv[1].is_finite()
+    }
+}
+
+test "screen quads ignore the transform" {
+    let list = fresh_list()
+    list.transform = Transform.new([500.0, 0.0], 30.0, [2.0, 2.0])
+    list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
+    assert near(list.vertices()[0].pos, [-1280.0, -720.0])
+    assert near(list.vertices()[3].pos, [1280.0, 720.0])
+}
+
+test "begin resets the brush and keeps the pigments and the capacity" {
+    let atlas = Atlas.parse(ATLAS)?
+    let list = fresh_list()
+    let head = part_of(atlas, "body.head")
+    list.pigments[0] = pigment.PLUM
+    let before = std.perf.heap_allocs()
+    for _ in 0..20_000u64 { list.sprite(atlas, head, [0.0, 0.0], 0.0, [1.0, 1.0]) }
+    list.alpha = 0.5
+    list.negative = 1.0
+    list.pigment = 3
+    list.begin(VIEW)
+    assert list.alpha == 1.0 && list.negative == 0.0 && list.pigment == 0 && list.quads() == 0
+    assert list.pigments[0] == pigment.PLUM
+    for _ in 0..20_000u64 { list.sprite(atlas, head, [0.0, 0.0], 0.0, [1.0, 1.0]) }
+    assert std.perf.heap_allocs() == before
+}
+
+test "the framing of a view does not depend on the resolution" {
+    let small = View { size: [1280.0, 720.0], ..VIEW }
+    assert small.half_extent() == VIEW.half_extent()
+    assert small.to_screen([0.0, 0.0]) == [640.0, 360.0]
+}
+
+test "a narrow window keeps the full width in view" {
+    assert View { size: [1280.0, 1280.0], ..VIEW }.half_extent() == [1280.0, 1280.0]
+    assert View { size: [5120.0, 1440.0], ..VIEW }.half_extent() == [2560.0, 720.0]
+}
+
+test "transforms compose" {
+    let outer = Transform.new([5.0, 6.0], 30.0, [2.0, -1.0])
+    let inner = Transform.new([-3.0, 8.0], -70.0, [0.5, 4.0])
+    let p: [f32; 2] = [1.5, -2.5]
+    assert near(outer.then_inner(inner).apply(p), outer.apply(inner.apply(p)))
+}
+
+test "pigments are found by name" {
+    assert pigment.named("plum") == .Some(pigment.PLUM)
+    assert pigment.named("mauve").is_none()
+}

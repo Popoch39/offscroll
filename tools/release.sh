@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes a release: checks, version, CHANGELOG.md, commit and tag. Pushes nothing.
+# Makes a release: checks, CHANGELOG.md, commit and tag. The tag is the version. Pushes nothing.
 #
 #   tools/release.sh              version deduced from the commits since the last tag
 #   tools/release.sh 0.4.0        version given
@@ -79,11 +79,8 @@ git diff --quiet HEAD || die "uncommitted changes"
 [[ $(git var GIT_COMMITTER_IDENT) == *@users.noreply.github.com\>* ]] ||
     die "git would publish a private email. Fix: git config user.email $(git log -1 --format=%ae)"
 
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+(cd blood && blood check && blood build game.main -o out/game && blood test --release --timeout 400)
 
-sed -i "/^\[workspace\.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml
-cargo update --workspace --offline --quiet
 new=$(mktemp)
 trap 'rm -f "$new"' EXIT
 {
@@ -93,7 +90,7 @@ trap 'rm -f "$new"' EXIT
 } > "$new"
 cat "$new" > CHANGELOG.md
 
-git commit --quiet -m "chore(release): $tag" -- Cargo.toml Cargo.lock CHANGELOG.md
+git commit --quiet -m "chore(release): $tag" -- CHANGELOG.md
 # Without --cleanup, git drops the "###" headings as comments.
 git tag -a "$tag" --cleanup=whitespace -m "Offscroll $version"$'\n\n'"$notes"
 

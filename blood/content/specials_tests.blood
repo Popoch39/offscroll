@@ -1,0 +1,131 @@
+/// Zibel's specials and her multi-hits: what each of them is for, on the ground and in the air.
+namespace content
+
+/// The move and the frame of each hit.
+priv fn hits_over(mut duel: Duel, ticks: u64) -> Vec<(u8, u16)> {
+    let hits: Vec<(u8, u16)> = []
+    for _ in 0..ticks {
+        duel.tick(IDLE, IDLE)
+        if duel.hit() { hits.push((duel.state.fighters[0].mv, duel.state.fighters[0].frame)) }
+    }
+    hits
+}
+
+test "up special on the ground stays there and hits until the end" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Zibel")
+        for victim in 0..content.game.fighters.len() {
+            for gap in [-12.0f32, -6.0, 6.0, 12.0] {
+                for percent in [0.0f32, 60.0, 130.0] {
+                    let duel = Duel.new(content, arena(content, me, victim, 0.0, gap))
+                    duel.state.fighters[1].percent = percent
+                    duel.tick(press(.SpecialUp), IDLE)
+                    let count: u64 = 0
+                    let last: u16 = 0
+                    while duel.state.fighters[0].action == .Move {
+                        assert duel.state.fighters[0].grounded() && duel.state.fighters[0].pos.y == 0.0
+                        for h in hits_over(mut duel, 1) {
+                            count += 1
+                            last = h.1
+                        }
+                    }
+                    assert count >= 6
+                    // The launcher.
+                    assert last == 31
+                }
+            }
+        }
+    }
+}
+
+test "up special in the air still rises" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Zibel")
+        let duel = Duel.new(content, arena(content, me, me, 0.0, 60.0))
+        duel.lift(0, sim.vec2(0.0, 20.0))
+        duel.tick(press(.SpecialUp), IDLE)
+        let top: f32 = 0.0
+        for _ in 0..40 {
+            duel.tick(IDLE, IDLE)
+            top = top.max(duel.state.fighters[0].pos.y)
+        }
+        assert top > 50.0
+    }
+}
+
+priv fn dash_travel(content: Content, me: u64, airborne: bool) -> f32 {
+    let duel = Duel.new(content, arena(content, me, me, -40.0, 110.0))
+    if airborne { duel.lift(0, sim.vec2(-40.0, 40.0)) }
+    duel.tick(press(.SpecialSide), IDLE)
+    duel.wait(20)
+    duel.state.fighters[0].pos.x + 40.0
+}
+
+test "side special goes almost as far in the air" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Zibel")
+        assert dash_travel(content, me, false) > 42.0
+        assert dash_travel(content, me, true) > 36.0
+    }
+}
+
+test "down special clears both sides" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Zibel")
+        for gap in [-18.0f32, -8.0, 8.0, 18.0] {
+            let duel = Duel.new(content, arena(content, me, me, 0.0, gap))
+            duel.tick(press(.SpecialDown), IDLE)
+            assert hits_over(mut duel, 40).len() == 1
+        }
+    }
+}
+
+/// The dive drags a victim down with it, and the landing sends it away.
+test "down special in the air dives into a splash" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Zibel")
+        let splash = move_named(content, me, "Splash")
+        for victim in 0..content.game.fighters.len() {
+            for height in [0.0f32, 14.0] {
+                let duel = Duel.new(content, arena(content, me, victim, 0.0, 16.0))
+                duel.lift(0, sim.vec2(0.0, 34.0))
+                if height > 0.0 { duel.lift(1, sim.vec2(16.0, height)) }
+                duel.tick(press(.SpecialDown), IDLE)
+                let hits = hits_over(mut duel, 60)
+                assert hits.len() >= 2
+                assert hits[hits.len() - 1].0.to_u64() == splash
+            }
+        }
+    }
+}
+
+/// Every half turn hits, on either side, and nobody falls out before the last one.
+test "neutral air holds its victim to the last hit" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Zibel")
+        let dropped = ""
+        let cases: [(f32, f32); 4] = [(0.0, 0.0), (3.0, 60.0), (-3.0, 60.0), (0.0, 130.0)]
+        for victim in 0..content.game.fighters.len() {
+            for gap in [-7.5f32, -4.0, 4.0, 7.5] {
+                for c in cases {
+                    let duel = Duel.new(content, arena(content, me, victim, 0.0, gap))
+                    duel.lift(0, sim.vec2(0.0, 60.0))
+                    duel.lift(1, sim.vec2(gap, 60.0 + c.0))
+                    duel.state.fighters[1].percent = c.1
+                    duel.tick(press(.AirNeutral), IDLE)
+                    let hits = hits_over(mut duel, 60)
+                    if hits.len() < 4 || hits[hits.len() - 1].1 < 20 {
+                        dropped.push("victim $victim at $gap, ${c.0}, ${c.1}%: ${hits.len()} hits\n")
+                    }
+                }
+            }
+        }
+        assert dropped == ""
+    }
+}

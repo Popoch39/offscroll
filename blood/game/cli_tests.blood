@@ -1,0 +1,56 @@
+namespace game
+
+priv fn read_cli(line: str) -> CliOptions fails { CliError } { parse_cli(line.split_whitespace())? }
+
+test "starts the game without arguments" { assert read_cli("")?.mode == Mode.Play }
+
+test "reads every mode" {
+    assert read_cli("--bench 30")?.mode == Mode.Bench { seconds: 30, offscreen: false }
+    assert read_cli("--bench-offscreen")?.mode == Mode.Bench { seconds: 20, offscreen: true }
+    assert read_cli("--bench-offscreen --bench 5")?.mode == Mode.Bench { seconds: 5, offscreen: true }
+    assert read_cli("--replay a.inkr --windowed")?.mode == Mode.Replay("a.inkr")
+    let shot = read_cli("--screenshot a.png --scene match --tick 300 --size 1280x720")?
+    assert shot.size == [1280, 720]
+    assert shot.mode == Mode.Screenshot { path: "a.png", scene: "match", tick: .Some(300), lineup: .None }
+    let lined = read_cli("--match zibel:cpu3,ghanta --screenshot a.png --scene pause")?
+    match lined.mode {
+        .Screenshot { lineup: .Some(m), .. } => { assert m.fighters.len() == 2 },
+        _ => { assert false },
+    }
+}
+
+test "reads match options" {
+    let o = read_cli("--match zibel:2,ghanta:cpu7:3,1:cpu,stage=0,stocks=2,time=0,seed=9")?
+    match o.mode {
+        .Match(m) => {
+            assert m.fighters.len() == 3
+            assert m.fighters[0] == FighterOptions { fighter: "zibel", cpu: .None, palette: .Some(2) }
+            assert m.fighters[1] == FighterOptions { fighter: "ghanta", cpu: .Some(7), palette: .Some(3) }
+            assert m.fighters[2].cpu == .Some(5)
+            assert m.stocks == .Some(2)
+            assert m.time == .Some(0)
+            assert m.seed == 9
+            assert m.stage == .Some("0")
+        },
+        _ => { assert false },
+    }
+}
+
+test "refuses nonsense" {
+    for line in [
+        "--fly",
+        "--bench",
+        "--bench soon",
+        "--bench 0",
+        "--size 12",
+        "--scene title",
+        "--tick 4",
+        "--match stage=0",
+        "--match a,b,c,d,e",
+        "--match a:cpu12",
+        "--match a,speed=9",
+        "--bench 5 --replay x",
+    ] {
+        assert (try read_cli(line)) is .Err(_)
+    }
+}

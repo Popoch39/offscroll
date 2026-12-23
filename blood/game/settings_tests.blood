@@ -1,0 +1,61 @@
+namespace game
+
+test "saves and reads back" {
+    provide { std.sys.MemFs, std.sys.SystemStdio } {
+        let store = Store.load("/config/game/settings.ron")
+        assert store.settings == Settings {}
+        store.settings.video.vsync = VSync.Off
+        store.settings.sound.music = 5
+        let mine = input.Bindings.pad(.Xbox)
+        mine.bind_button(.Jump, .RightShoulder)
+        store.settings.profiles[2].pad = .Some(mine)
+        store.save()?
+        assert Store.load("/config/game/settings.ron").settings == store.settings
+    }
+}
+
+test "a broken file gives defaults and is kept" {
+    provide { std.sys.MemFs, std.sys.SystemStdio } {
+        std.sys.Fs.make_dir_all("/config")?
+        for text in ["", "(video: (fullscreen: maybe))", "\u{1}garbage", "(sound: (music: 300))"] {
+            std.sys.write_text("/config/settings.ron", text)?
+            let store = Store.load("/config/settings.ron")
+            assert store.settings == Settings {}
+            assert std.sys.Fs.read_text("/config/settings.ron.broken")? == text
+            store.settings.address = "x"
+            store.save()?
+        }
+        std.sys.Fs.write_atomic("/config/settings.ron", [0xff, 0xfe, 0x00])?
+        assert Store.load("/config/settings.ron").settings == Settings {}
+    }
+}
+
+test "missing fields and wild values are repaired" {
+    let s = Settings.from_ron("(video: (frame_limit: 3), rules: (stocks: 0, launch_rate: 9000), future: 4)")?
+    s.repair()
+    assert s.video.frame_limit == 30
+    assert s.rules.stocks == 1
+    assert s.rules.launch_rate == 200
+    assert s.video.vsync == VSync.Mailbox
+}
+
+test "unplayable bindings lose nothing else" {
+    let settings = Settings {}
+    let mine = input.Bindings.pad(.Xbox)
+    mine.bind_button(.Grab, .North)
+    mine.controls.tap_jump = false
+    let broken = mine.clone()
+    broken.pad.remove(.Attack)
+    settings.profiles[0].pad = .Some(broken)
+    settings.repair()
+    assert settings.profiles[0].pad == .Some(mine)
+}
+
+test "an unwritable folder is an error not a crash" {
+    provide { std.sys.MemFs, std.sys.SystemStdio } {
+        std.sys.write_text("/file", "")?
+        let store = Store.load("/file/settings.ron")
+        store.settings.sound.master = 1
+        assert (try store.save()) is .Err(_)
+    }
+}

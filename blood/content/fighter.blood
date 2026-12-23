@@ -1,0 +1,255 @@
+/// Fighters: turns a data file and a rig into the simulation's moves, with every shape sampled once per tick.
+namespace content
+
+priv fn build_fighter(
+    move file: FighterFile,
+    move body: rig.Rig,
+    atlas: draw.Atlas,
+    report: Report,
+) -> (sim.FighterDef, FighterLook) fails { Error } {
+    let FighterFile {
+        name, title, portrait: pieces, clips: _, attributes, mechanic: rule, animations: renamed, palettes: colours,
+        projectiles: shots, moves: given,
+    } = move file
+    check_attributes(attributes, report)?
+    let moves = in_slot_order(move given, report)?
+    let names = Names { moves: [], projectiles: [], report: Report { file: report.file.clone() } }
+    for m in moves { names.moves.push(m.id.clone()) }
+    for p in shots { names.projectiles.push(p.name.clone()) }
+
+    for pair in renamed.list {
+        let known = false
+        for i in 0..sim.Anim.COUNT { known = known || anim_at(i).name() == pair.0 }
+        check(report, known, "animations.${pair.0}", "no such animation")?
+    }
+
+    let count = sim.Anim.COUNT + moves.len()
+    let clips: Vec<rig.ClipId> = Vec.with_capacity(count)
+    let timelines: Vec<Timeline> = Vec.with_capacity(count)
+    let animations: Vec<sim.Animation> = Vec.with_capacity(count)
+    let defs: Vec<sim.MoveDef> = Vec.with_capacity(moves.len())
+    let cues: Vec<str> = []
+    let baker = Baker { body, atlas, report }
+    for i in 0..sim.Anim.COUNT {
+        let anim = anim_at(i)
+        let clip_name = snake_case(anim.name())
+        for pair in renamed.list {
+            if pair.0 == anim.name() { clip_name = pair.1.clone() }
+        }
+        let clip = baker.clip(clip_name, "animations.${anim.name()}")?
+        let len = body.clip_info(clip).len
+        let looping = body.clip_info(clip).looping
+        let (timeline, frames) = if anim == .Walk || anim == .Run { stride(len) } else { (Timeline.natural(), len) }
+        animations.push(baker.animation(clip, timeline, frames, looping))
+        clips.push(clip)
+        timelines.push(timeline)
+    }
+    for m in moves {
+        let clip = baker.clip(m.clip, m.field("clip"))?
+        let timeline = move_timeline(m, body.clip_info(clip), report)?
+        animations.push(baker.animation(clip, timeline, m.total, false))
+        baker.play(clip, timeline, m.total)
+        defs.push(build_move(m, baker, names, mut cues)?)
+        clips.push(clip)
+        timelines.push(timeline)
+    }
+    check_links(defs, names, report)?
+
+    let projectiles: Vec<sim.ProjectileDef> = Vec.with_capacity(shots.len())
+    for p in shots {
+        check_projectile(p, report)?
+        projectiles.push(p.def)
+    }
+    let mechanic: sim.Mechanic = match rule {
+        .None => .None,
+        .Signature { strokes, damage, knockback } => .Signature { strokes, damage, knockback },
+        .Echo { projectile } => .Echo { projectile: names.projectile(projectile, "mechanic.projectile")? },
+    }
+
+    check(report, colours.len() == PALETTES, "palettes", "needs $PALETTES of them")?
+    let palettes: Vec<Palette> = Vec.with_capacity(PALETTES)
+    for i in 0..colours.len() {
+        let field = "palettes[$i].pigment"
+        let .Some(pigment) = pigment.named(colours[i].pigment) else {
+            fail error(report, field, "no pigment named ${quoted(colours[i].pigment)}")
+        }
+        check(report, !palettes.any { q => q.pigment == pigment }, field, "is used twice")?
+        palettes.push(Palette { name: colours[i].name.clone(), pigment })
+    }
+
+    let portrait: Vec<Portrait> = Vec.with_capacity(pieces.len())
+    for p in pieces {
+        let .Some(part) = atlas.part(p.part) else {
+            fail error(report, "portrait.part", "no part ${quoted(p.part)} in the atlas")
+        }
+        portrait.push(Portrait { part, at: [p.at.0, p.at.1], angle: p.angle, scale: [p.scale.0, p.scale.1] })
+    }
+
+    (
+        sim.FighterDef { name, attributes, moves: defs, projectiles, animations, mechanic },
+        FighterLook { rig: body, clips, timelines, palettes, title, portrait, cues },
+    )
+}
+
+/// Rules between moves, once all of them are built.
+priv fn check_links(defs: [sim.MoveDef], names: Names, report: Report) fails { Error } {
+    for i in 0..defs.len() {
+        let id = names.moves[i]
+        let grabs: bool = defs[i].kind == .Special && defs[i].hitboxes.any { h => h.kind == .Grab }
+        let throws = false
+        if defs[i].follow_up is .Some(f) { throws = defs[f.next.to_u64()].kind == .Throw }
+        check(report, !grabs || throws, "moves.$id.follow_up", "a command grab must lead to a throw")?
+        if defs[i].aim_down is .Some(aim) {
+            let next: view sim.MoveDef = defs[aim.next.to_u64()]
+            let first = std.num.min(first_active(defs[i]), first_active(next))
+            let sound = aim.until >= 1 && aim.until < first && next.kind == defs[i].kind
+            let message = "must lead to a move of its kind, before the first hit of either"
+            check(report, sound, "moves.$id.aim_down", message)?
+        }
+        if defs[i].choice is .Some(c) {
+            let field = "moves.$id.throw.choice"
+            let (first, last) = c.window
+            let early = first >= 1 && first <= last && last < first_act(defs[i])
+            check(report, early, field, "must close before the first blow")?
+            let entries: [sim.ThrowEntry; 3] = [c.back, c.up, c.down]
+            for k in 0..3u64 {
+                let next = entries[k].next.to_u64()
+                let from = entries[k].from
+                let joins = defs[next].kind == .Throw && from >= 1 && from <= first_act(defs[next])
+                check(report, joins, field, "must join throws, no later than their first blow")?
+            }
+        }
+    }
+}
+
+/// First active frame of a move, 0 without a hitbox.
+priv fn first_active(m: sim.MoveDef) -> u16 {
+    let first: u16 = if m.hitboxes.is_empty() { 0 } else { 0xffff }
+    for h in m.hitboxes { first = std.num.min(first, h.frames.0) }
+    first
+}
+
+/// First frame on which a throw does something to its victim.
+priv fn first_act(m: sim.MoveDef) -> u16 {
+    for i in 0..m.events.len() {
+        match m.events[i].kind {
+            .Blow(_) | .Release => return m.events[i].frame,
+            _ => (),
+        }
+    }
+    0
+}
+
+/// Ticks per frame of a walk or a run. The clips plant their feet for a body 4/3 as large in the world as it is, so
+/// their legs turn that much faster to keep up with the ground.
+priv const STRIDE: f32 = rig.PAINT_PER_UNIT / 36.0
+
+/// How a walk or a run of `len` ticks plays, and its length in whole frames, so that it still loops.
+priv fn stride(len: u16) -> (Timeline, u16) {
+    let frames = (len.to_f32() / STRIDE).round().max(1.0)
+    (Timeline.steady(len.to_f32() / frames), frames.to_u16())
+}
+
+/// `TiltForward` to `tilt_forward`.
+priv fn snake_case(name: str) -> str {
+    let out = ""
+    let lower = std.text.ascii_lower_str(name)
+    for i in 0..name.len() {
+        if name.byte(i) >= 'A' && name.byte(i) <= 'Z' && i > 0 { out.push("_") }
+        out.push(lower[i..i + 1])
+    }
+    out
+}
+
+priv fn check_attributes(a: sim.Attributes, report: Report) fails { Error } {
+    let positive: [(str, f32); 17] = [
+        ("weight", a.weight),
+        ("walk_speed", a.walk_speed),
+        ("walk_accel", a.walk_accel),
+        ("dash_speed", a.dash_speed),
+        ("run_speed", a.run_speed),
+        ("run_accel", a.run_accel),
+        ("traction", a.traction),
+        ("air_speed", a.air_speed),
+        ("gravity", a.gravity),
+        ("fall_speed", a.fall_speed),
+        ("full_hop", a.full_hop),
+        ("short_hop", a.short_hop),
+        ("air_jump", a.air_jump),
+        ("shield_radius", a.shield_radius),
+        ("launch_gravity", a.launch_gravity),
+        ("half_width", a.half_width),
+        ("height", a.height),
+    ]
+    for p in positive {
+        check(report, p.1.is_finite() && p.1 > 0.0, "attributes.${p.0}", "must be above zero")?
+    }
+    let faster = a.fast_fall_speed > a.fall_speed
+    check(report, faster, "attributes.fast_fall_speed", "must be above fall_speed")?
+    check(report, a.full_hop > a.short_hop, "attributes.full_hop", "must be above short_hop")?
+    check(report, a.dash_frames > 0, "attributes.dash_frames", "must be above zero")?
+    let d = a.dodge
+    let dodges: [(str, sim.DodgeFrames); 4] = [
+        ("spot", d.spot),
+        ("roll_forward", d.roll_forward),
+        ("roll_back", d.roll_back),
+        ("air", d.air),
+    ]
+    for p in dodges {
+        let (first, last) = p.1.intangible
+        let fits = first >= 1 && first <= last && last <= p.1.total
+        check(report, fits, "attributes.dodge.${p.0}", "intangible frames must fit in the total")?
+    }
+}
+
+priv fn anim_at(i: u64) -> sim.Anim { std.arena.Ordinal.of(i) }
+priv fn slot_at(i: u64) -> sim.Slot { std.arena.Ordinal.of(i) }
+
+priv fn slot_named(id: str) -> Option<sim.Slot> {
+    for i in 0..sim.Slot.COUNT {
+        let slot = slot_at(i)
+        if slot.name() == id { return .Some(slot) }
+    }
+    .None
+}
+
+/// Every slot once, then the extra moves.
+priv fn in_slot_order(move moves: Vec<MoveFile>, report: Report) -> Vec<MoveFile> fails { Error } {
+    let slots: Vec<Option<MoveFile>> = Vec.with_capacity(sim.Slot.COUNT)
+    for _ in 0..sim.Slot.COUNT { slots.push(.None) }
+    let extras: Vec<MoveFile> = []
+    for m in move moves {
+        let slot = slot_named(m.id)
+        let twice = if slot is .Some(s) { slots[s.index()].is_some() } else { extras.any { e => e.id == m.id } }
+        check(report, !twice, "moves.${m.id}", "is defined twice")?
+        if slot is .Some(s) { slots[s.index()] = .Some(m) } else { extras.push(m) }
+    }
+    let all: Vec<MoveFile> = Vec.with_capacity(sim.Slot.COUNT + extras.len())
+    let i: u64 = 0
+    for m in move slots {
+        let .Some(m) = move m else { fail error(report, "moves.${slot_at(i).name()}", "is missing") }
+        all.push(m)
+        i += 1
+    }
+    for m in move extras { all.push(m) }
+    check(report, all.len() < sim.NONE.to_u64(), "moves", "too many moves")?
+    all
+}
+
+/// What moves and projectiles are called, to turn a name into an index.
+struct Names { moves: Vec<str>, projectiles: Vec<str>, report: Report }
+
+fn Names.mv(n: Names, name: str, field: str) -> u8 fails { Error } {
+    find(n.moves, name, field, "move", n.report)?
+}
+
+fn Names.projectile(n: Names, name: str, field: str) -> u8 fails { Error } {
+    find(n.projectiles, name, field, "projectile", n.report)?
+}
+
+priv fn find(list: [str], name: str, field: str, what: str, report: Report) -> u8 fails { Error } {
+    for i in 0..std.num.min(list.len(), 256) {
+        if list[i] == name { return i.to_u8() }
+    }
+    fail error(report, field, "no $what named ${quoted(name)}")
+}

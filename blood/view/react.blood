@@ -1,0 +1,249 @@
+/// What each event of the simulation looks like.
+namespace view
+
+/// 0 for a jab, 1 for a finishing smash.
+fn power(knockback: f32) -> f32 {
+    ((knockback - 30.0) / 170.0).clamp(0.0, 1.0)
+}
+
+/// The least a hit of this damage shows, up to half strength: a smash that launches nobody yet is still a smash.
+fn heft(damage: f32) -> f32 {
+    ((damage - 5.0) / 28.0).clamp(0.0, 0.5)
+}
+
+/// What a launch adds past full strength. `calm` and `wild` are the speeds where it starts and stops growing.
+fn force(speed: f32, range: (f32, f32), percent: f32) -> Force {
+    let (calm, wild) = range
+    Force { surge: ((speed - calm) / (wild - calm)).clamp(0.0, 1.0), heat: (percent / 150.0).clamp(0.0, 1.0) }
+}
+
+/// How much dust a fighter of this weight moves, 1 for a light one.
+pub fn bulk(weight: f32) -> f32 {
+    (weight / 90.0).pow(1.6).clamp(0.8, 1.9)
+}
+
+/// Pigment of a fighter, or of `other` for what no fighter did.
+fn slot(by: u8, other: u8) -> u8 {
+    if by.to_u64() < sim.MAX_FIGHTERS { by } else { other }
+}
+
+fn View.bulk_of(v: View, content: content.Content, fighter: u8) -> f32 {
+    let def = v.now.fighters[fighter.to_u64()].def
+    bulk(content.game.fighters[def.to_u64()].attributes.weight)
+}
+
+fn View.react(mut v: View, content: content.Content, event: sim.Event) {
+    match event {
+        sim.Event.Hit { attacker, victim, at, damage, knockback, angle, effect, hitlag, lethal, signed } => {
+            let at = paint(at)
+            let struck = v.now.fighters[victim.to_u64()]
+            let held = struck.action == sim.Action.Grabbed
+            // A blow that keeps hold of its victim shows its damage, as it launches nobody.
+            let power = if held { (damage / 12.0).min(1.0) } else { power(knockback).max(heft(damage)) }
+            let angle = -angle
+            let freeze = hitlag.to_f32() / sim.TICKS_PER_SECOND.to_f32()
+            let by = slot(attacker, victim)
+            // A throw that keeps its hold launches nobody.
+            let force =
+                if held { Force {} } else { force(knockback, (200.0, 400.0), struck.percent) }
+            v.effects.impact(Impact { at, angle, power, slot: by, effect, freeze, force })
+            v.camera.shake(angle, 900.0 + power * 5200.0 + force.surge * 2400.0)
+            // Spiked while standing: the floor takes the blow first.
+            if struck.untechable && !held && sim.causes_tumble(knockback) {
+                let (at, strength) = (paint(struck.pos), 0.5 + 0.7 * power)
+                v.effects.slam(Slam { at, away: -90.0, lean: 0.0, strength, slot: victim, freeze, force })
+            }
+            v.actors[victim.to_u64()].hit(10.0 + power * 26.0)
+            v.actors[victim.to_u64()].ring(power)
+            if sim.causes_tumble(knockback) {
+                let bulk = v.bulk_of(content, victim)
+                v.actors[victim.to_u64()].launched_by(by, bulk, mut v.effects)
+            }
+            // Thrown to the floor: the ink splashes along it.
+            if held && struck.grip == sim.Grip.Crushed {
+                let floor = paint(struck.pos)
+                v.effects.slam(Slam {
+                    at: floor,
+                    away: -90.0,
+                    lean: 0.0,
+                    strength: 0.5 + power,
+                    slot: victim,
+                    freeze,
+                    force: Force {},
+                })
+                v.effects.dust(floor, 1.0 + 1.6 * power, 0.0)
+                v.actors[victim.to_u64()].squash(0.12 + 0.2 * power)
+                v.camera.shake(90.0, 1400.0 + power * 3600.0)
+            }
+            if signed {
+                v.effects.stamp(at, by)
+            }
+            if lethal {
+                v.negative = freeze + 0.05
+                v.camera.push_in(at, 0.16, freeze + 0.1)
+            } else if power > 0.3 {
+                v.camera.push_in(at, power * 0.055, freeze)
+            }
+        }
+        sim.Event.Shielded { attacker, victim, at, damage } => {
+            let power = (damage / 24.0).min(1.0)
+            v.effects.blocked(paint(at), power, victim)
+            let side = v.now.fighters[slot(attacker, victim).to_u64()].facing
+            v.camera.shake(90.0 - 90.0 * side, 500.0 + power * 1600.0)
+        }
+        sim.Event.Parried { victim, at, .. } => {
+            v.effects.parry(paint(at), victim)
+            v.camera.shake(90.0, 1500.0)
+            v.camera.push_in(paint(at), 0.05, 0.18)
+        }
+        sim.Event.Armored { victim, at } => v.effects.armor(paint(at), victim),
+        sim.Event.Countered { fighter, at } => {
+            v.effects.counter(paint(at), fighter)
+            v.camera.push_in(paint(at), 0.07, 0.2)
+        }
+        sim.Event.Reflected { fighter, at } => v.effects.parry(paint(at), fighter),
+        sim.Event.Clanked { at, damage } => {
+            let power = (damage / 20.0).min(1.0)
+            v.effects.clank(paint(at), power)
+            v.camera.shake(0.0, 900.0 + power * 1200.0)
+        }
+        sim.Event.ShieldBroken { fighter, at } => {
+            v.effects.shield_break(paint(at), fighter)
+            v.camera.shake(90.0, 5200.0)
+        }
+        sim.Event.Jumped { fighter, at, in_air } => {
+            if in_air {
+                v.effects.puddle(paint(at), fighter)
+            } else {
+                v.effects.kick(paint(at), 0.8, 0.0)
+            }
+            v.actors[fighter.to_u64()].squash(-0.05)
+        }
+        sim.Event.WallJumped { fighter, at } => {
+            let lean = v.now.fighters[fighter.to_u64()].facing
+            v.effects.kick(paint(at), 0.8, lean)
+        }
+        sim.Event.Footstooled { fighter, victim, at } => {
+            v.effects.puddle(paint(at), fighter)
+            v.actors[victim.to_u64()].squash(0.14)
+        }
+        sim.Event.Landed { fighter, at, hard } => {
+            let bulk = v.bulk_of(content, fighter)
+            if hard {
+                v.effects.thud(paint(at), 1.1 * bulk)
+            } else {
+                v.effects.kick(paint(at), 0.6, 0.0)
+            }
+            v.actors[fighter.to_u64()].squash(if hard { 0.11 } else { 0.05 })
+            if hard && bulk > 1.4 {
+                v.camera.shake(90.0, 1500.0)
+            }
+        }
+        sim.Event.Dashed { fighter, at } => {
+            let lean = -v.now.fighters[fighter.to_u64()].facing
+            v.effects.dash(paint(at), 0.8, lean)
+        }
+        sim.Event.Skidded { fighter, at } => {
+            let f = v.now.fighters[fighter.to_u64()]
+            // A wavedash slides either way, whichever side the fighter faces.
+            let lean = if f.action == sim.Action.Land { sim.sign(f.vel.x) } else { f.facing }
+            v.effects.kick(paint(at), 1.0, lean)
+        }
+        sim.Event.Dodged { at, .. } => v.effects.kick(paint(at), 0.6, 0.0),
+        sim.Event.Teched { fighter, at } => {
+            v.effects.glint(paint(at), fighter)
+            v.effects.dust(paint(at), 1.0, 0.0)
+        }
+        sim.Event.Bounced { fighter, at, speed } => {
+            let strength = (speed / 4.5).clamp(0.35, 1.0)
+            let bulk = v.bulk_of(content, fighter)
+            let i = fighter.to_u64()
+            let force = force(speed, (3.0, 6.5), v.now.fighters[i].percent)
+            let (before, now) = (v.before.fighters[i].launch, v.now.fighters[i].launch)
+            // The launch goes the other way after a wall or a ceiling. The angle points out of the surface.
+            let wall = before.x * now.x < 0.0
+            let away = if wall {
+                90.0 - 90.0 * now.x.signum()
+            } else if before.y > 0.0 && now.y < 0.0 {
+                90.0
+            } else {
+                -90.0
+            }
+            v.actors[i].squash((if wall { -0.14 } else { 0.24 }) * strength)
+            v.actors[i].ring(strength)
+            if v.now.fighters[i].action == sim.Action.Hitstun {
+                v.actors[i].hit(12.0 * strength)
+                let along = polar(away + 90.0, 1.0)
+                let slide = (before.x * along[0] - before.y * along[1]) / before.length().max(0.01)
+                v.effects.slam(Slam {
+                    at: paint(at),
+                    away,
+                    lean: slide * 40.0,
+                    strength: strength * bulk.min(1.4),
+                    slot: fighter,
+                    freeze: v.now.fighters[i].hitlag.to_f32() / sim.TICKS_PER_SECOND.to_f32(),
+                    force,
+                })
+            }
+            if away == -90.0 {
+                v.effects.dust(paint(at), 0.7 * strength * bulk, 0.0)
+            }
+            v.camera.shake(away, 2600.0 * strength + 4200.0 * force.surge)
+        }
+        sim.Event.LedgeGrabbed { fighter, at } => v.effects.glint(paint(at), fighter),
+        sim.Event.Grabbed { attacker, at, .. } => v.effects.glint(paint(at), attacker),
+        sim.Event.GrabBroken { fighter, at } => v.effects.blocked(paint(at), 0.3, fighter),
+        sim.Event.Fired { fighter, at, .. } => {
+            let angle = 90.0 - 90.0 * v.now.fighters[fighter.to_u64()].facing
+            v.effects.spray(
+                paint(at),
+                angle,
+                Spray { count: 6, speed: 1100.0, spread: 40.0, radius: 7.0, tint: .None, slot: fighter },
+            )
+        }
+        sim.Event.ProjectileEnded { owner, look, at } => {
+            let by = slot(owner, 0)
+            // An echo fades by itself, the others burst.
+            if !(look_of(look) is .Some(.Echo)) {
+                v.effects.spray(
+                    paint(at),
+                    -90.0,
+                    Spray { count: 12, speed: 900.0, spread: 120.0, radius: 10.0, tint: .None, slot: by },
+                )
+            }
+        }
+        sim.Event.Knockout { fighter, at, kind, .. } => v.knock_out(fighter, paint(at), kind),
+        sim.Event.Respawned { fighter, at } => {
+            v.effects.arrive(paint(at), fighter)
+        }
+        // Announced by the plates and the titles, drawn from the clip, or only heard.
+        sim.Event.MoveStarted { .. }
+        | sim.Event.ChargeStarted { .. }
+        | sim.Event.Cue { .. }
+        | sim.Event.Countdown(_)
+        | sim.Event.SuddenDeath
+        | sim.Event.MatchEnded { .. } => {}
+    }
+}
+
+fn View.knock_out(mut v: View, fighter: u8, at: [f32; 2], kind: sim.Knockout) {
+    if kind is .Star | .Screen {
+        return
+    }
+    // The blast line can be off screen: the burst starts from the edge of what the camera shows.
+    let half = v.seen.half_extent()
+    let c = v.seen.center
+    let from = [at[0].clamp(c[0] - half[0], c[0] + half[0]), at[1].clamp(c[1] - half[1], c[1] + half[1])]
+    let straight = match kind {
+        sim.Knockout.Bottom => -90.0,
+        sim.Knockout.Top => 90.0,
+        _ => if at[0] > 0.0 { 180.0 } else { 0.0 },
+    }
+    // Sized on the visible height, so it looks as big from afar.
+    let size = (half[1] / 1440.0).clamp(0.6, 1.8)
+    // As it was before the blast line took it.
+    let lost = v.before.fighters[fighter.to_u64()]
+    let force = force(lost.launch.length(), (2.0, 7.0), lost.percent)
+    v.effects.blast(from, straight, size, fighter, force)
+    v.camera.shake(straight, 8000.0 + 3000.0 * force.surge)
+}

@@ -1,0 +1,60 @@
+/// Every recording, made once at load time on all cores.
+namespace audio
+
+pub struct Bank {
+    clips: Vec<Clip>
+    /// First clip of each sound.
+    sounds: Vec<u64>
+    /// First clip of each instrument.
+    instruments: Vec<u64>
+}
+
+/// One recording to make. The workers capture nothing, so each job carries the sample rate.
+@derive(Copy)
+priv enum Job {
+    Effect { sound: Sound, take: u64, rate: f32 },
+    Music { instrument: Instrument, index: u64, rate: f32 },
+}
+
+pub fn Bank.new(rate: f32) -> Bank needs { std.tasks.Tasks } {
+    let jobs: Vec<Job> = []
+    let sounds: Vec<u64> = []
+    let instruments: Vec<u64> = []
+    for sound in Sound.ALL {
+        sounds.push(jobs.len())
+        for take in 0..sound.takes() { jobs.push(Job.Effect { sound, take, rate }) }
+    }
+    for instrument in Instrument.ALL {
+        instruments.push(jobs.len())
+        for index in 0..instrument.clips() { jobs.push(Job.Music { instrument, index, rate }) }
+    }
+    // One clip at a time: some take a hundred times longer than others.
+    let clips = std.tasks.par_map_dynamic(jobs, 1, { job => record(job) })
+    Bank { clips: move clips, sounds: move sounds, instruments: move instruments }
+}
+
+priv fn record(job: Job) -> Clip {
+    match job {
+        .Effect { sound, take, rate } => render_sound(sound, take, rate),
+        .Music { instrument, index, rate } => render_instrument(instrument, index, rate),
+    }
+}
+
+/// Number of recordings.
+pub fn Bank.count(b: Bank) -> u64 { b.clips.len() }
+
+pub fn Bank.clip(b: Bank, index: u64) -> view Clip { b.clips[index] }
+
+pub fn Bank.sound(b: Bank, sound: Sound, take: u64) -> u64 { b.sounds[sound.index()] + take % sound.takes() }
+
+/// Clip and playback rate for a note. `take` picks a variation of an unpitched drum.
+pub fn Bank.note(b: Bank, instrument: Instrument, midi: f32, take: u64) -> (u64, f32) {
+    let first = b.instruments[instrument.index()]
+    let keys = instrument.keys()
+    if keys == 0 { return (first + take % instrument.takes(), 1.0) }
+    let nearest: u64 = 0
+    for i in 1..keys {
+        if (instrument.key(i) - midi).abs() < (instrument.key(nearest) - midi).abs() { nearest = i }
+    }
+    (first + nearest, powf(2.0, (midi - instrument.key(nearest)) / 12.0))
+}

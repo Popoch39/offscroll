@@ -1,0 +1,341 @@
+/// A small roster and a stage built in code, so the tests do not depend on the content files.
+namespace ai.arena
+
+/// An all-rounder, a sprinter and a giant, on a stage with platforms and a flat one.
+pub fn game() -> sim.GameData {
+    let fighters: Vec<sim.FighterDef> = []
+    fighters.push(fighter("all-rounder", sim.Attributes {}, move_set(1.0, 1.0, 1.0)))
+    fighters.push(sprinter())
+    fighters.push(giant())
+    let stages: Vec<sim.StageDef> = []
+    stages.push(battlefield())
+    stages.push(flat())
+    sim.GameData { fighters, stages }
+}
+
+pub fn versus(data: sim.GameData, stage: u8, fighters: [u8], rules: sim.Rules, seed: u64) -> sim.MatchState {
+    let setup = sim.MatchSetup { stage, rules, seed }
+    for i in 0..std.num.min(fighters.len(), sim.MAX_FIGHTERS) {
+        setup.entrants[i] = .Some(sim.Entrant { fighter: fighters[i] })
+    }
+    sim.new_match(data, setup)
+}
+
+// ---------------------------------------------------------------- stages
+
+priv fn flat() -> sim.StageDef {
+    let solid: Vec<sim.Vec2> = [
+        sim.vec2(-80.0, 0.0),
+        sim.vec2(-55.0, -38.0),
+        sim.vec2(55.0, -38.0),
+        sim.vec2(80.0, 0.0),
+    ]
+    sim.StageDef {
+        name: "flat",
+        floors: [sim.Floor { x0: -80.0, x1: 80.0, y: 0.0, soft: false }],
+        solids: [solid],
+        ledges: [
+            sim.Ledge { corner: sim.vec2(-80.0, 0.0), inward: 1.0, floor: 0 },
+            sim.Ledge { corner: sim.vec2(80.0, 0.0), inward: -1.0, floor: 0 },
+        ],
+        blast: sim.Bounds { left: -240.0, right: 240.0, top: 192.0, bottom: -140.0 },
+        camera: sim.Bounds { left: -170.0, right: 170.0, top: 130.0, bottom: -80.0 },
+        spawns: [sim.vec2(-50.0, 0.0), sim.vec2(50.0, 0.0), sim.vec2(-20.0, 0.0), sim.vec2(20.0, 0.0)],
+        respawns: [sim.vec2(-30.0, 65.0), sim.vec2(30.0, 65.0), sim.vec2(-10.0, 65.0), sim.vec2(10.0, 65.0)],
+    }
+}
+
+priv fn battlefield() -> sim.StageDef {
+    let stage = flat()
+    stage.name = "battlefield"
+    stage.floors.push(sim.Floor { x0: -59.4, x1: -24.8, y: 24.1, soft: true })
+    stage.floors.push(sim.Floor { x0: 24.8, x1: 59.4, y: 24.1, soft: true })
+    stage.floors.push(sim.Floor { x0: -17.3, x1: 17.3, y: 47.2, soft: true })
+    stage
+}
+
+// ---------------------------------------------------------------- moves
+
+priv fn capsule(x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> sim.Capsule {
+    sim.Capsule { a: sim.vec2(x0, y0), b: sim.vec2(x1, y1), r }
+}
+
+priv fn hit(
+    first: u16,
+    last: u16,
+    shape: sim.Capsule,
+    damage: f32,
+    angle: u16,
+    growth: f32,
+    base: f32,
+) -> sim.HitboxDef {
+    let shapes: Vec<sim.Capsule> = []
+    for _ in first..last + 1 { shapes.push(shape) }
+    sim.HitboxDef {
+        frames: (first, last),
+        shapes,
+        hit: sim.HitDef { damage, angle, growth, base, direction: sim.Direction.Forward },
+    }
+}
+
+priv fn backward(move h: sim.HitboxDef) -> sim.HitboxDef {
+    h.hit.direction = .Backward
+    h
+}
+
+priv fn one(move h: sim.HitboxDef) -> Vec<sim.HitboxDef> {
+    let list: Vec<sim.HitboxDef> = []
+    list.push(h)
+    list
+}
+
+priv fn ground(total: u16, move h: sim.HitboxDef) -> sim.MoveDef { sim.MoveDef { total, hitboxes: one(h) } }
+
+priv fn smash(total: u16, charge: u16, move h: sim.HitboxDef) -> sim.MoveDef {
+    sim.MoveDef { kind: sim.MoveKind.Smash, total, charge: .Some(charge), hitboxes: one(h) }
+}
+
+priv fn aerial(total: u16, landing_lag: u16, autocancel: (u16, u16), move h: sim.HitboxDef) -> sim.MoveDef {
+    sim.MoveDef { kind: sim.MoveKind.Aerial, total, landing_lag, autocancel, hitboxes: one(h) }
+}
+
+priv fn grab(total: u16, first: u16, last: u16, reach: f32) -> sim.MoveDef {
+    let h = hit(first, last, capsule(3.0, 8.0, reach, 8.0, 3.0), 0.0, 0, 0.0, 0.0)
+    h.kind = .Grab
+    sim.MoveDef { kind: sim.MoveKind.Grab, total, hitboxes: one(h) }
+}
+
+priv fn throw(total: u16, release: u16, damage: f32, angle: u16, growth: f32, base: f32) -> sim.MoveDef {
+    let h = hit(release, release, capsule(9.0, 8.0, 9.0, 8.0, 3.0), damage, angle, growth, base)
+    if angle > 90 {
+        h.hit.angle = 180 - angle
+        h.hit.direction = .Backward
+    }
+    sim.MoveDef { kind: sim.MoveKind.Throw, total, hitboxes: one(h), events: [event(release, .Release)] }
+}
+
+priv fn event(frame: u16, kind: sim.EventKind) -> sim.MoveEvent { sim.MoveEvent { frame, when: sim.When.Any, kind } }
+
+priv fn special(total: u16, landing_lag: u16, move events: Vec<sim.MoveEvent>) -> sim.MoveDef {
+    sim.MoveDef { kind: sim.MoveKind.Special, total, landing_lag, events }
+}
+
+priv fn ticks(n: u16, lag: f32) -> u16 { (n.to_f32() * lag).round().to_u16() }
+
+/// `reach` stretches every hitbox, `power` scales damage.
+priv fn move_set(reach: f32, power: f32, lag: f32) -> Vec<sim.MoveDef> {
+    let moves: Vec<sim.MoveDef> = []
+    for i in 0..sim.Slot.COUNT {
+        let slot: sim.Slot = std.arena.Ordinal.of(i)
+        let mv = if i <= sim.Slot.SmashDown.index() {
+            ground_move(slot, reach, power, lag)
+        } else if i <= sim.Slot.SpecialDown.index() {
+            air_move(slot, reach, power, lag)
+        } else {
+            other_move(slot, reach, power)
+        }
+        mv.name = slot.name().clone()
+        moves.push(mv)
+    }
+    moves
+}
+
+priv fn ground_move(slot: sim.Slot, reach: f32, d: f32, lag: f32) -> sim.MoveDef {
+    let r = reach
+    match slot {
+        .Jab => ground(ticks(18, lag), hit(3, 5, capsule(3.0, 9.0, 12.0 * r, 9.0, 3.0), 3.0 * d, 361, 40.0, 25.0)),
+        .DashAttack => {
+            let mv = ground(ticks(37, lag), hit(8, 14, capsule(2.0, 5.0, 10.0 * r, 6.0, 4.0), 8.0 * d, 65, 70.0, 60.0))
+            mv.events.push(event(1, .Velocity { x: .Some(1.8), y: .None }))
+            mv.events.push(event(1, .Traction(0.4)))
+            mv
+        },
+        .TiltForward => ground(ticks(28, lag), hit(6, 8, capsule(3.0, 8.0, 17.0 * r, 9.0, 3.0), 8.0 * d, 361, 90.0, 25.0)),
+        .TiltUp => ground(ticks(27, lag), hit(5, 11, capsule(-6.0, 15.0, 8.0 * r, 18.0, 4.5), 6.0 * d, 92, 110.0, 35.0)),
+        .TiltDown => ground(ticks(24, lag), hit(5, 7, capsule(3.0, 2.5, 15.0 * r, 2.5, 2.5), 6.0 * d, 75, 70.0, 45.0)),
+        .SmashForward => {
+            smash(ticks(47, lag), 6, hit(15, 18, capsule(4.0, 9.0, 20.0 * r, 9.0, 4.0), 16.0 * d, 361, 100.0, 32.0))
+        },
+        .SmashUp => {
+            smash(ticks(40, lag), 4, hit(9, 13, capsule(-4.0, 18.0, 6.0 * r, 22.0, 6.0), 14.0 * d, 88, 98.0, 34.0))
+        },
+        _ => {
+            let front = hit(5, 7, capsule(3.0, 3.0, 16.0 * r, 3.0, 3.0), 11.0 * d, 30, 88.0, 40.0)
+            let back = hit(14, 16, capsule(-3.0, 3.0, -16.0 * r, 3.0, 3.0), 12.0 * d, 30, 88.0, 40.0)
+            back.id = 1
+            let mv = smash(ticks(44, lag), 3, front)
+            mv.hitboxes.push(back)
+            mv
+        },
+    }
+}
+
+priv fn air_move(slot: sim.Slot, reach: f32, d: f32, lag: f32) -> sim.MoveDef {
+    let r = reach
+    match slot {
+        .AirNeutral => {
+            let h = hit(3, 24, capsule(-5.0, 7.0, 7.0 * r, 7.0, 5.0), 7.0 * d, 361, 95.0, 20.0)
+            aerial(ticks(45, lag), 6, (3, 39), h)
+        },
+        .AirForward => {
+            let h = hit(9, 12, capsule(4.0, 9.0, 14.0 * r, 8.0, 4.0), 11.0 * d, 361, 88.0, 30.0)
+            aerial(ticks(49, lag), 12, (4, 42), h)
+        },
+        .AirBack => {
+            let h = hit(6, 9, capsule(-3.0, 8.0, -15.0 * r, 8.0, 3.5), 12.0 * d, 361, 95.0, 25.0)
+            aerial(ticks(33, lag), 9, (4, 28), backward(h))
+        },
+        .AirUp => {
+            let h = hit(5, 10, capsule(-7.0, 17.0, 8.0 * r, 18.0, 4.5), 7.0 * d, 78, 90.0, 28.0)
+            aerial(ticks(30, lag), 9, (3, 24), h)
+        },
+        .AirDown => {
+            let h = hit(17, 21, capsule(4.0, 12.0, 11.0 * r, 4.0, 4.0), 12.0 * d, 280, 80.0, 20.0)
+            aerial(ticks(44, lag), 16, (4, 36), h)
+        },
+        .SpecialNeutral => {
+            special(ticks(48, lag), 0, [event(16, .Projectile { id: 0, offset: sim.vec2(8.0, 8.0), angle: -20.0 })])
+        },
+        .SpecialSide => {
+            let events: Vec<sim.MoveEvent> = [
+                event(8, .Velocity { x: .Some(2.2), y: .Some(0.3) }),
+                event(8, .Air { gravity: 0.3, drift: 0.2 }),
+                event(24, .Air { gravity: 1.0, drift: 0.6 }),
+            ]
+            let mv = special(ticks(46, lag), 14, events)
+            mv.once_per_air = true
+            mv.hitboxes.push(hit(9, 20, capsule(2.0, 8.0, 9.0 * r, 8.0, 4.0), 9.0 * d, 50, 75.0, 50.0))
+            mv
+        },
+        .SpecialUp => {
+            let events: Vec<sim.MoveEvent> = [
+                event(3, .Aim { speed: 3.1, angle: 72.0, spread: 18.0 }),
+                event(3, .Air { gravity: 1.0, drift: 0.7 }),
+                event(3, .Intangible(4)),
+            ]
+            let mv = special(ticks(36, lag), 24, events)
+            mv.helpless = true
+            mv.once_per_air = true
+            mv.ledge_from = 10
+            mv.hitboxes.push(hit(3, 12, capsule(0.0, 8.0, 6.0 * r, 14.0, 5.0), 10.0 * d, 74, 70.0, 60.0))
+            mv
+        },
+        _ => {
+            let mv = special(ticks(40, lag), 10, [])
+            mv.hitboxes.push(hit(8, 26, capsule(-10.0, 9.0, 10.0 * r, 9.0, 4.0), 9.0 * d, 361, 60.0, 50.0))
+            mv
+        },
+    }
+}
+
+priv fn other_move(slot: sim.Slot, r: f32, d: f32) -> sim.MoveDef {
+    match slot {
+        .Grab => grab(34, 6, 7, 12.0 * r),
+        .DashGrab => grab(42, 9, 10, 14.0 * r),
+        .PivotGrab => grab(36, 10, 11, 16.0 * r),
+        .Pummel => {
+            let mv = ground(6, hit(1, 1, capsule(4.0, 8.0, 12.0, 8.0, 4.0), 1.3, 0, 0.0, 0.0))
+            mv.kind = .Pummel
+            mv
+        },
+        .ThrowForward => throw(28, 13, 8.0 * d, 45, 70.0, 60.0),
+        .ThrowBack => throw(40, 25, 11.0 * d, 135, 75.0, 65.0),
+        .ThrowUp => throw(36, 18, 7.0 * d, 90, 72.0, 70.0),
+        .ThrowDown => throw(34, 17, 5.0 * d, 70, 45.0, 75.0),
+        .GetupAttack => {
+            let mv = ground(45, hit(18, 22, capsule(-14.0, 4.0, 14.0, 4.0, 3.0), 7.0, 361, 50.0, 60.0))
+            mv.kind = .Getup
+            mv.events.push(event(1, .Intangible(22)))
+            mv
+        },
+        .LedgeAttack => {
+            let mv = ground(55, hit(24, 26, capsule(3.0, 5.0, 20.0 * r, 5.0, 4.0), 9.0, 45, 20.0, 90.0))
+            mv.kind = .LedgeAttack
+            mv.events.push(event(1, .Intangible(26)))
+            mv
+        },
+        _ => {
+            let mv = special(80, 20, [])
+            mv.hitboxes.push(hit(20, 30, capsule(0.0, 10.0, 40.0, 10.0, 10.0), 30.0, 45, 80.0, 50.0))
+            mv
+        },
+    }
+}
+
+priv fn shot() -> sim.ProjectileDef {
+    sim.ProjectileDef {
+        hit: sim.HitDef { damage: 5.0, angle: 361, growth: 20.0, base: 25.0 },
+        radius: 2.5,
+        speed: 1.4,
+        gravity: 0.06,
+        lifetime: 75,
+        on_ground: sim.OnGround.Bounce,
+        reflectable: true,
+        max_active: 2,
+    }
+}
+
+// ---------------------------------------------------------------- fighters
+
+priv fn still(move hurtboxes: Vec<sim.Capsule>) -> sim.Animation {
+    let parts = hurtboxes.len()
+    sim.Animation { frames: 30, looping: true, parts, hurtboxes }
+}
+
+priv fn low(w: f32, height: f32) -> sim.Animation {
+    still([capsule(-w, height * 0.5, w, height * 0.5, height * 0.5)])
+}
+
+priv fn fighter(name: str, attributes: sim.Attributes, move moves: Vec<sim.MoveDef>) -> sim.FighterDef {
+    let w = attributes.half_width
+    let h = attributes.height
+    let animations: Vec<sim.Animation> = []
+    for _ in 0..sim.Anim.COUNT + moves.len() {
+        animations.push(still([capsule(0.0, w, 0.0, h * 0.5, w), capsule(0.0, h * 0.5, 0.0, h - w, w)]))
+    }
+    animations[sim.Anim.Crouch.index()] = low(w, h * 0.6)
+    animations[sim.Anim.Lying.index()] = low(w, h * 0.3)
+    animations[sim.Anim.Bounce.index()] = low(w, h * 0.3)
+    sim.FighterDef { name: name.clone(), attributes, moves, projectiles: [shot()], animations }
+}
+
+priv fn sprinter() -> sim.FighterDef {
+    let attributes = sim.Attributes {
+        weight: 79.0,
+        walk_speed: 1.5,
+        dash_speed: 2.1,
+        run_speed: 2.4,
+        air_speed: 1.15,
+        gravity: 0.17,
+        fall_speed: 1.95,
+        fast_fall_speed: 3.1,
+        full_hop: 35.0,
+        short_hop: 16.4,
+        air_jump: 37.0,
+        half_width: 3.0,
+        height: 13.5,
+    }
+    fighter("sprinter", attributes, move_set(0.85, 0.85, 0.85))
+}
+
+priv fn giant() -> sim.FighterDef {
+    let attributes = sim.Attributes {
+        weight: 130.0,
+        walk_speed: 0.95,
+        dash_speed: 1.9,
+        run_speed: 1.7,
+        air_speed: 1.1,
+        gravity: 0.12,
+        fall_speed: 1.77,
+        fast_fall_speed: 2.83,
+        full_hop: 33.0,
+        short_hop: 15.7,
+        air_jump: 32.6,
+        half_width: 5.0,
+        height: 20.0,
+        shield_radius: 13.0,
+        ledge_hang: sim.Vec2 { x: 4.0, y: -20.0 },
+        ledge_reach: sim.Vec2 { x: 11.0, y: 23.0 },
+    }
+    fighter("giant", attributes, move_set(1.3, 1.25, 1.2))
+}

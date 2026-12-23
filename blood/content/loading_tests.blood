@@ -1,0 +1,217 @@
+/// The shipped data loads, and broken data says which file and which field.
+namespace content
+
+test "everything loads and is coherent" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        assert content.game.fighters.len() == content.fighters.len()
+        assert content.game.stages.len() == content.stages.len()
+        for f in 0..content.fighters.len() {
+            let def: view sim.FighterDef = content.game.fighters[f]
+            let look: view FighterLook = content.fighters[f]
+            assert look.palettes.len() == PALETTES
+            assert def.animations.len() == sim.Anim.COUNT + def.moves.len()
+            assert look.clips.len() == def.animations.len()
+            assert look.timelines.len() == def.animations.len()
+            for i in 0..def.animations.len() {
+                assert def.animations[i].parts > 0
+                assert def.animations[i].hurtboxes.len() == def.animations[i].parts * def.animations[i].frames.to_u64()
+                for c in def.animations[i].hurtboxes { assert c.a.is_finite() && c.b.is_finite() && c.r > 0.0 }
+            }
+            let bad = ""
+            for i in 0..def.moves.len() { incoherent(def, i, mut bad) }
+            assert bad == ""
+            for h in def.moves[id(.Grab).to_u64()].hitboxes { assert h.kind == .Grab }
+        }
+    }
+}
+
+priv fn incoherent(def: sim.FighterDef, i: u64, mut bad: str) {
+    let mv: view sim.MoveDef = def.moves[i]
+    let name = "${def.name} ${mv.name}"
+    if def.animations[def.move_animation(i.to_u8())].frames != mv.total { bad.push("$name: animation length\n") }
+    for h in mv.hitboxes {
+        let frames: u64 = if mv.kind == .Throw { 1 } else { (h.frames.1 - h.frames.0).to_u64() + 1 }
+        if h.shapes.len() != frames { bad.push("$name: ${h.shapes.len()} shapes\n") }
+        for c in h.shapes {
+            if !c.a.is_finite() || !c.b.is_finite() { bad.push("$name: shape\n") }
+        }
+    }
+    let acts = !mv.hitboxes.is_empty()
+    let last: u16 = 0
+    for e in mv.events {
+        if e.frame < last { bad.push("$name: events out of order\n") }
+        last = e.frame
+        match e.kind {
+            .Projectile { id: shot, .. } => {
+                acts = true
+                if shot.to_u64() >= def.projectiles.len() { bad.push("$name: projectile\n") }
+            },
+            .Counter { .. } | .Reflect { .. } => acts = true,
+            _ => (),
+        }
+    }
+    if !acts { bad.push("$name does nothing\n") }
+}
+
+/// Everything a clip can swing. A fighter has only some of them.
+priv const POINTS: [str; 22] = [
+    "near", "far", "elbow", "farElbow", "foot", "farFoot", "knee", "farKnee", "hip", "body", "chest", "head", "tail",
+    "tailMid", "tailRoot", "bell", "bellLip", "bellCrown", "horn", "hornN", "brow", "belly",
+]
+
+/// The move here comes out of an idle, so a tail or a bell does not hang exactly as in the baked shapes.
+priv const SLACK: f32 = 2.0
+
+priv fn show(look: FighterLook, anim: u64, frame: u16, mut puppet: rig.Puppet) -> rig.Pose {
+    let pose = rig.Pose {}
+    look.sample(sim.Pose { anim, frame: frame.to_f32() }, mut pose)
+    let ground: Option<f32> = if look.rig.clip_info(look.clips[anim]).air { .None } else { .Some(0.0) }
+    puppet.step(look.rig, pose, rig.Motion { position: [0.0, 0.0], facing: 1.0, ground }, 1.0 / 60.0)
+    pose
+}
+
+test "every hitbox is on a limb that the player sees" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let stray = ""
+        for f in 0..content.fighters.len() {
+            for i in 0..content.game.fighters[f].moves.len() { find_stray(content, f, i, mut stray) }
+        }
+        assert stray == ""
+    }
+}
+
+priv fn find_stray(content: Content, f: u64, i: u64, mut stray: str) {
+    let def: view sim.FighterDef = content.game.fighters[f]
+    let look: view FighterLook = content.fighters[f]
+    let mv: view sim.MoveDef = def.moves[i]
+    if mv.kind == .Throw { return }
+    let puppet = rig.Puppet.new(look.rig, content.atlas)
+    for k in 1..30u16 { show(look, sim.Anim.Idle.index(), k, mut puppet) }
+    for k in 0..mv.total {
+        let frame = k + 1
+        let pose = show(look, def.move_animation(i.to_u8()), frame, mut puppet)
+        for h in mv.hitboxes {
+            if frame < h.frames.0 || frame > h.frames.1 { continue }
+            let shape = h.shapes[(frame - h.frames.0).to_u64()]
+            let nearest = std.f32.MAX
+            for name in POINTS {
+                if puppet.point(look.rig, pose, name) is .Some(p) {
+                    let at = to_sim(p)
+                    nearest = nearest.min(at.sub(sim.closest_on_segment(at, shape.a, shape.b)).length() - shape.r)
+                }
+            }
+            if nearest > SLACK { stray.push("${def.name} ${mv.name} frame $frame: $nearest units away\n") }
+        }
+    }
+}
+
+/// Online play compares this number first, and every machine must compute the same one. It changes with any clip, move
+/// or stage: after such a change, copy the new value here. If nothing changed, some arithmetic is not deterministic.
+/// The Rust game pins the same number.
+test "the fingerprint only changes with the data" {
+    provide { std.sys.Host } {
+        let first = shipped()?
+        let second = shipped()?
+        assert first.hash == second.hash
+        assert first.hash == 0xda14_224f_ea42_8cf9
+    }
+}
+
+// ---------------------------------------------------------------- broken files
+
+/// The files of the game, to be copied in memory where a test can damage them.
+priv struct Files { list: Vec<(str, str)> }
+
+priv fn Files.read() -> Files needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let list: Vec<(str, str)> = []
+    let folders: [str; 5] = ["data", "data/fighters", "data/stages", "data/clips", "assets"]
+    for folder in folders {
+        for entry in std.sys.Fs.list("../$folder")? {
+            if !entry.name.ends_with(".ron") { continue }
+            let path = "$folder/${entry.name}"
+            let text = std.sys.Fs.read_text("../$path")?
+            list.push((path, text))
+        }
+    }
+    Files { list }
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text("copy/$path", text)?
+}
+
+priv fn Files.write(f: Files) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for folder in ["copy/data/fighters", "copy/data/stages", "copy/data/clips", "copy/assets"] {
+        std.sys.Fs.make_dir_all(folder)?
+    }
+    for file in f.list { put(file.0, file.1)? }
+}
+
+/// Replaces the first `from` that comes after `section`, loads the result, and says what is wrong with it.
+priv fn Files.damage(f: Files, path: str, section: str, from: str, to: str) -> Error
+needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let i: u64 = 0
+    while f.list[i].0 != path { i += 1 }
+    let text = f.list[i].1
+    let start = std.text.find(text, section)?
+    let at = std.text.find_from(text, from, start)?
+    put(path, "${text[..at]}$to${text[at + from.len()..]}")?
+    let result = try load("copy")
+    put(path, text)?
+    if result is .Err(e) { return e.clone() }
+    Error { file: "accepted", field: "$from became $to", message: "" }
+}
+
+priv const ZIBEL: str = "data/fighters/zibel.ron"
+priv const SCROLL: str = "data/stages/scroll.ron"
+priv const SMASH: str = "id: \"SmashForward\""
+priv const BACK: str = "id: \"AirBack\""
+priv const UP: str = "id: \"TiltUp\""
+priv const SIDE: str = "id: \"SpecialSide\""
+
+test "errors name the file and the field" {
+    let files = Files { list: [] }
+    provide { std.sys.Host } { files = Files.read()? }
+    provide { std.sys.MemFs } {
+        files.write()?
+        load("copy")?
+        let cases: [(str, str, str, str, str); 17] = [
+            (ZIBEL, "weight:", "weight: ", "weight: -", "attributes.weight"),
+            (ZIBEL, SMASH, "point: \"", "point: \"no_", "moves.SmashForward.hits[0].point"),
+            (ZIBEL, SMASH, "clip: \"", "clip: \"no_", "moves.SmashForward.clip"),
+            (ZIBEL, SMASH, "frames: (", "frames: (90", "moves.SmashForward.hits[0].frames"),
+            (ZIBEL, SMASH, "radius: ", "radius: -", "moves.SmashForward.hits[0].radius"),
+            (ZIBEL, SMASH, "charge: ", "charge: 9", "moves.SmashForward.charge"),
+            (ZIBEL, BACK, "autocancel: (4", "autocancel: (30", "moves.AirBack.autocancel"),
+            (ZIBEL, BACK, "angle: 361", "angle: 999", "moves.AirBack.hits[0].hit.angle"),
+            (ZIBEL, UP, "TiltUp", "TiltDown", "moves.TiltDown"),
+            (ZIBEL, UP, "TiltUp", "Unknown", "moves.TiltUp"),
+            (ZIBEL, "id: \"Jab\"", "next: \"", "next: \"no_", "moves.Jab.follow_up.next"),
+            (ZIBEL, SIDE, "Velocity(x: 5", "Velocity(x: 50", "moves.SpecialSide.events[3]"),
+            (ZIBEL, SIDE, "OnGround(Velocity(x: 5, y: 0))", "OnGround(InAir(Flip))", "moves.SpecialSide.events[3]"),
+            (ZIBEL, "palettes:", "pigment: \"", "pigment: \"no_", "palettes[0].pigment"),
+            (SCROLL, "ledges:", "corner: (-80", "corner: (-79", "ledges[0].corner"),
+            (SCROLL, "sprites:", "part: \"", "part: \"no_", "sprites[0].part"),
+            (SCROLL, "spawns:", ", 0)", ", 3)", "spawns[0]"),
+        ]
+        for c in cases {
+            let e = files.damage(c.0, c.1, c.2, c.3)?
+            assert e.field == c.4
+            assert e.file == "copy/${c.0}"
+        }
+        // A typo in a field name points at its line.
+        let e = files.damage(ZIBEL, UP, "total:", "totl:")?
+        assert e.field.starts_with("line ")
+        assert e.message.contains("totl")
+    }
+}
+
+test "a missing file is named" {
+    provide { std.sys.Host } {
+        let .Err(e) = try load("/nowhere") else { fail bad("there is nothing there") }
+        assert e.file == "/nowhere/data/roster.ron"
+        assert "$e" == "/nowhere/data/roster.ron: No such file or directory (os error 2)"
+    }
+}

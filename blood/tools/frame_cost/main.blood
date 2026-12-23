@@ -1,0 +1,119 @@
+/// CPU time of `View.frame` during computer-played matches with four fighters. Build it with --release.
+///
+/// blood run --release tool_frame_cost.main -- [ticks]
+namespace tool_frame_cost
+
+/// Drawn frames per tick, as on a 180 Hz screen.
+const FRAMES: u64 = 3
+/// The same match is shown this many times and each frame keeps its best time, which leaves out what other programs do
+/// to the machine.
+const SHOWINGS: u64 = 8
+
+/// What one tick gave: the state, and what happened.
+struct Tick { state: sim.MatchState, events: Vec<sim.Event> }
+
+struct Show { name: str, overlay: view.Overlay, thrown: bool }
+
+/// Sends a fighter flying, as a hit of that knockback does once its hitlag is over.
+priv fn launch(mut f: sim.Fighter, x: f32) {
+    let knockback: f32 = 115.0
+    f.pos = sim.vec2(x, 20.0)
+    f.last_pos = f.pos
+    f.floor = sim.NONE
+    f.action = .Hitstun
+    f.frame = 0
+    f.length = sim.hitstun(knockback, 0.0, false)
+    f.tumble = true
+    f.launch = sim.vec2(-x.signum() * 1.6, 2.6)
+    f.launch_speed = f.launch.length()
+    f.launch_decay = sim.launch_decay(f.launch)
+    f.clock = sim.HitstunClock.tumble(knockback, 0.0)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, std.sys.IoError } {
+    let args = std.os.args()
+    let ticks: u64 = 7200
+    if args.len() > 0 {
+        ticks = std.num.parse_u64(args[0]) catch {
+            _ => {
+                std.sys.Stdio.eprintln("usage: frame_cost [ticks]")
+                return 2
+            },
+        }
+    }
+    let data = content.load("..")?
+    let all = view.Overlay {
+        hitboxes: true,
+        hurtboxes: true,
+        ledges: true,
+        trajectory: true,
+        frames: true,
+        inputs: true,
+        combos: true,
+    }
+    let shows: [Show; 3] = [
+        Show { name: "match", overlay: view.Overlay {}, thrown: false },
+        Show { name: "every overlay", overlay: all, thrown: false },
+        Show { name: "all four launched", overlay: view.Overlay {}, thrown: true },
+    ]
+    for show in shows { std.sys.Stdio.write_out(measure(data, show, ticks))? }
+    0
+}
+
+priv fn first_state(data: content.Content) -> sim.MatchState {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..4u8 { entrants[i.to_u64()] = .Some(sim.Entrant { fighter: i % 2 }) }
+    let rules = sim.Rules { stocks: 99, final_smash: true }
+    sim.new_match(data.game, sim.MatchSetup { stage: 0, rules, entrants, seed: 5 })
+}
+
+/// Plays the match once, to show it as often as needed.
+priv fn play(data: content.Content, first: sim.MatchState, thrown: bool, ticks: u64) -> Vec<Tick> {
+    let state = first
+    let players = [ai.Cpu.new(9, 1), ai.Cpu.new(9, 2), ai.Cpu.new(9, 3), ai.Cpu.new(9, 4)]
+    let events = sim.Events {}
+    let film: Vec<Tick> = Vec.with_capacity(ticks)
+    let places: [f32; 4] = [-60.0, -20.0, 20.0, 60.0]
+    for tick in 0..ticks {
+        if thrown && tick % 80 == 0 {
+            for i in 0..4 { launch(mut state.fighters[i], places[i]) }
+        }
+        let held = [sim.Input {}; 4]
+        for i in 0..4 { held[i] = players[i].think(data.game, state, i.to_u8()) }
+        events.clear()
+        sim.step(data.game, mut state, held, mut events)
+        let happened: Vec<sim.Event> = []
+        for e in events.as_slice() { happened.push(e) }
+        film.push(Tick { state, events: move happened })
+    }
+    film
+}
+
+priv fn measure(data: content.Content, show: Show, ticks: u64) -> str {
+    let first = first_state(data)
+    let film = play(data, first, show.thrown, ticks)
+    let list = draw.DrawList.new()
+    let quads: u64 = 0
+    let costs: Vec<u64> = Vec.from_fn(ticks * FRAMES) { _ => std.u64.MAX }
+    let looks = [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}]
+    for _ in 0..SHOWINGS {
+        let shown = view.View.new(data, first, looks)
+        for t in 0..film.len() {
+            for k in 0..FRAMES {
+                let alpha = (k + 1).to_f32() / FRAMES.to_f32()
+                let start = std.perf.now_ns()
+                if k == 0 { shown.tick(data, film[t].state, film[t].events) }
+                shown.frame(data, alpha, 1.0 / (60 * FRAMES).to_f32(), [2560.0, 1440.0], show.overlay, mut list)
+                let at = t * FRAMES + k
+                costs[at] = std.num.min(costs[at], std.perf.now_ns() - start)
+                quads = std.num.max(quads, list.quads())
+            }
+        }
+    }
+    if costs.is_empty() { return "${show.name}: 0 frames\n" }
+    costs.sort()
+    "${show.name}: ${costs.len()} frames, median ${at_share(costs, 500)} us, 99% ${at_share(costs, 990)} us, 99.9% ${at_share(costs, 999)} us, worst ${at_share(costs, 1000)} us, at most $quads quads\n"
+}
+
+/// Microseconds under which this many thousandths of the sorted times are.
+priv fn at_share(sorted: Vec<u64>, thousandths: u64) -> u64 { (sorted[(sorted.len() - 1) * thousandths / 1000] + 500) / 1000 }

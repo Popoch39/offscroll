@@ -1,0 +1,5 @@
+Package {
+    name: "tool_bits"
+    entry: "tool_bits.main"
+    deps: [Dep { name: "num" }]
+}

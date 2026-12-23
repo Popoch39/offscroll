@@ -1,0 +1,87 @@
+namespace game
+
+priv fn test_setup() -> sim.MatchSetup {
+    let controls = sim.Controls { tap_jump: false }
+    let first = sim.Entrant { fighter: 0, controls }
+    let second = sim.Entrant { fighter: 1, controls }
+    sim.MatchSetup {
+        stage: 0,
+        rules: sim.Rules { launch_rate: 1.5 },
+        entrants: [.Some(first), .Some(second), .Some(first), .None],
+        seed: 77,
+    }
+}
+
+priv fn played(data: sim.GameData, ticks: u32) -> Replay {
+    let setup = test_setup()
+    let replay = Replay.new(fingerprint(data), setup, [0, 3, 7, 0])
+    let state = sim.new_match(data, setup)
+    let events = sim.Events {}
+    for tick in 0..ticks {
+        let inputs = busy_inputs(tick)
+        sim.step(data, mut state, inputs, mut events)
+        replay.record(inputs, state)
+    }
+    replay.finish(state)
+    replay
+}
+
+test "survives the disk and replays to the same state" {
+    let data = test_data()
+    let replay = played(data, 1000)
+    let read = Replay.from_bytes(replay.to_bytes(), data, fingerprint(data))?
+    assert read.inputs == replay.inputs
+    assert read.palettes == [0, 3, 7, 0]
+    let state = sim.new_match(data, read.setup)
+    let events = sim.Events {}
+    for tick in 0..read.inputs.len() {
+        assert read.agrees(tick, state)
+        sim.step(data, mut state, read.inputs[tick], mut events)
+    }
+    assert read.agrees(read.inputs.len(), state)
+    assert read.checks.len() == 16
+}
+
+test "replays of the first version still play" {
+    let data = test_data()
+    let replay = played(data, 130)
+    let bytes = replay.to_bytes()
+    bytes[4] = 1
+    bytes[5] = 0
+    // They ended with the last hash.
+    let read = Replay.from_bytes(bytes[..bytes.len() - 4], data, fingerprint(data))?
+    assert read.inputs == replay.inputs
+    assert read.final_hash == replay.final_hash
+    assert read.handovers.is_empty()
+}
+
+test "a changed input is noticed" {
+    let data = test_data()
+    let replay = played(data, 600)
+    for tick in 200..260u64 { replay.inputs[tick][0].stick = [120, 0] }
+    let state = sim.new_match(data, replay.setup)
+    let events = sim.Events {}
+    let agreed = true
+    for tick in 0..replay.inputs.len() {
+        sim.step(data, mut state, replay.inputs[tick], mut events)
+        if !replay.agrees(tick + 1, state) { agreed = false }
+    }
+    assert !agreed
+}
+
+test "damaged files are refused without a trap" {
+    let data = test_data()
+    let replay = played(data, 130)
+    replay.hand_over(1, sim.Controls {})
+    let print = fingerprint(data)
+    let bytes = replay.to_bytes()
+    for length in 0..bytes.len() { assert (try Replay.from_bytes(bytes[..length], data, print)) is .Err(_) }
+    for at in 0..bytes.len() {
+        let broken = bytes.clone()
+        broken[at] = broken[at] ^ 0xff
+        // Must return. When it accepts the file, playing it must be possible.
+        if (try Replay.from_bytes(broken, data, print)) is .Ok(read) { let _ = sim.new_match(data, read.setup) }
+    }
+    assert (try Replay.from_bytes("PK34 zip", data, print)) is .Err(.NotAReplay)
+    assert (try Replay.from_bytes(bytes, data, print ^ 1)) is .Err(.OtherContent)
+}

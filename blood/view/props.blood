@@ -1,0 +1,189 @@
+/// What surrounds the fighters: shields, respawn platforms, projectiles, name tags and off-screen bubbles.
+namespace view
+
+/// Radius of an off-screen bubble, in 1440-line pixels.
+const BUBBLE: f32 = 92.0
+/// Room left to the damage plates at the bottom.
+const PLATES: f32 = 270.0
+
+fn View.draw_respawn_platforms(v: View, content: content.Content, mut list: draw.DrawList) {
+    let .Some(part) = v.parts.platform else {
+        return
+    }
+    for i in 0..sim.MAX_FIGHTERS {
+        let actor = v.actors[i]
+        let f = v.now.fighters[i]
+        if !f.action.is_respawning() {
+            continue
+        }
+        list.pigment = actor.slot
+        list.sprite(content.atlas, part, actor.at, 0.0, [1.8, 1.4])
+        list.to_pigment = 1.0
+        list.shape(draw.Mode.Drop, [actor.at[0], actor.at[1] + 34.0], [170.0, 9.0], 0.0, [0.0; 3])
+        list.reset()
+    }
+}
+
+/// A wash of the fighter's pigment that shrinks and dries as the shield wears out.
+fn View.draw_shields(mut v: View, content: content.Content, mut list: draw.DrawList) {
+    for i in 0..sim.MAX_FIGHTERS {
+        let actor = v.actors[i]
+        let f = v.now.fighters[i]
+        let .Some(shape) = sim.shield_shape(content.game, f) else {
+            continue
+        }
+        let health = (f.shield / sim.SHIELD_MAX).clamp(0.0, 1.0)
+        let stunned = f.action == sim.Action.ShieldStun
+        let jolt = if stunned { (v.time * 210.0).sin() * 7.0 } else { 0.0 }
+        let at = add(add(paint(shape.b), sub(actor.at, paint(f.pos))), [jolt, 0.0])
+        let radius = shape.r * rig.PAINT_PER_UNIT
+        list.pigment = actor.slot
+        list.to_pigment = 1.0
+        let density = if stunned { 0.62 } else { 0.46 }
+        // The bloom shape fades before its edge, so it is drawn wider than the shield.
+        list.shape(draw.Mode.Bloom, at, [radius * 1.12; 2], 0.0, [0.78, density, actor.slot.to_f32()])
+        let dry = 0.06 + 0.6 * (1.0 - health)
+        let turn = actor.slot.to_f32() + v.time * 0.6
+        v.brush.enso(
+            mut list,
+            at,
+            radius,
+            Load { half_width: 9.0 + 7.0 * health, dryness: dry, done: 1.0, seed: turn },
+        )
+        list.reset()
+    }
+}
+
+fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, mut list: draw.DrawList) {
+    for i in 0..v.now.projectiles.len {
+        let now = v.now.projectiles[i]
+        let before = v.before.projectiles[i]
+        if !now.active {
+            continue
+        }
+        let .Some(def) = sim.definition(content.game, now) else {
+            continue
+        }
+        let .Some(look) = look_of(def.look) else {
+            continue
+        }
+        let known = before.active && before.serial == now.serial
+        let at = if known { mix(paint(before.pos), paint(now.pos), alpha) } else { paint(now.pos) }
+        let ball = sim.shape(def, now)
+        let radius = ball.r * rig.PAINT_PER_UNIT
+        list.pigment = std.num.min(now.owner, 3)
+        match look {
+            .Dart => {
+                let angle = angle_of(paint(now.vel))
+                let long = radius + def.length * rig.PAINT_PER_UNIT * 0.5
+                let middle = add(at, polar(angle, -def.length * rig.PAINT_PER_UNIT * 0.5))
+                list.to_pigment = 1.0
+                list.shape(draw.Mode.Drop, middle, [long * 1.15, radius * 0.95], angle, [0.8, 0.0, 0.0])
+                list.to_pigment = 0.0
+                list.shape(draw.Mode.Drop, middle, [long * 0.8, radius * 0.45], angle, [0.8, 0.0, 0.0])
+            }
+            .Echo => {
+                list.to_pigment = 1.0
+                if now.age <= def.delay {
+                    // A thin ring closes in on the place where the echo will sound.
+                    let left = 1.0 - now.age.to_f32() / std.num.max(def.delay, 1).to_f32()
+                    list.alpha = 0.6 * (1.0 - left)
+                    v.brush.enso(
+                        mut list,
+                        at,
+                        radius * (1.0 + left),
+                        Load { half_width: 5.0, dryness: 0.3, done: 1.0, seed: 1.0 },
+                    )
+                } else {
+                    v.brush.enso(
+                        mut list,
+                        at,
+                        radius,
+                        Load { half_width: 20.0, dryness: 0.12, done: 1.0, seed: 1.0 },
+                    )
+                }
+            }
+        }
+        list.reset()
+    }
+}
+
+/// Apart, as `content` is a parameter everywhere else.
+fn look_of(id: u8) -> Option<content.ProjectileLook> { content.ProjectileLook.from_id(id) }
+
+/// Who is who, above each head.
+fn View.draw_tags(v: View, content: content.Content, frames: bool, mut list: draw.DrawList) {
+    let screen = Screen.new(list.view())
+    // The frame counts, or the timer in the middle, own the top of the screen.
+    let counts: f32 = -450.0
+    for actor in v.actors {
+        let tag = v.tags[actor.slot.to_u64()]
+        if !actor.visible || tag.is_empty() {
+            continue
+        }
+        let at = screen.layout_of([actor.at[0], actor.at[1] - actor.height])
+        // Kept on screen when the head is above it.
+        let highest: f32 = if frames { counts } else if at[0].abs() < 190.0 { -560.0 } else { -690.0 }
+        screen.place(mut list, [at[0], (at[1] - 22.0).max(highest)], 1.0)
+        list.pigment = actor.slot
+        // An edge of bare paper keeps the name readable over ink.
+        list.to_pigment = -1.0
+        let edges: [[f32; 2]; 4] = [[-3.0, 0.0], [3.0, 0.0], [0.0, -3.0], [0.0, 3.0]]
+        for around in edges {
+            list.text(content.atlas, tag, around, 32.0, draw.Align.Center)
+        }
+        list.to_pigment = 1.0
+        list.text(content.atlas, tag, [0.0, 0.0], 32.0, draw.Align.Center)
+        list.shape(draw.Mode.Drop, [0.0, 14.0], [9.0, 5.0], 90.0, [0.6, 0.0, 0.0])
+        list.reset()
+    }
+    list.transform = draw.Transform.IDENTITY
+}
+
+/// A lens at the edge of the screen for a fighter the camera cannot reach.
+fn View.draw_bubbles(mut v: View, content: content.Content, mut list: draw.DrawList) {
+    let screen = Screen.new(list.view())
+    for i in 0..sim.MAX_FIGHTERS {
+        let actor = v.actors[i]
+        let f = v.now.fighters[i]
+        if !actor.visible || f.action.is_respawning() {
+            continue
+        }
+        let height = actor.height
+        let spot = feet(v.before.fighters[i], f, 1.0)
+        let body = screen.layout_of([actor.at[0], (actor.at[1] + spot[1]) * 0.5 - height * 0.5])
+        let .Some(at) = bubble_place(body, height * 0.5 / screen.unit(), screen.half_width) else {
+            continue
+        }
+        list.pigment = actor.slot
+        screen.place(mut list, at, 1.0)
+        let toward = angle_of(sub(body, at))
+        list.to_pigment = 1.0
+        list.shape(draw.Mode.Drop, polar(toward, BUBBLE + 16.0), [30.0, 20.0], toward, [0.7, 0.0, 0.0])
+        list.to_pigment = -1.0
+        list.shape(draw.Mode.Drop, [0.0, 0.0], [BUBBLE; 2], 0.0, [0.0; 3])
+        list.to_pigment = 1.0
+        v.brush.enso(
+            mut list,
+            [0.0, 0.0],
+            BUBBLE,
+            Load { half_width: 9.0, dryness: 0.05, done: 1.0, seed: actor.slot.to_f32() },
+        )
+        list.reset()
+        let scale = BUBBLE * 1.35 / height
+        let feet = screen.at([at[0], at[1] + BUBBLE * 0.68])
+        let s = scale * screen.unit()
+        actor.draw_at(mut list, content, f, draw.Transform.new(feet, 0.0, [s * actor.facing, s]))
+    }
+}
+
+/// Where the bubble goes, or `.None` while a good part of the body is on screen. All in layout pixels.
+fn bubble_place(body: [f32; 2], reach: f32, half_width: f32) -> Option<[f32; 2]> {
+    let hidden = body[0].abs() > half_width + 40.0 || body[1] < -720.0 - reach * 0.5 || body[1] > 720.0 + reach * 0.5
+    let margin = BUBBLE + 40.0
+    if !hidden { return .None }
+    .Some([
+        body[0].clamp(-half_width + margin, half_width - margin),
+        body[1].clamp(-720.0 + margin, 720.0 - PLATES - margin),
+    ])
+}

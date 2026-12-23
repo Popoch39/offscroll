@@ -1,0 +1,27 @@
+namespace game
+
+test "an installed game finds its data" {
+    provide { std.sys.MemFs } {
+        for (executable, content) in [
+            ("depot/game", "depot"),
+            ("usr/bin/game", "usr/share/platform-fighter"),
+            ("Ink.app/Contents/MacOS/game", "Ink.app/Contents/Resources"),
+            ("source/target/release/game", "source"),
+        ] {
+            let found = join_path("/games", content)
+            let start = join_path("/games", executable)
+            assert find_content(start).is_none()
+            std.sys.Fs.make_dir_all(join_path(found, "data"))?
+            assert find_content(start).is_none()
+            std.sys.Fs.make_dir_all(join_path(found, "assets"))?
+            assert find_content(start) == .Some(found)
+        }
+    }
+}
+
+test "folders above a path end at the root" {
+    assert parent_path("/a/b") == .Some("/a")
+    assert parent_path("/a") == .Some("/")
+    assert parent_path("/").is_none()
+    assert join_path("/", "data") == "/data"
+}

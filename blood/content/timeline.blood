@@ -1,0 +1,64 @@
+/// Which clip tick a move shows on each frame.
+namespace content
+
+/// Straight lines between (frame, tick) pairs. Frames count from 1 and may be fractional, for the renderer.
+@derive(Eq)
+pub struct Timeline {
+    priv pairs: Vec<(f32, f32)>
+    /// Ticks per frame of a timeline with a single pair, which never ends.
+    priv rate: f32
+}
+
+/// One tick per frame, forever.
+pub fn Timeline.natural() -> Timeline { Timeline.steady(1.0) }
+
+/// `rate` ticks per frame, forever.
+pub fn Timeline.steady(rate: f32) -> Timeline { Timeline { pairs: [(1.0, 0.0)], rate } }
+
+/// Why a timeline cannot be.
+@derive(Eq)
+pub struct TimelineError { pub message: str }
+
+/// Runs through every pair, which must go strictly forward in frames and never back in ticks.
+pub fn Timeline.through(move pairs: Vec<(f32, f32)>) -> Timeline fails { TimelineError } {
+    pairs.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let kept: Vec<(f32, f32)> = Vec.with_capacity(pairs.len())
+    for p in pairs {
+        let n = kept.len()
+        if n > 0 {
+            let last = kept[n - 1]
+            if last.0 == p.0 && last.1 == p.1 { continue }
+        }
+        kept.push(p)
+    }
+    for i in 1..kept.len() {
+        let (f0, t0) = kept[i - 1]
+        let (f1, t1) = kept[i]
+        if f1 <= f0 || t1 < t0 {
+            fail TimelineError { message: "frame ${plain(f0)} shows tick ${plain(t0)}, but frame ${plain(f1)} shows tick ${plain(t1)}" }
+        }
+    }
+    if kept.is_empty() { fail TimelineError { message: "no frames" } }
+    Timeline { pairs: kept, rate: 1.0 }
+}
+
+pub fn Timeline.tick(t: Timeline, frame: f32) -> f32 {
+    let n = t.pairs.len()
+    let first = t.pairs[0]
+    let last = t.pairs[n - 1]
+    if n == 1 { return first.1 + (frame - first.0).max(0.0) * t.rate }
+    if frame >= last.0 { return last.1 }
+    // First pair after the frame, and never the very first one.
+    let i: u64 = 1
+    while t.pairs[i].0 <= frame { i += 1 }
+    let (f0, t0) = t.pairs[i - 1]
+    let (f1, t1) = t.pairs[i]
+    t0 + (t1 - t0) * ((frame - f0) / (f1 - f0)).max(0.0)
+}
+
+/// A number as Rust's `{}` shows it: 61, not 61.0.
+priv fn plain(x: f32) -> str {
+    let t = ""
+    ron.push_f32(mut t, x)
+    if t.ends_with(".0") { t[..t.len() - 2].clone() } else { t }
+}

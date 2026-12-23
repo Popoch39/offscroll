@@ -1,0 +1,5 @@
+Package {
+    name: "tool_render_offscreen"
+    entry: "tool_render_offscreen.main"
+    deps: [Dep { name: "draw" }, Dep { name: "render", allow_ffi: true }, Dep { name: "tool_render_scene" }]
+}

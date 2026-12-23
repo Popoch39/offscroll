@@ -1,0 +1,97 @@
+/// Films every effect of a match on a staged scene, one folder of pictures for each.
+///
+/// blood run --release tool_fx_sheet.main -- <folder> [scene]
+///
+/// `tools/fx/film.sh` turns such pictures into the videos of `tools/fx/index.html`.
+namespace tool_fx_sheet
+
+const SIZE: [u32; 2] = [1280, 720]
+/// Ticks filmed, and the one on which the effect starts.
+const LENGTH: u32 = 130
+const START: u32 = 6
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("where to write the pictures?")
+        return 2
+    }
+    // Every name contains the empty text.
+    let only = if args.len() > 1 { args[1].clone() } else { "".clone() }
+    provide { render.Gpu, std.tasks.PoolTasks } { run(args[0], only)? }
+    0
+}
+
+priv fn run(
+    folder: str,
+    only: str,
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { content.Error, render.Error, std.sys.IoError } {
+    let data = content.load("..")?
+    let pages = render.AtlasImage.load(data.atlas, "../assets")?
+    let instance = render.Instance.from_env()
+    let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    for name in SCENES {
+        if !name.contains(only) { continue }
+        film(data, mut renderer, name, std.path.join(folder, name))?
+        renderer.check()?
+        std.sys.Stdio.write_out("$name\n")?
+    }
+    renderer.destroy()
+    instance.destroy()
+}
+
+priv fn film(
+    data: content.Content,
+    mut renderer: render.Renderer,
+    name: str,
+    folder: str,
+) needs { render.Gpu, std.sys.Fs } fails { render.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let state = staged(data)
+    let looks = [
+        view.PlayerLook { palette: 0 },
+        view.PlayerLook { palette: 1 },
+        view.PlayerLook { palette: 2 },
+        view.PlayerLook { palette: 3 },
+    ]
+    let shown = view.View.new(data, state, looks)
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    for tick in 0..LENGTH {
+        events.clear()
+        let inputs = [sim.Input {}; 4]
+        if name == "run" && tick >= START && tick < START + RUN { inputs[1].stick = [-127, 0] }
+        sim.step(data.game, mut state, inputs, mut events)
+        if tick >= START { play(name, tick - START, mut state, mut events) }
+        shown.tick(data, state, events.as_slice())
+        shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay {}, mut list)
+        let picture = renderer.capture(list)?
+        picture.write_png(std.path.join(folder, "${padded(tick)}.png"))?
+    }
+}
+
+/// Three digits, so that the pictures sort by time.
+priv fn padded(tick: u32) -> str {
+    let text = "$tick"
+    while text.len() < 3 { text = "0$text" }
+    text
+}
+
+/// Two fighters who face each other in the middle of a fight.
+priv fn staged(data: content.Content) -> sim.MatchState {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..2u8 { entrants[i.to_u64()] = .Some(sim.Entrant { fighter: i }) }
+    let rules = sim.Rules { training: true }
+    let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules, entrants, seed: 3 })
+    state.phase = .Fight
+    state.phase_ticks = 500
+    let places: [(f32, f32); 2] = [(-10.0, 1.0), (10.0, -1.0)]
+    for i in 0..2 {
+        state.fighters[i].pos = sim.vec2(places[i].0, 0.0)
+        state.fighters[i].last_pos = state.fighters[i].pos
+        state.fighters[i].facing = places[i].1
+        state.fighters[i].action = .Idle
+        state.fighters[i].floor = 0
+    }
+    state
+}

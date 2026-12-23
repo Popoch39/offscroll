@@ -1,0 +1,520 @@
+namespace draw
+
+/// What the camera sees.
+@derive(Copy, Eq)
+pub struct View {
+    /// Paint-space point at the centre of the screen.
+    pub center: [f32; 2] = [0.0; 2]
+    /// 1 shows one paint unit per pixel at 2560x1440. Other resolutions show the same framing: at least 2560x1440 units
+    /// at zoom 1, and more on the longer side when the window is not 16:9.
+    pub zoom: f32 = 0.0
+    /// Pixels.
+    pub size: [f32; 2] = [0.0; 2]
+    /// Seconds. Only drives slow ambient motion such as mist.
+    pub time: f32 = 0.0
+}
+
+/// Screen pixels per paint unit.
+pub fn View.scale(v: View) -> f32 { v.zoom * (v.size[0] / 2560.0).min(v.size[1] / 1440.0) }
+
+/// Half the visible area, in paint units.
+pub fn View.half_extent(v: View) -> [f32; 2] {
+    let s = v.scale()
+    [v.size[0] / (2.0 * s), v.size[1] / (2.0 * s)]
+}
+
+pub fn View.to_screen(v: View, p: [f32; 2]) -> [f32; 2] {
+    let s = v.scale()
+    [(p[0] - v.center[0]) * s + v.size[0] * 0.5, (p[1] - v.center[1]) * s + v.size[1] * 0.5]
+}
+
+priv fn View.is_usable(v: View) -> bool {
+    let s = v.scale()
+    s.is_finite() && s > 0.0
+}
+
+/// One cross-section of a live brush stroke.
+@derive(Copy, Eq)
+pub struct StrokeRow {
+    pub at: [f32; 2] = [0.0; 2]
+    pub half_width: f32 = 0.0
+    /// 0 is a loaded brush, 1 leaves almost nothing.
+    pub dryness: f32 = 0.0
+    /// Distance along the stroke, which anchors its bristles.
+    pub length: f32 = 0.0
+}
+
+@derive(Copy, Eq)
+pub enum Align {
+    Left
+    Center
+    Right
+}
+
+/// Everything one frame draws. Reuse the same list every frame: it keeps its capacity.
+///
+/// The public fields are the brush: they apply to whatever is drawn next.
+/// Quads that end up entirely outside the view, or with a coordinate that is not finite, are dropped.
+pub struct DrawList {
+    pub transform: Transform = Transform {}
+    pub alpha: f32 = 1.0
+    /// 1 turns ink into pigment, -1 turns everything into bare paper, 0 keeps the part as painted.
+    pub to_pigment: f32 = 0.0
+    /// 0..1: fades limbs on the far side of a body toward the paper.
+    pub far: f32 = 0.0
+    /// 0..1: eats the paint away.
+    pub dissolve: f32 = 0.0
+    /// Index into `pigments`, 0..8.
+    pub pigment: u8 = 0
+    /// Whole frame, 0..1: the KO flash, ink turned white on black. Back to 0 at every `begin`.
+    pub negative: f32 = 0.0
+    /// Whole frame. Kept from one frame to the next.
+    pub pigments: [[f32; 3]; 8] = pigment.set()
+    priv camera: View = View {}
+    /// Pixels per paint unit, 0 while the view is unusable.
+    priv scale: f32 = 0.0
+    /// Visible area: x0, y0, x1, y1.
+    priv visible: [f32; 4] = EVERYWHERE
+    priv quads: Vec<Vertex> = []
+}
+
+priv const EVERYWHERE: [f32; 4] = [std.f32.MIN, std.f32.MIN, std.f32.MAX, std.f32.MAX]
+
+/// Strips a bent ribbon is cut into, along its length.
+priv const STRIPS: u64 = 4
+/// Pixels a bend may skew the texture of a ribbon before the ribbon is cut into strips.
+priv const SKEW: f32 = 1.5
+/// Pixels a ribbon's edge may stray from a smooth curve.
+priv const FLAT: f32 = 0.2
+
+/// Position and texture coordinates of a corner.
+@derive(Copy)
+struct Corner {
+    at: [f32; 2] = [0.0; 2]
+    uv: [f32; 2] = [0.0; 2]
+}
+
+/// Quads a new list holds before it has to grow. Above the heaviest frame of a match, which must never allocate.
+pub const DrawList.FIRST_QUADS: u64 = 24_000
+
+pub fn DrawList.new() -> DrawList { DrawList { quads: Vec.with_capacity(DrawList.FIRST_QUADS * 4) } }
+
+/// Starts a frame: empties the list and resets the brush.
+pub fn DrawList.begin(mut list: DrawList, seen: View) {
+    list.quads.clear()
+    list.camera = seen
+    list.negative = 0.0
+    list.pigment = 0
+    list.transform = Transform.IDENTITY
+    list.reset()
+    if seen.is_usable() {
+        let half = seen.half_extent()
+        let c = seen.center
+        list.scale = seen.scale()
+        list.visible = [c[0] - half[0], c[1] - half[1], c[0] + half[0], c[1] + half[1]]
+    } else {
+        list.scale = 0.0
+        list.visible = EVERYWHERE
+    }
+}
+
+/// Back to a full, opaque brush. Keeps the transform and the pigment.
+pub fn DrawList.reset(mut list: DrawList) {
+    list.alpha = 1.0
+    list.to_pigment = 0.0
+    list.far = 0.0
+    list.dissolve = 0.0
+}
+
+pub fn DrawList.view(list: DrawList) -> View { list.camera }
+
+/// 4 per quad: top left, top right, bottom left, bottom right.
+pub fn DrawList.vertices(list: DrawList) -> [Vertex] from { list } { list.quads.view_of() }
+
+pub fn DrawList.quads(list: DrawList) -> u64 { list.quads.len() / 4 }
+
+/// Draws a whole part. `angle` in degrees, clockwise on screen.
+pub fn DrawList.sprite(mut list: DrawList, atlas: Atlas, part: PartId, at: [f32; 2], angle: f32, scale: [f32; 2]) {
+    place(mut list, atlas.get(part), at, angle, scale)
+}
+
+priv fn corner(m: Transform, p: Part, x: f32, y: f32) -> Corner { Corner { at: m.apply([x, y]), uv: p.uv(x, y) } }
+
+priv fn place(mut list: DrawList, p: Part, at: [f32; 2], angle: f32, scale: [f32; 2]) {
+    if p.is_empty() { return }
+    let m = list.transform.then_inner(Transform.new(at, angle, scale))
+    // One extra pixel of empty padding all around, so a part painted up to its edge still has a smooth edge.
+    let s = m.axis_scales()
+    let ex = pixels(list, p, s[0])
+    let ey = pixels(list, p, s[1])
+    let x0 = p.bounds[0] - ex
+    let y0 = p.bounds[1] - ey
+    let x1 = p.bounds[2] + ex
+    let y1 = p.bounds[3] + ey
+    atlas_quad(mut list, p.page, [corner(m, p, x0, y0), corner(m, p, x1, y0), corner(m, p, x0, y1), corner(m, p, x1, y1)])
+}
+
+/// One screen pixel in part units, for a part drawn at `scale`, within its padding.
+priv fn pixels(list: DrawList, p: Part, scale: f32) -> f32 {
+    let px = list.scale * scale
+    if px > 0.0 { (1.0 / px).min(p.margin) } else { 0.0 }
+}
+
+/// Bends a straight part along a polyline. The stretch `u` of the part (its X axis) is laid on the whole line, and
+/// what the part has beyond `u` sticks out at both ends. `width` scales the part across the line, from 0 at the
+/// start to 1 at the end.
+pub fn DrawList.ribbon(mut list: DrawList, atlas: Atlas, part: PartId, points: [[f32; 2]], u: [f32; 2], width: f32 -> f32) {
+    bend(mut list, atlas.get(part), points, u, width, true)
+}
+
+/// A ribbon that shows the stretch `u` of the part and nothing beyond it. For ropes, which are cut to length.
+pub fn DrawList.ribbon_cut(mut list: DrawList, atlas: Atlas, part: PartId, points: [[f32; 2]], u: [f32; 2], width: f32 -> f32) {
+    bend(mut list, atlas.get(part), points, u, width, false)
+}
+
+/// The last cross-section laid by `bend`.
+@derive(Copy)
+struct Row {
+    laid: bool = false
+    corners: [Corner; 5] = [Corner {}; 5]
+}
+
+priv fn bend(mut list: DrawList, p: Part, points: [[f32; 2]], u: [f32; 2], width: f32 -> f32, overhang: bool) {
+    let n = points.len()
+    let total: f32 = 0.0
+    for i in 1..n { total += distance(points[i - 1], points[i]) }
+    if p.is_empty() || total.is_nan() || total < 0.01 { return }
+    let k = (u[1] - u[0]) / total
+    let x0 = p.bounds[0]
+    let y0 = p.bounds[1]
+    let x1 = p.bounds[2]
+    let y1 = p.bounds[3]
+    let axes = list.transform.axis_scales()
+    let line_scale = axes[0].max(axes[1])
+    // Half the width, and the unit of the line, in pixels. Without a view, one unit counts as one pixel.
+    let unit = line_scale * (if list.scale > 0.0 { list.scale } else { 1.0 })
+    let reach = y0.abs().max(y1.abs()) * unit
+    let sharpest: f32 = 0.0
+    for i in 1..n { sharpest = sharpest.max(turn(tangent_at(points, i - 1), tangent_at(points, i)).abs()) }
+    // A quad is two triangles, so a bend skews the texture across it. Narrow strips hide that.
+    let strips: u64 = if reach * width(0.5).abs().max(1.0) * sharpest > SKEW { STRIPS } else { 1 }
+
+    let before = Row {}
+    let done: f32 = 0.0
+    for i in 0..n {
+        let at = points[i]
+        let t = tangent_at(points, i)
+        if overhang && i == 0 && x0 < u[0] {
+            let e = (u[0] - x0) / k.max(0.4)
+            row(mut list, mut before, p, strips, line_scale, [at[0] - t[0] * e, at[1] - t[1] * e], t, x0, width(0.0))
+        }
+        if i > 0 {
+            let from = points[i - 1]
+            let t0 = tangent_at(points, i - 1)
+            let length = distance(from, at)
+            // Enough steps for the outer edge to pass for a curve.
+            let angle = turn(t0, t).abs()
+            let sag = (length * unit + reach * width(done / total).abs() * angle) * angle / 8.0
+            let steps = (sag / FLAT).sqrt().ceil().clamp(1.0, 8.0).to_u64()
+            let j: u64 = 1
+            while j < steps {
+                let s = j.to_f32() / steps.to_f32()
+                let (mid, along) = curve(from, t0, at, t, length, s)
+                let d = done + length * s
+                row(mut list, mut before, p, strips, line_scale, mid, along, u[0] + d * k, width(d / total))
+                j += 1
+            }
+            done += length
+        }
+        row(mut list, mut before, p, strips, line_scale, at, t, u[0] + done * k, width(done / total))
+        if overhang && i == n - 1 && x1 > u[1] {
+            let e = x1 - u[1]
+            row(mut list, mut before, p, strips, line_scale, [at[0] + t[0] * e, at[1] + t[1] * e], t, x1, width(1.0))
+        }
+    }
+}
+
+/// Lays one cross-section of a ribbon, and the quads that join it to the one before.
+priv fn row(mut list: DrawList, mut before: Row, p: Part, strips: u64, line_scale: f32, at: [f32; 2], t: [f32; 2], u: f32, w: f32) {
+    let y0 = p.bounds[1]
+    let y1 = p.bounds[3]
+    let e = pixels(list, p, line_scale * w.abs())
+    let now: [Corner; 5] = [Corner {}; 5]
+    for i in 0..=strips {
+        let v = y0 - e + (y1 - y0 + 2.0 * e) * i.to_f32() / strips.to_f32()
+        now[i] = Corner { at: [at[0] - t[1] * w * v, at[1] + t[0] * w * v], uv: p.uv(u, v) }
+    }
+    if before.laid {
+        // Inside a tight bend an edge would run backwards and fold the ribbon over: it waits where it is instead, which
+        // leaves an empty triangle.
+        for i in 0..=strips {
+            let last = before.corners[i].at
+            let folds = (i < strips && area(last, now[i].at, before.corners[i + 1].at) * w < 0.0)
+                || (i > 0 && area(last, now[i - 1].at, now[i].at) * w < 0.0)
+            if folds { now[i].at = last }
+        }
+        let m = list.transform
+        for i in 0..strips {
+            let a = before.corners[i]
+            let b = now[i]
+            let c = before.corners[i + 1]
+            let d = now[i + 1]
+            atlas_quad(
+                mut list,
+                p.page,
+                [
+                    Corner { at: m.apply(a.at), uv: a.uv },
+                    Corner { at: m.apply(b.at), uv: b.uv },
+                    Corner { at: m.apply(c.at), uv: c.uv },
+                    Corner { at: m.apply(d.at), uv: d.uv },
+                ],
+            )
+        }
+    }
+    before.corners = now
+    before.laid = true
+}
+
+/// Warps the box `area` (x0, y0, x1, y1, in part units) of a part over a grid of `grid` cells.
+/// `f(u, v)` gives the position of each grid point, for u and v in 0..1.
+pub fn DrawList.patch(mut list: DrawList, atlas: Atlas, part: PartId, grid: [u64; 2], area: [f32; 4], f: (f32, f32) -> [f32; 2]) {
+    let p = atlas.get(part)
+    let m = list.transform
+    for j in 0..grid[1] {
+        let top = grid_corner(m, p, grid, area, 0, j, f)
+        let bottom = grid_corner(m, p, grid, area, 0, j + 1, f)
+        for i in 1..=grid[0] {
+            let top_next = grid_corner(m, p, grid, area, i, j, f)
+            let bottom_next = grid_corner(m, p, grid, area, i, j + 1, f)
+            atlas_quad(mut list, p.page, [top, top_next, bottom, bottom_next])
+            top = top_next
+            bottom = bottom_next
+        }
+    }
+}
+
+priv fn grid_corner(m: Transform, p: Part, grid: [u64; 2], area: [f32; 4], i: u64, j: u64, f: (f32, f32) -> [f32; 2]) -> Corner {
+    let u = i.to_f32() / grid[0].to_f32()
+    let v = j.to_f32() / grid[1].to_f32()
+    Corner { at: m.apply(f(u, v)), uv: p.uv(area[0] + (area[2] - area[0]) * u, area[1] + (area[3] - area[1]) * v) }
+}
+
+/// Paints a live brush stroke. `tone` 1 is normal ink; lower is more diluted.
+pub fn DrawList.stroke(mut list: DrawList, rows: [StrokeRow], seed: f32, tone: f32) {
+    let m = list.transform
+    let axes = m.axis_scales()
+    let px = list.scale * axes[0].max(axes[1])
+    // Room for a smooth edge. Under half a pixel wide, a stroke gets lighter instead of thinner, or it would fall
+    // between pixels.
+    let soft: f32 = if px > 0.0 { 1.0 / px } else { 0.0 }
+    let last_left = Corner {}
+    let last_right = Corner {}
+    let last_params: [f32; 4] = [0.0; 4]
+    for i in 0..rows.len() {
+        let r = rows[i]
+        let t = tangent(rows[i.saturating_sub(1)].at, rows[std.num.min(i + 1, rows.len() - 1)].at)
+        let w = r.half_width.max(0.0)
+        let outer = w + soft
+        let thinnest = (0.25 * soft).max(0.001)
+        let v = outer / w.max(thinnest)
+        let alpha = list.alpha * (w / thinnest).min(1.0)
+        let left = Corner { at: m.apply([r.at[0] + t[1] * outer, r.at[1] - t[0] * outer]), uv: [r.length, -v] }
+        let right = Corner { at: m.apply([r.at[0] - t[1] * outer, r.at[1] + t[0] * outer]), uv: [r.length, v] }
+        let params: [f32; 4] = [alpha, list.to_pigment, r.dryness, tone]
+        if i > 0 {
+            quad(mut list, .Stroke, 0, seed, [last_left, left, last_right, right], [last_params, params, last_params, params])
+        }
+        last_left = left
+        last_right = right
+        last_params = params
+    }
+}
+
+/// Paints a procedural shape in a box: a `Mode.Drop`, a `Mode.Bloom`... `half` is half its size.
+/// See [[Mode]] for the meaning of `extra`.
+pub fn DrawList.shape(mut list: DrawList, mode: Mode, at: [f32; 2], half: [f32; 2], angle: f32, extra: [f32; 3]) {
+    let m = list.transform.then_inner(Transform.new(at, angle, half))
+    let axes = m.axis_scales()
+    // A bloom's ragged front can pass its nominal radius.
+    let slack: f32 = if mode == .Bloom { 0.12 } else { 0.0 }
+    let x = shape_edge(list.scale * axes[0], slack)
+    let y = shape_edge(list.scale * axes[1], slack)
+    let params: [f32; 4] = [list.alpha, list.to_pigment, extra[0], extra[1]]
+    quad(mut list, mode, 0, extra[2], [shape_corner(m, -x, -y), shape_corner(m, x, -y), shape_corner(m, -x, y), shape_corner(m, x, y)], [params; 4])
+}
+
+priv fn shape_edge(px: f32, slack: f32) -> f32 { 1.0 + slack + (if px > 0.0 { (1.0 / px).min(4.0) } else { 0.0 }) }
+
+priv fn shape_corner(m: Transform, x: f32, y: f32) -> Corner { Corner { at: m.apply([x, y]), uv: [x, y] } }
+
+/// Covers the full width of the screen, between two heights (-1 is the top of the screen, 1 the bottom), with
+/// `Mode.Paper` or `Mode.Mist`. `repeat` stretches the pattern sideways. Ignores the transform.
+pub fn DrawList.screen(mut list: DrawList, mode: Mode, height: [f32; 2], repeat: f32, seed: f32) {
+    if list.scale == 0.0 { return }
+    let x0 = list.visible[0]
+    let x1 = list.visible[2]
+    let half = list.camera.half_extent()[1]
+    let y0 = list.camera.center[1] + height[0] * half
+    let y1 = list.camera.center[1] + height[1] * half
+    let u = list.camera.center[0] * 0.0004 * repeat
+    let q: [Corner; 4] = [
+        Corner { at: [x0, y0], uv: [u, 0.0] },
+        Corner { at: [x1, y0], uv: [u + repeat, 0.0] },
+        Corner { at: [x0, y1], uv: [u, 1.0] },
+        Corner { at: [x1, y1], uv: [u + repeat, 1.0] },
+    ]
+    let params: [f32; 4] = [list.alpha, list.to_pigment, 0.0, 0.0]
+    quad(mut list, mode, 0, seed, q, [params; 4])
+}
+
+/// Covers the screen with a plain colour at the brush's alpha, for fades. Ignores the transform.
+pub fn DrawList.fill(mut list: DrawList, color: [f32; 3]) {
+    if list.scale == 0.0 { return }
+    let v = list.visible
+    let q: [Corner; 4] = [
+        Corner { at: [v[0], v[1]] },
+        Corner { at: [v[2], v[1]] },
+        Corner { at: [v[0], v[3]] },
+        Corner { at: [v[2], v[3]] },
+    ]
+    let params: [f32; 4] = [list.alpha, color[0], color[1], color[2]]
+    quad(mut list, .Solid, 0, 0.0, q, [params; 4])
+}
+
+/// Debug: outlined circle.
+pub fn DrawList.circle(mut list: DrawList, at: [f32; 2], radius: f32, color: [f32; 4]) {
+    list.capsule(at, at, radius, color)
+}
+
+/// Debug: outlined capsule around the segment `a`-`b`.
+pub fn DrawList.capsule(mut list: DrawList, a: [f32; 2], b: [f32; 2], radius: f32, color: [f32; 4]) {
+    pill(mut list, .Outline, a, b, radius, color)
+}
+
+/// A solid line with round ends, never thinner than a pixel.
+pub fn DrawList.line(mut list: DrawList, a: [f32; 2], b: [f32; 2], width: f32, color: [f32; 4]) {
+    let axes = list.transform.axis_scales()
+    let px = list.scale * axes[0].max(axes[1])
+    let thinnest: f32 = if px > 0.0 { 0.5 / px } else { 0.0 }
+    pill(mut list, .Solid, a, b, (width * 0.5).max(thinnest), color)
+}
+
+priv fn pill(mut list: DrawList, mode: Mode, a: [f32; 2], b: [f32; 2], radius: f32, color: [f32; 4]) {
+    if radius.is_nan() || radius <= 0.0 { return }
+    let m = list.transform
+    let t = tangent(a, b)
+    let long = distance(a, b) * 0.5 / radius
+    let mid: [f32; 2] = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]
+    let axes = m.axis_scales()
+    let px = list.scale * radius * axes[0].min(axes[1])
+    let edge = 1.0 + (if px > 0.0 { (1.5 / px).min(4.0) } else { 0.0 })
+    let x = long + edge
+    let y = edge
+    let params: [f32; 4] = [color[3] * list.alpha, color[0], color[1], color[2]]
+    let q: [Corner; 4] = [
+        pill_corner(m, mid, t, radius, [-x, -y]),
+        pill_corner(m, mid, t, radius, [x, -y]),
+        pill_corner(m, mid, t, radius, [-x, y]),
+        pill_corner(m, mid, t, radius, [x, y]),
+    ]
+    quad(mut list, mode, 0, long, q, [params; 4])
+}
+
+priv fn pill_corner(m: Transform, mid: [f32; 2], t: [f32; 2], radius: f32, p: [f32; 2]) -> Corner {
+    let dx = p[0] * radius
+    let dy = p[1] * radius
+    Corner { at: m.apply([mid[0] + t[0] * dx - t[1] * dy, mid[1] + t[1] * dx + t[0] * dy]), uv: p }
+}
+
+/// Writes one line with the brush, its baseline at `at`. `size` is the em height in paint units.
+/// Returns the width of the line. Characters without a glyph leave a gap.
+pub fn DrawList.text(mut list: DrawList, atlas: Atlas, text: str, at: [f32; 2], size: f32, align: Align) -> f32 {
+    let width = DrawList.text_width(atlas, text, size)
+    let scale = size / atlas.em()
+    let before: f32 = match align {
+        .Left => 0.0,
+        .Center => width * 0.5,
+        .Right => width,
+    }
+    let x = at[0] - before
+    for c in text.chars() {
+        if atlas.glyph(c) is .Some(id) { place(mut list, atlas.get(id), [x, at[1]], 0.0, [scale, scale]) }
+        x += advance(atlas, c) * scale
+    }
+    width
+}
+
+pub fn DrawList.text_width(atlas: Atlas, text: str, size: f32) -> f32 {
+    let sum: f32 = 0.0
+    for c in text.chars() { sum += advance(atlas, c) }
+    sum * size / atlas.em()
+}
+
+priv fn atlas_quad(mut list: DrawList, page: u8, corners: [Corner; 4]) {
+    let params: [f32; 4] = [list.alpha, list.to_pigment, list.far, list.dissolve]
+    quad(mut list, .Atlas, page, 0.0, corners, [params; 4])
+}
+
+priv fn quad(mut list: DrawList, mode: Mode, page: u8, seed: f32, corners: [Corner; 4], params: [[f32; 4]; 4]) {
+    let lo: [f32; 2] = [std.f32.MAX; 2]
+    let hi: [f32; 2] = [std.f32.MIN; 2]
+    for c in corners {
+        if !(c.at[0].is_finite() && c.at[1].is_finite()) { return }
+        lo = [lo[0].min(c.at[0]), lo[1].min(c.at[1])]
+        hi = [hi[0].max(c.at[0]), hi[1].max(c.at[1])]
+    }
+    let v = list.visible
+    if list.alpha <= 0.0 || hi[0] < v[0] || lo[0] > v[2] || hi[1] < v[1] || lo[1] > v[3] { return }
+    let tag: [u8; 4] = [mode.index().to_u8(), std.num.min(list.pigment, 7), page, 0]
+    for i in 0..4u64 {
+        list.quads.push(Vertex { pos: corners[i].at, uv: corners[i].uv, params: params[i], seed, tag })
+    }
+}
+
+/// Pen movement in part units. An unknown character is as wide as half an em.
+priv fn advance(atlas: Atlas, c: u32) -> f32 {
+    if atlas.glyph(c) is .Some(id) { atlas.get(id).advance } else { atlas.em() * 0.5 }
+}
+
+priv fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let x = b[0] - a[0]
+    let y = b[1] - a[1]
+    (x * x + y * y).sqrt()
+}
+
+/// Unit vector from `a` to `b`, along X when they coincide.
+priv fn tangent(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    let d = distance(a, b)
+    if d > 0.000001 { [(b[0] - a[0]) / d, (b[1] - a[1]) / d] } else { [1.0, 0.0] }
+}
+
+/// Direction of a line at one of its points, from the point before to the one after.
+priv fn tangent_at(points: [[f32; 2]], i: u64) -> [f32; 2] {
+    tangent(points[i.saturating_sub(1)], points[std.num.min(i + 1, points.len() - 1)])
+}
+
+/// Twice the area of a triangle, positive when it turns clockwise on screen.
+priv fn area(a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> f32 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Signed angle from one unit vector to another, in radians.
+priv fn turn(a: [f32; 2], b: [f32; 2]) -> f32 {
+    num.atan2f(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+}
+
+/// Point and unit tangent at `s` (0..1) of the smooth curve from `a` to `b` with the given unit tangents.
+priv fn curve(a: [f32; 2], ta: [f32; 2], b: [f32; 2], tb: [f32; 2], length: f32, s: f32) -> ([f32; 2], [f32; 2]) {
+    let s2 = s * s
+    let s3 = s * s * s
+    let point: [f32; 2] = [0.0; 2]
+    let slope: [f32; 2] = [0.0; 2]
+    for i in 0..2u64 {
+        point[i] = (2.0 * s3 - 3.0 * s2 + 1.0) * a[i]
+            + (3.0 * s2 - 2.0 * s3) * b[i]
+            + ((s3 - 2.0 * s2 + s) * ta[i] + (s3 - s2) * tb[i]) * length
+        slope[i] = 6.0 * (s2 - s) * (a[i] - b[i])
+            + ((3.0 * s2 - 4.0 * s + 1.0) * ta[i] + (3.0 * s2 - 2.0 * s) * tb[i]) * length
+    }
+    (point, tangent([0.0; 2], slope))
+}

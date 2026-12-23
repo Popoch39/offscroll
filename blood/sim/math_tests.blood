@@ -1,0 +1,21 @@
+namespace sim
+
+test "crossing capsules overlap even without radius" {
+    let a = Capsule { a: vec2(-1.0, 0.0), b: vec2(1.0, 0.0), r: 0.0 }
+    let b = Capsule { a: vec2(0.0, -1.0), b: vec2(0.0, 1.0), r: 0.0 }
+    assert a.overlaps(b)
+}
+
+test "capsules touch exactly at the sum of radii" {
+    let a = Capsule.circle(vec2(0.0, 0.0), 1.0)
+    assert a.overlaps(Capsule.circle(vec2(3.0, 0.0), 2.0))
+    assert !a.overlaps(Capsule.circle(vec2(3.01, 0.0), 2.0))
+    assert a.contact(Capsule.circle(vec2(3.0, 0.0), 2.0)) == vec2(1.0, 0.0)
+}
+
+test "angles run counter clockwise from the right" {
+    assert (angle_of(polar(230.0, 3.0)) - 230.0).abs() < 0.001
+    assert angle_of(vec2(0.0, 1.0)) == 90.0
+    // Rounding must not give a full turn.
+    assert angle_of(vec2(1.0, -0.000000001)) == 0.0
+}

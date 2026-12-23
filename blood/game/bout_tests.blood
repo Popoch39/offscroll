@@ -1,0 +1,87 @@
+namespace game
+
+priv fn bout_plan(rules: sim.Rules) -> Plan {
+    let lobby = Lobby.new(.Keys(.Alone), [[0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]], rules.training)
+    lobby.slots[3].seat = .Human(.Pad(9))
+    let devices = Devices.new(.Qwerty)
+    devices.plug(9, "Pad", .Xbox)
+    Plan.new(lobby, 0, rules, 5, devices, [Profile {}, Profile {}, Profile {}, Profile {}])
+}
+
+/// Plays a replay to its end. It reads no device: an input from one would spoil the hashes.
+priv fn play_back(data: sim.GameData, bytes: [u8], print: u64) -> Bout fails { ReplayError } {
+    let again = Bout.playback(data, Replay.from_bytes(bytes, data, print)?)
+    while again.tick_with(data, { _, _ => sim.Input { buttons: 0xffff } }) {}
+    again
+}
+
+test "a plan closes the holes of the lobby" {
+    let p = bout_plan(sim.Rules {})
+    assert p.setup.entrants[0].is_some() && p.setup.entrants[1].is_some()
+    assert p.setup.entrants[2].is_some() && p.setup.entrants[3].is_none()
+    assert p.drivers[2] == .Some(Driver.Human { source: .Pad(9), profile: 3 })
+    assert p.drivers[1] == .Some(Driver.Cpu(5))
+    // A keyboard has a jump key, a pad jumps with the stick too.
+    let .Some(keys) = p.setup.entrants[0] else { return }
+    let .Some(pad) = p.setup.entrants[2] else { return }
+    assert !keys.controls.tap_jump && pad.controls.tap_jump
+}
+
+test "a recorded match plays back identically" {
+    let data = test_data()
+    let print = fingerprint(data)
+    let bout = Bout.new(data, bout_plan(sim.Rules {}), .Some(print))
+    for tick in 0..900u32 {
+        let inputs = busy_inputs(tick)
+        let _ = bout.tick_with(data) { _, profile => inputs[profile] }
+    }
+    let .Some(replay) = bout.finished_replay() else {
+        assert false
+        return
+    }
+    let again = play_back(data, replay.to_bytes(), print)?
+    assert again.diverged.is_none() && again.state.tick == 900
+    assert again.state.hash() == bout.state.hash()
+}
+
+test "a new device brings its controls and the replay follows" {
+    let data = test_data()
+    let print = fingerprint(data)
+    let bout = Bout.new(data, bout_plan(sim.Rules {}), .Some(print))
+    let jumped = [false, false]
+    let pad = sim.Controls { tap_jump: true }
+    for tick in 0..900u32 {
+        if tick == 500 { bout.set_driver(0, .Human { source: .Pad(9), profile: 0 }, pad) }
+        // Flicks up: they jump or not, depending on the controls.
+        let up = sim.Input.new(sim.vec2(0.0, if tick % 40 < 6 { 1.0 } else { 0.0 }), 0)
+        let _ = bout.tick_with(data) { _, _ => up }
+        if bout.state.fighters[0].action == sim.Action.JumpSquat { if tick >= 500 { jumped[1] = true } else { jumped[0] = true } }
+    }
+    assert !jumped[0] && jumped[1]
+    let .Some(entrant) = bout.plan.setup.entrants[0] else { return }
+    // A rematch keeps them.
+    assert entrant.controls == pad
+    // One more, too late to matter.
+    bout.set_driver(0, .Dummy, sim.Controls {})
+    let .Some(replay) = bout.finished_replay() else {
+        assert false
+        return
+    }
+    assert replay.handovers.len() == 1
+    let again = play_back(data, replay.to_bytes(), print)?
+    assert again.diverged.is_none() && again.state.hash() == bout.state.hash()
+}
+
+test "training is not recorded and restarts" {
+    let data = test_data()
+    let bout = Bout.new(data, bout_plan(sim.Rules { training: true }), .Some(1))
+    let start = bout.state.hash()
+    for tick in 0..200u32 {
+        let inputs = busy_inputs(tick)
+        let _ = bout.tick_with(data) { _, profile => inputs[profile] }
+    }
+    assert bout.state.hash() != start
+    bout.restart(data)
+    assert bout.state.hash() == start
+    assert bout.finished_replay().is_none()
+}

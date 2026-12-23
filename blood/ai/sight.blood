@@ -1,0 +1,279 @@
+/// What a player knows of its opponents: how they were a moment ago, carried on by the rules of motion.
+namespace ai
+
+/// How far ahead opponents are followed, in ticks.
+priv const HORIZON: u64 = 48
+/// How far ahead attacks are seen coming.
+priv const ALERT: u64 = 30
+/// Longest time a run or a walk is assumed to go on.
+priv const STEADY: u64 = 24
+
+/// Ticks an attacker stays frozen after the fighter that parried it.
+priv const PARRY_BONUS: u16 = sim.PARRY_HITLAG_ATTACKER - sim.PARRY_HITLAG_DIRECT.to_u16()
+
+/// The last states of everyone, as long as the reaction delay.
+pub struct Memory {
+    priv ring: Vec<[sim.Fighter; 4]>
+    priv head: u64 = 0
+    /// Tick of the last state seen.
+    priv tick: Option<u32> = .None
+}
+
+pub fn Memory.new(delay: u8) -> Memory {
+    let ring: Vec<[sim.Fighter; 4]> = []
+    for _ in 0..delay.to_u64() + 1 { ring.push([sim.Fighter {}; 4]) }
+    Memory { ring }
+}
+
+/// Becomes the same as `other`, and stays apart from it: a plain copy would share the ring until the next write, and
+/// allocate then.
+pub fn Memory.copy_from(mut m: Memory, other: Memory) {
+    if m.ring.len() != other.ring.len() {
+        let ring: Vec<[sim.Fighter; 4]> = []
+        for i in 0..other.ring.len() { ring.push(other.ring[i]) }
+        m.ring = move ring
+    } else {
+        for i in 0..other.ring.len() { m.ring[i] = other.ring[i] }
+    }
+    m.head = other.head
+    m.tick = other.tick
+}
+
+/// Returns false when the match jumped: new match, reset or rewind. Nothing older is remembered then.
+pub fn Memory.observe(mut m: Memory, state: sim.MatchState) -> bool {
+    let follows = if m.tick is .Some(t) { t + 1 == state.tick } else { false }
+    m.tick = .Some(state.tick)
+    if follows {
+        m.head = (m.head + 1) % m.ring.len()
+        remember(mut m, m.head, state)
+    } else {
+        for i in 0..m.ring.len() { remember(mut m, i, state) }
+    }
+    follows
+}
+
+priv fn remember(mut m: Memory, at: u64, state: sim.MatchState) {
+    m.ring[at] = state.fighters
+    // Fingers are invisible.
+    for i in 0..sim.MAX_FIGHTERS { m.ring[at][i].input = sim.InputBuffer {} }
+}
+
+pub fn Memory.delay(m: Memory) -> u64 { m.ring.len() - 1 }
+
+/// Everyone as they were one reaction delay ago.
+pub fn Memory.recall(m: Memory) -> view [sim.Fighter; 4] from { m } { m.ring[(m.head + 1) % m.ring.len()] }
+
+/// Where an opponent will be on one tick.
+@derive(Copy)
+pub struct Moment {
+    pub body: sim.Capsule = sim.Capsule {}
+    pub shield: Option<sim.Capsule> = .None
+    pub open: bool = false
+    pub grounded: bool = false
+}
+
+/// The shield is up and this shape touches it.
+priv fn is_blocked(m: Moment, shape: sim.Capsule) -> bool {
+    if m.shield is .Some(s) { s.overlaps(shape) } else { false }
+}
+
+/// An attack on its way.
+@derive(Copy)
+pub struct Threat {
+    /// Ticks from now to the hit.
+    pub at: u16
+    /// Last tick on which it can still hit.
+    pub until: u16
+    pub grab: bool
+    /// Tells two attacks apart.
+    pub serial: u32
+}
+
+pub struct Foe {
+    pub id: u64 = 0
+    /// Best guess of its present state.
+    pub now: sim.Fighter = sim.Fighter {}
+    /// `path[t]` is `t` ticks from now.
+    pub path: [Moment; 49] = [Moment {}; 49]
+    /// First tick on which it can act.
+    pub free_at: u16 = 48
+    pub threat: Option<Threat> = .None
+}
+
+pub fn Foe.at(f: Foe, tick: u16) -> view Moment from { f } { f.path[std.num.min(tick.to_u64(), HORIZON)] }
+
+pub fn Foe.is_shielding(f: Foe) -> bool { f.now.action is .Shield | .ShieldStun }
+
+/// My own body over the next ticks if I do nothing.
+pub struct Shadow { priv bodies: [sim.Capsule; 31] = [sim.Capsule {}; 31] }
+
+pub fn Shadow.cast(world: World, mut lab: Lab) -> Shadow {
+    let f = world.state.fighters[world.me]
+    let shadow = Shadow {}
+    shadow.bodies[0] = body_of(world, f)
+    for t in 1..ALERT + 1 {
+        lab.tick(mut f, world.me, sim.Input {})
+        shadow.bodies[t] = body_of(world, f)
+    }
+    shadow
+}
+
+/// One capsule around all the hurtboxes.
+priv fn body_of(world: World, f: sim.Fighter) -> sim.Capsule {
+    let low = sim.vec2(std.f32.MAX, std.f32.MAX)
+    let high = sim.vec2(std.f32.MIN, std.f32.MIN)
+    for c in sim.hurtboxes(world.data, f) {
+        low = sim.vec2(low.x.min(c.a.x.min(c.b.x) - c.r), low.y.min(c.a.y.min(c.b.y) - c.r))
+        high = sim.vec2(high.x.max(c.a.x.max(c.b.x) + c.r), high.y.max(c.a.y.max(c.b.y) + c.r))
+    }
+    if low.x > high.x {
+        let a: view sim.Attributes = def_of(world, f).attributes
+        low = f.pos.sub(sim.vec2(a.half_width, 0.0))
+        high = f.pos.add(sim.vec2(a.half_width, a.height))
+    }
+    let half = high.sub(low).scale(0.5)
+    let middle = low.add(half)
+    // Slightly thinner than the box, since limbs do not fill it.
+    let r = half.x.min(half.y) * 0.9
+    let along = sim.vec2(half.x * 0.9 - r, half.y - r)
+    sim.Capsule { a: middle.sub(along), b: middle.add(along), r }
+}
+
+priv fn sideways(x: f32) -> sim.Input { sim.Input.new(sim.vec2(x, 0.0), 0) }
+
+/// The stick and buttons that keep a fighter doing what it is visibly doing.
+priv fn habit(world: World, f: sim.Fighter, ticks: u64) -> sim.Input {
+    match f.action {
+        .Dash | .Run => if ticks < STEADY { sideways(f.facing) } else { sim.Input {} },
+        .Walk => if ticks < STEADY { sideways(f.facing * 0.6) } else { sim.Input {} },
+        .Shield | .ShieldStun => sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD),
+        .Crouch => sim.Input.new(sim.vec2(0.0, -1.0), 0),
+        .Move => if f.charging { sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK) } else { sim.Input {} },
+        .Air | .AirJump | .Helpless | .Tumble => {
+            if is_offstage(world.stage, f) {
+                sideways(-sim.sign(f.pos.x))
+            } else if f.vel.x.abs() > 0.4 {
+                sideways(sim.sign(f.vel.x))
+            } else {
+                sim.Input {}
+            }
+        },
+        _ => sim.Input {},
+    }
+}
+
+priv fn has_hitbox_out(data: sim.GameData, f: sim.Fighter) -> bool {
+    for _ in sim.visible_hitboxes(data, f) { return true }
+    false
+}
+
+/// Where the opponent `id` is now and where it is going, from what was seen one reaction delay ago.
+priv fn imagine(world: World, mut lab: Lab, memory: Memory, shadow: Shadow, id: u64, blur: sim.Vec2) -> Foe {
+    let f = memory.recall()[id]
+    let block = felt_block(world.state.fighters[world.me])
+    let delay = memory.delay()
+    for t in 0..delay {
+        let input = habit(world, f, t)
+        lab.tick(mut f, id, input)
+        if block is .Some(felt) && felt.0.to_u64() + t + 1 == delay && f.hitlag == 0 && f.action is .Move {
+            if has_hitbox_out(world.data, f) { f.hitlag = felt.1 }
+        }
+    }
+    let foe = Foe { id, now: f }
+    let free = false
+    for t in 0..HORIZON + 1 {
+        if t > 0 {
+            let input = habit(world, f, t + delay)
+            lab.tick(mut f, id, input)
+        }
+        foe.path[t] = look(world, f, blur)
+        if !free && !is_busy(f) {
+            free = true
+            foe.free_at = t.to_u16()
+        }
+        if t > 0 && t <= ALERT && f.action is .Move { watch(world, f, shadow, t, mut foe.threat) }
+    }
+    foe
+}
+
+/// A hit on my own shield needs no reaction time: how long ago it came, and how long it freezes the attacker.
+priv fn felt_block(me: sim.Fighter) -> Option<(u16, u16)> {
+    let since = num.sat_sub_u16(me.hitlag_total, me.hitlag)
+    if me.action is .ShieldStun {
+        return .Some((if me.hitlag > 0 { since } else { since + me.frame }, me.hitlag_total))
+    }
+    // Parried: both are frozen, the attacker for longer.
+    if me.action is .Idle && me.hitlag > 0 { return .Some((since, me.hitlag_total + PARRY_BONUS)) }
+    .None
+}
+
+priv fn shifted(c: sim.Capsule, by: sim.Vec2) -> sim.Capsule { sim.Capsule { a: c.a.add(by), b: c.b.add(by), r: c.r } }
+
+priv fn look(world: World, f: sim.Fighter, blur: sim.Vec2) -> Moment {
+    let shield: Option<sim.Capsule> = .None
+    if sim.shield_shape(world.data, f) is .Some(s) { shield = .Some(shifted(s, blur)) }
+    Moment {
+        body: shifted(body_of(world, f), blur),
+        shield,
+        open: f.is_present() && !f.is_untouchable() && f.invincible == 0 && !f.action.is_respawning(),
+        grounded: f.grounded(),
+    }
+}
+
+/// Notes the first and last tick on which an attack reaches me.
+priv fn watch(world: World, f: sim.Fighter, shadow: Shadow, t: u64, mut threat: Option<Threat>) {
+    for h in sim.visible_hitboxes(world.data, f) {
+        if h.kind == .Wind { continue }
+        let wide = sim.Capsule { r: h.shape.r + 2.5, ..h.shape }
+        if wide.overlaps(shadow.bodies[t]) {
+            let first = if threat is .Some(old) { old.at } else { t.to_u16() }
+            threat = .Some(Threat {
+                at: first,
+                until: t.to_u16(),
+                grab: h.kind == .Grab,
+                serial: f.action_serial.to_u32(),
+            })
+            return
+        }
+    }
+}
+
+/// The first projectile that will hit me. A shot is noticed once it has flown for a reaction delay.
+priv fn incoming_shot(world: World, shadow: Shadow, delay: u64) -> Option<Threat> {
+    let first: Option<Threat> = .None
+    for i in 0..world.state.projectiles.len() {
+        let shot: view sim.Projectile = world.state.projectiles[i]
+        if !shot.active || shot.owner.to_u64() == world.me || shot.age.to_u64() < delay { continue }
+        let .Some(def) = sim.definition(world.data, shot) else { continue }
+        if (shot.hit_mask & (1 << world.me.to_u8())) != 0 && def.rehit == 0 { continue }
+        let .Some(t) = arrival(def, shot, shadow) else { continue }
+        let sooner = if first is .Some(other) { t < other.at } else { true }
+        if sooner {
+            let serial = (1 << 16) | shot.serial.to_u32()
+            first = .Some(Threat { at: t, until: t + 2, grab: false, serial })
+        }
+    }
+    first
+}
+
+/// Ticks before a projectile meets me.
+priv fn arrival(def: sim.ProjectileDef, shot: sim.Projectile, shadow: Shadow) -> Option<u16> {
+    let s = shot
+    for t in 1..ALERT + 1 {
+        if s.wait > 0 {
+            s.wait -= 1
+            continue
+        }
+        s.age += 1
+        if s.age > s.life { return .None }
+        if s.age <= def.delay { continue }
+        if !s.resting {
+            s.vel.y -= def.gravity
+            s.vel = s.vel.scale(1.0 - def.friction)
+            s.pos = s.pos.add(s.vel)
+        }
+        let shape = sim.shape(def, s)
+        if (sim.Capsule { r: shape.r + 1.5, ..shape }).overlaps(shadow.bodies[t]) { return .Some(t.to_u16()) }
+    }
+    .None
+}

@@ -1,0 +1,310 @@
+/// How the input buffer reads a tick, and what it answers to the fighters.
+namespace sim
+
+pub fn InputBuffer.raw(b: InputBuffer) -> Input { Input.from_bits(b.now[0]) }
+
+/// Same as `raw().holds(button)`, without unpacking the sticks.
+pub fn InputBuffer.holds(b: InputBuffer, button: u16) -> bool { ((b.now[0] >> 32).to_u16() & button) != 0 }
+
+pub fn InputBuffer.holds_jump(b: InputBuffer) -> bool { b.holds(button.JUMP | button.JUMP_ALT) }
+
+pub fn InputBuffer.holds_attack(b: InputBuffer) -> bool { b.holds(button.ATTACK) || b.cstick != Vec2.ZERO }
+
+priv fn older(age: u8, frozen: bool) -> u8 { if frozen { age } else { age.saturating_add(1) } }
+
+priv fn command_bit(command: Command) -> u8 { 1 << command.index().to_u8() }
+
+/// The C-stick is far enough out to mean a press.
+priv fn aims(c: Vec2) -> bool { c.length_squared() >= 0.25 }
+
+/// Updates `tilt_age` and `flick_age` of one axis.
+priv fn read_axis(mut b: InputBuffer, axis: u64, new: f32, old: f32, frozen: bool) {
+    let crossed = (new > 0.0) != (old > 0.0)
+    let left_center = new.abs() >= TILT_STICK && (old.abs() < TILT_STICK || crossed)
+    b.tilt_age[axis] = if new.abs() < TILT_STICK {
+        NEVER
+    } else if left_center {
+        1
+    } else {
+        b.tilt_age[axis].saturating_add(1)
+    }
+    let pushed = new.abs() >= DODGE_STICK
+    let arrived = pushed && (old.abs() < DODGE_STICK || crossed)
+    b.flick_age[axis] = if arrived && b.tilt_age[axis] <= SMASH_FLICK_Y {
+        0
+    } else if arrived || !pushed {
+        NEVER
+    } else {
+        older(b.flick_age[axis], frozen)
+    }
+}
+
+/// Reads one tick of input. While `frozen` (hitlag), buffered presses do not get older.
+pub fn InputBuffer.read(mut b: InputBuffer, raw: Input, controls: Controls, frozen: bool) {
+    let input = honest(raw)
+    let before = (b.now[0] >> 32).to_u16()
+    let old_stick = b.stick
+    let old_c = b.cstick
+    b.now = [input.to_bits()]
+    b.stick = dequantize(input.stick)
+    b.cstick = dequantize(input.cstick)
+    b.pressed = input.buttons & ~before
+    let new = direction(b.stick)
+    let old = direction(old_stick)
+    b.stick_moved = (new.0 != 0 && new.0 != old.0) || (new.1 != 0 && new.1 != old.1)
+
+    let stick = b.stick
+    read_axis(mut b, 0, stick.x, old_stick.x, frozen)
+    read_axis(mut b, 1, stick.y, old_stick.y, frozen)
+
+    if !frozen {
+        for i in 0..7u64 { b.age[i] = b.age[i].saturating_add(1) }
+        b.dash_age = b.dash_age.saturating_add(1)
+        b.dodge_age = b.dodge_age.saturating_add(1)
+    }
+    let shield_pressed = (b.pressed & button.SHIELD) != 0
+    if shield_pressed { b.dodge_age = NEVER }
+    let flicked_now = b.flick_age[0] == 0 || b.flick_age[1] == 0
+    if input.holds(button.SHIELD) && (shield_pressed || flicked_now) && points_to_dodge(b, stick) {
+        b.dodge_stick = stick
+        b.dodge_age = 0
+    }
+
+    b.drop_tap = old_stick.y > PLATFORM_DROP_STICK && b.tapped_down(PLATFORM_DROP_STICK, PLATFORM_DROP_FLICK)
+
+    read_buttons(mut b, input, controls)
+    if stick.x.abs() >= SPECIAL_STICK {
+        b.last_side = num.signum(stick.x)
+        b.last_side_age = 0
+    } else {
+        b.last_side_age = b.last_side_age.saturating_add(1)
+    }
+    b.push_age[0] = if -stick.x >= DASH_STICK { 0 } else { older(b.push_age[0], frozen) }
+    b.push_age[1] = if stick.x >= DASH_STICK { 0 } else { older(b.push_age[1], frozen) }
+
+    read_attacks(mut b, input, controls, old_c)
+    read_stick_commands(mut b, controls, old_stick)
+}
+
+/// Presses and releases of every button, and the C-stick held like one.
+priv fn read_buttons(mut b: InputBuffer, input: Input, controls: Controls) {
+    let by_cstick: Command = if controls.cstick is .Special { .Special } else { .Attack }
+    for i in 0..6u64 {
+        let command = std.arena.Ordinal.of<Command>(i)
+        let mask = BUTTONS[i]
+        if (b.pressed & mask) != 0 {
+            press(mut b, command)
+            b.press_cstick = b.press_cstick && command != by_cstick
+        } else if (input.buttons & mask) == 0 {
+            let held = command == by_cstick && b.press_cstick && aims(b.cstick)
+            if !held { b.fresh = b.fresh & ~command_bit(command) }
+        }
+    }
+    if (b.pressed & (button.JUMP | button.JUMP_ALT)) != 0 {
+        b.double_jump_press = input.holds(button.JUMP) && input.holds(button.JUMP_ALT)
+        b.tap_jumped = false
+    }
+}
+
+/// How the attack and special of this tick are aimed: by the stick, both together, or the C-stick.
+priv fn read_attacks(mut b: InputBuffer, input: Input, controls: Controls, old_c: Vec2) {
+    let stick = b.stick
+    let smash_flick = (stick.x.abs() >= SMASH_STICK && b.tilt_age[0] <= SMASH_FLICK_X) ||
+        (stick.y.abs() >= SMASH_STICK && b.tilt_age[1] <= SMASH_FLICK_Y)
+    if (b.pressed & button.ATTACK) != 0 {
+        b.press_stick[0] = stick
+        b.press_smash = smash_flick
+    }
+    if (b.pressed & button.SPECIAL) != 0 { b.press_stick[1] = stick }
+    b.down_age[0] = if (b.pressed & button.ATTACK) != 0 { 0 } else { b.down_age[0].saturating_add(1) }
+    b.down_age[1] = if (b.pressed & button.SPECIAL) != 0 { 0 } else { b.down_age[1].saturating_add(1) }
+    b.down_age[2] = if (b.pressed & button.SHIELD) != 0 { 0 } else { b.down_age[2].saturating_add(1) }
+    let both = button.ATTACK | button.SPECIAL
+    let together = (input.buttons & both) == both && num.abs_diff_u8(b.down_age[0], b.down_age[1]) <= SMASH_SHORTCUT
+    if controls.smash_shortcut && (b.pressed & both) != 0 && together {
+        press(mut b, .Attack)
+        b.press_stick[0] = stick
+        b.press_smash = true
+        b.consume(.Special)
+    }
+
+    let c = b.cstick
+    if aims(c) && !aims(old_c) {
+        let main = if c.x.abs() >= c.y.abs() { vec2(num.signum(c.x), 0.0) } else { vec2(0.0, num.signum(c.y)) }
+        b.press_cstick = true
+        if controls.cstick is .Special {
+            press(mut b, .Special)
+            b.press_stick[1] = main
+        } else {
+            press(mut b, .Attack)
+            b.press_stick[0] = main
+            b.press_smash = controls.cstick is .Smash
+        }
+    }
+}
+
+/// Dashes and tap jumps.
+priv fn read_stick_commands(mut b: InputBuffer, controls: Controls, old: Vec2) {
+    let stick = b.stick
+    let far = stick.x.abs() >= DASH_STICK
+    if (far && b.tilt_age[0] <= DASH_FLICK && old.x.abs() < DASH_STICK) || (far && old.x * stick.x < 0.0) {
+        press(mut b, .Dash)
+        b.dash_side = num.signum(stick.x)
+        b.dash_age = 0
+    } else if !far {
+        b.age[Command.Dash.index()] = NEVER
+        b.fresh = b.fresh & ~command_bit(.Dash)
+    }
+    let tapped = stick.y >= TAP_JUMP_STICK && old.y < TAP_JUMP_STICK && b.tilt_age[1] <= TAP_JUMP_FLICK
+    // A jump button still waiting keeps its place: this is the up of the attack that follows it.
+    if controls.tap_jump && tapped && (b.tap_jumped || !b.wants(.Jump)) {
+        press(mut b, .Jump)
+        b.double_jump_press = false
+        b.tap_jumped = true
+    }
+}
+
+priv fn press(mut b: InputBuffer, command: Command) {
+    b.age[command.index()] = 0
+    b.fresh = b.fresh | command_bit(command)
+}
+
+/// Shield went down just before a jump that has taken `jumpsquat` ticks, and the stick now points down: a
+/// wavedash whose shield came first and was used up by the shield itself.
+pub fn InputBuffer.recall_early_shield(mut b: InputBuffer, jumpsquat: u8) {
+    if b.stick.y <= -TILT_STICK && b.down_age[2] <= WAVEDASH_EARLY_SHIELD + jumpsquat { press(mut b, .Shield) }
+}
+
+/// Pressed within the buffer window, or pressed earlier and still held.
+pub fn InputBuffer.wants(b: InputBuffer, command: Command) -> bool {
+    // A stick held long ago is a walk, not a dash.
+    b.age[command.index()] <= BUFFER || (command != .Dash && (b.fresh & command_bit(command)) != 0)
+}
+
+pub fn InputBuffer.peek(b: InputBuffer, command: Command) -> Press {
+    let age = b.age[command.index()]
+    match command {
+        .Attack | .Grab => Press { stick: b.press_stick[0], smash: b.press_smash && command == .Attack, age },
+        .Special => Press { stick: b.press_stick[1], smash: false, age },
+        _ => Press { stick: b.stick, smash: false, age },
+    }
+}
+
+/// Takes a command so it cannot trigger twice.
+pub fn InputBuffer.take(mut b: InputBuffer, command: Command) -> Option<Press> {
+    if !b.wants(command) { return .None }
+    let press = b.peek(command)
+    b.consume(command)
+    .Some(press)
+}
+
+/// Jump and attack both wait, and the button of the jump came first or at most `JUMP_ATTACK_TOGETHER` frames
+/// after the attack: the jump comes out first, then the attack in the air. A tap jump is only the up of the attack.
+pub fn InputBuffer.jumps_into_attack(b: InputBuffer) -> bool {
+    let attack = b.age[Command.Attack.index()]
+    let jump = b.age[Command.Jump.index()]
+    b.wants(.Attack) && b.wants(.Jump) && !b.tap_jumped && jump.saturating_add(JUMP_ATTACK_TOGETHER) >= attack
+}
+
+/// The attack was pressed after the crouch of the jump before it would have ended: too late for an up smash.
+pub fn InputBuffer.attack_missed_jumpsquat(b: InputBuffer) -> bool {
+    num.sat_sub_u8(b.age[Command.Jump.index()], b.age[Command.Attack.index()]).to_u16() > JUMPSQUAT
+}
+
+/// The jump of `jumps_into_attack` begins: the attack waits for it, however early it was pressed.
+pub fn InputBuffer.hold_attack_for_jump(mut b: InputBuffer) {
+    if b.attack_missed_jumpsquat() { b.press_smash = false }
+    b.age[Command.Attack.index()] = 0
+}
+
+pub fn InputBuffer.consume(mut b: InputBuffer, command: Command) {
+    b.age[command.index()] = NEVER
+    b.fresh = b.fresh & ~command_bit(command)
+    match command {
+        .Dash => b.dash_age = NEVER,
+        .Shield => b.dodge_age = NEVER,
+        _ => {}
+    }
+}
+
+/// The shield comes up. A dodge asked in time waits for the next tick, when the shield can answer it.
+pub fn InputBuffer.raise_shield(mut b: InputBuffer) {
+    let dodges = b.dodge_age <= BUFFER
+    b.consume(.Shield)
+    if dodges { b.dodge_age = 0 }
+}
+
+/// Side of a dash flicked within the buffer window, even if the stick has been let go since. A stick now pushed to
+/// the other side has changed its mind.
+pub fn InputBuffer.flicked_dash(b: InputBuffer) -> Option<f32> {
+    let kept = b.stick.x * b.dash_side > -TILT_STICK || b.springs_back()
+    if b.dash_age <= BUFFER && kept { .Some(b.dash_side) } else { .None }
+}
+
+/// Direction of the dodge asked from a shield, if any: a flick still held, or one let go within the buffer window.
+pub fn InputBuffer.dodge_asked(b: InputBuffer) -> Option<Vec2> {
+    if points_to_dodge(b, b.stick) {
+        .Some(b.stick)
+    } else if b.dodge_age <= BUFFER {
+        .Some(b.dodge_stick)
+    } else {
+        .None
+    }
+}
+
+/// Flicked sideways for a roll, or down for a spot dodge, within the buffer window and still held.
+priv fn points_to_dodge(b: InputBuffer, stick: Vec2) -> bool {
+    if stick.x.abs() > stick.y.abs() { b.flick_age[0] <= BUFFER } else { stick.y < 0.0 && b.flick_age[1] <= BUFFER }
+}
+
+/// Forgets everything except what is physically held.
+pub fn InputBuffer.clear(mut b: InputBuffer) {
+    b.age = [NEVER; 7]
+    b.fresh = 0
+    b.down_age = [NEVER; 3]
+    b.dash_side = 0.0
+    b.dash_age = NEVER
+    b.dodge_stick = Vec2.ZERO
+    b.dodge_age = NEVER
+    b.spend_pushes()
+}
+
+/// Ticks since the stick was fully pushed to this side, or 255 if it was not since the last turn or dash.
+pub fn InputBuffer.push_age(b: InputBuffer, side: f32) -> u8 { if side > 0.0 { b.push_age[1] } else { b.push_age[0] } }
+
+/// A turn has just answered the stick.
+pub fn InputBuffer.spend_pushes(mut b: InputBuffer) { b.push_age = [NEVER; 2] }
+
+/// Tilted to one side just after a push to the other, and less than a push itself: the spring of a stick let go.
+pub fn InputBuffer.springs_back(b: InputBuffer) -> bool {
+    b.stick.x * b.last_side < 0.0 && b.last_side_age <= SPRING_BACK
+}
+
+/// Stick pushed down fast enough to mean "tap".
+pub fn InputBuffer.tapped_down(b: InputBuffer, threshold: f32, window: u8) -> bool {
+    b.stick.y <= threshold && b.tilt_age[1] <= window
+}
+
+/// Forgets a downward flick once a platform drop has used it.
+pub fn InputBuffer.spend_down_flick(mut b: InputBuffer) {
+    b.tilt_age[1] = NEVER
+    b.flick_age[1] = NEVER
+}
+
+/// Buttons that count for mashing out of a grab or a stun.
+pub fn InputBuffer.mashed_buttons(b: InputBuffer) -> u16 { b.pressed & ~button.TAUNT }
+
+pub fn InputBuffer.mashed_button(b: InputBuffer) -> bool { b.mashed_buttons() != 0 }
+
+priv fn direction_axis(x: f32, length: f32) -> i8 {
+    if length < SDI_THRESHOLD || x.abs() < OCTANT * length { 0 } else { num.signum(x).to_i8() }
+}
+
+/// Which of the eight directions the stick is pushed in, as a sign on each axis. Zero under the SDI threshold.
+priv fn direction(v: Vec2) -> (i8, i8) {
+    let length = v.length()
+    (direction_axis(v.x, length), direction_axis(v.y, length))
+}
+
+/// Direction of the stick once past the SDI threshold, or zero.
+pub fn sdi_direction(stick: Vec2) -> Vec2 { if stick.length() < SDI_THRESHOLD { Vec2.ZERO } else { stick.normalized() } }

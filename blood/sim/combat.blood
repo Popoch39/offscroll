@@ -1,0 +1,405 @@
+/// Who hits whom: the order of a tick, the shapes that meet, and the damage they do.
+namespace sim
+
+/// Where a hit comes from.
+@derive(Copy, Eq)
+pub enum Source {
+    Fighter(u8),
+    Projectile(u8),
+}
+
+@derive(Copy)
+pub struct Hit {
+    pub source: Source = Source.Fighter(0)
+    /// Fighter credited with the damage.
+    pub owner: u8 = 0
+    pub victim: u8 = 0
+    pub def: HitDef = HitDef {}
+    pub at: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+    pub mv: u8 = 0
+    /// See `Fighter.attack`.
+    pub attack: u8 = 0
+    pub class: ShieldClass = ShieldClass.Normal
+    /// Smash and special moves can spend a `Mechanic` bonus.
+    pub heavy: bool = false
+    /// Smash charge and move bonuses, before staleness.
+    pub base_damage: f32 = 0.0
+    pub stale: f32 = 0.0
+    /// Percent of the owner when the hit landed, for rage.
+    pub owner_percent: f32 = 0.0
+    /// Enters the owner's stale queue.
+    pub first: bool = false
+    pub knockback_scale: f32 = 0.0
+    pub short_hop: bool = false
+    /// Spends the strokes of a `Mechanic.Signature`. Its bonus is already counted.
+    pub signed: bool = false
+    /// Horizontal launch direction.
+    pub direction: f32 = 0.0
+    pub outcome: Outcome = Outcome.Strike
+    /// Fighter who held the victim when the tick was judged, whatever has happened to it since.
+    pub holder: u8 = NONE
+}
+
+/// Everything but the 1v1 bonus.
+pub fn Hit.damage(h: Hit) -> f32 { h.base_damage * h.stale * (if h.short_hop { SHORT_HOP_DAMAGE } else { 1.0 }) }
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Outcome {
+    Strike,
+    Shield,
+    Counter,
+    /// Touched an invincible body: only the attacker feels it.
+    Invincible,
+    Wind,
+}
+
+/// Most hits resolved in one tick. Extra ones land on the next tick.
+priv const MAX_HITS: u64 = 32
+
+pub struct Hits {
+    pub list: [Hit; 32] = [Hit {}; 32]
+    pub len: u64 = 0
+}
+
+pub fn Hits.push(mut h: Hits, hit: Hit) -> bool {
+    if h.len == MAX_HITS { return false }
+    h.list[h.len] = hit
+    h.len += 1
+    true
+}
+
+/// Bit of a fighter in a mask.
+priv fn mask_of(fighter: u64) -> u8 { 1 << fighter.to_u8() }
+
+pub fn resolve(data: GameData, stage: StageDef, mut state: MatchState, mut events: Events) {
+    // Every meeting is found before any is settled, or the first ones would spare the attacks of the last ones.
+    let clashes = Clashes {}
+    clank_fighters(data, state, mut events, mut clashes)
+    clank_projectiles(data, state, mut events, mut clashes)
+    settle(data, mut state, mut events, clashes)
+
+    // Everything is gathered before anything is applied, so two attacks can trade.
+    let hits = Hits {}
+    gather_fighter_hits(data, mut state, clashes, mut hits)
+    gather_projectile_hits(data, stage, mut state, clashes, mut hits, mut events)
+    let reaches = gather_grabs(data, state)
+
+    order(mut hits, state)
+    if sign_hits(data, state, mut hits) { order(mut hits, state) }
+    let struck = Struck {}
+    let counted: [bool; 4] = [false; 4]
+    // From the last: a body counts more than a shield in the stale queue.
+    for k in 0..hits.len {
+        let i = hits.len - 1 - k
+        if hits.list[i].source is .Fighter(a) {
+            let outcome = hits.list[i].outcome
+            if outcome is .Strike | .Shield {
+                // One queue entry per use of a move, whatever the number of hits and victims.
+                if counted[a.to_u64()] { hits.list[i].first = false }
+                if hits.list[i].first { counted[a.to_u64()] = true }
+            }
+            if outcome is .Strike {
+                let v = hits.list[i].victim.to_u64()
+                struck.by[v] = struck.by[v] | mask_of(a.to_u64())
+            }
+        }
+        if hits.list[i].outcome is .Strike { struck.any = struck.any | mask_of(hits.list[i].victim.to_u64()) }
+    }
+    let shields = Shields {}
+    for i in 0..hits.len { apply(data, stage, mut state, mut events, mut shields, hits.list[i]) }
+    resolve_grabs(data, mut state, mut events, reaches, struck)
+}
+
+/// What the shield of each fighter has already done on this tick, as bits per fighter.
+@derive(Copy)
+pub struct Shields {
+    pub parried: u8 = 0
+    pub broken: u8 = 0
+}
+
+/// Who was struck on this tick, as bits per fighter.
+@derive(Copy)
+pub struct Struck {
+    pub any: u8 = 0
+    /// For each victim, the fighters whose own attack hit it.
+    pub by: [u8; 4] = [0; 4]
+}
+
+/// The strongest smash or special of a fighter on a victim that carries all its strokes spends them. Judged before any
+/// hit lands: the bonus counts in the order, and no other hit of this tick can wipe the strokes first.
+priv fn sign_hits(data: GameData, state: MatchState, mut hits: Hits) -> bool {
+    let signed: [u8; 4] = [0; 4]
+    let any = false
+    for k in 0..hits.len {
+        let i = hits.len - 1 - k
+        if !hits.list[i].heavy || hits.list[i].outcome != .Strike { continue }
+        let v = hits.list[i].victim.to_u64()
+        let owner = hits.list[i].owner
+        let o = owner.to_u64()
+        if data.fighters[state.fighters[o].def.to_u64()].mechanic is .Signature { strokes, damage, knockback } {
+            let victim: view Fighter = state.fighters[v]
+            let complete = victim.strokes_by == owner && victim.stroke_count() >= std.num.min(strokes, MAX_STROKES)
+            if complete && (signed[o] & mask_of(v)) == 0 {
+                signed[o] = signed[o] | mask_of(v)
+                any = true
+                hits.list[i].signed = true
+                hits.list[i].base_damage *= damage
+                hits.list[i].knockback_scale *= knockback
+            }
+        }
+    }
+    any
+}
+
+/// Shields first, so a body struck on the same tick is launched whatever its shield has stopped. Then weakest first, so
+/// the strongest of several hits on one victim decides its launch. The first hit on a counter decides its answer, so
+/// those go the other way. Equal hits take turns with the tick, so no player slot is favoured.
+priv fn order(mut hits: Hits, state: MatchState) {
+    for i in 1..std.num.max(hits.len, 1) {
+        let hit = hits.list[i]
+        let at = i
+        while at > 0 && comes_before(hit, hits.list[at - 1], state) {
+            hits.list[at] = hits.list[at - 1]
+            at -= 1
+        }
+        if at != i { hits.list[at] = hit }
+    }
+}
+
+priv fn rank(o: Outcome) -> u8 {
+    match o {
+        .Shield => 0,
+        .Counter => 1,
+        .Strike | .Invincible | .Wind => 2,
+    }
+}
+
+/// Two shots of the same fighter: the oldest first.
+priv fn serial_of(h: Hit, state: MatchState) -> u16 {
+    match h.source {
+        .Fighter(_) => 0,
+        .Projectile(p) => state.projectiles[p.to_u64()].serial,
+    }
+}
+
+/// Never equal: a fighter hits a victim once in a tick, and every shot has its own serial.
+priv fn comes_before(a: Hit, b: Hit, state: MatchState) -> bool {
+    let ra = rank(a.outcome)
+    let rb = rank(b.outcome)
+    if ra != rb { return ra < rb }
+    let way: f32 = if a.outcome is .Counter { -1.0 } else { 1.0 }
+    let strength = num.total_order(a.damage() * way)
+    let other_strength = num.total_order(b.damage() * way)
+    if strength != other_strength { return strength < other_strength }
+    let force = num.total_order((a.def.base + a.def.growth) * way)
+    let other_force = num.total_order((b.def.base + b.def.growth) * way)
+    if force != other_force { return force < other_force }
+    let flip: u8 = if odd(state.tick) { 255 } else { 0 }
+    if a.owner != b.owner { return (a.owner ^ flip) < (b.owner ^ flip) }
+    if a.victim != b.victim { return (a.victim ^ flip) < (b.victim ^ flip) }
+    serial_of(a, state) < serial_of(b, state)
+}
+
+/// Settles a perfect tie between two fighters without always favouring the same player.
+pub fn odd(tick: u32) -> bool { (tick & 1) == 1 }
+
+// ---------------------------------------------------------------- shapes
+
+/// The move that a fighter is using, if any.
+priv fn move_of(data: GameData, f: Fighter) -> Option<view MoveDef> from { data } {
+    data.fighters[f.def.to_u64()].moves.get_view(f.mv.to_u64())
+}
+
+/// Same as `move_of`, for a fighter known to be in a move.
+priv fn current_move(data: GameData, f: Fighter) -> view MoveDef from { data } {
+    let def: view FighterDef = data.fighters[f.def.to_u64()]
+    def.moves[f.mv.to_u64()]
+}
+
+/// One active hitbox of a move, in the world.
+@derive(Copy)
+pub struct ActiveHitbox {
+    /// Place in `MoveDef.hitboxes`.
+    pub index: u64
+    pub shape: Capsule
+    /// What the hitbox covered since the last tick.
+    pub swept: Capsule
+}
+
+/// Walks the active hitboxes of a fighter.
+@derive(Copy)
+pub struct ActiveHitboxes {
+    priv def: view FighterDef
+    priv mv: u64
+    priv at: u64
+    priv end: u64
+    priv frame: u16
+    priv pos: Vec2
+    priv last_pos: Vec2
+    priv facing: f32
+    priv grounded: bool
+}
+
+impl std.Iter<ActiveHitbox> for sim.ActiveHitboxes {
+    fn next(mut s: Self) -> Option<ActiveHitbox> {
+        while s.at < s.end {
+            let index = s.at
+            s.at += 1
+            let h: view HitboxDef = s.def.moves[s.mv].hitboxes[index]
+            if s.frame < h.frames.0 || s.frame > h.frames.1 || !h.when.allows(s.grounded) || h.shapes.is_empty() {
+                continue
+            }
+            let count = h.shapes.len()
+            let k = (s.frame - h.frames.0).to_u64()
+            let shape = h.shapes[std.num.min(k, count - 1)].placed(s.pos, s.facing)
+            let swept = shape
+            if k > 0 && k - 1 < count {
+                let before = h.shapes[k - 1].placed(s.last_pos, s.facing)
+                swept = Capsule { a: before.center(), b: shape.center(), r: before.r.min(shape.r) }
+            }
+            return .Some(ActiveHitbox { index, shape, swept })
+        }
+        .None
+    }
+}
+
+/// Every hitbox out on the frame of this fighter, whether it is frozen or not.
+priv fn shown_hitboxes(data: GameData, f: Fighter) -> ActiveHitboxes from { data } {
+    let def: view FighterDef = data.fighters[f.def.to_u64()]
+    let mv = f.mv.to_u64()
+    let live = f.action is .Move && !f.charging && mv < def.moves.len()
+    ActiveHitboxes {
+        def,
+        mv,
+        at: 0,
+        end: if live { def.moves[mv].hitboxes.len() } else { 0 },
+        frame: f.frame,
+        pos: f.pos,
+        last_pos: f.last_pos,
+        facing: f.facing,
+        grounded: f.grounded(),
+    }
+}
+
+/// Active hitboxes of a fighter in the world: none while hitlag holds it.
+pub fn active_hitboxes(data: GameData, f: Fighter) -> ActiveHitboxes from { data } {
+    let shown = shown_hitboxes(data, f)
+    if f.hitlag == 0 && !f.frozen { shown } else { ActiveHitboxes { end: 0, ..shown } }
+}
+
+/// A hitbox for the training mode display: `HitboxDef` with its shape in the world.
+@derive(Copy)
+pub struct VisibleHitbox {
+    pub id: u8
+    pub group: u8
+    pub frames: (u16, u16)
+    pub when: When
+    pub rehit: u16
+    pub hit: HitDef
+    pub kind: HitKind
+    pub shape: Capsule
+}
+
+@derive(Copy)
+pub struct VisibleHitboxes { priv inner: ActiveHitboxes }
+
+impl std.Iter<VisibleHitbox> for sim.VisibleHitboxes {
+    fn next(mut s: Self) -> Option<VisibleHitbox> {
+        let .Some(active) = s.inner.next() else { return .None }
+        let h: view HitboxDef = s.inner.def.moves[s.inner.mv].hitboxes[active.index]
+        .Some(VisibleHitbox {
+            id: h.id,
+            group: h.group,
+            frames: h.frames,
+            when: h.when,
+            rehit: h.rehit,
+            hit: h.hit,
+            kind: h.kind,
+            shape: active.shape,
+        })
+    }
+}
+
+/// Hitboxes for the training mode display.
+pub fn visible_hitboxes(data: GameData, f: Fighter) -> VisibleHitboxes from { data } {
+    VisibleHitboxes { inner: shown_hitboxes(data, f) }
+}
+
+/// Walks the hurtboxes of a fighter, in the world.
+@derive(Copy)
+pub struct Hurtboxes {
+    priv def: view FighterDef
+    priv anim: u64
+    priv at: u64
+    priv end: u64
+    priv pos: Vec2
+    priv facing: f32
+}
+
+impl std.Iter<Capsule> for sim.Hurtboxes {
+    fn next(mut s: Self) -> Option<Capsule> {
+        if s.at >= s.end { return .None }
+        let i = s.at
+        s.at += 1
+        .Some(s.def.animations[s.anim].hurtboxes[i].placed(s.pos, s.facing))
+    }
+}
+
+/// Hurtboxes of a fighter in the world.
+pub fn hurtboxes(data: GameData, f: Fighter) -> Hurtboxes from { data } {
+    let def: view FighterDef = data.fighters[f.def.to_u64()]
+    let shown = pose(f, def)
+    let (at, end) = if shown.anim < def.animations.len() { def.animations[shown.anim].span_at(shown.frame) } else { (0u64, 0u64) }
+    Hurtboxes { def, anim: shown.anim, at, end, pos: f.pos, facing: f.facing }
+}
+
+pub fn shield_shape(data: GameData, f: Fighter) -> Option<Capsule> {
+    let parrying = f.action is .ShieldDrop && f.frame <= PARRY_WINDOW
+    if !(f.action is .Shield | .ShieldStun) && !parrying { return .None }
+    let a: view Attributes = data.fighters[f.def.to_u64()].attributes
+    let share: f32 = if parrying { 1.0 } else { SHIELD_MIN_SIZE + f.shield / SHIELD_MAX * (1.0 - SHIELD_MIN_SIZE) }
+    let center = f.pos.add(vec2(0.0, a.height * 0.5)).add(f.shield_tilt.scale(a.shield_radius * SHIELD_TILT))
+    .Some(Capsule.circle(center, a.shield_radius * share))
+}
+
+priv fn can_parry(f: Fighter) -> bool {
+    f.action is .ShieldDrop && f.frame >= 1 && f.frame <= PARRY_WINDOW && f.parry_lock == 0
+}
+
+priv fn touch(shape: Capsule, swept: Capsule, target: Capsule) -> Option<Vec2> {
+    if shape.overlaps(target) {
+        .Some(shape.contact(target))
+    } else if swept.overlaps(target) {
+        .Some(swept.contact(target))
+    } else {
+        .None
+    }
+}
+
+// ---------------------------------------------------------------- damage
+
+/// Damage of a fighter's hitbox with charge and move bonuses, before staleness.
+priv fn base_damage(f: Fighter, hit: HitDef) -> f32 {
+    let charge = 1.0 + CHARGE_BONUS * std.num.min(f.charge, CHARGE_FRAMES).to_f32() / CHARGE_FRAMES.to_f32()
+    let damage = if f.counter_damage > 0.0 { f.counter_damage } else { hit.damage }
+    damage * charge * f.power
+}
+
+pub fn stale_of(f: Fighter, mv: u8) -> f32 {
+    let slots: [(bool, bool); 9] = [(false, false); 9]
+    for i in 0..9u64 { slots[i] = (f.stale[i].mv == mv && f.stale[i].mv != NONE, f.stale[i].on_shield) }
+    stale_multiplier(slots)
+}
+
+priv fn push_stale(mut f: Fighter, mv: u8, on_shield: bool) {
+    for k in 0..8u64 { f.stale[8 - k] = f.stale[7 - k] }
+    f.stale[0] = StaleMove { mv, on_shield }
+}
+
+/// Damage used by clanks, hitlag and shields: everything but the 1v1 bonus.
+pub fn attack_damage(f: Fighter, hit: HitDef) -> f32 {
+    base_damage(f, hit) * f.staleness * (if f.short_hop_attack { SHORT_HOP_DAMAGE } else { 1.0 })
+}
+
+/// Holding shield also counts as a tech press on the floor, so this stays public for the AI.
+pub fn is_shielding(f: Fighter) -> bool { f.input.holds(button.SHIELD) }

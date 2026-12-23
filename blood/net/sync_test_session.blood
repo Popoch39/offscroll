@@ -1,0 +1,84 @@
+/// Rolls back a few frames on every tick, and checks that the same frames give the same states.
+namespace net
+
+struct SyncTestSession {
+    num_players: u64
+    max_prediction: u64
+    check_distance: u64
+    sync_layer: SyncLayer
+    dummy_connect_status: [ConnectionStatus; 4] = [ConnectionStatus {}; 4]
+    checksum_history: Vec<FrameChecksum> = []
+    local_inputs: [Option<PlayerInput>; 4] = [.None; 4]
+    requests: Vec<GgrsRequest> = []
+}
+
+fn SyncTestSession.new(num_players: u64, max_prediction: u64, check_distance: u64, input_delay: u64) -> SyncTestSession {
+    let sync_layer = SyncLayer.new(num_players, max_prediction)
+    for i in 0..num_players { let _ = sync_layer.set_frame_delay(i, input_delay) }
+    SyncTestSession { num_players, max_prediction, check_distance, sync_layer }
+}
+
+/// Registers the input of a player for the current frame. All players are local.
+fn SyncTestSession.add_local_input(mut s: SyncTestSession, player_handle: u64, input: u64) fails { GgrsError } {
+    if player_handle >= s.num_players { fail invalid("The player handle you provided is not valid.") }
+    s.local_inputs[player_handle] = .Some(PlayerInput.new(s.sync_layer.current_frame, input))
+}
+
+/// Simulates one more frame, by way of `requests`.
+fn SyncTestSession.advance_frame(mut s: SyncTestSession) fails { GgrsError } {
+    s.requests.clear()
+    let distance = s.check_distance.to_i32()
+
+    // Far enough into the game, compare and roll back.
+    let current_frame = s.sync_layer.current_frame
+    if distance > 0 && current_frame > distance {
+        let mismatched_frames: Vec<i32> = []
+        for frame in current_frame - distance..current_frame + 1 {
+            if !s.checksums_consistent(frame) { mismatched_frames.push(frame) }
+        }
+        if !mismatched_frames.is_empty() { fail GgrsError.MismatchedChecksum { current_frame, mismatched_frames } }
+        s.adjust_gamestate(current_frame - distance)
+    }
+
+    for handle in 0..s.num_players {
+        let .Some(input) = s.local_inputs[handle] else { fail invalid("Missing local input while calling advance_frame().") }
+        let _ = s.sync_layer.add_local_input(handle, input)
+    }
+    s.local_inputs = [.None; 4]
+
+    if distance > 0 { s.requests.push(s.sync_layer.save_current_state()) }
+    s.requests.push(s.sync_layer.synchronized_inputs(s.dummy_connect_status[0..s.num_players]))
+    s.sync_layer.advance_frame()
+
+    // Since this is a test, we "cheat": the last confirmed state is `check_distance` ago, so the sync layer won't
+    // complain about missing inputs from other players.
+    s.sync_layer.set_last_confirmed_frame(s.sync_layer.current_frame - distance)
+    for i in 0..s.num_players { s.dummy_connect_status[i].last_frame = s.sync_layer.current_frame }
+}
+
+/// Only the first checksum of a frame is kept, the later ones are compared with it.
+priv fn SyncTestSession.checksums_consistent(mut s: SyncTestSession, frame_to_check: i32) -> bool {
+    let oldest_allowed_frame = s.sync_layer.current_frame - s.check_distance.to_i32()
+    s.checksum_history.retain { known => known.frame >= oldest_allowed_frame }
+    let .Some(cell) = s.sync_layer.saved_state_by_frame(frame_to_check) else { return true }
+    let .Some(checksum) = s.sync_layer.saved_states.states[cell].checksum else { return true }
+    for i in 0..s.checksum_history.len() {
+        if s.checksum_history[i].frame == frame_to_check { return s.checksum_history[i].checksum == checksum }
+    }
+    s.checksum_history.push(FrameChecksum { frame: frame_to_check, checksum })
+    true
+}
+
+priv fn SyncTestSession.adjust_gamestate(mut s: SyncTestSession, frame_to: i32) {
+    let start_frame = s.sync_layer.current_frame
+    s.requests.push(s.sync_layer.load_frame(frame_to))
+    s.sync_layer.reset_prediction()
+    for i in 0..start_frame - frame_to {
+        let advance = s.sync_layer.synchronized_inputs(s.dummy_connect_status[0..s.num_players])
+        // Save first, except in the first step, because we just loaded that state.
+        if i > 0 { s.requests.push(s.sync_layer.save_current_state()) }
+        s.sync_layer.advance_frame()
+        s.requests.push(advance)
+    }
+    assert s.sync_layer.current_frame == start_frame
+}

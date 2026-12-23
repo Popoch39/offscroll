@@ -1,0 +1,387 @@
+/// The game without its window: which page is open, what the pages share, and the wipe between two pages.
+namespace game
+
+/// Where a page wants to go next.
+pub enum Go {
+    Stay,
+    Title,
+    Menu,
+    /// Fighter select, for a match or for training.
+    Select { training: bool },
+    /// Fighter select again, with the same players.
+    Reselect,
+    Stages,
+    Rules,
+    /// Loading card, then the match.
+    Fight(Plan),
+    Watch(std.Box<Replay>),
+    /// An online match, agreed on by everyone: it waits in `Shared.session`.
+    Connect,
+    Results(std.Box<Outcome>),
+    Options,
+    Controls,
+    Online,
+    /// A new lobby with the same people, after an online match.
+    OnlineAgain,
+    Replays,
+    Quit,
+}
+
+/// Bad news to show on any page, and the seconds left.
+@derive(Eq)
+pub struct Alert { pub text: str, pub left: f32 }
+
+/// The last online lobby: whether this side hosted it, and what the player chose.
+@derive(Copy)
+pub struct LastLobby { pub hosted: bool, pub player: net.Player }
+
+/// What every page can read and change. The ends of the network and of the sound are linear: `App.close` gives them
+/// back.
+pub linear struct Shared {
+    pub content: content.Content
+    pub store: Store
+    pub devices: Devices
+    pub sound: audio.Control
+    /// Identifies the frame data, for replays and online play.
+    pub fingerprint: u64
+    pub lobby: Option<Lobby> = .None
+    pub stage: u8 = 0
+    pub replay_dir: Option<str>
+    /// Where online matches are hosted.
+    pub port: u16 = net.DEFAULT_PORT
+    pub scenery: Scenery
+    pub last_lobby: Option<LastLobby> = .None
+    /// Why the last online match stopped, for the online page.
+    pub notice: Option<str> = .None
+    /// Filled by benchmarks: at most one.
+    pub timings: Vec<Ticks> = []
+    /// Video settings changed: the window has to follow.
+    pub video_changed: bool = false
+    /// Luck of the next match.
+    pub seed: u64
+    pub alert: Option<Alert> = .None
+    /// The lobby of the online page: at most one. A list, because what is in an `Option` cannot be changed in place.
+    pub meeting: Vec<net.Lobby>
+    /// The online match of the page `Play`: at most one.
+    pub session: Vec<net.Session>
+}
+
+pub fn Shared.next_seed(mut s: Shared) -> u64 {
+    // Any odd step visits every seed.
+    s.seed = s.seed.wrapping_add(0x9e37_79b9_7f4a_7c15)
+    s.seed
+}
+
+/// The device that acts when a page is opened from a menu.
+pub fn Shared.leader(s: Shared) -> Source { s.devices.last_used() }
+
+/// Simulation options of a player on this device.
+pub fn Shared.controls(s: Shared, source: Source, profile: u64) -> sim.Controls {
+    s.devices.controls(source, s.store.settings.profiles[profile])
+}
+
+/// The stage behind a choice. The one after the last means a random one.
+pub fn Shared.stage_for(mut s: Shared, choice: u8) -> u8 {
+    let count = s.content.stages.len()
+    if choice.to_u64() < count { return choice }
+    // The low bits of the seed barely change from one match to the next.
+    ((s.next_seed() >> 33) % std.num.max(count, 1)).to_u8()
+}
+
+/// A failure loses nothing: the settings stay in memory, and the next save tries again.
+pub fn Shared.save(mut s: Shared) needs { std.sys.Fs, std.sys.Stdio } {
+    if (try s.store.save()) is .Err(e) {
+        std.sys.Stdio.eprintln("the settings could not be saved: $e")
+        s.alert = .Some(Alert { text: "Settings not saved: $e", left: 6.0 })
+    }
+    s.sound.volumes(s.store.settings.sound.volumes())
+}
+
+/// Leaves the lobby, which tells the others.
+pub fn Shared.close_meeting(mut s: Shared) needs { std.sys.Net, net.Names } {
+    while !s.meeting.is_empty_linear() {
+        match move s.meeting.try_pop() {
+            .Some(lobby) => (move lobby).close(),
+            .None => {},
+        }
+    }
+}
+
+/// Leaves the online match, which tells the others.
+pub fn Shared.close_session(mut s: Shared) needs { std.sys.Net } {
+    while !s.session.is_empty_linear() {
+        match move s.session.try_pop() {
+            .Some(session) => (move session).leave(),
+            .None => {},
+        }
+    }
+}
+
+/// Real time given to a page for one frame.
+@derive(Copy)
+pub struct Time {
+    /// Nanoseconds.
+    pub elapsed: u64
+    /// The same in seconds, capped so an animation never jumps after a stall.
+    pub dt: f32
+    /// Seconds since the page opened.
+    pub age: f32
+}
+
+/// Nanoseconds to seconds, rounded like the Rust game does.
+pub fn to_seconds(nanos: u64) -> f32 { (nanos / SECOND).to_f32() + (nanos % SECOND).to_f32() / 1000000000.0 }
+
+/// Reads the window events that arrived since. Called right before each tick, so inputs are as fresh as possible.
+pub service Pump {
+    fn read(mut devices: Devices);
+}
+
+/// For captures, benchmarks without a window and tests.
+pub layer Pump.Silent: Pump {
+    fn read(mut devices: Devices) { devices.rumbles.clear() }
+}
+
+pub linear struct App {
+    pub shared: Shared
+    pub page: Page
+    /// Seconds since the page opened.
+    pub age: f32 = 0.0
+    pub clock: f32 = 0.0
+    pub leaving: Option<Go> = .None
+    /// How much of the page the wipe has covered.
+    pub covered: f32 = 0.0
+    /// Wipe still uncovering the new page.
+    pub arriving: f32 = 1.0
+    /// The window lost the focus during a wipe: the page to come has to know.
+    pub unfocused: bool = false
+    pub quit: bool = false
+    /// Frames per second, shown when the player asks for it.
+    pub frame_rate: f32 = 0.0
+}
+
+priv const WIPE: f32 = 0.42
+
+pub fn App.new(move content: content.Content, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
+    for i in 0..content.fighters.len() { sound.cues(i, content.fighters[i].cues) }
+    sound.volumes(store.settings.sound.volumes())
+    let print = fingerprint(content.game)
+    let scenery = Scenery.find(content.atlas)
+    let title = TitlePage.new(content)
+    let shared = Shared {
+        content: move content,
+        store: move store,
+        devices: move devices,
+        sound: move sound,
+        fingerprint: print,
+        replay_dir: replay_dir(),
+        scenery,
+        seed,
+        meeting: Vec.new_linear<net.Lobby>(),
+        session: Vec.new_linear<net.Session>(),
+    }
+    App { shared: move shared, page: Page { scene: .Title, title: [title] } }
+}
+
+/// Ends the network and the sound.
+pub fn App.close(move app: App) needs { std.sys.Net, net.Names } {
+    let App { shared, .. } = move app
+    let Shared { sound, meeting, session, .. } = move shared
+    (move sound).release()
+    (move meeting).drain_with { move lobby => (move lobby).close() }
+    (move session).drain_with { move s => (move s).leave() }
+}
+
+/// Opens a page at once, without a wipe.
+pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    let music: Option<audio.Track> = .Some(.Menu)
+    match move go {
+        .Stay => {},
+        .Quit => { app.quit = true },
+        .Title => {
+            let page = TitlePage.new(app.shared.content)
+            app.show(Page { scene: .Title, title: [page] }, music)
+        },
+        .Menu => {
+            let page = MainMenu.new(app.shared)
+            app.show(Page { scene: .Menu, menu: [page] }, music)
+        },
+        .Select { training } => {
+            app.shared.lobby = .Some(Lobby.new(app.shared.leader(), all_pigments(app.shared.content), training))
+            app.open_select()
+        },
+        .Reselect => {
+            match move app.shared.lobby.take() {
+                .Some(lobby) => {
+                    lobby.reopen()
+                    app.shared.lobby = .Some(lobby)
+                },
+                .None => {
+                    app.shared.lobby = .Some(Lobby.new(app.shared.leader(), all_pigments(app.shared.content), false))
+                },
+            }
+            app.open_select()
+        },
+        .Stages => {
+            let page = StagesPage.new(app.shared)
+            app.show(Page { scene: .Stages, stages: [page] }, music)
+        },
+        .Rules => app.show(Page { scene: .Rules, rules: [RulesPage { list: List.new(4) }] }, music),
+        .Fight(plan) => {
+            let page = Versus.new(app.shared.content, plan)
+            app.show(Page { scene: .Versus, versus: [page] }, .Some(.Battle))
+        },
+        .Watch(replay) => {
+            let page = Play.watch(app.shared, replay.take())
+            app.show(Page { scene: .Play, play: [page] }, .Some(.Battle))
+        },
+        .Connect => {
+            let page = Play.online(app.shared)
+            app.show(Page { scene: .Play, play: [page] }, .Some(.Battle))
+        },
+        .Results(outcome) => {
+            let page = ResultsPage.new(app.shared.content, outcome.take())
+            app.show(Page { scene: .Results, results: [page] }, music)
+        },
+        .Options => app.show(Page { scene: .Options, options: [OptionsPage.new()] }, music),
+        .Controls => {
+            let page = ControlsPage.new(app.shared)
+            app.show(Page { scene: .Controls, controls: [page] }, music)
+        },
+        .Online => {
+            let page = OnlinePage.new(mut app.shared)
+            app.show(Page { scene: .Online, online: [page] }, music)
+        },
+        .OnlineAgain => {
+            let page = OnlinePage.new(mut app.shared)
+            app.show(Page { scene: .Online, online: [page] }, music)
+            // After the match has let go of the port.
+            app.page.online[0].again(mut app.shared)
+        },
+        .Replays => {
+            let page = ReplaysPage.new(app.shared.replay_dir)
+            app.show(Page { scene: .Replays, replays: [page] }, music)
+        },
+    }
+}
+
+priv fn App.open_select(mut app: App) needs { std.sys.Net, net.Names } {
+    let page = SelectPage.new(app.shared)
+    app.show(Page { scene: .Select, select: [page] }, .Some(.Menu))
+}
+
+/// Leaves the page with a wipe.
+pub fn App.go(mut app: App, move go: Go) {
+    app.leaving = .Some(go)
+    app.covered = 0.0
+}
+
+pub fn App.show(mut app: App, move page: Page, music: Option<audio.Track>) needs { std.sys.Net, net.Names } {
+    // The loading card turns into the match it announces.
+    if app.page.scene is .Play | .Versus {
+        // The end of a match rings until here.
+        app.shared.sound.silence()
+    }
+    // What the page held on the network goes with it.
+    app.shared.close_meeting()
+    if !page.is_online_match() { app.shared.close_session() }
+    app.shared.sound.music(music)
+    app.shared.devices.typed.clear()
+    app.page = move page
+    app.age = 0.0
+}
+
+pub fn App.wants_text(app: App) -> bool { app.leaving.is_none() && app.page.wants_text() }
+
+pub fn App.update(mut app: App, elapsed: u64) needs { Pump, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    let dt = to_seconds(elapsed).min(0.1)
+    app.age += dt
+    app.clock += dt
+    app.arriving = (app.arriving + dt / (WIPE * 0.5)).min(1.0)
+    if app.shared.alert.take() is .Some(alert) {
+        alert.left -= dt
+        if alert.left > 0.0 { app.shared.alert = .Some(alert) }
+    }
+    if app.leaving.is_some() {
+        app.covered += dt / (WIPE * 0.5)
+        if app.covered >= 1.0 {
+            app.open(app.leaving.take() ?? Go.Stay)
+            app.arriving = 0.0
+            if app.unfocused {
+                app.unfocused = false
+                app.page.focus_lost()
+            }
+        }
+        // Presses made during the wipe are forgotten, but not what is still held.
+        app.shared.devices.tick(dt)
+        return
+    }
+    if !app.page.reads_ticks() { app.shared.devices.tick(dt) }
+    let next = app.page.update(mut app.shared, Time { elapsed, dt, age: app.age })
+    match move next {
+        .Stay => {},
+        // A match starts from its loading card: a wipe on top would only hide it.
+        .Quit => { app.quit = true },
+        other => app.go(other),
+    }
+    let split = if app.shared.lobby is .Some(lobby) { lobby.splits_keyboard() } else { false }
+    app.shared.devices.split_keyboard(split)
+}
+
+/// The window lost the focus: a match pauses, and nothing stays pressed.
+pub fn App.focus_lost(mut app: App) {
+    app.shared.devices.release_all()
+    app.page.focus_lost()
+    app.unfocused = app.leaving.is_some()
+}
+
+pub fn App.draw(mut app: App, mut list: draw.DrawList, size: [f32; 2], dt: f32) needs { std.sys.Net } {
+    app.page.draw(app.shared, mut list, Canvas { size, age: app.age, clock: app.clock, dt })
+    overlay(mut list)
+    if app.leaving.is_some() {
+        wipe(mut list, app.covered.min(1.0))
+    } else if app.arriving < 1.0 {
+        wipe(mut list, 1.0 + app.arriving)
+    }
+    let ui = Ui { atlas: app.shared.content.atlas, scenery: app.shared.scenery, age: app.age }
+    if app.shared.alert is .Some(alert) {
+        ui.fitted(mut list, alert.text, [1170.0, -600.0], 48.0, 1500.0, .Right, .Ink)
+    }
+    if app.shared.store.settings.video.show_fps {
+        // Short enough to stay inline: this runs during matches and must not allocate.
+        let text = "${app.frame_rate.clamp(0.0, 9999.0).to_u32()}"
+        let _ = ui.text(mut list, text, [1250.0, -670.0], 44.0, .Right, .Ink)
+    }
+}
+
+/// What a page needs to know to draw one frame.
+@derive(Copy)
+pub struct Canvas {
+    pub size: [f32; 2]
+    pub age: f32
+    pub clock: f32
+    pub dt: f32
+}
+
+priv const WIPE_STROKES: u64 = 6
+
+/// Loaded strokes cover the page from the left (0 to 1), then dry away to the right (1 to 2).
+priv fn wipe(mut list: draw.DrawList, progress: f32) {
+    // Wide windows show more than the sheet.
+    let seen = list.view()
+    let half = seen.half_extent()
+    let reach = half[0] * seen.zoom + 200.0
+    let height = half[1] * seen.zoom
+    let step = 2.0 * height / WIPE_STROKES.to_f32()
+    for i in 0..WIPE_STROKES {
+        let delay = (i * 7 % WIPE_STROKES).to_f32() / WIPE_STROKES.to_f32() * 0.35
+        let y = -height + step * (i.to_f32() + 0.5)
+        let seed = 11.0 + i.to_f32()
+        if progress <= 1.0 {
+            let end = -reach + 2.0 * reach * ease_out(((progress - delay) / 0.65).clamp(0.0, 1.0))
+            stroke(mut list, [-reach, y], [end, y], step * 0.78, 1.0, seed, .Ink, [0.0, 0.05])
+        } else {
+            let start = -reach + 2.0 * reach * ease_out(((progress - 1.0 - delay) / 0.65).clamp(0.0, 1.0))
+            stroke(mut list, [start, y], [reach, y], step * 0.78, 1.0, seed, .Ink, [0.0, 0.0])
+        }
+    }
+}

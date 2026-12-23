@@ -1,0 +1,217 @@
+/// Grabbing a ledge, hanging from it, and leaving it.
+namespace sim
+
+/// First frame of the current move that can grab a ledge, 0 for never.
+priv fn ledge_from(f: Fighter, def: FighterDef) -> u16 {
+    if def.moves.get_view(f.mv.to_u64()) is .Some(m) { m.ledge_from } else { 0 }
+}
+
+priv fn try_ledge(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    let recovering = match f.action {
+        .Air | .AirJump | .Helpless | .Tumble => total_y(f) <= 0.0,
+        .WallJump => f.frame > WALL_JUMP_STARTUP && total_y(f) <= 0.0,
+        .AirDodge => f.dodge_direction != Vec2.ZERO && f.frame >= AIR_DODGE_LEDGE,
+        .Move => {
+            let from = ledge_from(f, def)
+            from > 0 && f.frame >= from
+        }
+        _ => false,
+    }
+    if !recovering || f.ledge_lock > 0 || f.ledge_grabs >= LEDGE_MAX_GRABS || f.input.stick.y <= -DODGE_STICK {
+        return false
+    }
+    let reach_def = def.attributes.ledge_reach
+    for i in 0..ctx.stage.ledges.len() {
+        let ledge = ctx.stage.ledges[i]
+        // Distance from the fighter to the ledge, toward the stage.
+        let off = (ledge.corner.x - f.pos.x) * ledge.inward
+        let reach = if f.facing == ledge.inward { reach_def.x } else { reach_def.x * LEDGE_REACH_BEHIND }
+        let height = ledge.corner.y - f.pos.y
+        if off < -0.5 || off > reach || height < 1.0 || height > reach_def.y { continue }
+        grab_ledge(mut f, mut ctx, def, mut events, i, ledge)
+        return true
+    }
+    false
+}
+
+priv fn grab_ledge(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, index: u64, ledge: Ledge) {
+    let hang = ledge_point(ledge, def.attributes.ledge_hang)
+    let from_below = f.pos.y < hang.y
+    let grabs = f.ledge_grabs
+    let dodged = f.action is .AirDodge
+    f.ledge_grabs += 1
+    let speed = LEDGE_SNAP_SPEED[f.ledge_grabs.to_u64()]
+    let intangible = if grabs == 0 && !f.trumped { ledge_intangibility(f.airtime, f.percent) } else { 0 }
+    f.start_late(.LedgeSnap, (LEDGE_SNAP.to_f32() / speed).round().to_u16())
+    if dodged { end_dodge(mut f, f.length) }
+    // Up was for the recovery: the ledge waits for another push.
+    if f.input.stick.y >= DODGE_STICK { f.input.tilt_age[1] = NEVER }
+    f.restore_air_options(def)
+    f.clear_launch()
+    f.vel = Vec2.ZERO
+    f.push = 0.0
+    f.pos = hang
+    f.facing = ledge.inward
+    f.ledge = index.to_u8()
+    f.trump_pending = false
+    f.airtime = 0
+    f.wall_jumps = 0
+    // Two-frame: grabbing from below leaves the first two frames open. They are skipped in `on_ledge`.
+    f.hold_ticks = intangible
+    if !from_below && intangible > 0 {
+        f.intangible = intangible + 1
+        f.hold_ticks = 0
+    } else {
+        f.intangible = 0
+    }
+    events.push(.LedgeGrabbed { fighter: ctx.id(), at: ledge.corner })
+    for i in 0..MAX_FIGHTERS {
+        if i != ctx.me && hangs_from(ctx.others[i], index.to_u8()) {
+            ctx.interactions.push(.Trump { victim: i.to_u8() })
+        }
+    }
+}
+
+priv fn hangs_from(f: Fighter, ledge: u8) -> bool { f.action is .LedgeSnap | .LedgeHang && f.ledge == ledge }
+
+priv fn ledge_point(ledge: Ledge, offset: Vec2) -> Vec2 {
+    vec2(ledge.corner.x - offset.x * ledge.inward, ledge.corner.y + offset.y)
+}
+
+priv fn ease(x: f32) -> f32 { x * x * (3.0 - 2.0 * x) }
+
+/// Climbs from the hanging position up and over the corner. `share` runs from 0 to 1.
+priv fn climb(ledge: Ledge, hang: Vec2, distance: f32, share: f32) -> Vec2 {
+    let t = share.clamp(0.0, 1.0)
+    let up = (t / 0.6).min(1.0)
+    let over = ((t - 0.35) / 0.65).max(0.0)
+    vec2(
+        ledge.corner.x + ledge.inward * (-hang.x + (hang.x + distance) * ease(over)),
+        ledge.corner.y + hang.y * (1.0 - ease(up)),
+    )
+}
+
+priv fn on_ledge(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
+    let a: view Attributes = def.attributes
+    if f.ledge.to_u64() >= ctx.stage.ledges.len() {
+        f.go_neutral()
+        return
+    }
+    let ledge = ctx.stage.ledges[f.ledge.to_u64()]
+    match f.action {
+        .LedgeSnap => {
+            if f.frame == 3 && f.hold_ticks > 2 {
+                set_intangible(mut f, f.hold_ticks - 2)
+                f.hold_ticks = 0
+            }
+            if ended {
+                f.start(.LedgeHang, 0)
+                ledge_options(mut f, ctx, def, mut events, ledge)
+                let pending = f.trump_pending
+                f.trump_pending = false
+                if pending && f.action is .LedgeHang && shares_ledge(f, ctx) { trump(mut f) }
+            }
+        }
+        .LedgeHang => {
+            if f.frame > LEDGE_HANG_MAX {
+                release_ledge(mut f)
+                f.start(.Tumble, 0)
+                f.tumble = true
+                f.aim_body()
+            } else {
+                ledge_options(mut f, ctx, def, mut events, ledge)
+            }
+        }
+        .LedgeJump => {
+            f.pos = climb(ledge, a.ledge_hang, LEDGE_JUMP_DISTANCE, f.frame.to_f32() / f.length.to_f32())
+            if ended {
+                release_ledge(mut f)
+                f.pos = vec2(ledge.corner.x + ledge.inward * LEDGE_JUMP_DISTANCE, ledge.corner.y + 0.5)
+                f.start(.Air, 0)
+                f.vel = vec2(f.input.stick.x * a.air_speed * LEDGE_JUMP_DRIFT, jump_speed(a.full_hop, a.gravity))
+                f.jumps_left = a.air_jumps
+                events.push(.Jumped { fighter: ctx.id(), at: f.pos, in_air: false })
+                let _ = in_air(mut f, mut ctx, def, mut events)
+            }
+        }
+        _ => {
+            let distance = if f.action is .LedgeRoll { LEDGE_ROLL_DISTANCE } else { LEDGE_GETUP_DISTANCE }
+            f.pos = climb(ledge, a.ledge_hang, distance, f.frame.to_f32() / (f.length.to_f32() * LEDGE_CLIMB))
+            if ended {
+                f.pos = vec2(ledge.corner.x + ledge.inward * distance, ledge.corner.y)
+                f.ledge = NONE
+                f.touch_ground(ledge.floor, def)
+                become_free(mut f, mut ctx, def, mut events)
+            }
+        }
+    }
+}
+
+/// Someone else hung from the ledge of this fighter at the start of the tick.
+priv fn shares_ledge(f: Fighter, ctx: Ctx) -> bool {
+    for i in 0..MAX_FIGHTERS { if i != ctx.me && hangs_from(ctx.others[i], f.ledge) { return true } }
+    false
+}
+
+priv fn release_ledge(mut f: Fighter) {
+    f.ledge = NONE
+    f.ledge_lock = LEDGE_LOCKOUT_DROP
+    f.intangible = 0
+    f.leave_ground()
+}
+
+/// Intangible frames left to an option after `share` of them were lost to earlier grabs.
+priv fn protected(frames: u16, share: f32) -> u16 { (frames.to_f32() * share).to_u16() }
+
+priv fn ledge_options(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, ledge: Ledge) {
+    if ctx.locked { return }
+    let share = LEDGE_OPTION_INTANGIBILITY[std.num.min(f.ledge_grabs, LEDGE_MAX_GRABS).to_u64()]
+    let stick = f.input.stick
+    let inward = stick.x * ledge.inward
+    // Tilted for however long, a stick that is not fully pushed can begin a new push.
+    if stick.x.abs() < DODGE_STICK { f.input.tilt_age[0] = 1 }
+    if stick.y.abs() < DODGE_STICK { f.input.tilt_age[1] = 1 }
+    // Getting up and dropping cannot be buffered: the stick has to move once the fighter hangs.
+    let age = f.input.tilt_age
+    let fresh_x = age[0] < NEVER && age[0].to_u16() <= f.frame
+    let fresh_y = age[1] < NEVER && age[1].to_u16() <= f.frame
+    if f.input.wants(.Jump) || (stick.y >= DODGE_STICK && age[1] < NEVER) {
+        f.input.consume(.Jump)
+        f.start(.LedgeJump, LEDGE_JUMP.1)
+        f.intangible = protected(LEDGE_JUMP.0, share)
+    } else if f.input.wants(.Attack) || f.input.wants(.Special) {
+        f.input.consume(.Attack)
+        f.input.consume(.Special)
+        // The attack climbs first: the fighter is on the stage from its first frame, protected by intangibility.
+        f.ledge = NONE
+        f.pos = vec2(ledge.corner.x + ledge.inward * LEDGE_ATTACK_DISTANCE, ledge.corner.y)
+        f.touch_ground(ledge.floor, def)
+        use_slot(mut f, ctx, def, mut events, .LedgeAttack)
+        f.intangible = protected(last_hit_frame(def), share)
+    } else if f.input.wants(.Shield) {
+        f.input.consume(.Shield)
+        f.start(.LedgeRoll, LEDGE_ROLL.1)
+        f.intangible = protected(LEDGE_ROLL.0, share)
+    } else if inward >= DODGE_STICK && fresh_x {
+        f.input.consume(.Dash)
+        f.start(.LedgeGetup, LEDGE_GETUP.1)
+        f.intangible = protected(LEDGE_GETUP.0, share)
+    } else if (inward <= -DODGE_STICK && fresh_x) || (stick.y <= -DODGE_STICK && fresh_y) {
+        release_ledge(mut f)
+        f.start(.Air, 0)
+        if stick.y <= -DODGE_STICK {
+            f.vel.y = -def.attributes.fast_fall_speed
+            f.fast_fall = true
+            f.input.spend_down_flick()
+        }
+    }
+}
+
+/// Last active frame of the ledge attack.
+priv fn last_hit_frame(def: FighterDef) -> u16 {
+    let i = Slot.LedgeAttack.index()
+    if i >= def.moves.len() || def.moves[i].hitboxes.is_empty() { return 20 }
+    let last: u16 = 0
+    for h in def.moves[i].hitboxes { last = std.num.max(last, h.frames.1) }
+    last
+}

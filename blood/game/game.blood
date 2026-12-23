@@ -1,0 +1,35 @@
+/// The game: window, main loop, menus, matches.
+namespace game
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    provide { std.tasks.PoolTasks, platform.Sdl, render.Gpu, SoundThread, net.Names.Live, std.sys.FsSys } { start() }
+}
+
+priv fn start() -> u8 needs { System, platform.Sdl, render.Gpu, SoundThread } {
+    let args: Vec<str> = []
+    while std.sys.Env.arg(args.len()) is .Some(arg) { args.push(arg) }
+    let options = parse_cli(args) catch { e => {
+        std.sys.Stdio.eprintln(e.message())
+        return 2
+    } }
+    let done = try follow_options(options)
+    if done is .Err(e) {
+        std.sys.Stdio.eprintln(e.why)
+        // Started from a desktop, nobody reads the error stream.
+        if options.mode is .Play | .Match(_) | .Replay(_) {
+            if (try platform.show_error(TITLE, e.why)) is .Err(why) { std.sys.Stdio.eprintln("no message box: ${why.why}") }
+        }
+        return 1
+    }
+    0
+}
+
+priv fn follow_options(options: CliOptions) needs { System, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
+    match options.mode {
+        .Help => print_text(HELP),
+        .ListScenes => print_text("${scene_list("\n")}\n"),
+        .Screenshot { path, scene, tick, lineup } => screenshot(path, scene, tick, lineup, options.size)?,
+        .Bench { seconds, offscreen } => if offscreen { bench_offscreen(seconds, options.size)? } else { run(options)? },
+        _ => run(options)?,
+    }
+}

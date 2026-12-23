@@ -1,0 +1,434 @@
+/// Two copies of the game that play together over the loopback address, on the real clock.
+namespace game
+
+/// Players in the lobby, and how many are ready.
+priv fn seats_of(app: App) -> [u64; 2] {
+    let count: [u64; 2] = [0, 0]
+    if app.page.scene != Scene.Online || app.shared.meeting.is_empty_linear() { return count }
+    for seat in app.shared.meeting[0].players() {
+        if seat is .Some(player) {
+            count[0] += 1
+            if player.ready { count[1] += 1 }
+        }
+    }
+    count
+}
+
+linear struct Pair { host: App, guest: App }
+
+priv fn online_app(port: u16) -> App needs { System, Pump } fails { Failure } {
+    let app = test_app()?
+    app.shared.port = port
+    app.shared.store.settings.address = "127.0.0.1:${port}"
+    // Short matches: one fall ends them.
+    app.shared.store.settings.rules.stocks = 1
+    app.open(.Online)
+    frames(mut app, 2)
+    app
+}
+
+/// Both in the same lobby. Each test has its own port, as they run at the same time.
+priv fn Pair.meet(port: u16) -> Pair needs { System, Pump } fails { Failure } {
+    let host = online_app(port)?
+    match move (try online_app(port)) {
+        .Ok(guest) => {
+            let pair = Pair { host: move host, guest: move guest }
+            press(mut pair.host, .South)
+            press(mut pair.guest, .DpadDown)
+            press(mut pair.guest, .South)
+            press(mut pair.guest, .Start)
+            pair.seats(2, 0)
+            pair
+        },
+        .Err(e) => {
+            host.close()
+            fail e
+        },
+    }
+}
+
+priv fn Pair.close(move p: Pair) needs { System } {
+    let Pair { host, guest } = move p
+    host.close()
+    guest.close()
+}
+
+/// Both play until something happens, for at most 40 seconds.
+priv fn Pair.until(mut p: Pair, done: |App, App| -> bool) needs { System, Pump } {
+    let end = std.perf.now_ns() + 40 * SECOND
+    while !done(p.host, p.guest) {
+        assert std.perf.now_ns() < end
+        p.run(1)
+    }
+}
+
+/// Both play for a while.
+priv fn Pair.run(mut p: Pair, count: u64) needs { System, Pump } {
+    for _ in 0..count {
+        frames(mut p.host, 1)
+        frames(mut p.guest, 1)
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+}
+
+priv fn Pair.seats(mut p: Pair, players: u64, ready: u64) needs { System, Pump } {
+    p.until { host, guest => seats_of(host) == [players, ready] && seats_of(guest) == [players, ready] }
+}
+
+priv fn Pair.both_on(mut p: Pair, page: str) needs { System, Pump } {
+    p.until { host, guest => host.page.name() == page && guest.page.name() == page }
+}
+
+priv fn Pair.start(mut p: Pair) needs { System, Pump } {
+    press(mut p.guest, .South)
+    p.seats(2, 1)
+    press(mut p.host, .South)
+    p.seats(2, 2)
+    press(mut p.host, .South)
+    p.both_on("match")
+}
+
+/// The host walks off the stage.
+priv fn Pair.play_to_the_end(mut p: Pair) needs { System, Pump } {
+    p.host.shared.devices.button(1, .DpadLeft, true)
+    p.host.shared.devices.axis(1, .LeftX, -32768)
+    p.both_on("results")
+    p.host.shared.devices.button(1, .DpadLeft, false)
+    p.host.shared.devices.axis(1, .LeftX, 0)
+}
+
+/// One player is alone again, knows why, and can open another match.
+priv fn stranded(mut app: App, why: str) needs { System, Pump } {
+    assert app.page.name() == "online"
+    assert (app.page.message() ?? "") == why
+    press(mut app, .South)
+    // Hosting works again.
+    assert seats_of(app) == [1, 0]
+    press(mut app, .East)
+    press(mut app, .East)
+    assert app.page.name() == "menu"
+}
+
+/// Saves the replay of the match that just ended, and checks it. Returns the bytes of the file.
+priv fn saved_replay(mut app: App, folder: str) -> Vec<u8> needs { System, Pump } fails { Failure } {
+    app.shared.replay_dir = .Some(folder.clone())
+    press(mut app, .DpadRight)
+    press(mut app, .South)
+    assert app.page.message() == .Some("Replay saved")
+    let listed = std.sys.Fs.list(folder) catch { e => fail Failure { why: "$e" } }
+    assert listed.len() == 1
+    let path = join_path(folder, listed[0].name)
+    let replay = load_replay(path, app.shared)?
+    assert replay.inputs.len() > 60
+    assert verify(replay, app.shared.content.game).ends_with("every hash matches")
+    std.sys.Fs.read(path) catch { e => fail Failure { why: "$e" } }
+}
+
+test "an online match ends the same for both and makes a replay" {
+    provide { TestWorld } {
+        let folder = test_folder("online")
+        let pair = Pair.meet(41_001)?
+        pair.start()
+        pair.play_to_the_end()
+        let first = try saved_replay(mut pair.host, join_path(folder, "host"))
+        let second = try saved_replay(mut pair.guest, join_path(folder, "guest"))
+        pair.close()
+        assert first? == second?
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "an online rematch starts from a new lobby" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_002)?
+        pair.start()
+        pair.play_to_the_end()
+        // The guest is faster: it waits for the host to open the new lobby.
+        press(mut pair.guest, .South)
+        press(mut pair.host, .South)
+        pair.seats(2, 0)
+        pair.start()
+        pair.play_to_the_end()
+        // The host goes home instead of playing a third time.
+        for _ in 0..3u64 { press(mut pair.host, .DpadRight) }
+        press(mut pair.host, .South)
+        assert pair.host.page.name() == "menu"
+        press(mut pair.guest, .South)
+        pair.until { _, guest => guest.page.message().is_some() }
+        stranded(mut pair.guest, "the host does not answer")
+        pair.close()
+    }
+}
+
+test "a player leaves the lobby" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_003)?
+        press(mut pair.guest, .East)
+        pair.until { host, _ => seats_of(host) == [1, 0] }
+        assert pair.host.page.message() == .Some("A player left the lobby")
+        // The lobby is still open: the guest comes back.
+        press(mut pair.guest, .DpadDown)
+        press(mut pair.guest, .South)
+        press(mut pair.guest, .Start)
+        pair.seats(2, 0)
+        assert pair.host.page.message().is_none()
+        // Then the host closes it.
+        press(mut pair.host, .East)
+        pair.until { _, guest => guest.page.message().is_some() }
+        stranded(mut pair.guest, "the connection to the host was lost")
+        pair.close()
+    }
+}
+
+test "a player leaves the match" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_004)?
+        pair.start()
+        press(mut pair.guest, .Start)
+        press(mut pair.guest, .DpadUp)
+        press(mut pair.guest, .South)
+        pair.both_on("online")
+        stranded(mut pair.host, "P2 left the match")
+        pair.close()
+    }
+}
+
+/// One side plays alone until its match is given up.
+priv fn play_alone(mut app: App) needs { System, Pump } {
+    let end = std.perf.now_ns() + 20 * SECOND
+    while app.page.name() == "match" {
+        assert std.perf.now_ns() < end
+        frames(mut app, 1)
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+}
+
+test "a silent player is given up" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_005)?
+        pair.start()
+        let start = std.perf.now_ns()
+        play_alone(mut pair.host)
+        // A short silence is forgiven.
+        assert std.perf.now_ns() - start > 3 * SECOND
+        stranded(mut pair.host, "P2 was disconnected")
+        // The one who froze finds out as soon as it is back.
+        play_alone(mut pair.guest)
+        assert pair.guest.page.name() == "online"
+        assert pair.guest.page.message().is_some()
+        pair.close()
+    }
+}
+
+priv fn shown_moment(app: App) -> f32 { shown_play(app).moment(app.shared) }
+
+test "nothing shakes while an online match waits" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_009)?
+        pair.start()
+        pair.until { host, _ => shown_state(host).tick > 200 }
+        // Resuming with a button does not press it in the match.
+        press(mut pair.host, .Start)
+        hold(mut pair.host, .South, true)
+        for _ in 0..30u64 {
+            pair.run(1)
+            assert !attacks(pair.host)
+        }
+        hold(mut pair.host, .South, false)
+        // The guest falls silent while the host moves.
+        pair.host.shared.devices.axis(1, .LeftX, -32768)
+        pair.run(10)
+        let shown = shown_moment(pair.host)
+        let still: u64 = 0
+        for _ in 0..100u64 {
+            pair.host.update(5_000_000)
+            let now = shown_moment(pair.host)
+            // The picture never goes back.
+            assert now >= shown
+            if now == shown { still += 1 } else { still = 0 }
+            shown = now
+        }
+        // The host waited.
+        assert still > 30
+        pair.close()
+    }
+}
+
+test "a random stage works online and a refusal keeps the lobby" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_010)?
+        // From the first stage back to the last choice.
+        for button in [input.PadButton.DpadDown, input.PadButton.DpadDown, input.PadButton.DpadLeft] {
+            press(mut pair.host, button)
+        }
+        // Rules nobody can play.
+        pair.host.shared.store.settings.rules.stocks = 0
+        press(mut pair.guest, .South)
+        pair.seats(2, 1)
+        press(mut pair.host, .South)
+        pair.seats(2, 2)
+        press(mut pair.host, .South)
+        assert pair.host.page.message() == .Some("the match cannot start with these players or rules")
+        pair.run(30)
+        pair.seats(2, 2)
+        pair.host.shared.store.settings.rules.stocks = 1
+        press(mut pair.host, .South)
+        pair.both_on("match")
+        assert shown_state(pair.host).stage == shown_state(pair.guest).stage
+        pair.close()
+    }
+}
+
+test "an online player has the options of the device in hand" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_011)?
+        press(mut pair.guest, .South)
+        pair.seats(2, 1)
+        press_key(mut pair.host, .Enter)
+        pair.seats(2, 2)
+        press_key(mut pair.host, .Enter)
+        pair.both_on("match")
+        assert !shown_state(pair.host).fighters[0].controls.tap_jump && shown_state(pair.host).fighters[1].controls.tap_jump
+        assert !shown_state(pair.guest).fighters[0].controls.tap_jump && shown_state(pair.guest).fighters[1].controls.tap_jump
+        pair.close()
+    }
+}
+
+test "cancel comes after what the network brought" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_012)?
+        press(mut pair.guest, .South)
+        pair.seats(2, 1)
+        press(mut pair.host, .South)
+        pair.seats(2, 2)
+        hold(mut pair.host, .South, true)
+        frames(mut pair.host, 1)
+        hold(mut pair.host, .South, false)
+        // The guest answers, and the host presses cancel on the frame that reads the answer.
+        for _ in 0..100u64 {
+            frames(mut pair.guest, 1)
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        hold(mut pair.host, .East, true)
+        frames(mut pair.host, 1)
+        hold(mut pair.host, .East, false)
+        pair.both_on("match")
+        pair.close()
+
+        let other = Pair.meet(41_013)?
+        press(mut other.host, .East)
+        std.sys.Clock.sleep(std.time.millis(50))
+        hold(mut other.guest, .East, true)
+        frames(mut other.guest, 1)
+        assert other.guest.page.message() == .Some("the connection to the host was lost")
+        other.close()
+    }
+}
+
+test "a new controller takes over an online match" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_006)?
+        pair.start()
+        pair.host.shared.devices.unplug(1)
+        frames(mut pair.host, 5)
+        // An online match never waits.
+        assert pair.host.page.reads_ticks()
+        pair.host.shared.devices.plug(1, "Pad", .Xbox)
+        pair.play_to_the_end()
+        pair.close()
+    }
+}
+
+test "a controller that takes over does not leave the online match" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_014)?
+        pair.start()
+        press(mut pair.host, .Start)
+        press(mut pair.host, .DpadDown)
+        pair.host.shared.devices.unplug(1)
+        frames(mut pair.host, 2)
+        pair.host.shared.devices.plug(1, "Pad", .Xbox)
+        press(mut pair.host, .South)
+        assert pair.host.page.name() == "match"
+        press(mut pair.host, .South)
+        assert pair.host.page.name() == "online"
+        pair.close()
+    }
+}
+
+test "an online match ignores a lost focus" {
+    provide { TestWorld } {
+        let pair = Pair.meet(41_007)?
+        pair.start()
+        pair.host.shared.devices.axis(1, .LeftX, -32768)
+        frames(mut pair.host, 2)
+        pair.host.focus_lost()
+        assert pair.host.page.reads_ticks()
+        let profile = pair.host.shared.store.settings.profiles[0]
+        // Nothing stays pressed.
+        assert pair.host.shared.devices.read(.Pad(1), profile) == sim.Input {}
+        pair.close()
+    }
+}
+
+priv fn all_apps(apps: Vec<App>, seats: [u64; 2]) -> bool {
+    for i in 0..apps.len_linear() { if seats_of(apps[i]) != seats { return false } }
+    true
+}
+
+/// Everyone in the lobby plays until it has these seats.
+priv fn wait_for(mut apps: Vec<App>, seats: [u64; 2]) needs { System, Pump } {
+    let end = std.perf.now_ns() + 40 * SECOND
+    while !all_apps(apps, seats) {
+        assert std.perf.now_ns() < end
+        for i in 0..apps.len_linear() { frames(mut apps[i], 1) }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+}
+
+test "four online players never share a pigment" {
+    provide { TestWorld } {
+        let apps = Vec.new_linear<App>()
+        for i in 0..4u64 {
+            let made = try online_app(41_008)
+            match move made {
+                .Ok(app) => apps.push_linear(move app),
+                .Err(_) => { assert false },
+            }
+            if i > 0 { press(mut apps[i], .DpadDown) }
+            press(mut apps[i], .South)
+            if i > 0 { press(mut apps[i], .Start) }
+            wait_for(mut apps, [i + 1, 0])
+        }
+        // Everyone changes fighter and colour without waiting for the others.
+        let buttons = [input.PadButton.DpadRight, input.PadButton.DpadDown, input.PadButton.DpadRight, input.PadButton.DpadUp]
+        for round in 0..12u64 { for i in 0..4u64 { press(mut apps[i], buttons[(round + i) % 4]) } }
+        for ready in 1..=4u64 {
+            press(mut apps[4 - ready], .South)
+            wait_for(mut apps, [4, ready])
+        }
+        press(mut apps[0], .South)
+        let end = std.perf.now_ns() + 40 * SECOND
+        let playing: u64 = 0
+        while playing < 4 {
+            assert std.perf.now_ns() < end
+            playing = 0
+            for i in 0..4u64 {
+                frames(mut apps[i], 1)
+                if apps[i].page.name() == "match" { playing += 1 }
+            }
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        let list = draw.DrawList.new()
+        apps[0].draw(mut list, [1280.0, 720.0], to_seconds(TEST_FRAME))
+        let colours = list.pigments
+        for i in 0..4u64 { for j in 0..i { assert colours[i] != colours[j] } }
+        for k in 1..4u64 {
+            let theirs = draw.DrawList.new()
+            apps[k].draw(mut theirs, [1280.0, 720.0], to_seconds(TEST_FRAME))
+            // Everyone sees the same colours.
+            for i in 0..4u64 { assert theirs.pigments[i] == colours[i] }
+        }
+        (move apps).drain_with { move app => app.close() }
+    }
+}

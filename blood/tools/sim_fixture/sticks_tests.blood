@@ -1,0 +1,284 @@
+/// A peer can put any byte on the wire. A stick outside the unit circle must be worth no more than one on it.
+namespace sim_fixture
+
+/// One over the square root of two.
+priv const DIAGONAL: f32 = 0.70710677
+priv const HONEST: sim.Vec2 = sim.Vec2 { x: DIAGONAL, y: DIAGONAL }
+
+/// Plays a situation with an honest diagonal, then with sticks no controller can send.
+priv fn no_better_than_a_diagonal(name: str, play: |sim.Input| -> Game) {
+    let honest = play(sim.Input.new(HONEST, 0))
+    let still = play(NEUTRAL)
+    assert honest.f(1).pos != still.f(1).pos
+    for reach in [100i8, 120, 127] {
+        let forged = play(tilt(reach, reach))
+        assert forged.f(1) == honest.f(1)
+        assert forged.state.hash() == honest.state.hash()
+    }
+}
+
+test "an impossible stick walks no faster" {
+    no_better_than_a_diagonal("walk", { stick =>
+        let g = Game.new()
+        g.state.fighters[1].controls.tap_jump = false
+        // Pushed slowly, for a walk and not a dash.
+        for part in 1..9 {
+            g.tap(1, tilt(6 * part.to_i8(), 6 * part.to_i8()))
+        }
+        g.held[1] = stick
+        g.run(30)
+        g
+    })
+}
+
+/// A strong hit, with this stick held from the hit to well after the launch.
+priv fn hit_holding(stick: sim.Input, during_hitlag: bool) -> Game {
+    let g = Game.new()
+    g.face_off()
+    g.state.fighters[1].percent = 80.0
+    g.state.fighters[1].trip_lock = 100
+    g.start_move(0, sim.Slot.SmashForward)
+    let _ = g.until_hit()
+    let hitlag = g.f(1).hitlag.to_u64()
+    if during_hitlag {
+        // Pushed again and again, for smash DI.
+        for tick in 0..hitlag - 1 {
+            g.held[1] = if tick % 6 < 3 { stick } else { NEUTRAL }
+            g.step()
+        }
+        g.held[1] = NEUTRAL
+        g.step()
+    } else {
+        g.run(hitlag - 1)
+        g.held[1] = stick
+        g.step()
+        g.held[1] = NEUTRAL
+    }
+    g.run(10)
+    g
+}
+
+test "an impossible stick gets no more di or lsi" {
+    no_better_than_a_diagonal("DI and LSI", { stick => hit_holding(stick, false) })
+}
+
+test "an impossible stick gets no more smash di" {
+    no_better_than_a_diagonal("smash DI", { stick => hit_holding(stick, true) })
+}
+
+test "an impossible stick dodges no further" {
+    no_better_than_a_diagonal("air dodge", { stick =>
+        let g = Game.new()
+        g.float(1, 0.0, 100.0, 1.0)
+        g.tap(1, with(stick, SHIELD))
+        g.held[1] = NEUTRAL
+        g.run(25)
+        g
+    })
+}
+
+test "an impossible stick drifts no faster" {
+    no_better_than_a_diagonal("air drift", { stick =>
+        let g = Game.new()
+        g.float(1, 0.0, 150.0, 1.0)
+        g.state.fighters[1].jumps_left = 0
+        g.held[1] = stick
+        g.run(30)
+        g
+    })
+}
+
+/// Forward, up, down and back, for a fighter facing this way.
+priv fn four_ways(facing: f32) -> [sim.Vec2; 4] {
+    [sim.vec2(facing, 0.0), sim.vec2(0.0, 1.0), sim.vec2(0.0, -1.0), sim.vec2(-facing, 0.0)]
+}
+
+/// Where a fighter stands when the C-stick is pushed.
+priv enum Stance {
+    Standing,
+    Falling,
+    Running,
+}
+
+/// The moves that the four ways of the C-stick give on the very next tick, each from this situation.
+priv fn cstick_moves(mode: sim.CStick, facing: f32, stance: Stance) -> [(u8, u16, f32); 4] {
+    let found: [(u8, u16, f32); 4] = [(0u8, 0u16, 0.0f32); 4]
+    let ways = four_ways(facing)
+    for i in 0..4u64 {
+        let g = Game.new()
+        g.stand(0, 0.0, 0.0, facing)
+        g.stand(1, 60.0, 0.0, -1.0)
+        g.state.fighters[0].controls.cstick = mode
+        match stance {
+            .Standing => {},
+            .Falling => g.float(0, 0.0, 60.0, facing),
+            .Running => {
+                g.stand(0, -60.0 * facing, 0.0, facing)
+                g.held[0] = if facing > 0.0 { RIGHT } else { LEFT }
+                let _ = g.until_action(0, .Run)
+                g.run(5)
+            },
+        }
+        assert g.f(0).facing == facing
+        let main = g.held[0]
+        g.tap(0, main.with_cstick(ways[i]))
+        found[i] = (g.f(0).mv, g.f(0).frame, g.f(0).facing)
+    }
+    found
+}
+
+priv fn first_frame(slot: sim.Slot, facing: f32) -> (u8, u16, f32) { (slot.index().to_u8(), 1, facing) }
+
+test "the cstick gives tilts or smashes on the ground" {
+    for facing in [1.0f32, -1.0] {
+        for smash in [false, true] {
+            let mode: sim.CStick = if smash { .Smash } else { .Tilt }
+            let forward: sim.Slot = if smash { .SmashForward } else { .TiltForward }
+            let up: sim.Slot = if smash { .SmashUp } else { .TiltUp }
+            let down: sim.Slot = if smash { .SmashDown } else { .TiltDown }
+            // Back is a forward attack to the other side.
+            let got = cstick_moves(mode, facing, .Standing)
+            assert got[0] == first_frame(forward, facing)
+            assert got[1] == first_frame(up, facing)
+            assert got[2] == first_frame(down, facing)
+            assert got[3] == first_frame(forward, -facing)
+        }
+    }
+}
+
+test "the cstick gives the same aerials in both modes" {
+    for facing in [1.0f32, -1.0] {
+        for mode in [sim.CStick.Tilt, sim.CStick.Smash] {
+            let got = cstick_moves(mode, facing, .Falling)
+            assert got[0] == first_frame(.AirForward, facing)
+            assert got[1] == first_frame(.AirUp, facing)
+            assert got[2] == first_frame(.AirDown, facing)
+            assert got[3] == first_frame(.AirBack, facing)
+        }
+    }
+}
+
+test "the cstick gives a dash attack out of a run and an up smash in smash mode" {
+    for facing in [1.0f32, -1.0] {
+        for (mode, up) in [(sim.CStick.Tilt, sim.Slot.DashAttack), (sim.CStick.Smash, sim.Slot.SmashUp)] {
+            let got = cstick_moves(mode, facing, .Running)
+            assert got[0] == first_frame(.DashAttack, facing)
+            assert got[1] == first_frame(up, facing)
+            assert got[2] == first_frame(.DashAttack, facing)
+            assert got[3] == first_frame(.DashAttack, facing)
+        }
+    }
+}
+
+priv fn landing(mut g: Game, mode: sim.CStick) {
+    g.state.fighters[0].controls.cstick = mode
+    g.state.fighters[0].start_late(.Land, 40)
+}
+
+test "a held cstick runs however early it was pushed" {
+    let way = NEUTRAL.with_cstick(sim.vec2(1.0, 0.0))
+    for (mode, slot) in [
+        (sim.CStick.Tilt, sim.Slot.TiltForward), (sim.CStick.Smash, sim.Slot.SmashForward), (sim.CStick.Special, sim.Slot.SpecialSide),
+    ] {
+        let g = Game.new()
+        g.run(1)
+        landing(mut g, mode)
+        g.held[0] = way
+        g.run(41)
+        assert (g.f(0).action, g.f(0).mv) == (sim.Action.Move, slot.index().to_u8())
+        // One push is one attack.
+        let serial = g.f(0).action_serial
+        let _ = g.until_action(0, sim.Action.Idle)
+        g.run(5)
+        assert (g.f(0).action, g.f(0).action_serial) == (sim.Action.Idle, serial.wrapping_add(1))
+
+        // Let go, it lasts nine frames like a button.
+        let g = Game.new()
+        g.run(1)
+        landing(mut g, mode)
+        g.tap(0, way)
+        g.run(40)
+        assert g.f(0).action == sim.Action.Idle
+    }
+}
+
+test "a cstick that has attacked does not hold a later button press" {
+    let way = NEUTRAL.with_cstick(sim.vec2(1.0, 0.0))
+    let g = Game.new()
+    g.state.fighters[0].controls.cstick = sim.CStick.Tilt
+    g.run(1)
+    g.held[0] = way
+    g.step()
+    assert g.f(0).mv == sim.Slot.TiltForward.index().to_u8()
+    // The tilt lasts 25 frames: this press is over long before.
+    g.tap(0, sim.Input { buttons: ATTACK.buttons, ..way })
+    let _ = g.until_action(0, sim.Action.Idle)
+}
+
+priv fn push(degrees: f32, length: f32) -> sim.Input { sim.Input.new(sim.polar(degrees, length), 0) }
+
+/// Whether going from one stick position to the other counts as an input.
+priv fn moved(from: sim.Input, to: sim.Input) -> bool {
+    let buffer = read(from)
+    buffer.read(to, sim.Controls {}, false)
+    buffer.stick_moved
+}
+
+test "every new octant of the stick is an input" {
+    for quarter in 0..4u64 {
+        let turn = 90.0 * quarter.to_f32()
+        for side in [1.0f32, -1.0] {
+            assert moved(NEUTRAL, push(turn, 1.0)) && moved(NEUTRAL, push(turn + side * 26.0, 1.0)) && moved(NEUTRAL, push(turn + side * 45.0, 1.0))
+            // A shallow diagonal, off either direction next to it, is as good as a full one.
+            for diagonal in [26.0f32, 45.0, 64.0] {
+                assert moved(push(turn, 1.0), push(turn + side * diagonal, 1.0))
+                assert !moved(push(turn + side * diagonal, 1.0), push(turn, 1.0))
+            }
+            assert !moved(push(turn, 1.0), push(turn + side * 18.0, 1.0))
+        }
+        for degrees in [0.0f32, 26.0, 45.0] {
+            assert !moved(NEUTRAL, push(turn + degrees, 0.68))
+        }
+    }
+}
+
+priv fn read(input: sim.Input) -> sim.InputBuffer {
+    let buffer = sim.InputBuffer {}
+    buffer.read(input, sim.Controls {}, false)
+    buffer
+}
+
+test "honest sticks keep their exact bits" {
+    for degrees in 0..3600u64 {
+        for strength in 0..201u64 {
+            let stick = sim.polar(degrees.to_f32() / 10.0, strength.to_f32() / 200.0)
+            let input = sim.Input.new(stick, 0x7f).with_cstick(stick.neg())
+            assert read(input).raw() == input
+        }
+    }
+}
+
+test "every stick ends on the circle at most in the same direction" {
+    for column in 0..256u64 {
+        for row in 0..256u64 {
+            let x = (column.to_i32() - 128).to_i8()
+            let y = (row.to_i32() - 128).to_i8()
+            let sent = sim.Input { stick: [x, y], cstick: [y, x], buttons: 0 }
+            let got = read(sent).raw()
+            assert got.cstick == [got.stick[1], got.stick[0]]
+            assert read(got).raw() == got
+            let sent = sim.vec2(x.to_f32(), y.to_f32())
+            let kept = sim.vec2(got.stick[0].to_f32(), got.stick[1].to_f32())
+            // An honest stick is at most half a step out of the circle on each axis.
+            assert kept.length() < 120.0 + DIAGONAL
+            let sideways = (sent.x * kept.y - sent.y * kept.x).abs() / sent.length().max(1.0)
+            assert sideways <= DIAGONAL
+        }
+    }
+}
+
+test "unknown buttons are ignored" {
+    // Or each of them would count as one more button mashed.
+    let buffer = read(sim.Input { buttons: 0xff80, ..NEUTRAL })
+    assert (buffer.raw(), buffer.mashed_buttons()) == (NEUTRAL, 0)
+}

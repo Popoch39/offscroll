@@ -1,0 +1,92 @@
+/// Video, sound, and the way to the controls.
+namespace game
+
+priv const OPTION_ROWS: u64 = 12
+priv const CONTROLS_ROW: u64 = 11
+
+pub struct OptionsPage { pub list: List }
+
+pub fn OptionsPage.new() -> OptionsPage { OptionsPage { list: List.new(OPTION_ROWS) } }
+
+/// A value that is not in the list counts as the first one.
+priv fn next_limit(now: u32, by: i32) -> u32 {
+    let at = FRAME_LIMITS.find_index { c => c == now } ?? 0
+    FRAME_LIMITS[moved_by(at, by, FRAME_LIMITS.len)]
+}
+
+priv fn next_volume(now: u8, by: i32) -> u8 { std.num.min(std.num.max(now.to_i32() + by * 5, 0), 100).to_u8() }
+
+pub fn OptionsPage.update(mut p: OptionsPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Stdio } {
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    let by = sideways(menu)
+    let row = p.list.cursor
+    let confirm = menu.has(.Confirm) || menu.has(.Start)
+    if confirm && row < 7 { by = 1 }
+    if by != 0 {
+        let v = shared.store.settings.video
+        let s = shared.store.settings.sound
+        match row {
+            0 => { v.fullscreen = !v.fullscreen },
+            1 => { v.vsync = std.arena.Ordinal.of(moved_by(v.vsync.index(), by, 3)) },
+            2 => { v.frame_limit = next_limit(v.frame_limit, by) },
+            3 => { v.show_fps = !v.show_fps },
+            4 => { v.screen_shake = !v.screen_shake },
+            5 => { v.ko_flash = !v.ko_flash },
+            6 => { v.rumble = !v.rumble },
+            7 => { s.master = next_volume(s.master, by) },
+            8 => { s.effects = next_volume(s.effects, by) },
+            9 => { s.music = next_volume(s.music, by) },
+            10 => { s.interface = next_volume(s.interface, by) },
+            _ => {},
+        }
+        shared.store.settings.video = v
+        shared.store.settings.sound = s
+        if row < 2 { shared.video_changed = true }
+        // Heard at once, saved on leaving.
+        shared.sound.volumes(s.volumes())
+        moved = true
+    }
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) {
+        shared.save()
+        return .Menu
+    }
+    if confirm && row == CONTROLS_ROW {
+        shared.save()
+        return .Controls
+    }
+    .Stay
+}
+
+pub fn OptionsPage.draw(p: OptionsPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.45)
+    ui.title(mut list, "Options")
+    let video = shared.store.settings.video
+    let sound = shared.store.settings.sound
+    let vsync = match video.vsync {
+        .Mailbox => "Fast (no tearing)",
+        .Fifo => "On",
+        .Off => "Off",
+    }
+    let limit = if video.frame_limit == 0 { "None" } else { "${video.frame_limit} fps" }
+    let master = "${sound.master}%"
+    let effects = "${sound.effects}%"
+    let music = "${sound.music}%"
+    let interface = "${sound.interface}%"
+    let rows = Rows { left: -820.0, right: 820.0, top: -395.0, step: 84.0, size: 62.0, list: p.list }
+    ui.row(mut list, rows, 0, "Full screen", .Some(on_off(video.fullscreen)), true)
+    ui.row(mut list, rows, 1, "VSync", .Some(vsync), true)
+    ui.row(mut list, rows, 2, "Frame limit", .Some(limit), true)
+    ui.row(mut list, rows, 3, "Show frame rate", .Some(on_off(video.show_fps)), true)
+    ui.row(mut list, rows, 4, "Screen shake", .Some(on_off(video.screen_shake)), true)
+    ui.row(mut list, rows, 5, "KO flash", .Some(on_off(video.ko_flash)), true)
+    ui.row(mut list, rows, 6, "Rumble", .Some(on_off(video.rumble)), true)
+    ui.row(mut list, rows, 7, "Master volume", .Some(master), true)
+    ui.row(mut list, rows, 8, "Effects", .Some(effects), true)
+    ui.row(mut list, rows, 9, "Music", .Some(music), true)
+    ui.row(mut list, rows, 10, "Interface", .Some(interface), true)
+    ui.row(mut list, rows, CONTROLS_ROW, "Controls", .None, true)
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Change"), hint(.Cancel, "Save and leave")])
+}

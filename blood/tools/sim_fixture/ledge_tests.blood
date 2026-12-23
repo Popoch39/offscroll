@@ -1,0 +1,314 @@
+namespace sim_fixture
+
+/// Fighter 0 falls next to the left ledge and grabs it on this tick.
+priv fn grab_ledge(from_y: f32) -> Game {
+    let g = Game.new()
+    g.float(0, -85.0, from_y, 1.0)
+    g.step()
+    assert (g.f(0).action, g.f(0).ledge) == (sim.Action.LedgeSnap, 0)
+    g
+}
+
+test "a snap lasts nineteen frames" {
+    let g = grab_ledge(-10.0)
+    assert (g.f(0).pos, g.f(0).facing, g.f(0).length) == (sim.vec2(-83.0, -15.0), 1.0, 19)
+    assert g.saw({ e => (e is .LedgeGrabbed { fighter: 0, .. }) })
+    g.held[0] = JUMP
+    assert g.until_action(0, sim.Action.LedgeJump) == 20
+}
+
+test "ledge intangibility follows airtime and percent" {
+    for (airtime, percent, total) in [(0u16, 0.0f32, 63u16), (299, 0.0, 122), (0, 120.0, 23), (149, 60.0, 70)] {
+        let g = Game.new()
+        g.float(0, -85.0, -10.0, 1.0)
+        g.state.fighters[0].airtime = airtime
+        g.state.fighters[0].percent = percent
+        g.step()
+        let frames: u16 = 0
+        g.step()
+        while g.f(0).intangible > 0 {
+            frames += 1
+            g.step()
+        }
+        // One tick was spent falling before the grab.
+        let expected = sim.ledge_intangibility(airtime + 1, percent)
+        assert frames == expected
+        assert (frames >= total && frames < total + 2)
+    }
+}
+
+test "grabbing from below leaves two open frames" {
+    let g = grab_ledge(-16.5)
+    let open: Vec<u64> = []
+    for frame in 1..64 {
+        g.step()
+        if g.f(0).intangible == 0 {
+            open.push(frame)
+        }
+    }
+    assert open == [1, 2]
+    g.step()
+    assert g.f(0).intangible == 0
+}
+
+test "the ledge is not grabbed holding down attacking or too far" {
+    let g = Game.new()
+    g.float(0, -85.0, -10.0, 1.0)
+    g.held[0] = DOWN
+    g.run(3)
+    assert g.f(0).ledge == sim.NONE
+
+    let g = Game.new()
+    g.float(0, -85.0, -5.0, 1.0)
+    g.start_move(0, sim.Slot.AirNeutral)
+    g.run(5)
+    assert g.f(0).ledge == sim.NONE
+
+    // 9 units of reach in front, 60% of it behind.
+    for (x, facing, grabs) in [(-88.9f32, 1.0f32, true), (-89.2, 1.0, false), (-85.3, -1.0, true), (-85.6, -1.0, false)] {
+        let g = Game.new()
+        g.float(0, x, -10.0, facing)
+        g.step()
+        assert (g.f(0).ledge != sim.NONE) == grabs
+    }
+}
+
+test "both ledges mirror each other" {
+    let g = Game.new()
+    g.float(0, -85.0, -10.0, 1.0)
+    g.float(1, 85.0, -10.0, -1.0)
+    g.step()
+    assert (g.f(0).ledge, g.f(1).ledge) == (0, 1)
+    assert g.f(0).pos == g.f(1).pos.faced(-1.0)
+}
+
+test "five ways off the ledge" {
+    // Input, action, last intangible frame, frames before acting, landing distance from the corner.
+    let options: [(sim.Input, sim.Action, u16, u64, f32); 4] = [
+        (RIGHT, sim.Action.LedgeGetup, 33, 34, 7.0f32),
+        (SHIELD, sim.Action.LedgeRoll, 25, 45, 34.0),
+        (ATTACK, sim.Action.Move, 26, 55, 3.0),
+        (JUMP, sim.Action.LedgeJump, 12, 14, 1.0),
+    ]
+    for (input, action, protected, total, distance) in options {
+        let g = grab_ledge(-10.0)
+        g.run(19 + 10)
+        assert g.f(0).action == sim.Action.LedgeHang
+        g.tap(0, input)
+        assert (g.f(0).action, g.f(0).frame) == (action, 1)
+        let last: u64 = 0
+        for frame in 1..total + 1 {
+            if g.f(0).intangible > 0 {
+                last = frame
+            }
+            assert g.f(0).action == action
+            g.step()
+        }
+        assert last.to_u16() == protected
+        assert g.f(0).ledge == sim.NONE
+        if action == sim.Action.LedgeJump {
+            assert g.f(0).action == sim.Action.Air
+            assert g.f(0).vel.y > 2.0
+        } else {
+            assert g.f(0).action == sim.Action.Idle
+            close(g.f(0).pos.x, -80.0 + distance, 0.001)
+            assert g.f(0).grounded()
+        }
+    }
+    for (input, fast) in [(LEFT, false), (DOWN, true)] {
+        let g = grab_ledge(-10.0)
+        g.run(29)
+        g.tap(0, input)
+        assert (g.f(0).action, g.f(0).intangible, g.f(0).fast_fall) == (sim.Action.Air, 0, fast)
+    }
+}
+
+test "a stick held since the snap does not climb" {
+    let g = Game.new()
+    g.float(0, -85.0, -10.0, 1.0)
+    g.held[0] = RIGHT
+    g.run(300)
+    assert g.f(0).action == sim.Action.LedgeHang
+    g.held[0] = NEUTRAL
+    g.step()
+    g.held[0] = RIGHT
+    g.step()
+    assert g.f(0).action == sim.Action.LedgeGetup
+}
+
+/// Hangs from the ledge with this stick since before the grab, and tap jump off: up is an option of the ledge itself.
+priv fn hanging(held: sim.Input) -> Game {
+    let g = Game.new()
+    g.state.fighters[0].controls.tap_jump = false
+    g.float(0, -85.0, -10.0, 1.0)
+    g.held[0] = held
+    g.run(10)
+    assert g.f(0).action == sim.Action.LedgeSnap
+    g
+}
+
+test "up jumps from the ledge however it is pushed" {
+    // Slowly.
+    let g = hanging(NEUTRAL)
+    g.run(20)
+    for y in 1..21 {
+        g.tap(0, tilt(0, 6 * y.to_i8()))
+    }
+    assert g.f(0).action == sim.Action.LedgeJump
+
+    // During the snap, and held until its end.
+    let g = hanging(NEUTRAL)
+    g.held[0] = UP
+    let _ = g.until_action(0, sim.Action.LedgeJump)
+    assert g.f(0).length == 14
+
+    // Since before the grab, which would undo every recovery aimed up: it has to be pushed again.
+    let g = hanging(UP)
+    g.run(300)
+    assert g.f(0).action == sim.Action.LedgeHang
+    g.tap(0, tilt(0, 60))
+    g.tap(0, UP)
+    assert g.f(0).action == sim.Action.LedgeJump
+}
+
+test "a stick resting slightly tilted does not block the ledge options" {
+    for (rest, push, action) in [
+        (tilt(0, 40), UP, sim.Action.LedgeJump),
+        (tilt(40, 0), RIGHT, sim.Action.LedgeGetup),
+        (tilt(-40, 0), LEFT, sim.Action.Air),
+        (tilt(0, -40), DOWN, sim.Action.Air),
+    ] {
+        let g = hanging(rest)
+        g.run(290)
+        assert g.f(0).action == sim.Action.LedgeHang
+        g.tap(0, push)
+        assert g.f(0).action == action
+    }
+}
+
+test "a hang ends in a tumble" {
+    let g = grab_ledge(-10.0)
+    assert g.until_action(0, sim.Action.Tumble) == 19 + 360 + 1
+}
+
+test "letting go locks the ledge for 44 frames" {
+    let g = grab_ledge(-10.0)
+    g.run(29)
+    g.tap(0, LEFT)
+    let ticks: u64 = 0
+    while g.f(0).ledge == sim.NONE {
+        // Stays within reach.
+        g.state.fighters[0].pos = sim.vec2(-85.0, -10.0)
+        g.state.fighters[0].vel = sim.Vec2.ZERO
+        g.step()
+        ticks += 1
+    }
+    assert ticks == 44
+    assert (g.f(0).ledge_grabs, g.f(0).intangible) == (2, 0)
+}
+
+test "six grabs then the ledge refuses" {
+    let g = Game.new()
+    let lengths = [19u16, 19, 20, 22, 23, 25]
+    let shares = [1.0f32, 0.8, 0.5, 0.0, 0.0, 0.0]
+    for k in 0..lengths.len() {
+        let length = lengths[k]
+        let share = shares[k]
+        g.float(0, -85.0, -10.0, 1.0)
+        g.state.fighters[0].ledge_lock = 0
+        g.step()
+        assert (g.f(0).action, g.f(0).length) == (sim.Action.LedgeSnap, length)
+        let _ = g.until_action(0, sim.Action.LedgeHang)
+        g.state.fighters[0].intangible = 0
+        g.tap(0, SHIELD)
+        assert (g.f(0).action, g.f(0).intangible) == (sim.Action.LedgeRoll, (25.0 * share).to_u16())
+        g.state.fighters[0].ledge = sim.NONE
+    }
+    g.float(0, -85.0, -10.0, 1.0)
+    g.state.fighters[0].ledge_lock = 0
+    g.run(3)
+    assert g.f(0).ledge == sim.NONE
+}
+
+test "grabbing an occupied ledge throws the holder off" {
+    let g = grab_ledge(-10.0)
+    g.run(30)
+    g.float(1, -85.0, -10.0, 1.0)
+    g.step()
+    assert (g.f(1).action, g.f(1).ledge) == (sim.Action.LedgeSnap, 0)
+    assert (g.f(0).action, g.f(0).ledge, g.f(0).intangible) == (sim.Action.LedgeTrumped, sim.NONE, 0)
+    close(g.f(0).vel.x, -0.9, 0.00001)
+    g.held[0] = JUMP
+    assert g.until_action(0, sim.Action.AirJump) == 29
+    // No protection on the next grab before landing.
+    g.state.fighters[1].ledge = sim.NONE
+    g.stand(1, 0.0, 0.0, 1.0)
+    g.held[0] = NEUTRAL
+    g.float(0, -85.0, -10.0, 1.0)
+    g.state.fighters[0].ledge_grabs = 0
+    g.step()
+    assert (g.f(0).action, g.f(0).intangible) == (sim.Action.LedgeSnap, 0)
+}
+
+test "an option buffered during the snap avoids the trump" {
+    let g = grab_ledge(-10.0)
+    g.run(14)
+    g.held[0] = JUMP
+    g.float(1, -85.0, -10.0, 1.0)
+    g.step()
+    assert (g.f(0).action, g.f(1).action) == (sim.Action.LedgeSnap, sim.Action.LedgeSnap)
+    g.run(5)
+    assert g.f(0).action == sim.Action.LedgeJump
+}
+
+test "an option that expires before the end of the snap does not save from a trump" {
+    let g = grab_ledge(-10.0)
+    g.tap(0, JUMP)
+    g.held[0] = NEUTRAL
+    g.float(1, -85.0, -10.0, 1.0)
+    g.step()
+    assert (g.f(0).action, g.f(1).action) == (sim.Action.LedgeSnap, sim.Action.LedgeSnap)
+    // Grabbed on tick 0, so the snap ends on tick 20.
+    g.run(17)
+    assert g.f(0).action == sim.Action.LedgeSnap
+    g.step()
+    assert (g.f(0).action, g.f(0).ledge, g.f(1).ledge) == (sim.Action.LedgeTrumped, sim.NONE, 0)
+}
+
+test "a postponed trump is dropped when the other fighter is gone" {
+    let g = grab_ledge(-10.0)
+    g.tap(0, JUMP)
+    g.held[0] = NEUTRAL
+    g.float(1, -85.0, -10.0, 1.0)
+    g.step()
+    g.state.fighters[1].ledge = sim.NONE
+    g.stand(1, 0.0, 0.0, 1.0)
+    g.run(18)
+    assert (g.f(0).action, g.f(0).ledge) == (sim.Action.LedgeHang, 0)
+}
+
+test "one fighter keeps a ledge reached together whatever its slot" {
+    for near in 0..2 {
+        let g = Game.new()
+        g.float(near, -84.0, -10.0, 1.0)
+        g.float(1 - near, -87.0, -10.0, 1.0)
+        g.step()
+        assert g.f(near).action == sim.Action.LedgeSnap
+        assert g.f(1 - near).action == sim.Action.LedgeTrumped
+    }
+}
+
+test "a directional air dodge grabs the ledge from frame 24" {
+    let g = Game.new()
+    g.float(0, -85.0, -5.0, 1.0)
+    g.held[0] = with(LEFT, SHIELD)
+    g.step()
+    for _ in 2..24 {
+        g.state.fighters[0].pos = sim.vec2(-85.0, -10.0)
+        g.step()
+        assert g.f(0).action == sim.Action.AirDodge
+    }
+    g.state.fighters[0].pos = sim.vec2(-85.0, -10.0)
+    g.step()
+    assert g.f(0).action == sim.Action.LedgeSnap
+}

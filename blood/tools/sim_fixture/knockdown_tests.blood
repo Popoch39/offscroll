@@ -1,0 +1,363 @@
+namespace sim_fixture
+
+/// Puts a fighter in tumble hitstun, for 60 frames, with this launch.
+pub fn Game.launch(mut g: Game, i: u64, at: sim.Vec2, launch: sim.Vec2) {
+    g.float(i, at.x, at.y, 1.0)
+    g.state.fighters[i].start_late(sim.Action.Hitstun, 60)
+    g.state.fighters[i].launch = launch
+    g.state.fighters[i].launch_decay = sim.launch_decay(launch)
+    g.state.fighters[i].launch_speed = launch.length()
+    g.state.fighters[i].tumble = true
+    g.state.fighters[i].clock = sim.HitstunClock.steady()
+}
+
+/// First and last intangible frame of an action that has just started, and its length.
+pub fn Game.protection(mut g: Game, i: u64) -> (u16, u16, u16) {
+    let serial = g.f(i).action_serial
+    let length = g.f(i).length
+    let first: u16 = 0
+    let last: u16 = 0
+    while g.f(i).action_serial == serial {
+        let f = g.f(i)
+        if f.intangible > 0 && f.frame > 0 {
+            first = if first == 0 { f.frame } else { first }
+            last = f.frame
+        }
+        g.step()
+    }
+    (first, last, length)
+}
+
+test "techs on the floor" {
+    for (stick, action, frames) in [
+        (NEUTRAL, sim.Action.TechPlace, (1u16, 20u16, 26u16)),
+        (LEFT, sim.Action.TechRoll, (1, 20, 40)),
+        (RIGHT, sim.Action.TechRoll, (1, 20, 40)),
+    ] {
+        let g = Game.new()
+        g.launch(1, sim.vec2(0.0, 8.0), sim.vec2(0.5, -2.0))
+        g.tap(1, with(stick, SHIELD))
+        g.held[1] = stick
+        let _ = g.until("the ground", { now => now.f(1).grounded() })
+        assert g.saw({ e => (e is .Teched { fighter: 1, .. }) })
+        assert g.f(1).action == action
+        let x = g.f(1).pos.x
+        g.held[1] = NEUTRAL
+        assert g.protection(1) == frames
+        let side: f32 = if stick.stick[0] == 0 { 0.0 } else { stick.stick[0].to_f32().signum() }
+        close((g.f(1).pos.x - x) * side, 32.0 * 0.9 * side.abs(), 0.05)
+    }
+}
+
+/// Whether a body that reaches the floor on this tick techs, with shield pressed on these ticks.
+priv fn contact_after(presses: [u64], contact: u64) -> bool {
+    let g = Game.new()
+    g.launch(1, sim.vec2(0.0, 150.0), sim.vec2(0.0, 0.0))
+    // No early escape: an air dodge can become a tech too.
+    g.state.fighters[1].air_dodged = true
+    for tick in 0..contact + 1 {
+        if tick == contact {
+            g.state.fighters[1].pos.y = 0.5
+            g.state.fighters[1].vel.y = -1.0
+        }
+        let pressed = false
+        for press in presses { if press == tick { pressed = true } }
+        g.held[1] = if pressed { SHIELD } else { NEUTRAL }
+        g.step()
+    }
+    assert g.f(1).grounded()
+    g.f(1).action == .TechPlace
+}
+
+test "the tech window is eleven frames and locks for forty" {
+    assert contact_after([0], 11)
+    assert !contact_after([0], 12)
+    assert !contact_after([0, 39], 41)
+    assert contact_after([0, 40], 42)
+}
+
+test "a launch too fast bounces off the floor" {
+    let g = Game.new()
+    g.launch(1, sim.vec2(0.0, 3.0), sim.vec2(1.0, -4.0))
+    g.tap(1, SHIELD)
+    assert g.saw({ e => (e is .Bounced { fighter: 1, .. }) })
+    let f = g.state.fighters[1]
+    assert f.action == sim.Action.Hitstun
+    close(f.launch.y, 4.0 * 0.9, 0.0001)
+    close(f.launch.x, 0.9, 0.0001)
+    // 59 frames were left.
+    assert f.length == 1 + (59.0f32 * 0.8).to_u16()
+    assert (f.hitlag >= 2 && f.hitlag < 21)
+}
+
+/// Fighter 1 has just teched the left wall.
+priv fn on_the_wall() -> Game {
+    let g = Game.new()
+    g.launch(1, sim.vec2(-90.0, -40.0), sim.vec2(3.0, 0.0))
+    g.tap(1, SHIELD)
+    let _ = g.until_action(1, sim.Action.TechWall)
+    g
+}
+
+test "wall tech and wall tech jump" {
+    let g = on_the_wall()
+    assert g.f(1).facing == -1.0
+    let at = g.f(1).pos
+    g.run(6)
+    assert (g.f(1).action, g.f(1).pos) == (sim.Action.TechWall, at)
+    assert g.f(1).intangible > 0
+    g.step()
+    assert g.f(1).action == sim.Action.Air
+    g.run(13)
+    assert g.f(1).intangible > 0
+    g.step()
+    assert g.f(1).intangible == 0
+
+    let g = on_the_wall()
+    g.data.fighters[0].attributes.wall_jump = false
+    g.held[1] = JUMP
+    g.step()
+    assert g.saw({ e => (e is .WallJumped { fighter: 1, .. }) })
+    assert (g.f(1).action, g.f(1).intangible) == (sim.Action.Air, 0)
+    assert g.f(1).vel.x < -1.2 && g.f(1).vel.y > 2.0
+}
+
+
+test "a missed wall tech bounces" {
+    for (speed, press) in [(3.0f32, NEUTRAL), (7.0, SHIELD)] {
+        let g = Game.new()
+        g.launch(1, sim.vec2(-88.0, -40.0), sim.vec2(speed, 0.0))
+        g.tap(1, press)
+        g.until_bounce()
+        let f = g.state.fighters[1]
+        assert f.action == sim.Action.Hitstun
+        assert f.launch.x < 0.0 && f.launch.x.abs() > (speed - 0.3) * 0.95 && f.launch.x.abs() <= speed * 0.95
+    }
+    // Too slow to bounce: stops against the wall.
+    let g = Game.new()
+    g.launch(1, sim.vec2(-84.0, -40.0), sim.vec2(0.9, 0.0))
+    g.run(5)
+    assert (g.f(1).launch.x, g.f(1).action) == (0.0, sim.Action.Hitstun)
+}
+
+pub fn Game.until_bounce(mut g: Game) {
+    if !g.saw({ e => (e is .Bounced { .. }) }) {
+        let _ = g.until("the bounce", { now => now.saw({ e => (e is .Bounced { .. }) }) })
+    }
+}
+
+test "ceiling tech and ceiling bounce" {
+    let g = Game.new()
+    g.launch(1, sim.vec2(0.0, -80.0), sim.vec2(0.0, 3.0))
+    g.tap(1, SHIELD)
+    let _ = g.until_action(1, sim.Action.TechCeiling)
+    assert g.protection(1) == (1, 17, 26)
+
+    let g = Game.new()
+    g.launch(1, sim.vec2(0.0, -80.0), sim.vec2(0.0, 3.0))
+    g.held[1] = RIGHT
+    g.until_bounce()
+    assert g.f(1).launch.y < 0.0
+    close(g.f(1).pos.x, 3.0, 0.0001)
+}
+
+/// Fighter 1 has just missed a tech on the floor.
+priv fn down() -> Game {
+    let g = Game.new()
+    g.launch(1, sim.vec2(0.0, 4.0), sim.vec2(0.0, -0.5))
+    let _ = g.until_action(1, sim.Action.Bounce)
+    assert g.f(1).length == 25
+    g
+}
+
+test "a missed tech ends lying down with every option" {
+    let options: [(sim.Input, sim.Action, (u16, u16, u16)); 6] = [
+        (UP, sim.Action.GetupStand, (1, 22, 29)),
+        (SHIELD, sim.Action.GetupStand, (1, 22, 29)),
+        (LEFT, sim.Action.GetupRoll, (1, 23, 35)),
+        (RIGHT, sim.Action.GetupRoll, (1, 23, 35)),
+        (ATTACK, sim.Action.Move, (1, 16, 45)),
+        (NEUTRAL, sim.Action.GetupStand, (1, 22, 29)),
+    ]
+    for (input, action, frames) in options {
+        let g = down()
+        g.held[1] = input
+        g.run(25)
+        assert g.f(1).action == sim.Action.Bounce
+        g.step()
+        if input == NEUTRAL {
+            assert g.f(1).action == sim.Action.Lying
+            g.run(219)
+            assert g.f(1).action == sim.Action.Lying
+            g.step()
+        }
+        assert (g.f(1).action, g.f(1).frame) == (action, 1)
+        g.held[1] = NEUTRAL
+        assert g.protection(1) == frames
+    }
+}
+
+test "landing in light hitstun lasts as long as the hitstun" {
+    let g = Game.new()
+    g.launch(1, sim.vec2(0.0, 3.0), sim.vec2(1.0, -1.5))
+    g.state.fighters[1].tumble = false
+    g.state.fighters[1].length = 20
+    let _ = g.until_action(1, sim.Action.Land)
+    let frame = g.f(1).frame
+    assert frame == 0
+    // Lands on frame 2 or 3 of 20: what is left, plus one.
+    let landed_on = 20 + 1 - g.f(1).length
+    assert (landed_on >= 2 && landed_on < 4)
+}
+
+test "a lying fighter can be locked twice" {
+    let g = Game.new()
+    for lock in 1..4u8 {
+        g.face_off()
+        g.state.fighters[0].hitlag = 0
+        g.state.fighters[1].hitlag = 0
+        g.state.fighters[1].intangible = 0
+        g.state.fighters[1].percent = 0.0
+        g.state.fighters[1].trip_lock = 100
+        g.state.fighters[1].start_late(sim.Action.Lying, 220)
+        g.start_move(0, sim.Slot.TiltDown)
+        let hit = g.until_hit()
+        assert hit is .Hit { .. }
+        let knockback: f32 = if hit is .Hit { knockback, .. } { knockback } else { 0.0 }
+        assert (knockback >= 7.0 && knockback < 15.0)
+        if lock <= 2 {
+            assert (g.f(1).action, g.f(1).length, g.f(1).jab_locks) == (sim.Action.JabLock, 24, lock)
+            let freeze = g.f(1).hitlag.to_u64()
+            g.held[1] = UP
+            assert g.until_action(1, sim.Action.GetupStand) == freeze + 25
+            g.state.fighters[1].jab_locks = lock
+            g.held[1] = NEUTRAL
+        } else {
+            assert g.f(1).action == sim.Action.Hitstun
+        }
+    }
+}
+
+/// Fighter 1 has just been tripped, and its hitlag is over.
+priv fn trip() -> Game {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.trip = 100
+    g.face_off()
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until_hit()
+    assert (g.f(1).action, g.f(1).launch) == (sim.Action.Trip, sim.Vec2.ZERO)
+    let freeze = g.f(1).hitlag.to_u64()
+    g.run(freeze)
+    assert g.f(1).frame == 0
+    g
+}
+
+test "a tripped fighter sits then picks a getup option" {
+    // Input, action, last intangible frame, total.
+    for (input, action, last, total) in [
+        (UP, sim.Action.GetupStand, 16u16, 21u16),
+        (SHIELD, sim.Action.GetupStand, 16, 21),
+        (LEFT, sim.Action.GetupRoll, 9, 28),
+        (RIGHT, sim.Action.GetupRoll, 9, 28),
+        (ATTACK, sim.Action.Move, 7, 49),
+    ] {
+        let g = trip()
+        g.held[1] = input
+        let ticks = g.until("a way up", { now => now.f(1).action != sim.Action.Trip })
+        assert (ticks, g.f(1).action) == (40, action)
+        g.held[1] = NEUTRAL
+        assert g.protection(1) == (1, last, total)
+        assert (g.f(1).action, g.f(1).tripped) == (sim.Action.Idle, false)
+    }
+    let g = trip()
+    g.run(5)
+    assert g.f(1).intangible > 0
+    g.step()
+    assert g.f(1).intangible == 0
+    assert 6 + g.until_action(1, sim.Action.GetupStand) == 100
+}
+
+test "a getup attack from a trip is weaker" {
+    let g = trip()
+    // The fall slides.
+    g.run(39)
+    g.stand(0, g.f(1).pos.x - 9.0, 0.0, 1.0)
+    g.state.fighters[0].hitlag = 0
+    g.held[1] = ATTACK
+    let hit = g.until_hit()
+    assert hit is .Hit { attacker: 1, .. }
+    let damage = damage_of(hit)
+    close(damage, 5.0 * 1.05, 0.001)
+}
+
+test "a tripped fighter can be grabbed but not locked or tripped again" {
+    let g = trip()
+    g.run(20)
+    g.stand(0, g.f(1).pos.x - 10.0, 0.0, 1.0)
+    g.start_move(0, sim.Slot.Grab)
+    let _ = g.until_action(1, sim.Action.Grabbed)
+
+    for slot in [sim.Slot.TiltDown, sim.Slot.TiltForward] {
+        let g = trip()
+        g.run(20)
+        g.state.fighters[1].trip_lock = 0
+        g.stand(0, g.f(1).pos.x - 10.0, 0.0, 1.0)
+        g.start_move(0, slot)
+        let _ = g.until_hit()
+        assert g.f(1).action == sim.Action.Hitstun
+    }
+}
+
+test "a tumble hit or an upward one does not lock" {
+    for slot in [sim.Slot.SmashForward, sim.Slot.TiltUp] {
+        let g = Game.new()
+        g.face_off()
+        g.state.fighters[1].percent = 60.0
+        g.state.fighters[1].start_late(sim.Action.Lying, 220)
+        // Low enough to reach a body on the floor.
+        g.data.fighters[0].moves[slot.index()].hitboxes[0].shapes[0].a.y = 4.0
+        g.start_move(0, slot)
+        let _ = g.until_hit()
+        assert g.f(1).action == sim.Action.Hitstun
+    }
+}
+
+test "long hitstun is escaped early once slow enough" {
+    for (input, frame, action) in [(SHIELD, 41u64, sim.Action.AirDodge), (ATTACK, 46, sim.Action.Move)] {
+        let g = Game.new()
+        g.launch(1, sim.vec2(0.0, 100.0), sim.vec2(0.0, 1.0))
+        g.held[1] = input
+        assert g.until_action(1, action) == frame
+        // Too fast.
+        let g = Game.new()
+        g.launch(1, sim.vec2(-150.0, 100.0), sim.vec2(6.0, 0.0))
+        g.held[1] = input
+        g.run(50)
+        assert g.f(1).action == sim.Action.Hitstun
+    }
+    let g = Game.new()
+    g.launch(1, sim.vec2(70.0, 100.0), sim.vec2(0.0, 1.0))
+    g.held[1] = with(UP, with(JUMP, SPECIAL))
+    g.run(60)
+    assert g.f(1).action == sim.Action.Hitstun
+}
+
+test "a tumble can act but not fast fall" {
+    let g = Game.new()
+    g.float(1, 0.0, 120.0, 1.0)
+    g.state.fighters[1].start_late(sim.Action.Tumble, 0)
+    g.state.fighters[1].jumps_left = 1
+    g.run(5)
+    g.tap(1, DOWN)
+    assert !g.f(1).fast_fall
+    g.tap(1, JUMP)
+    assert (g.f(1).action, g.f(1).tumble) == (sim.Action.AirJump, false)
+}
+
+test "tumbling fighters land on platforms even holding down" {
+    let g = Game.new()
+    g.launch(1, sim.vec2(40.0, 28.0), sim.vec2(0.0, -1.0))
+    g.held[1] = DOWN
+    let _ = g.until_action(1, sim.Action.Bounce)
+    assert g.f(1).floor == 2
+}

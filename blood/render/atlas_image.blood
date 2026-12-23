@@ -1,0 +1,51 @@
+namespace render
+
+/// The pages of an atlas, decoded and ready to upload.
+pub struct AtlasImage {
+    priv texels: [u32; 2]
+    priv pad: u32
+    priv layers: Vec<Vec<u8>>
+}
+
+/// Reads the pages an atlas file lists, from the directory it sits in.
+pub fn AtlasImage.load(atlas: draw.Atlas, directory: str) -> AtlasImage needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let files: Vec<PageFile> = []
+    for name in atlas.pages() {
+        let path = std.path.join(directory, name)
+        let bytes = std.sys.Fs.read(path) catch { e => fail Error.Image("$path: $e") }
+        files.push(PageFile { path, bytes: move bytes })
+    }
+    // Inflating a page takes most of the time.
+    let decoded = std.tasks.par_map(files.view_of(), { f => try decode_png(f.path, f.bytes) })
+    let pages: Vec<Image> = []
+    for page in move decoded { pages.push(page?) }
+    AtlasImage.from_pages(atlas, move pages)?
+}
+
+priv struct PageFile { path: str, bytes: Vec<u8> }
+
+pub fn AtlasImage.from_pages(atlas: draw.Atlas, move pages: Vec<Image>) -> AtlasImage fails { Error } {
+    if pages.is_empty() { fail Error.Image("the atlas has no page") }
+    let size = atlas.size()
+    let layers: Vec<Vec<u8>> = []
+    for page in move pages {
+        if page.size != size || page.rgba.len() != size[0].to_u64() * size[1].to_u64() * 4 {
+            fail Error.Image("atlas page ${layers.len()} is [${page.size[0]}, ${page.size[1]}], the atlas says [${size[0]}, ${size[1]}]")
+        }
+        layers.push(move page.rgba)
+    }
+    AtlasImage { texels: size, pad: atlas.padding(), layers: move layers }
+}
+
+pub fn AtlasImage.size(a: AtlasImage) -> [u32; 2] { a.texels }
+pub fn AtlasImage.pages(a: AtlasImage) -> [Vec<u8>] from { a } { a.layers.view_of() }
+
+/// How many mip levels keep neighbours apart. Parts are 2 * padding texels from each other, a quad may reach one
+/// pixel out of its part, and filtering reads up to one and a half texels further.
+pub fn AtlasImage.mip_levels(a: AtlasImage) -> u32 {
+    let widest = (a.pad.to_f32() * 2.0 / 2.5).max(1.0)
+    let possible = ilog2(std.num.max(std.num.min(a.texels[0], a.texels[1]), 1))
+    1 + std.num.min(widest.log2().to_u32(), possible)
+}
+
+priv fn ilog2(x: u32) -> u32 { 31 - x.leading_zeros() }

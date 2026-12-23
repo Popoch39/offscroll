@@ -1,0 +1,378 @@
+namespace net
+
+test "saving and loading never changes the match" {
+    let data = net.fixture.game()
+    for seed in 0..3u64 {
+        let session = SessionBuilder {}
+            .with_num_players(sim.MAX_FIGHTERS)?
+            .with_max_prediction_window(MAX_ROLLBACK.to_u64())
+            .with_check_distance(MAX_ROLLBACK.to_u64() - 1)
+            .start_synctest_session()?
+        let runner = Runner { state: sim.new_match(data, everyone(endless(), seed)), hash_all: true }
+        let mashers: [net.fixture.Masher; 4] = [net.fixture.Masher.new(0); 4]
+        for i in 0..4u64 { mashers[i] = net.fixture.Masher.new(seed * 10 + i) }
+        for _ in 0..4000u32 {
+            for player in 0..4u64 { session.add_local_input(player, mashers[player].play().to_bits())? }
+            session.advance_frame()?
+            let _ = runner.fulfil(data, session.requests.view_of(), mut session.sync_layer.saved_states, { _, _ => })?
+        }
+        let falls: u32 = 0
+        for f in runner.state.fighters { falls += f.stats.falls.to_u32() }
+        // A match where nothing happens proves nothing.
+        assert falls > 5
+    }
+}
+
+/// A match of four.
+priv fn everyone(rules: sim.Rules, seed: u64) -> sim.MatchSetup {
+    let setup = sim.MatchSetup { rules, seed }
+    for i in 0..4u64 { setup.entrants[i] = .Some(sim.Entrant { fighter: i.to_u8() % 2 }) }
+    setup
+}
+
+/// What the Rust crate gives for the same players, weather and seeds.
+@derive(Copy)
+priv struct Course {
+    players: u64
+    weather: Weather
+    delay: u8
+    seed: u64
+    now: u64
+    frame: u32
+    hash: u64
+    rolled_back: u32
+    waits: u32
+    ahead: u32
+    real: u32
+    heard: u32
+    checked: u64
+}
+
+test "matches unfold exactly as in Rust" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        for c in [
+            Course {
+                players: 2, weather: CALM, delay: 0, seed: 1, now: 25183332326, frame: 1499, hash: 0x63bc7a54c515215c,
+                rolled_back: 448, waits: 0, ahead: 0xbf7ffffc, real: 52, heard: 106, checked: 2940,
+            },
+            Course {
+                players: 2, weather: STORM, delay: 0, seed: 1, now: 25633332308, frame: 1483, hash: 0x0102a2e3c375d934,
+                rolled_back: 2282, waits: 29, ahead: 0xc096a84f, real: 57, heard: 121, checked: 2911,
+            },
+            Course {
+                players: 2, weather: STORM, delay: 5, seed: 3, now: 25616665642, frame: 1500, hash: 0x29711d5ea9061b04,
+                rolled_back: 777, waits: 6, ahead: 0xc0adb996, real: 59, heard: 121, checked: 2934,
+            },
+            Course {
+                players: 3, weather: STORM, delay: 2, seed: 9, now: 25916665630, frame: 1489, hash: 0x51399ed579341617,
+                rolled_back: 3079, waits: 18, ahead: 0x446dd1e7, real: 84, heard: 232, checked: 3766,
+            },
+            Course {
+                players: 4, weather: STORM, delay: 1, seed: 7, now: 26233332284, frame: 1483, hash: 0xed2bfc7c52e3522d,
+                rolled_back: 8131, waits: 55, ahead: 0x44ee7037, real: 103, heard: 385, checked: 5225,
+            },
+        ] {
+            let table = sit(c.players, c.weather, c.delay, c.seed)
+            defer (move table).close()
+            let rolled_back: u32 = 0
+            let waits: u32 = 0
+            let ahead: f32 = 0.0
+            for tick in 0..1500u32 {
+                // Somebody leaves in the middle.
+                if tick == 900 && c.players > 2 { table.leave(1) }
+                table.tick(true)
+                for player in 0..c.players {
+                    if table.is_in(player) {
+                        let status = table.seats[player].status
+                        rolled_back += status.rolled_back
+                        if !status.ticked { waits += 1 }
+                        ahead += status.ahead
+                    }
+                }
+            }
+            let heard: u32 = 0
+            for seat in table.seats { heard += seat.heard.total() }
+            assert table.now == c.now
+            assert table.truth.frame == c.frame
+            assert table.truth.state.hash() == c.hash
+            assert rolled_back == c.rolled_back
+            assert waits == c.waits
+            assert ahead.to_bits() == c.ahead
+            assert table.truth.events.total() == c.real
+            assert heard == c.heard
+            assert table.truth.checked == c.checked
+        }
+    }
+}
+
+test "the test match is the one of Rust" {
+    let data = net.fixture.game()
+    let identity = Identity.new("test", 1, data)
+    assert identity.build == 9784093123071286708
+    let state = sim.new_match(data, everyone(endless(), 5))
+    let mashers: [net.fixture.Masher; 4] = [net.fixture.Masher.new(0); 4]
+    for i in 0..4u64 { mashers[i] = net.fixture.Masher.new(i) }
+    let events = sim.Events {}
+    for expected in [
+        0x2aa162cae34afa05u64,
+        0xefdf0ea895ddc714u64,
+        0x71151f203aaadf32u64,
+        0x5d8a57278c1bc3cfu64,
+        0x54e73fb843ff6153u64,
+        0x9eb656e8f053f219u64,
+        0x7e73a7e43850f9e8u64,
+        0xed5597c453c48d9bu64,
+        0x6823631677ac444du64,
+        0x1caf0a67381eb2edu64,
+    ] {
+        assert state.hash() == expected
+        for _ in 0..200u32 {
+            let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+            for i in 0..4u64 { inputs[i] = mashers[i].play() }
+            sim.step(data, mut state, inputs, mut events)
+        }
+    }
+}
+
+test "two players agree through latency, jitter and loss" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        for (seed, delay) in [(1u64, 0u8), (2, 2), (3, 5)] {
+            let table = sit(2, STORM, delay, seed)
+            defer (move table).close()
+            table.run(3000)
+            table.settle()
+            // Otherwise it is too slow.
+            assert table.truth.frame > 2500
+            assert table.truth.checked > 1000
+        }
+    }
+}
+
+test "four players agree through latency, jitter and loss" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let table = sit(4, STORM, 1, 7)
+        defer (move table).close()
+        table.run(2000)
+        table.settle()
+        assert table.truth.frame > 1500
+    }
+}
+
+test "a quiet network never waits" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let table = sit(3, Weather { latency: 25 }, 2, 5)
+        defer (move table).close()
+        for _ in 0..600u32 {
+            table.tick(true)
+            for seat in table.seats { assert seat.status.ticked }
+        }
+    }
+}
+
+test "every event is given once" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let hits: u32 = 0
+        let real: u32 = 0
+        let given: u32 = 0
+        for seed in 0..4u64 {
+            let table = sit(4, STORM, 1, 30 + seed)
+            defer (move table).close()
+            table.run(2000)
+            table.settle()
+            for seat in table.seats {
+                for code in 0..table.truth.events.by_code.len() {
+                    let count = table.truth.events.get(code)
+                    assert seat.heard.get(code) >= count
+                    if code < HITS { hits += count }
+                }
+                real += table.truth.events.total()
+                given += seat.heard.total()
+            }
+        }
+        // Otherwise it is too quiet to prove anything.
+        assert hits > 100 && real > 2000
+        // Predictions that never happened cannot be taken back, but they have to stay rare.
+        assert given < real * 5 / 4
+    }
+}
+
+test "a press during a wait is not lost" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let table = sit(2, CALM, 0, 3)
+        defer (move table).close()
+        for _ in 0..60u32 { table.tick(false) }
+        table.relay.cut = [ALL_CUT; 4]
+        while table.seats[0].status.ticked { table.tick(false) }
+        assert table.seats[0].status.waiting_for == .Some(1)
+        let waiting = table.frame(0)
+        let attack = sim.Input { buttons: sim.button.ATTACK }
+        assert !table.play(0, attack).ticked
+        assert !table.play(0, sim.Input {}).ticked
+        table.relay.cut = [NONE_CUT; 4]
+        for _ in 0..10u32 { table.tick(false) }
+        assert table.sessions[0][0].rollback.histories[0].get(waiting) == .Some(attack.to_bits())
+        assert table.have(0)[0] > waiting + 1
+        for frame in waiting + 1..table.have(0)[0] {
+            assert table.sessions[0][0].rollback.histories[0].get(frame) == .Some(0)
+        }
+    }
+}
+
+test "the player ahead slows down until both are level" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let table = sit(2, Weather { latency: 30 }, 2, 4)
+        defer (move table).close()
+        // The second player starts six ticks late, then each runs on their own clock.
+        let due: [u64; 2] = [table.now, table.now + TICK * 6]
+        for _ in 0..20_000u32 {
+            table.now += MILLI
+            table.relay.pump(table.now)
+            for player in 0..2u64 {
+                if table.now >= due[player] {
+                    let status = table.play(player, sim.Input {})
+                    assert status.pace >= 1.0 && status.pace <= 1.05
+                    due[player] += (TICK.to_f64() * status.pace.to_f64()).to_u64()
+                }
+            }
+        }
+        let (a, b) = (table.frame(0), table.frame(1))
+        assert a <= b + 1 && b <= a + 1
+        assert table.seats[0].status.ahead.abs() < 1.0
+    }
+}
+
+test "everyone sees the same end and can then leave" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        for seed in 0..12u64 {
+            let table = sit_for(sim.Rules { stocks: 1, time: 5 }, 2 + seed % 3, STORM, (seed % 4).to_u8(), 300 + seed)
+            defer (move table).close()
+            let ticks: u32 = 0
+            while table.playing() > 0 {
+                table.tick(true)
+                table.leave_finished()
+                ticks += 1
+                // Otherwise the match never ends.
+                assert ticks < 5000
+            }
+            assert table.seats[0].replay.phase == .Over
+            for seat in table.seats {
+                assert seat.replay.hash() == table.seats[0].replay.hash() && seat.ticks == table.seats[0].ticks
+            }
+        }
+    }
+}
+
+test "losing the last packets does not change the end" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        for seed in 0..8u64 {
+            let table = sit_for(sim.Rules { stocks: 1, time: 5 }, 2, CALM, 0, 320 + seed)
+            defer (move table).close()
+            let since_cut: u32 = 0
+            while table.playing() > 0 {
+                // From just before the end, and for half a second, player 1 hears nothing.
+                let ending = false
+                if table.is_in(1) {
+                    let state = table.sessions[1][0].state()
+                    ending = state.phase == .Finish && state.phase_ticks >= sim.FINISH - 4
+                }
+                if ending || since_cut > 0 { since_cut += 1 }
+                table.relay.cut[0][1] = since_cut >= 1 && since_cut < 30
+                table.tick(true)
+                table.leave_finished()
+            }
+            let a = table.seats[0].replay
+            let b = table.seats[1].replay
+            assert a.phase == .Over && b.phase == .Over
+            assert a.hash() == b.hash() && table.seats[0].ticks == table.seats[1].ticks
+        }
+    }
+}
+
+/// Two players who met over real sockets, the host first.
+priv fn meet_for_real(data: sim.GameData, rules: sim.Rules) -> Vec<Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+    let identity = Identity.new("test", 1, data)
+    let lobbies = Vec.new_linear<Lobby>()
+    defer close_all(move lobbies)
+    let sessions = Vec.new_linear<Session>()
+    errdefer leave_all(move sessions)
+    let host = Lobby.host(0, identity, ready(0))?
+    let address = "127.0.0.1:${host.port() ?? 0}"
+    lobbies.push_linear(move host)
+    let guest = Lobby.join(address, identity, ready(1))?
+    lobbies.push_linear(move guest)
+
+    let start = std.sys.Clock.now()
+    // The seat of the first one to have its session.
+    let early: Option<u64> = .None
+    while sessions.len_linear() < 2 {
+        ensure(std.sys.Clock.now() - start < 10_000 * MILLI)
+        for i in 0..2u64 {
+            if early != .Some(i) {
+                if move lobbies[i].poll(data)? is .Some(session) {
+                    sessions.push_linear(move session)
+                    if early is .None { early = .Some(i) }
+                }
+            }
+        }
+        if count_players(lobbies[0].players()) == 2 {
+            // Refused once the match has started.
+            let _ = try lobbies[0].start(0, rules)
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+    }
+    if early == .Some(1) { sessions.swap(0, 1) }
+    move sessions
+}
+
+priv fn leave_all(move sessions: Vec<Session>) needs { std.sys.Net } {
+    (move sessions).drain_with { move session => (move session).leave() }
+}
+
+test "a match over the real clock and real sockets reaches its end" {
+    provide { std.sys.Host, NoNames } {
+        let data = net.fixture.game()
+        let sessions = meet_for_real(data, sim.Rules { stocks: 1 })?
+        defer leave_all(move sessions)
+        assert sessions[0].me() == 0 && sessions[1].me() == 1
+        let start = std.sys.Clock.now()
+        // Player 0 walks off the edge.
+        let held = [sim.Input { stick: [-120, 0] }, sim.Input {}]
+        let ended: [bool; 2] = [false; 2]
+        while !ended[0] || !ended[1] {
+            assert std.sys.Clock.now() - start < 30_000 * MILLI
+            for i in 0..2u64 {
+                let _ = sessions[i].advance(data, held[i], { _, _ => })?
+                ended[i] = sessions[i].state().phase == .Over
+            }
+        }
+        assert sessions[0].state().winner == 1 && sessions[1].state().winner == 1
+        assert sessions[0].state().hash() == sessions[1].state().hash()
+        assert sessions[0].ping(1) is .Some(_)
+    }
+}
+
+test "a tick allocates nothing, with or without a rollback" {
+    provide { std.sys.Host, NoNames } {
+        let data = net.fixture.game()
+        let sessions = meet_for_real(data, endless())?
+        defer leave_all(move sessions)
+        let mashers = [net.fixture.Masher.new(1), net.fixture.Masher.new(2)]
+        let deepest: u32 = 0
+        let before: u64 = 0
+        for round in 0..400u32 {
+            // The lists reach their size in the first rounds.
+            if round == 200 { before = std.perf.heap_allocs() }
+            // One runs ahead until it has to wait, then the other catches up.
+            let ticked = true
+            while ticked {
+                let status = sessions[0].advance(data, mashers[0].play(), { _, _ => })?
+                ticked = status.ticked
+                deepest = std.num.max(deepest, status.rolled_back)
+            }
+            for _ in 0..MAX_ROLLBACK { let _ = sessions[1].advance(data, mashers[1].play(), { _, _ => })? }
+        }
+        assert std.perf.heap_allocs() == before
+        assert deepest == MAX_ROLLBACK - 1
+        assert sessions[0].state().tick > 2000
+    }
+}

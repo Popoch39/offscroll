@@ -1,0 +1,22 @@
+namespace input
+
+test "scancodes match the keys" {
+    for i in 0..Key.COUNT {
+        let key = Key.at(i)
+        assert Key.from_scancode(key.code()) == .Some(key)
+        assert Key.from_name(key.name()) == .Some(key)
+        assert key.code().to_u64() < Key.CODES
+    }
+    assert Key.from_scancode(0) is .None
+    assert Key.from_scancode(260) is .None
+    assert Key.from_scancode(44) == .Some(Key.Space)
+    assert Key.from_scancode(230) == .Some(Key.RightAlt)
+}
+
+test "labels are unique on each layout" {
+    for layout in [Layout.Qwerty, Layout.Azerty] {
+        for i in 0..Key.COUNT {
+            for j in 0..i { assert Key.at(i).label(layout) != Key.at(j).label(layout) }
+        }
+    }
+}

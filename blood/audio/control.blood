@@ -1,0 +1,293 @@
+/// The main thread's end: turns what happened in a tick into sounds. The sounds of events are in `hearing.blood`,
+/// and those that follow what a fighter is doing in `follow.blood`.
+namespace audio
+
+/// A tick this much older than the latest one is a rollback being replayed. Anything older is another match.
+const ROLLBACK: u32 = 16
+/// How far a replayed event can move and still count as the one already heard.
+const NEARBY: u32 = 4
+/// Online, only the newest tick is shown after a correction, which reaches this far back. So the start of anything can
+/// be found this late, and may still move by as much.
+const REACH: u16 = 8
+/// Actions remembered per fighter: more than a correction can swap.
+const RUNS: u64 = 4
+/// Events remembered to recognise those that a rollback replays.
+const HEARD: u64 = 192
+/// The same sound twice in a tick is a crowd. More is only louder.
+const SAME_AT_ONCE: u8 = 2
+
+/// One performance of an action, recognised even when a correction moves it or takes it away for a while.
+@derive(Copy)
+priv struct Run {
+    /// False for a free place.
+    taken: bool = false
+    action: sim.Action = sim.Action.Out
+    mv: u8 = 0
+    /// Tick of its frame 0. Later by one for every tick on which its frame was held.
+    origin: u32 = 0
+    /// Last frame, or last step, that had its sounds. A correction can go back behind it: they are not repeated.
+    done: u16 = 0
+    released: bool = false
+    cried: bool = false
+}
+
+@inline
+priv fn is_run_of(r: Run, action: sim.Action, mv: u8) -> bool { r.taken && r.action == action && r.mv == mv }
+
+/// Strokes that are not new if a correction takes them away and gives them back.
+@derive(Copy)
+priv struct Painted {
+    by: u8 = 0
+    first: u8 = 0
+    last: u8 = 0
+    /// When all of them were there.
+    tick: u32 = 0
+}
+
+/// What a fighter was doing on the last tick, for sounds that follow the state.
+@derive(Copy)
+priv struct Watch {
+    runs: [Run; 4] = [Run {}; 4]
+    /// Action of the last tick.
+    serial: u16 = 0
+    /// Strokes painted on this fighter.
+    strokes: u8 = 0
+    painted: Painted = Painted {}
+    /// Origin of the last waiting projectile that was heard, as in `Run`.
+    waiting: Option<u32> = .None
+    taunting: bool = false
+    /// Tick of the last cry of pain.
+    pain: Option<u32> = .None
+    charging: bool = false
+    /// Tick of the last dash that was heard.
+    dash: Option<u32> = .None
+}
+
+/// A recently heard event.
+@derive(Copy)
+priv struct Heard {
+    tick: u32 = 0
+    id: u32 = 0xffff_ffff
+}
+
+/// The main thread's end.
+pub linear struct Control {
+    sender: Sender
+    rng: sim.Rng
+    /// Per fighter definition: the name of each cue.
+    cues: Vec<Vec<str>>
+    last_take: Vec<u8>
+    /// How many times each sound started in this tick.
+    started: Vec<u8>
+    /// Bit per choke group that started a sound in this tick.
+    struck: u32
+    /// Share left to each ordinary sound when many fighters make them.
+    room: f32
+    latest: u32
+    replaying: bool
+    heard: Vec<Heard>
+    heard_at: u64
+    watch: [Watch; 4]
+}
+
+/// How one sound is played.
+@derive(Copy)
+priv struct Shape {
+    gain: f32 = 1.0
+    pitch: f32 = 1.0
+    pan: f32 = 0.0
+    duck: f32 = 0.0
+    choke: u8 = 0
+    /// Seconds.
+    delay: f32 = 0.0
+    /// Part of a lethal hit: it never steps back in a crowd.
+    lethal: bool = false
+}
+
+pub fn Control.new(move sender: Sender) -> Control {
+    Control {
+        sender: move sender,
+        rng: sim.Rng.new(0x1aab),
+        cues: [],
+        last_take: Vec.filled(Sound.COUNT, 0),
+        started: Vec.filled(Sound.COUNT, 0),
+        struck: 0,
+        room: 1.0,
+        latest: 0,
+        replaying: false,
+        heard: Vec.filled(HEARD, Heard {}),
+        heard_at: 0,
+        watch: [Watch {}; 4],
+    }
+}
+
+/// Ends the main thread's side.
+pub fn Control.release(move c: Control) {
+    let Control { sender, .. } = move c
+    sender.release()
+}
+
+/// Names of the cues of the fighter at `def` in `GameData.fighters`, as in `FighterLook.cues`.
+/// A cue plays the sound its fighter has for it, or the sound of that name (see `Sound.named`). Other names
+/// belong to other systems.
+pub fn Control.cues(mut c: Control, def: u64, names: [str]) {
+    while c.cues.len() <= def { c.cues.push([]) }
+    let own: Vec<str> = []
+    for i in 0..names.len() { own.push(names[i].clone()) }
+    c.cues[def] = move own
+}
+
+/// Call after every tick, even with no events: attack whooshes are timed from the state. Online, ticks may be
+/// missing: a sound whose frame was skipped is caught up, unless it is too late for it.
+/// Ticks replayed by a rollback only add the sounds that were not heard the first time.
+pub fn Control.events(mut c: Control, data: sim.GameData, state: sim.MatchState, events: [sim.Event]) {
+    let tick = state.tick
+    c.replaying = tick <= c.latest && c.latest - tick <= ROLLBACK
+    if tick < c.latest && !c.replaying {
+        for h in mut c.heard { h = Heard {} }
+        c.watch = [Watch {}; 4]
+    }
+    if !c.replaying { c.latest = tick }
+    begin_tick(mut c, crowd(state))
+
+    for i in 0..events.len() {
+        if is_new(mut c, tick, identity(events[i])) { hear(mut c, data, state, events[i]) }
+    }
+    for i in 0..sim.MAX_FIGHTERS { follow(mut c, data, state, i) }
+    follow_waiting_shots(mut c, data, state)
+}
+
+/// For menus.
+pub fn Control.play(mut c: Control, sound: Sound) {
+    begin_tick(mut c, 1.0)
+    emit(mut c, sound, Shape {})
+}
+
+/// For menus: a fighter was chosen. `fighter` is `FighterDef.name`.
+pub fn Control.pick(mut c: Control, fighter: str) { c.play(kit(fighter).pick) }
+
+/// For the results: a fighter won, at the start of its victory animation.
+pub fn Control.cheer(mut c: Control, fighter: str) { c.play(kit(fighter).cheer) }
+
+/// Changes the music. The track that was playing fades out first. `None` stops it.
+pub fn Control.music(mut c: Control, track: Option<Track>) { c.sender.track(track) }
+
+pub fn Control.volumes(mut c: Control, volumes: Volumes) { c.sender.volumes(volumes) }
+
+/// Fades out every effect, for leaving a match.
+pub fn Control.silence(mut c: Control) { c.sender.silence() }
+
+priv fn begin_tick(mut c: Control, room: f32) {
+    for n in mut c.started { n = 0 }
+    c.struck = 0
+    c.room = room
+}
+
+priv fn is_new(mut c: Control, tick: u32, id: u32) -> bool {
+    if c.replaying {
+        for h in c.heard { if h.id == id && ticks_apart(h.tick, tick) <= NEARBY { return false } }
+    }
+    c.heard[c.heard_at] = Heard { tick, id }
+    c.heard_at = (c.heard_at + 1) % HEARD
+    true
+}
+
+/// The place of what a fighter is doing now. `fresh` when it is known to have just begun.
+priv fn find_run(mut c: Control, state: sim.MatchState, i: u64, fresh: bool) -> u64 {
+    let action = state.fighters[i].action
+    let mv = state.fighters[i].mv
+    let origin = origin_of(state.tick, state.fighters[i].frame)
+    let place: u64 = 0
+    for k in 1..RUNS {
+        let best = c.watch[i].runs[place]
+        let run = c.watch[i].runs[k]
+        let known = is_run_of(run, action, mv)
+        let best_known = is_run_of(best, action, mv)
+        if known && !best_known || known == best_known && run.origin < best.origin { place = k }
+    }
+    let run = c.watch[i].runs[place]
+    if fresh || !is_run_of(run, action, mv) || ticks_apart(run.origin, origin) > ROLLBACK {
+        run = Run { taken: true, action, mv }
+    }
+    run.origin = origin
+    c.watch[i].runs[place] = run
+    place
+}
+
+priv fn emit(mut c: Control, sound: Sound, shape: Shape) {
+    // A swing that connects at once is a cue and a hit, or several hits: one stroke, which must not cut itself.
+    let group: u32 = if shape.choke > 0 { 1u32 << shape.choke.to_u32() } else { 0 }
+    if c.struck & group != 0 { return }
+    c.struck |= group
+    let index = sound.index()
+    c.started[index] += 1
+    let started = c.started[index]
+    if started > SAME_AT_ONCE { return }
+    if !(shape.gain.is_finite() && shape.pitch.is_finite() && shape.pan.is_finite()) { return }
+    let room = if shape.lethal { 1.0 } else { powf(c.room, sound.yields()) }
+    let gain = shape.gain * room / started.to_f32()
+    let takes = sound.takes().to_u32()
+    // Never the same variation twice in a row.
+    let take = ((c.last_take[index].to_u32() + 1 + c.rng.below(takes - 1)) % takes).to_u8()
+    c.last_take[index] = take
+    let detune = 1.0 + (c.rng.below(2001).to_f32() / 1000.0 - 1.0) * sound.looseness()
+    // A full ring means that the audio device has stopped: there is nobody to hear it.
+    let _ = c.sender.play(Play {
+        sound,
+        take,
+        gain,
+        pan: shape.pan,
+        rate: shape.pitch * detune,
+        delay: shape.delay,
+        duck: shape.duck,
+        choke: shape.choke,
+    })
+}
+
+priv fn ticks_apart(a: u32, b: u32) -> u32 { if a > b { a - b } else { b - a } }
+
+priv fn roll(mut c: Control, percent: u32) -> bool { c.rng.below(100) < percent }
+
+/// Tick of frame 0 of something that is on this frame. Shifted so it stays positive.
+priv fn origin_of(tick: u32, frame: u16) -> u32 { tick + 65_535 - frame.to_u32() }
+
+/// Delay of a sound that should have started some ticks ago.
+priv fn late_by(ticks: u16) -> f32 { -ticks.to_f32() / sim.TICKS_PER_SECOND.to_f32() }
+
+/// Tells two events apart when a rollback replays them. Positions and strengths may change a little.
+priv fn identity(event: sim.Event) -> u32 {
+    match event {
+        .Hit { attacker, victim, .. } => event_id(0, attacker, victim),
+        .Shielded { attacker, victim, .. } => event_id(1, attacker, victim),
+        .Parried { attacker, victim, .. } => event_id(2, attacker, victim),
+        .Armored { victim, .. } => event_id(3, victim, 0),
+        .Countered { fighter, .. } => event_id(4, fighter, 0),
+        .Reflected { fighter, .. } => event_id(5, fighter, 0),
+        .Clanked { .. } => event_id(6, 0, 0),
+        .ShieldBroken { fighter, .. } => event_id(7, fighter, 0),
+        .MoveStarted { fighter, mv } => event_id(8, fighter, mv),
+        .ChargeStarted { fighter } => event_id(9, fighter, 0),
+        .Cue { fighter, cue } => event_id(10, fighter, cue),
+        .Jumped { fighter, in_air, .. } => event_id(11, fighter, if in_air { 1 } else { 0 }),
+        .WallJumped { fighter, .. } => event_id(12, fighter, 0),
+        .Footstooled { fighter, victim, .. } => event_id(13, fighter, victim),
+        .Landed { fighter, .. } => event_id(14, fighter, 0),
+        .Dashed { fighter, .. } => event_id(15, fighter, 0),
+        .Skidded { fighter, .. } => event_id(16, fighter, 0),
+        .Dodged { fighter, .. } => event_id(17, fighter, 0),
+        .Teched { fighter, .. } => event_id(18, fighter, 0),
+        .Bounced { fighter, .. } => event_id(19, fighter, 0),
+        .LedgeGrabbed { fighter, .. } => event_id(20, fighter, 0),
+        .Grabbed { attacker, victim, .. } => event_id(21, attacker, victim),
+        .GrabBroken { fighter, .. } => event_id(22, fighter, 0),
+        .Fired { fighter, projectile, .. } => event_id(23, fighter, projectile),
+        .ProjectileEnded { owner, look, .. } => event_id(24, owner, look),
+        .Knockout { fighter, .. } => event_id(25, fighter, 0),
+        .Respawned { fighter, .. } => event_id(26, fighter, 0),
+        .Countdown(n) => event_id(27, n, 0),
+        .SuddenDeath => event_id(28, 0, 0),
+        .MatchEnded { .. } => event_id(29, 0, 0),
+    }
+}
+
+priv fn event_id(kind: u32, a: u8, b: u8) -> u32 { kind << 16 | a.to_u32() << 8 | b.to_u32() }

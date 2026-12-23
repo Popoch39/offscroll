@@ -1,0 +1,542 @@
+/// Applies the hits of a tick: launches, blocks, counters and throws.
+namespace sim
+
+priv fn apply(
+    data: GameData,
+    stage: StageDef,
+    mut state: MatchState,
+    mut events: Events,
+    mut shields: Shields,
+    hit: Hit,
+) {
+    let damage = hit.damage()
+    match hit.outcome {
+        .Strike => strike(data, stage, mut state, mut events, hit, damage),
+        .Shield => block(data, mut state, mut events, mut shields, hit, damage),
+        .Counter => counter(data, mut state, mut events, hit, damage),
+        .Invincible => {
+            let electric = hit.def.effect == .Electric
+            let lag = hitlag(damage, hit.def.hitlag, electric, false, false, state.players())
+            freeze_source(mut state, hit.source, lag)
+            events.push(.Armored { victim: hit.victim, at: hit.at })
+        }
+        .Wind => blow_away(mut state.fighters[hit.victim.to_u64()], hit),
+    }
+    if hit.source is .Projectile(p) { after_hit(data, mut state, p.to_u64(), mut events) }
+}
+
+priv fn blow_away(mut v: Fighter, hit: Hit) {
+    let push = polar((hit.def.angle % 360).to_f32(), hit.def.base * LAUNCH_SPEED).faced(hit.direction)
+    if v.partner != NONE {
+        // Held in place.
+    } else if v.grounded() {
+        v.push = push.x
+    } else {
+        v.vel = v.vel.add(push)
+    }
+}
+
+priv fn counter(data: GameData, mut state: MatchState, mut events: Events, hit: Hit, damage: f32) {
+    let v = hit.victim.to_u64()
+    // Toward the attacker, wherever its hit launches. A shot may come from far behind its owner.
+    let toward = match hit.source {
+        .Fighter(a) => sign(state.fighters[a.to_u64()].pos.x - state.fighters[v].pos.x),
+        .Projectile(_) => if hit.def.direction == .Toward { hit.direction } else { -hit.direction },
+    }
+    if move_of(data, state.fighters[v]) is .Some(mv) {
+        for e in mv.events {
+            if e.kind is .Counter { multiplier, min, max, next, .. } {
+                let dealt = (damage * multiplier).clamp(min, max)
+                let def: view FighterDef = data.fighters[state.fighters[v].def.to_u64()]
+                answer(mut state.fighters[v], def, v, mut events, toward, next, dealt)
+                events.push(.Countered { fighter: hit.victim, at: hit.at })
+                break
+            }
+        }
+    }
+    freeze_source(mut state, hit.source, COUNTER_HITLAG)
+}
+
+priv fn answer(mut f: Fighter, def: FighterDef, v: u64, mut events: Events, toward: f32, next: u8, damage: f32) {
+    if toward != 0.0 { f.facing = toward }
+    f.chain_move(next, def, v, mut events)
+    f.frame = 0
+    f.counter_damage = damage
+    // One more: it is counted down before the first frame after the freeze.
+    f.intangible = std.num.max(f.intangible, COUNTER_INTANGIBLE + 1)
+    f.hitlag = COUNTER_HITLAG
+    f.hitlag_total = COUNTER_HITLAG
+}
+
+priv fn freeze_source(mut state: MatchState, source: Source, frames: u16) {
+    if source is .Fighter(a) { freeze_attacker(mut state.fighters[a.to_u64()], frames) }
+}
+
+priv fn freeze_attacker(mut f: Fighter, frames: u16) {
+    if frames > f.hitlag {
+        f.hitlag = frames
+        f.hitlag_total = frames
+    }
+    // In a trade, the attack may be over already.
+    f.connected = f.connected || f.action is .Move
+}
+
+priv fn credit(mut state: MatchState, hit: Hit, on_shield: bool) {
+    if !hit.first { return }
+    let o = hit.owner.to_u64()
+    match hit.source {
+        .Projectile(p) => {
+            // Each shot counts once, even when it hits several fighters on the same tick.
+            if state.projectiles[p.to_u64()].counted { return }
+            state.projectiles[p.to_u64()].counted = true
+        }
+        .Fighter(_) => {
+            // In a trade, the attack may be over already.
+            state.fighters[o].counted = state.fighters[o].counted || state.fighters[o].action is .Move
+        }
+    }
+    push_stale(mut state.fighters[o], hit.mv, on_shield)
+}
+
+priv fn block(
+    data: GameData,
+    mut state: MatchState,
+    mut events: Events,
+    mut shields: Shields,
+    hit: Hit,
+    damage: f32,
+) {
+    let v = hit.victim.to_u64()
+    let electric = hit.def.effect == .Electric
+    let broken = (shields.broken & mask_of(v)) != 0
+    let parried = (shields.parried & mask_of(v)) != 0 || can_parry(state.fighters[v])
+    let lag = hitlag(damage, hit.def.hitlag, electric, true, false, state.players())
+    let melee = hit.source is .Fighter(_)
+    let (push_defender, push_attacker) = shield_pushback(damage, hit.class, hit.def.shieldstun, parried)
+    credit(mut state, hit, true)
+
+    if broken {
+        // The shield is gone: this hit only stops its attacker.
+    } else if parried {
+        state.fighters[v].push = push_defender * hit.direction
+        shields.parried = shields.parried | mask_of(v)
+        let extra = if !melee {
+            PARRY_HITLAG_PROJECTILE
+        } else if hit.def.indirect {
+            PARRY_HITLAG_INDIRECT
+        } else {
+            PARRY_HITLAG_DIRECT
+        }
+        parry(mut state.fighters[v], std.num.max(lag.to_i32() + extra.to_i32(), 0).to_u16())
+        events.push(.Parried { attacker: hit.owner, victim: hit.victim, at: hit.at })
+    } else {
+        state.fighters[v].push = push_defender * hit.direction
+        state.fighters[v].shield -= (damage + hit.def.shield_damage) * SHIELD_DAMAGE
+        if state.fighters[v].shield <= 0.0 {
+            shields.broken = shields.broken | mask_of(v)
+            let def: view FighterDef = data.fighters[state.fighters[v].def.to_u64()]
+            break_shield(mut state.fighters[v], v, def, mut events)
+        } else {
+            stun_shield(mut state.fighters[v], shieldstun(damage, hit.class, hit.def.shieldstun), lag)
+            events.push(.Shielded { attacker: hit.owner, victim: hit.victim, at: hit.at, damage })
+        }
+    }
+    freeze_source(mut state, hit.source, lag + (if parried && melee { PARRY_HITLAG_ATTACKER } else { 0 }))
+    if hit.source is .Fighter(a) { state.fighters[a.to_u64()].push = -push_attacker * hit.direction }
+}
+
+priv fn parry(mut f: Fighter, lag: u16) {
+    f.start_late(.Idle, 0)
+    f.shield_tilt = Vec2.ZERO
+    f.hitlag = std.num.max(lag, f.hitlag)
+    f.hitlag_total = f.hitlag
+    f.intangible = std.num.max(f.intangible, 1)
+}
+
+priv fn stun_shield(mut f: Fighter, stun: u16, lag: u16) {
+    // Two hits on the same frame: the longer stun wins.
+    let same_tick = f.action is .ShieldStun && f.frame == 0 && !f.frozen
+    let length = if same_tick { std.num.max(stun, f.length) } else { stun }
+    f.start_late(.ShieldStun, length)
+    f.blocked_hits = f.blocked_hits.saturating_add(1)
+    f.shield_regen_delay = SHIELD_REGEN_DELAY
+    f.hitlag = std.num.max(lag, f.hitlag)
+    f.hitlag_total = f.hitlag
+    f.sdi_clock = 0
+    f.sdi_count = 0
+    f.sdi_queued = Vec2.ZERO
+}
+
+priv fn paint(mut f: Fighter, hit: Hit, strokes: u8) {
+    if f.strokes_by != hit.owner {
+        f.strokes = [0; 16]
+        f.strokes_by = hit.owner
+    }
+    if hit.signed {
+        f.strokes = [0; 16]
+    } else if f.stroke_count() < std.num.min(strokes, MAX_STROKES) {
+        f.paint_stroke(hit.attack)
+    }
+}
+
+priv fn take_damage(mut f: Fighter, by: u8, dealt: f32, rules: Rules, tick: u32) {
+    f.percent = (f.percent + dealt).min(MAX_PERCENT)
+    f.stats.taken += dealt
+    gain_meter(mut f, rules, dealt * METER_TAKEN)
+    f.last_hit_by = by
+    f.last_hit_tick = tick
+}
+
+priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut events: Events, hit: Hit, damage: f32) {
+    let players = state.players()
+    let rules = state.rules
+    let v = hit.victim.to_u64()
+    let o = hit.owner.to_u64()
+    if data.fighters[state.fighters[o].def.to_u64()].mechanic is .Signature { strokes, .. } {
+        paint(mut state.fighters[v], hit, strokes)
+    }
+
+    credit(mut state, hit, false)
+    let bonus: f32 = if players == 2 && !rules.training { ONE_VS_ONE_DAMAGE } else { 1.0 }
+    let dealt = damage * bonus
+    state.fighters[o].stats.dealt += dealt
+    gain_meter(mut state.fighters[o], rules, dealt * METER_DEALT)
+
+    let victim_def = data.fighters[state.fighters[v].def.to_u64()]
+    let a: view Attributes = victim_def.attributes
+    let crouching = state.fighters[v].action is .Crouch
+    let before = state.fighters[v].percent
+    let tick = state.tick
+    take_damage(mut state.fighters[v], hit.owner, dealt, rules, tick)
+
+    let modifiers = rage(hit.owner_percent) * (if crouching { CROUCH_KNOCKBACK } else { 1.0 }) *
+        rules.launch_rate * hit.knockback_scale
+    let force = knockback(KnockbackInput {
+        percent: (before + damage).min(MAX_PERCENT),
+        base_damage: hit.base_damage,
+        stale: hit.stale,
+        weight: if hit.def.weight_independent { 100.0 } else { a.weight },
+        growth: hit.def.growth,
+        base: hit.def.base,
+        set: hit.def.set,
+        modifiers,
+    })
+    let lag = hitlag(damage, hit.def.hitlag, hit.def.effect == .Electric, false, crouching, players)
+
+    if resists(mut state.fighters[v], hit, damage, force, lag, mut events) ||
+        locked_down(mut state.fighters[v], hit, damage, force, lag, mut events) {
+        freeze_source(mut state, hit.source, lag)
+        echo(data, mut state, hit)
+        return
+    }
+
+    let thrown = thrown_by(state.fighters[v], a, hit, force)
+    let trips = thrown.stays_grounded && !thrown.meteor && state.fighters[v].action != .Trip && force > TRIP_KB &&
+        state.fighters[v].trip_lock == 0 && state.rng.chance(TRIP_CHANCE + hit.def.trip.to_u32())
+    release_ties(mut state, v)
+    let launch = thrown.launch
+    stop_body(mut state.fighters[v], thrown, a.air_jumps, lag, trips)
+    let lethal = false
+    if trips {
+        state.fighters[v].vel.x = launch.x
+    } else {
+        launch_body(mut state.fighters[v], thrown, hit, force)
+        lethal = will_die(stage, state.fighters[v], victim_def)
+    }
+    events.push(hit_event(hit, damage, force, angle_of(launch), lag, lethal))
+    freeze_source(mut state, hit.source, lag)
+    echo(data, mut state, hit)
+}
+
+/// Armor, a hold or a hit without knockback: the victim takes the damage and stays where it is.
+priv fn resists(mut f: Fighter, hit: Hit, damage: f32, force: f32, lag: u16, mut events: Events) -> bool {
+    let armored = match f.armor {
+        .None => false,
+        .Super => true,
+        .Damage(limit) => damage <= limit,
+        .Knockback(limit) => force <= limit,
+    }
+    let harmless = force <= 0.0
+    // A pummel never breaks its own grab. Someone else has to hit hard enough.
+    let held = false
+    if hit.holder != NONE {
+        let mine = hit.holder == hit.owner
+        if !mine { f.hold_damage += damage }
+        held = mine || (damage < GRAB_BREAK_SINGLE && f.hold_damage < GRAB_BREAK_TOTAL)
+    }
+    if !(armored || harmless || held) { return false }
+    if lag > f.hitlag && (held || !harmless) {
+        f.hitlag = lag
+        f.hitlag_total = lag
+    }
+    if armored {
+        events.push(.Armored { victim: hit.victim, at: hit.at })
+    } else {
+        events.push(hit_event(hit, damage, 0.0, 0.0, lag, false))
+    }
+    true
+}
+
+/// A lying fighter hit weakly stays down.
+priv fn locked_down(mut f: Fighter, hit: Hit, damage: f32, force: f32, lag: u16, mut events: Events) -> bool {
+    let downed = f.action is .Lying | .JabLock | .Bounce
+    let flat = hit.def.angle == 361 || hit.def.angle <= 30 || hit.def.angle >= 150
+    if !downed || f.jab_locks >= JAB_LOCK_MAX || force < JAB_LOCK_KB || causes_tumble(force) || !flat { return false }
+    let locks = f.jab_locks + 1
+    f.start_late(.JabLock, if force >= JAB_LOCK_LONG_KB { JAB_LOCK_FRAMES.1 } else { JAB_LOCK_FRAMES.0 })
+    f.jab_locks = locks
+    f.vel = vec2(hit.direction * force * LAUNCH_SPEED * JAB_LOCK_SLIDE, 0.0)
+    f.hitlag = lag
+    f.hitlag_total = lag
+    events.push(hit_event(hit, damage, force, 0.0, lag, false))
+    true
+}
+
+/// How a hit throws its victim.
+@derive(Copy)
+priv struct Thrown {
+    launch: Vec2
+    angle: f32
+    hitstun: u16
+    tumble: bool
+    meteor: bool
+    untechable: bool
+    /// The victim stood on the ground when it was hit.
+    grounded: bool
+    stays_grounded: bool
+}
+
+priv fn thrown_by(f: Fighter, a: Attributes, hit: Hit, force: f32) -> Thrown {
+    let grounded = f.grounded()
+    let angle = launch_angle(hit.def.angle, force, grounded)
+    let tumble = causes_tumble(force)
+    let meteor = is_meteor(angle)
+    let untechable = false
+    let stays_grounded = grounded && (angle == 0.0 || angle >= 180.0)
+    if grounded && tumble && angle > 180.0 {
+        // Bounces off the floor. Slower, but the hitstun does not change.
+        angle = 360.0 - angle
+        untechable = true
+        stays_grounded = false
+    }
+    let launch = launch_velocity(force, angle, stays_grounded, a.gravity, hit.def.weight_independent)
+        .faced(hit.direction)
+    if stays_grounded {
+        launch.y = 0.0
+    } else if untechable {
+        launch = launch.scale(METEOR_BOUNCE)
+    }
+    Thrown {
+        launch,
+        angle,
+        hitstun: hitstun(force, hit.def.hitstun, hit.def.set > 0.0),
+        tumble,
+        meteor,
+        untechable,
+        grounded,
+        stays_grounded,
+    }
+}
+
+/// Ends whatever the victim was doing, into a trip or into hitstun.
+priv fn stop_body(mut f: Fighter, thrown: Thrown, air_jumps: u8, lag: u16, trips: bool) {
+    let frozen = std.num.max(f.hitlag, lag)
+    if !thrown.stays_grounded && thrown.grounded {
+        f.leave_ground()
+        f.jumps_left = std.num.max(f.jumps_left, air_jumps)
+        f.pos.y += 0.01
+    }
+    if trips {
+        f.start_late(.Trip, TRIP_MAX)
+        f.intangible = TRIP_INTANGIBLE + 1
+        f.trip_lock = TRIP_COOLDOWN
+    } else {
+        f.start_late(.Hitstun, thrown.hitstun)
+        // Whatever protects it began on this very tick: a trip, a parry or a broken shield.
+        f.intangible = 0
+    }
+    f.clear_launch()
+    f.vel = Vec2.ZERO
+    f.push = 0.0
+    f.jump_rise = 0
+    f.fast_fall = false
+    f.air_dodged = false
+    f.specials_spent = 0
+    f.airtime = 0
+    f.ledge_grabs = 0
+    f.ledge_lock = LEDGE_LOCKOUT_HIT
+    f.jab_locks = 0
+    f.hitlag = frozen
+    f.hitlag_total = frozen
+    if thrown.launch.x != 0.0 { f.facing = -sign(thrown.launch.x) }
+}
+
+priv fn launch_body(mut f: Fighter, thrown: Thrown, hit: Hit, force: f32) {
+    f.launch = thrown.launch
+    f.launch_decay = launch_decay(thrown.launch)
+    f.launch_speed = thrown.launch.length()
+    f.aim_body()
+    f.tumble = thrown.tumble
+    // Fixed knockback is never sped up.
+    f.clock = if hit.def.set > 0.0 { HitstunClock.steady() } else { HitstunClock.tumble(force, hit.def.hitstun) }
+    f.vertical = thrown.tumble && is_vertical(thrown.angle)
+    f.meteor = thrown.meteor && !thrown.grounded
+    f.untechable = thrown.untechable
+    f.hit_effect = hit.def.effect
+    f.sdi_scale = hit.def.sdi
+    f.sdi_clock = SDI_INTERVAL
+    f.sdi_count = 0
+    f.sdi_queued = Vec2.ZERO
+    f.sdi_ground = thrown.grounded
+    f.consecutive_hits = f.consecutive_hits.saturating_add(1)
+    f.pending_di = f.hitlag > 0
+    if f.hitlag == 0 && thrown.tumble {
+        f.launch = influence(f.launch, f.input.stick)
+        f.launch_decay = launch_decay(f.launch)
+        f.launch_speed = f.launch.length()
+    }
+}
+
+priv fn hit_event(hit: Hit, damage: f32, force: f32, angle: f32, lag: u16, lethal: bool) -> Event {
+    .Hit {
+        attacker: hit.owner,
+        victim: hit.victim,
+        at: hit.at,
+        damage,
+        knockback: force,
+        angle,
+        effect: hit.def.effect,
+        hitlag: lag,
+        lethal,
+        signed: hit.signed,
+    }
+}
+
+priv fn gain_meter(mut f: Fighter, rules: Rules, points: f32) {
+    if rules.final_smash && f.meter_ready == 0 {
+        f.meter = std.num.min(f.meter + points.round().to_u16(), FINAL_SMASH_METER)
+        if f.meter == FINAL_SMASH_METER { f.meter_ready = FINAL_SMASH_HOLD }
+    }
+}
+
+pub fn passive_meter(mut f: Fighter, rules: Rules, tick: u32) {
+    if tick % METER_TICKS == 0 { gain_meter(mut f, rules, 1.0) }
+    if f.meter_ready > 0 {
+        f.meter_ready -= 1
+        if f.meter_ready == 0 { f.meter = 0 }
+    }
+}
+
+/// Leaves a ledge, and a grab on both sides.
+priv fn release_ties(mut state: MatchState, i: u64) {
+    let partner = state.fighters[i].partner.to_u64()
+    state.fighters[i].ledge = NONE
+    state.fighters[i].partner = NONE
+    if partner < MAX_FIGHTERS && state.fighters[partner].partner.to_u64() == i { state.fighters[partner].partner = NONE }
+}
+
+/// Bell hits ring again, a delay after the victim leaves hitlag.
+priv fn echo(data: GameData, mut state: MatchState, hit: Hit) {
+    if hit.def.effect != .Toll || !(hit.source is .Fighter(_)) { return }
+    let def = state.fighters[hit.owner.to_u64()].def.to_u64()
+    if data.fighters[def].mechanic is .Echo { projectile } {
+        spawn(data, mut state, hit.owner, projectile, hit.at, 0.0, .Some(hit))
+    }
+}
+
+/// About to be launched, or on its way to a blast line.
+priv fn leaves(stage: StageDef, f: Fighter, def: FighterDef) -> bool {
+    f.action is .Hitstun && ((f.hitlag > 0 && f.pending_di) || will_die(stage, f, def))
+}
+
+/// Follows the launch without DI until it crosses a blast line, touches ground, or loses its speed.
+priv fn will_die(stage: StageDef, f: Fighter, def: FighterDef) -> bool {
+    if !f.tumble { return false }
+    let a: view Attributes = def.attributes
+    let pos = f.pos
+    let own = f.vel.y
+    let launch = f.launch
+    let clock = f.clock
+    let gravity = if f.vertical { a.launch_gravity } else { a.gravity }
+    let limit = if f.vertical { VERTICAL_LAUNCH_FALL_SPEED } else { a.fall_speed }
+    let bottom = bottom_line(stage, f)
+    for _ in f.frame..std.num.max(f.frame, f.length) {
+        let steps = clock.advance()
+        while steps > 0.0 {
+            let dt = steps.min(1.0)
+            steps -= dt
+            let from = pos
+            pos = pos.add(launch.add(vec2(0.0, own)).scale(dt))
+            launch = decay(launch, f.launch_decay, dt)
+            own = (own - gravity * dt).max(-limit)
+            let blast = stage.blast
+            if pos.x < blast.left || pos.x > blast.right || pos.y > blast.top || pos.y < bottom { return true }
+            for fl in stage.floors {
+                if from.y >= fl.y && pos.y < fl.y && pos.x > fl.x0 && pos.x < fl.x1 { return false }
+            }
+        }
+    }
+    false
+}
+
+// ---------------------------------------------------------------- throws
+
+/// What one hitbox of a throw does to the fighter it holds, whatever its shape. None without anyone to hit.
+priv fn hit_held(data: GameData, mut state: MatchState, by: u8, hitbox: u8) -> Option<Hit> {
+    let a = by.to_u64()
+    let victim = state.fighters[a].partner
+    let v = victim.to_u64()
+    if v >= MAX_FIGHTERS || state.fighters[v].action != .Grabbed || state.fighters[v].partner != by { return .None }
+    let .Some(mv) = move_of(data, state.fighters[a]) else { return .None }
+    if hitbox.to_u64() >= mv.hitboxes.len() { return .None }
+    let hit = mv.hitboxes[hitbox.to_u64()].hit
+    // Everyone has moved since the last tick: the hit lands where the hands are now.
+    place(data, mut state, v)
+    let attacker: view Fighter = state.fighters[a]
+    .Some(Hit {
+        source: .Fighter(by),
+        owner: by,
+        victim,
+        def: hit,
+        at: center_of(data, state.fighters[v]),
+        mv: attacker.mv,
+        attack: attacker.attack,
+        class: .Normal,
+        heavy: false,
+        base_damage: hit.damage,
+        stale: attacker.staleness,
+        owner_percent: attacker.percent,
+        first: !attacker.counted,
+        knockback_scale: 1.0,
+        short_hop: false,
+        signed: false,
+        direction: if hit.direction is .Backward | .Toward { -attacker.facing } else { attacker.facing },
+        outcome: .Strike,
+        holder: by,
+    })
+}
+
+/// The `Blow` event of a throw: hurts the held fighter, freezes both, and keeps hold of it.
+pub fn blow(data: GameData, stage: StageDef, mut state: MatchState, by: u8, hitbox: u8, mut events: Events) {
+    if hit_held(data, mut state, by, hitbox) is .Some(hit) {
+        let shields = Shields {}
+        apply(data, stage, mut state, mut events, mut shields, hit)
+    }
+}
+
+/// The `Release` event of a throw: hits the held fighter with the move's first hitbox.
+pub fn throw(data: GameData, stage: StageDef, mut state: MatchState, by: u8, mut events: Events) {
+    let .Some(held) = hit_held(data, mut state, by, 0) else { return }
+    let hit = held
+    hit.def.hitlag = 0.0
+    hit.holder = NONE
+    let v = hit.victim.to_u64()
+    state.fighters[by.to_u64()].partner = NONE
+    // The rest of the throw cannot hit the same fighter again.
+    spend(mut state.fighters[by.to_u64()], mask_of(v))
+    state.fighters[v].partner = NONE
+    state.fighters[v].grab_immunity = GRAB_IMMUNITY
+    state.fighters[v].leave_ground()
+    let shields = Shields {}
+    apply(data, stage, mut state, mut events, mut shields, hit)
+}

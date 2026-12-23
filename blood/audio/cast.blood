@@ -1,0 +1,299 @@
+/// Who sounds like what. This is the only place that knows fighters by name: a fighter without a set of its own gets
+/// the shared sounds, pitched by its weight.
+namespace audio
+
+const WHOOSHES: [(Sound, f32); 3] = [(Sound.WhooshLight, 1.0), (Sound.WhooshMedium, 1.0), (Sound.WhooshHeavy, 1.0)]
+const NO_SHOTS: [(Option<Sound>, Option<Sound>); 2] = [(.None, .None), (.None, .None)]
+const NO_BEAT: Beat = Beat { slot: sim.Slot.Jab, when: When.Opens(255), sound: Sound.Gust }
+
+/// The defaults are the shared sounds. A plain value without any list on the heap, so reading a kit during a match
+/// costs a copy and nothing else.
+@derive(Copy)
+pub struct Kit {
+    /// Recorded for one body, so its weight must not change the pitch again.
+    pub tailored: bool = false
+    pub voice: Option<Cries> = .None
+    /// Clothes, at the start of every move, for a fighter without a voice.
+    pub rustle: Option<Sound> = .Some(Sound.Effort)
+    pub step: Option<Steps> = .None
+    pub jump: Sound = Sound.Jump
+    pub air_jump: Sound = Sound.AirJump
+    pub land: Sound = Sound.Land
+    pub land_hard: Sound = Sound.LandHard
+    pub dash: Sound = Sound.Dash
+    pub skid: Sound = Sound.Skid
+    pub dodge: Sound = Sound.Dodge
+    /// Bare limbs through the air: light, medium, heavy. Each with the pitch it is played at.
+    pub limbs: [(Sound, f32); 3] = WHOOSHES
+    /// The same with the weapon.
+    pub weapon: [(Sound, f32); 3] = WHOOSHES
+    /// What a limb and an edge add to the body of a hit.
+    pub blow: Sound = Sound.Splat
+    pub edge: Sound = Sound.Slash
+    /// What the edge adds instead to a strong blow.
+    pub cleave: Option<Sound> = .None
+    /// The same for a bell used as a hammer, held so it does not ring.
+    pub clang: Sound = Sound.Splat
+    /// What a blow adds instead when it sends its victim down through the air.
+    pub spike: Option<Sound> = .None
+    /// The great bell tolls when a hit of this fighter will KO, and at no other time.
+    pub knell: bool = false
+    /// What a projectile adds instead.
+    pub shot_hit: Option<Sound> = .None
+    pub charge: Sound = Sound.Charge
+    pub release: Sound = Sound.Release
+    /// By projectile: when it leaves and when it ends. Past the count, the shared sounds.
+    pub shots: [(Option<Sound>, Option<Sound>); 2] = NO_SHOTS
+    pub shot_count: u64 = 0
+    /// A projectile that waits where it was born and strikes later, with no event at its start: its rank and its
+    /// sound, which swells until the strike.
+    pub waiting: Option<(u8, Sound)> = .None
+    pub beats: [Beat; 2] = [NO_BEAT; 2]
+    pub beat_count: u64 = 0
+    /// A stroke of a `Mechanic.Signature`, and the last one.
+    pub strokes: Option<(Sound, Sound)> = .None
+    /// For menus: chosen, and victorious.
+    pub pick: Sound = Sound.MenuConfirm
+    pub cheer: Sound = Sound.MenuStart
+}
+
+/// The voice of a fighter.
+@derive(Copy)
+pub struct Cries {
+    pub effort: Sound
+    pub shout: Sound
+    pub hurt: Sound
+    pub cry: Sound
+    pub fall: Sound
+    pub taunt: Sound
+    pub daze: Sound
+}
+
+/// What a fighter says.
+@derive(Copy, Eq)
+pub enum Line {
+    Effort,
+    Shout,
+    Hurt,
+    Cry,
+    Fall,
+    Taunt,
+    Daze,
+}
+
+pub fn Cries.line(c: Cries, line: Line) -> Sound {
+    match line {
+        .Effort => c.effort,
+        .Shout => c.shout,
+        .Hurt => c.hurt,
+        .Cry => c.cry,
+        .Fall => c.fall,
+        .Taunt => c.taunt,
+        .Daze => c.daze,
+    }
+}
+
+/// Feet touch the ground twice per turn of a walk or a run. The frames are those of the first contact.
+@derive(Copy)
+pub struct Steps {
+    pub sound: Sound
+    pub walk: f32
+    pub run: f32
+}
+
+/// A sound tied to the hitboxes of a move, so it follows them when the move is tuned.
+@derive(Copy)
+pub struct Beat {
+    pub slot: sim.Slot
+    pub when: When
+    pub sound: Sound
+}
+
+@derive(Copy, Eq)
+pub enum When {
+    /// First active frame of this hit group.
+    Opens(u8),
+    /// Frame after the last active one.
+    Closes(u8),
+}
+
+pub fn kit(fighter: str) -> Kit {
+    match fighter {
+        "Zibel" => SCRIBE,
+        "Ghanta" => FERRY,
+        "Brame" => KING,
+        _ => Kit {},
+    }
+}
+
+/// Cues of the data file that a fighter plays in its own way.
+pub fn own_cue(fighter: str, cue: str) -> Option<Sound> {
+    match fighter {
+        "Zibel" => scribe_cue(cue),
+        "Ghanta" => ferry_cue(cue),
+        "Brame" => king_cue(cue),
+        _ => .None,
+    }
+}
+
+const SCRIBE: Kit = Kit {
+    tailored: true,
+    voice: .Some(Cries {
+        effort: Sound.ScribeEffort,
+        shout: Sound.ScribeShout,
+        hurt: Sound.ScribeHurt,
+        cry: Sound.ScribeCry,
+        fall: Sound.ScribeFall,
+        taunt: Sound.ScribeTaunt,
+        daze: Sound.ScribeDaze,
+    }),
+    rustle: .None,
+    step: .Some(Steps { sound: Sound.ScribeStep, walk: 2.25, run: 3.0 }),
+    jump: Sound.ScribeJump,
+    air_jump: Sound.ScribeAirJump,
+    land: Sound.ScribeLand,
+    land_hard: Sound.ScribeLandHard,
+    dash: Sound.ScribeDash,
+    skid: Sound.ScribeSkid,
+    dodge: Sound.ScribeDodge,
+    limbs: [(Sound.ScribePaw, 1.0), (Sound.ScribePaw, 0.88), (Sound.ScribePaw, 0.76)],
+    weapon: [(Sound.ScribeSwishLight, 1.0), (Sound.ScribeSwish, 1.0), (Sound.ScribeSwishHeavy, 1.0)],
+    blow: Sound.ScribePat,
+    edge: Sound.ScribeEdge,
+    clang: Sound.ScribePat,
+    knell: false,
+    shot_hit: .Some(Sound.ScribeSplash),
+    charge: Sound.ScribeCharge,
+    release: Sound.ScribeRelease,
+    shots: [(.Some(Sound.ScribeDart), .Some(Sound.ScribeSplash)), (.None, .None)],
+    shot_count: 1,
+    beats: [
+        Beat { slot: sim.Slot.SpecialUp, when: When.Opens(1), sound: Sound.ScribeSwishHeavy },
+        Beat { slot: sim.Slot.FinalSmash, when: When.Opens(1), sound: Sound.ScribeStamp },
+    ],
+    beat_count: 2,
+    strokes: .Some((Sound.ScribeStroke, Sound.ScribeSealed)),
+    pick: Sound.ScribePick,
+    cheer: Sound.ScribeCheer,
+}
+
+const FERRY: Kit = Kit {
+    tailored: true,
+    voice: .Some(Cries {
+        effort: Sound.FerryEffort,
+        shout: Sound.FerryShout,
+        hurt: Sound.FerryHurt,
+        cry: Sound.FerryCry,
+        fall: Sound.FerryFall,
+        taunt: Sound.FerryTaunt,
+        daze: Sound.FerryDaze,
+    }),
+    rustle: .None,
+    step: .Some(Steps { sound: Sound.FerryStep, walk: 2.25, run: 3.0 }),
+    jump: Sound.FerryJump,
+    air_jump: Sound.FerryAirJump,
+    land: Sound.FerryLand,
+    land_hard: Sound.FerryLandHard,
+    dash: Sound.FerryDash,
+    skid: Sound.FerrySkid,
+    dodge: Sound.FerryDodge,
+    limbs: [(Sound.FerryHeave, 1.2), (Sound.FerryHeave, 1.0), (Sound.FerryHeave, 0.82)],
+    weapon: [(Sound.FerrySwingLight, 1.0), (Sound.FerrySwing, 1.0), (Sound.FerrySwingHeavy, 1.0)],
+    blow: Sound.FerryBlow,
+    edge: Sound.FerryBlow,
+    clang: Sound.FerryClang,
+    spike: .Some(Sound.FerrySpike),
+    knell: true,
+    shot_hit: .Some(Sound.ShotToll),
+    charge: Sound.FerryCharge,
+    release: Sound.FerryRelease,
+    // The echo swells by itself, and both fade by themselves.
+    shots: [(.None, .None), (.Some(Sound.ShotToll), .None)],
+    shot_count: 2,
+    waiting: .Some((0, Sound.FerryEcho)),
+    beats: [
+        Beat { slot: sim.Slot.SpecialSide, when: When.Closes(0), sound: Sound.FerryReel },
+        NO_BEAT,
+    ],
+    beat_count: 1,
+    pick: Sound.FerryPick,
+    cheer: Sound.FerryCheer,
+}
+
+const KING: Kit = Kit {
+    tailored: true,
+    voice: .Some(Cries {
+        effort: Sound.KingEffort,
+        shout: Sound.KingShout,
+        hurt: Sound.KingHurt,
+        cry: Sound.KingCry,
+        fall: Sound.KingFall,
+        taunt: Sound.KingTaunt,
+        daze: Sound.KingDaze,
+    }),
+    rustle: .None,
+    step: .Some(Steps { sound: Sound.KingStep, walk: 2.25, run: 3.0 }),
+    jump: Sound.KingJump,
+    air_jump: Sound.KingAirJump,
+    land: Sound.KingLand,
+    land_hard: Sound.KingLandHard,
+    dash: Sound.KingDash,
+    skid: Sound.KingSkid,
+    dodge: Sound.KingDodge,
+    limbs: [(Sound.KingHeave, 1.2), (Sound.KingHeave, 1.0), (Sound.KingHeave, 0.84)],
+    weapon: [(Sound.KingSwingLight, 1.0), (Sound.KingSwing, 1.0), (Sound.KingSwingHeavy, 1.0)],
+    blow: Sound.KingBlow,
+    edge: Sound.KingEdge,
+    cleave: .Some(Sound.KingCleave),
+    clang: Sound.KingBlow,
+    knell: false,
+    charge: Sound.KingCharge,
+    release: Sound.KingRelease,
+    beats: [
+        Beat { slot: sim.Slot.FinalSmash, when: When.Opens(1), sound: Sound.KingEdge },
+        NO_BEAT,
+    ],
+    beat_count: 1,
+    pick: Sound.KingPick,
+    cheer: Sound.KingCheer,
+}
+
+priv fn scribe_cue(cue: str) -> Option<Sound> {
+    match cue {
+        "flick" => .Some(.ScribeFlick),
+        "vanish" => .Some(.ScribeVanish),
+        "cut" => .Some(.ScribeLine),
+        "spin" => .Some(.ScribeFlourish),
+        "spill" => .Some(.ScribeSpill),
+        "final" => .Some(.ScribeFlurry),
+        _ => .None,
+    }
+}
+
+priv fn ferry_cue(cue: str) -> Option<Sound> {
+    match cue {
+        "cast" => .Some(.FerryCast),
+        "reel" => .Some(.FerryReel),
+        "whirl" => .Some(.FerrySwingHeavy),
+        "hurl" => .Some(.FerryHurl),
+        "plant" => .Some(.FerryPlant),
+        "toll" => .Some(.FerryPlant),
+        "slam" => .Some(.FerrySlam),
+        "final" => .Some(.FerryTemple),
+        _ => .None,
+    }
+}
+
+priv fn king_cue(cue: str) -> Option<Sound> {
+    match cue {
+        "bellow" => .Some(.KingBellow),
+        "scrape" => .Some(.KingScrape),
+        "charge" => .Some(.KingGallop),
+        "tear" => .Some(.KingRise),
+        "spin" => .Some(.KingSwingHeavy),
+        "crack" => .Some(.KingRoots),
+        "slam" => .Some(.KingSlam),
+        "final" => .Some(.KingBroken),
+        _ => .None,
+    }
+}

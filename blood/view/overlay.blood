@@ -1,0 +1,370 @@
+/// Training mode display: boxes, ledges, launch paths, frame data and inputs.
+namespace view
+
+/// What to show on top of the match. Everything is off by default.
+@derive(Copy, Eq)
+pub struct Overlay {
+    pub hitboxes: bool = false
+    pub hurtboxes: bool = false
+    /// Where each fighter can grab a ledge, and the ledges themselves.
+    pub ledges: bool = false
+    pub trajectory: bool = false
+    /// Frame strip, frame counts and advantage.
+    pub frames: bool = false
+    pub inputs: bool = false
+    /// Hits and damage of the last true combo.
+    pub combos: bool = false
+    /// Leaves the plates, the timer and the announcements out.
+    pub no_hud: bool = false
+}
+
+const HIT: [f32; 4] = [0.86, 0.08, 0.08, 0.95]
+const GRAB: [f32; 4] = [0.55, 0.16, 0.75, 0.95]
+const WIND: [f32; 4] = [0.1, 0.55, 0.75, 0.95]
+const HURT: [f32; 4] = [0.92, 0.72, 0.1, 0.85]
+const SAFE: [f32; 4] = [0.16, 0.5, 0.95, 0.85]
+const GUARD: [f32; 4] = [0.1, 0.6, 0.35, 0.9]
+const LEDGE: [f32; 4] = [0.1, 0.35, 0.85, 0.9]
+const INK: [f32; 4] = [0.07, 0.06, 0.08, 1.0]
+const PAPER: [f32; 4] = [0.95, 0.92, 0.85, 1.0]
+
+/// Longest predicted launch, in ticks.
+const LOOK_AHEAD: u64 = 150
+
+/// Boxes of the last tick, moved to where the fighter is on screen.
+pub fn draw_boxes(mut list: draw.DrawList, data: sim.GameData, f: sim.Fighter, shown: [f32; 2], overlay: Overlay) {
+    let shift = sub(shown, paint(f.pos))
+    if overlay.hurtboxes {
+        let color = if f.intangible > 0 || f.invincible > 0 { SAFE } else { HURT }
+        for c in sim.hurtboxes(data, f) {
+            draw_capsule(mut list, c, shift, color)
+        }
+    }
+    if overlay.hitboxes {
+        if sim.shield_shape(data, f) is .Some(c) {
+            draw_capsule(mut list, c, shift, GUARD)
+        }
+        for hitbox in sim.visible_hitboxes(data, f) {
+            draw_capsule(mut list, hitbox.shape, shift, hit_color(hitbox.kind))
+        }
+    }
+    if overlay.ledges && !f.grounded() && !f.action.is_on_ledge() {
+        let reach = data.fighters[f.def.to_u64()].attributes.ledge_reach
+        let toward = f.pos.x + f.facing * reach.x
+        let far = paint(sim.vec2(toward, f.pos.y + reach.y))
+        frame(mut list, add(paint(f.pos), shift), add(far, shift), LEDGE)
+    }
+}
+
+priv fn draw_capsule(mut list: draw.DrawList, c: sim.Capsule, shift: [f32; 2], color: [f32; 4]) {
+    list.capsule(add(paint(c.a), shift), add(paint(c.b), shift), c.r * rig.PAINT_PER_UNIT, color)
+}
+
+/// Most hitboxes are out for two to four ticks, too short to be seen at full speed. Their outlines stay behind and fade.
+@derive(Copy)
+pub struct Traces {
+    marks: [Mark; 64]
+    next: u64
+    /// Action and frame of each fighter whose hitboxes were last kept, so a freeze does not repeat them.
+    kept: [(u16, u16); 4]
+}
+
+@derive(Copy)
+struct Mark {
+    shape: sim.Capsule
+    color: [f32; 4]
+    /// In ticks.
+    age: u32
+}
+
+pub fn Traces.new() -> Traces {
+    let faded = Mark { shape: sim.Capsule.circle(sim.Vec2.ZERO, 0.0), color: HIT, age: Traces.LIFE }
+    Traces { marks: [faded; 64], next: 0, kept: [(0, 0); 4] }
+}
+
+const Traces.MOST: u64 = 64
+/// Ticks a mark takes to fade.
+const Traces.LIFE: u32 = 30
+/// Opacity of a new mark, next to 1 for a hitbox that can still hit.
+const Traces.FAINT: f32 = 0.5
+
+/// Call after each tick, whether the marks are shown or not.
+pub fn Traces.tick(mut t: Traces, data: sim.GameData, state: sim.MatchState) {
+    for mark in mut t.marks {
+        mark.age = mark.age.saturating_add(1)
+    }
+    for i in 0..sim.MAX_FIGHTERS {
+        let f = state.fighters[i]
+        let shown = (f.action_serial, f.frame)
+        if t.kept[i] == shown { continue }
+        t.kept[i] = shown
+        for hitbox in sim.visible_hitboxes(data, f) {
+            t.marks[t.next] = Mark { shape: hitbox.shape, color: hit_color(hitbox.kind), age: 0 }
+            t.next = (t.next + 1) % Traces.MOST
+        }
+    }
+}
+
+pub fn Traces.draw(t: Traces, mut list: draw.DrawList) {
+    // A new mark lies under the hitbox itself, which already shows.
+    for m in t.marks {
+        if m.age < 1 || m.age >= Traces.LIFE { continue }
+        list.alpha = Traces.FAINT * (1.0 - m.age.to_f32() / Traces.LIFE.to_f32())
+        list.capsule(paint(m.shape.a), paint(m.shape.b), m.shape.r * rig.PAINT_PER_UNIT, m.color)
+    }
+    list.alpha = 1.0
+}
+
+fn hit_color(kind: sim.HitKind) -> [f32; 4] {
+    match kind {
+        sim.HitKind.Strike => HIT,
+        sim.HitKind.Grab => GRAB,
+        sim.HitKind.Wind => WIND,
+    }
+}
+
+pub fn draw_projectile_boxes(mut list: draw.DrawList, data: sim.GameData, state: sim.MatchState) {
+    for shot in state.projectiles {
+        if !shot.active { continue }
+        let .Some(def) = sim.definition(data, shot) else {
+            continue
+        }
+        if shot.age <= def.delay {
+            continue
+        }
+        let c = sim.shape(def, shot)
+        list.capsule(paint(c.a), paint(c.b), c.r * rig.PAINT_PER_UNIT, HIT)
+    }
+}
+
+pub fn draw_ledges(mut list: draw.DrawList, data: sim.GameData, stage: u64) {
+    for ledge in data.stages[stage].ledges {
+        list.circle(paint(ledge.corner), 26.0, LEDGE)
+    }
+}
+
+fn frame(mut list: draw.DrawList, a: [f32; 2], b: [f32; 2], color: [f32; 4]) {
+    let (c, d) = ([b[0], a[1]], [a[0], b[1]])
+    list.line(a, c, 5.0, color)
+    list.line(c, b, 5.0, color)
+    list.line(b, d, 5.0, color)
+    list.line(d, a, 5.0, color)
+}
+
+/// Where a launched fighter is heading if it does nothing: solid while in hitstun, dotted after.
+pub fn draw_trajectory(mut list: draw.DrawList, data: sim.GameData, stage: u64, f: sim.Fighter) {
+    let path = [sim.Vec2.ZERO; 150]
+    let (count, stunned) = predict(data, stage, f, mut path)
+    for i in 0..count.saturating_sub(1) {
+        if i < stunned || i % 6 < 3 {
+            let color = if i < stunned { HIT } else { INK }
+            list.line(paint(path[i]), paint(path[i + 1]), 9.0, color)
+        }
+    }
+    if count > 0 && stunned < count {
+        list.circle(paint(path[stunned]), 24.0, HIT)
+    }
+}
+
+/// Fills `path` with future positions. Returns how many, and at which one hitstun ends.
+fn predict(data: sim.GameData, stage: u64, f: sim.Fighter, mut path: [sim.Vec2; 150]) -> (u64, u64) {
+    if f.action != sim.Action.Hitstun || f.launch == sim.Vec2.ZERO {
+        return (0, 0)
+    }
+    let a = data.fighters[f.def.to_u64()].attributes
+    let ground = data.stages[stage]
+    let (gravity, fall) =
+        if f.vertical { (a.launch_gravity, sim.VERTICAL_LAUNCH_FALL_SPEED) } else { (a.gravity, a.fall_speed) }
+    let (at, launch, own) = (f.pos, f.launch, f.vel)
+    let stunned = if f.tumble { f.clock.left.max(0.0).to_u64() } else { num.sat_sub_u16(f.length, f.frame).to_u64() }
+    for i in 0..LOOK_AHEAD {
+        path[i] = at
+        let next = at.add(launch).add(own)
+        let lands = ground.floors.any { fl => at.y >= fl.y && next.y < fl.y && next.x >= fl.x0 && next.x <= fl.x1 }
+        if lands || !ground.blast.contains(next) {
+            return (i + 1, std.num.min(stunned, i))
+        }
+        at = next
+        launch = sim.decay(launch, f.launch_decay, 1.0)
+        own.y = (own.y - gravity).max(-fall)
+    }
+    (LOOK_AHEAD, std.num.min(stunned, LOOK_AHEAD - 1))
+}
+
+// ---------------------------------------------------------------- frame data
+
+const COLOR_FREE: [f32; 4] = [0.78, 0.75, 0.68, 1.0]
+const COLOR_STARTUP: [f32; 4] = [0.2, 0.55, 0.4, 1.0]
+const COLOR_ACTIVE: [f32; 4] = [0.84, 0.12, 0.1, 1.0]
+const COLOR_RECOVERY: [f32; 4] = [0.16, 0.32, 0.62, 1.0]
+const COLOR_HITSTUN: [f32; 4] = [0.93, 0.72, 0.16, 1.0]
+const COLOR_SHIELDSTUN: [f32; 4] = [0.45, 0.7, 0.3, 1.0]
+const COLOR_HELD: [f32; 4] = [0.52, 0.28, 0.6, 1.0]
+const COLOR_BUSY: [f32; 4] = [0.45, 0.42, 0.42, 1.0]
+
+const LEGEND: [(str, [f32; 4]); 8] = [
+    ("STARTUP", COLOR_STARTUP),
+    ("ACTIVE", COLOR_ACTIVE),
+    ("RECOVERY", COLOR_RECOVERY),
+    ("HITSTUN", COLOR_HITSTUN),
+    ("SHIELDSTUN", COLOR_SHIELDSTUN),
+    ("HELD", COLOR_HELD),
+    ("OTHER", COLOR_BUSY),
+    ("INTANGIBLE", SAFE),
+]
+
+fn cell_color(cell: Cell) -> [f32; 4] {
+    match cell {
+        Cell.Free => COLOR_FREE,
+        Cell.Startup => COLOR_STARTUP,
+        Cell.Active => COLOR_ACTIVE,
+        Cell.Recovery => COLOR_RECOVERY,
+        Cell.Hitstun => COLOR_HITSTUN,
+        Cell.Shieldstun => COLOR_SHIELDSTUN,
+        Cell.Held => COLOR_HELD,
+        Cell.Busy => COLOR_BUSY,
+    }
+}
+
+/// Width of one frame in the strip.
+const CELL_WIDTH: f32 = 17.0
+
+pub fn draw_meter(mut list: draw.DrawList, atlas: draw.Atlas, meter: Meter, players: u64, mut label: Label) {
+    let screen = Screen.new(list.view())
+    // Everything fits in the top 230 pixels, which menus leave free.
+    let row = if players > 2 { 36.0 } else { 50.0 }
+    let width = CELL_WIDTH * CELLS.to_f32()
+    let fit = ((screen.half_width * 2.0 - 60.0) / (width + 220.0)).min(1.0)
+    // At the very top, where the camera leaves room.
+    let top = -690.0
+    screen.place(mut list, [0.0, top], fit)
+    let left = -width * 0.5
+    let height = row * players.to_f32()
+    // The timer's torn paper behind all of it, twice so that a platform passing there does not show through.
+    if atlas.part("w.plate") is .Some(plate) {
+        let b = atlas.get(plate).bounds
+        let (x0, y0, x1, y1) = (b[0], b[1], b[2], b[3])
+        let (from, to) = ([left - 260.0, -90.0], [-left + 260.0, height + 150.0])
+        let scale = [(to[0] - from[0]) / (x1 - x0), (to[1] - from[1]) / (y1 - y0)]
+        list.to_pigment = -1.0
+        for _ in 0..2 {
+            list.sprite(atlas, plate, [from[0] - x0 * scale[0], from[1] - y0 * scale[1]], 0.0, scale)
+        }
+        list.reset()
+    }
+    let x = left
+    for (name, color) in LEGEND {
+        let middle = height + 48.0
+        list.line([x + 8.0, middle], [x + 8.0, middle], 16.0, color)
+        x += 24.0 + list.text(atlas, name, [x + 22.0, middle + 9.0], 27.0, draw.Align.Left) + 26.0
+    }
+    for i in 0..players {
+        let y = i.to_f32() * row
+        for k in 0..meter.strip(i).len {
+            let (cell, safe) = meter.strip(i)[k]
+            let x = left + (k.to_f32() + 0.5) * CELL_WIDTH
+            list.line([x, y - 9.0], [x, y + 3.0], CELL_WIDTH - 3.0, cell_color(cell))
+            if safe {
+                list.line([x - 4.0, y + 15.0], [x + 4.0, y + 15.0], 4.0, SAFE)
+            }
+        }
+        list.pigment = i.to_u8()
+        list.to_pigment = 1.0
+        let tag = "P${i + 1}"
+        list.text(atlas, tag, [left - 16.0, y + 8.0], 34.0, draw.Align.Right)
+        list.to_pigment = 0.0
+        let m = meter.moves[i]
+        if m.total > 0 {
+            label.clear()
+            label.number(m.frame.to_u64())
+            label.push("/")
+            label.number(m.total.to_u64())
+            if m.hits_on > 0 {
+                label.push("  HIT ")
+                label.number(m.hits_on.to_u64())
+                label.push("  ACTIVE ")
+                label.number(m.active.to_u64())
+                label.push("  END ")
+                label.number(m.recovery.to_u64())
+            }
+            let x = left + i.to_f32() * width / players.to_f32()
+            list.text(atlas, label.as_str(), [x, height + 20.0], 32.0, draw.Align.Left)
+        }
+    }
+    if meter.advantage is .Some((attacker, ticks)) {
+        let sign = if ticks >= 0 { "+" } else { "" }
+        let text = "P${attacker + 1} $sign$ticks"
+        list.pigment = attacker
+        list.to_pigment = if ticks >= 0 { 1.0 } else { 0.0 }
+        list.text(atlas, text, [left + width + 24.0, 12.0], 46.0, draw.Align.Left)
+    }
+    list.transform = draw.Transform.IDENTITY
+    list.reset()
+}
+
+/// The last true combo each fighter took, from two hits on. Pale once the victim had a way out.
+pub fn draw_combos(mut list: draw.DrawList, atlas: draw.Atlas, combos: Combos) {
+    let screen = Screen.new(list.view())
+    // The row of a victim never moves, whoever else is hit.
+    let all = combos.all()
+    for row in 0..sim.MAX_FIGHTERS {
+        let combo = all[row]
+        if combo.hits < 2 { continue }
+        screen.place(mut list, [screen.half_width - 90.0, -190.0 + row.to_f32() * 190.0], 1.0)
+        list.line([-250.0, 0.0], [0.0, 0.0], 170.0, PAPER)
+        list.alpha = if combo.running { 1.0 } else { 0.6 }
+        list.pigment = combo.attacker
+        list.to_pigment = 1.0
+        list.text(atlas, "${combo.hits} HITS", [-125.0, 8.0], 84.0, draw.Align.Center)
+        list.to_pigment = 0.0
+        let damage = ""
+        damage.push_f32_ties_even(combo.damage, 1)
+        damage.push("%")
+        list.text(atlas, damage, [-125.0, 58.0], 44.0, draw.Align.Center)
+        list.reset()
+    }
+    list.transform = draw.Transform.IDENTITY
+    list.reset()
+}
+
+/// Mask, letter and place of each button.
+const BUTTONS: [(u16, str, [f32; 2]); 6] = [
+    (sim.button.ATTACK, "A", [150.0, 24.0]),
+    (sim.button.SPECIAL, "B", [108.0, 52.0]),
+    (sim.button.JUMP | sim.button.JUMP_ALT, "J", [150.0, -34.0]),
+    (sim.button.SHIELD, "S", [238.0, -48.0]),
+    (sim.button.GRAB, "G", [238.0, 10.0]),
+    (sim.button.TAUNT, "T", [108.0, -8.0]),
+]
+
+/// A small controller per player: both sticks, and the buttons held.
+pub fn draw_inputs(mut list: draw.DrawList, atlas: draw.Atlas, state: sim.MatchState) {
+    let screen = Screen.new(list.view())
+    for i in 0..state.players() {
+        let input = state.fighters[i].input.raw()
+        screen.place(mut list, [-screen.half_width + 90.0, -190.0 + i.to_f32() * 146.0], 0.82)
+        list.alpha = 0.88
+        list.line([0.0, 0.0], [240.0, 0.0], 150.0, PAPER)
+        list.alpha = 1.0
+        for (stick, center, radius) in [(input.stick, [0.0f32, 0.0f32], 50.0f32), (input.cstick, [194.0, 56.0], 15.0)] {
+            list.circle(center, radius, INK)
+            let tip =
+                [center[0] + stick[0].to_f32() / 127.0 * radius, center[1] - stick[1].to_f32() / 127.0 * radius]
+            list.line(center, tip, radius * 0.2, INK)
+            list.line(tip, tip, radius * 0.62, HIT)
+        }
+        for (mask, name, at) in BUTTONS {
+            let held = (input.buttons & mask) != 0
+            if held {
+                list.line(at, at, 46.0, HIT)
+            } else {
+                list.circle(at, 22.0, INK)
+            }
+            list.to_pigment = if held { -1.0 } else { 0.0 }
+            list.text(atlas, name, [at[0], at[1] + 11.0], 32.0, draw.Align.Center)
+            list.to_pigment = 0.0
+        }
+    }
+    list.transform = draw.Transform.IDENTITY
+    list.reset()
+}

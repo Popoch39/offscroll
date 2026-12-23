@@ -1,0 +1,104 @@
+/// What needs no graphics card.
+namespace render
+
+test "noise is spread evenly" {
+    let counts: [u32; 256] = [0; 256]
+    for v in noise() { counts[v.to_u64()] += 1 }
+    let even = (NOISE_SIZE * NOISE_SIZE / 255).to_u32()
+    for i in 0..255u64 { assert counts[i] >= even - 1 && counts[i] <= even + 1 }
+}
+
+/// Tone of a block of the sheet. Blocks average the fine grain out.
+priv fn block(texels: [u8], start: u64, row: u64) -> f64 {
+    let sum: u32 = 0
+    for y in 0..32u64 {
+        for x in 0..16u64 { sum += texels[(row + y) * PAPER_SIZE[0] + (start + x) % PAPER_SIZE[0]].to_u32() }
+    }
+    sum.to_f64() / 512.0
+}
+
+/// How much the tone changes from one side of a column to the other.
+priv fn tone_step(texels: [u8], column: u64) -> f64 {
+    let rows = PAPER_SIZE[1] / 32
+    let sum: f64 = 0.0
+    for r in 0..rows {
+        sum += (block(texels, column + PAPER_SIZE[0] - 16, r * 32) - block(texels, column, r * 32)).abs()
+    }
+    sum / rows.to_f64()
+}
+
+test "paper repeats sideways without a seam" {
+    provide { std.tasks.PoolTasks } {
+        let texels = paper()
+        let usual: f64 = 0.0
+        for i in 1..16u64 { usual += tone_step(texels, i * PAPER_SIZE[0] / 16) }
+        assert tone_step(texels, 0) < usual / 15.0 * 1.5
+    }
+}
+
+test "paper is neutral on average" {
+    provide { std.tasks.PoolTasks } {
+        let texels = paper()
+        let sum: u64 = 0
+        for v in texels { sum += v.to_u64() }
+        assert (sum.to_f64() / texels.len().to_f64() - 127.5).abs() < 8.0
+    }
+}
+
+/// FNV-1a, to compare a texture with the one the Rust renderer computes.
+priv fn hash(bytes: [u8]) -> u64 {
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for b in bytes { h = (h ^ b.to_u64()).wrapping_mul(0x100_0000_01b3) }
+    h
+}
+
+test "the textures are the ones of the Rust renderer" {
+    provide { std.tasks.PoolTasks } {
+        assert hash(noise()) == 0xa736_fb4e_b2c7_d0a2
+        assert hash(paper()) == 0x832a_add9_7466_c913
+    }
+}
+
+/// WGPUTextureFormat_RGB10A2Unorm, which the renderer cannot use.
+priv const RGB10A2_UNORM: u32 = 0x1e
+
+test "frames are never converted to sRGB" {
+    assert formats([render.format.BGRA8_UNORM_SRGB, render.format.BGRA8_UNORM])? == (render.format.BGRA8_UNORM, render.format.BGRA8_UNORM)
+    assert formats([RGB10A2_UNORM, render.format.RGBA8_UNORM_SRGB])? == (render.format.RGBA8_UNORM_SRGB, render.format.RGBA8_UNORM)
+    assert (try formats([RGB10A2_UNORM])).is_err()
+}
+
+test "a mode falls back to what the surface supports" {
+    let fifo = wgpu_mode(.Fifo)
+    let mailbox = wgpu_mode(.Mailbox)
+    let immediate = wgpu_mode(.Immediate)
+    for mode in [PresentMode.Mailbox, PresentMode.Fifo, PresentMode.Immediate] {
+        assert supported(mode, [fifo, mailbox, immediate]) == mode
+        assert supported(mode, [fifo]) == .Fifo
+    }
+    assert supported(.Immediate, [fifo, mailbox]) == .Mailbox
+    // Tearing is never a fallback: it was not asked for.
+    assert supported(.Mailbox, [fifo, immediate]) == .Fifo
+}
+
+test "backends are read like wgpu reads them" {
+    assert backends("vulkan") == 1
+    assert backends("GL, dx12") == 10
+    assert backends("nonsense") == 0
+}
+
+test "a picture survives a PNG file" {
+    provide { std.sys.MemFs } {
+        let rgba: Vec<u8> = []
+        for i in 0..5u64 * 3 * 4 { rgba.push((i * 37 % 256).to_u8()) }
+        let picture = Image { size: [5, 3], rgba: rgba.clone() }
+        picture.write_png("a.png")?
+        let back = Image.read_png("a.png")?
+        assert back.size == [5, 3]
+        assert back.rgba == rgba
+        assert back.pixel(1, 1) == [rgba[24], rgba[25], rgba[26], rgba[27]]
+        assert (try Image.read_png("missing.png")).is_err()
+        std.sys.Fs.write("bad.png", rgba)?
+        assert (try Image.read_png("bad.png")).is_err()
+    }
+}

@@ -1,0 +1,513 @@
+/// The match itself: a local one, a training session, a replay or an online one.
+namespace game
+
+/// Seconds.
+priv const TICK: f32 = 1.0 / sim.TICKS_PER_SECOND.to_f32()
+
+pub struct Play {
+    /// The match on screen. Online it is the one everyone agrees on, a few ticks behind the one on screen, which lives
+    /// in `Shared.session`: it makes the replay and the results.
+    pub bout: Bout
+    pub online: bool = false
+    pub view: view.View
+    pub clock: TickClock = TickClock {}
+    pub paused: bool = false
+    /// Means something while `paused`.
+    pub pause: Pause
+    pub training: Option<TrainingOptions> = .None
+    /// Player whose controller was unplugged.
+    pub missing: Option<u64> = .None
+    /// Ticks since the training partner was last in trouble.
+    pub calm: u16 = 0
+    /// One tick asked for while frozen.
+    pub advance: bool = false
+    /// That tick was played, and is still to be drawn.
+    pub advanced: bool = false
+    /// The last tick of the clock moved nothing: the picture stays on the latest state.
+    pub resting: bool = false
+    /// Online: the device of the player.
+    pub source: Source
+    /// Online: the first controller was unplugged. Whatever the player touches takes over.
+    pub adrift: bool = false
+    pub waiting_for: Option<u8> = .None
+    pub pace: f32 = 1.0
+    /// Online: something to tell the player, and the seconds it stays.
+    pub notice: Option<str> = .None
+    pub notice_left: f32 = 0.0
+}
+
+priv fn Play.new(shared: Shared, move bout: Bout, state: sim.MatchState, online: bool) -> Play {
+    let looks = [
+        view.PlayerLook { palette: bout.plan.palettes[0], tag: player_tag(bout.plan, 0) },
+        view.PlayerLook { palette: bout.plan.palettes[1], tag: player_tag(bout.plan, 1) },
+        view.PlayerLook { palette: bout.plan.palettes[2], tag: player_tag(bout.plan, 2) },
+        view.PlayerLook { palette: bout.plan.palettes[3], tag: player_tag(bout.plan, 3) },
+    ]
+    let picture = view.View.new(shared.content, state, looks)
+    let video = shared.store.settings.video
+    picture.options = view.Options { shake: if video.screen_shake { 1.0 } else { 0.0 }, flash: video.ko_flash }
+    Play {
+        bout: move bout,
+        online,
+        view: picture,
+        pause: Pause.new([]),
+        training: if state.rules.training { .Some(TrainingOptions {}) } else { .None },
+        source: shared.leader(),
+    }
+}
+
+pub fn Play.local(shared: Shared, plan: Plan) -> Play {
+    let bout = Bout.new(shared.content.game, plan, .Some(shared.fingerprint))
+    let state = bout.state
+    Play.new(shared, bout, state, false)
+}
+
+pub fn Play.watch(shared: Shared, move replay: Replay) -> Play {
+    let bout = Bout.playback(shared.content.game, replay)
+    let state = bout.state
+    Play.new(shared, bout, state, false)
+}
+
+/// The match of `Shared.session`.
+pub fn Play.online(shared: Shared) -> Play {
+    let plan = Plan.empty()
+    plan.setup = shared.session[0].setup()
+    let players = shared.session[0].players()
+    for i in 0..PLAYERS { if players[i] is .Some(player) { plan.palettes[i] = player.palette } }
+    Play.new(shared, Bout.new(shared.content.game, plan, .Some(shared.fingerprint)), shared.session[0].state(), true)
+}
+
+/// Everything training mode can show.
+pub fn Play.show_boxes(mut p: Play) {
+    if p.training is .Some(options) {
+        options.boxes = true
+        p.training = .Some(options)
+    }
+}
+
+/// The state on screen.
+pub fn Play.state(p: Play, shared: Shared) -> view sim.MatchState from { p, shared } {
+    if p.online { return shared.session[0].state() }
+    p.bout.state
+}
+
+pub fn Play.reads_ticks(p: Play) -> bool { !p.paused || p.online }
+
+pub fn Play.is_frozen(p: Play) -> bool { if p.training is .Some(options) { options.frozen } else { false } }
+
+/// Plays one tick, with everything that hangs on it. Allocates nothing. Returns false when the match is over.
+pub fn Play.tick(mut p: Play, mut shared: Shared) -> bool needs { std.sys.Net, std.sys.Clock } fails { net.Error } {
+    if p.online { p.tick_online(mut shared)? } else { p.tick_local(mut shared) }
+}
+
+priv fn Play.tick_local(mut p: Play, mut shared: Shared) -> bool {
+    let running = p.bout.tick(shared.content.game, mut shared.devices, shared.store.settings.profiles)
+    p.resting = !running
+    if !running { return false }
+    let start = std.perf.now_ns()
+    p.view.tick(shared.content, p.bout.state, p.bout.events.as_slice())
+    shared.sound.events(shared.content.game, p.bout.state, p.bout.events.as_slice())
+    if !shared.timings.is_empty() {
+        shared.timings[0].ai.push(p.bout.spent[0])
+        shared.timings[0].simulation.push(p.bout.spent[1])
+        shared.timings[0].view.push(std.perf.now_ns() - start)
+    }
+    if shared.store.settings.video.rumble {
+        for i in 0..PLAYERS {
+            if p.bout.plan.drivers[i] is .Some(.Human { source, .. }) {
+                feel(mut shared.devices, source, i.to_u8(), p.bout.events.as_slice())
+            }
+        }
+    }
+    true
+}
+
+priv fn Play.tick_online(mut p: Play, mut shared: Shared) -> bool needs { std.sys.Net, std.sys.Clock } fails { net.Error } {
+    // The others go on playing behind our menu.
+    let held = if p.paused { sim.Input {} } else { shared.devices.read(p.source, shared.store.settings.profiles[0]) }
+    let felt: Option<Source> = if shared.store.settings.video.rumble { .Some(p.source) } else { .None }
+    let status = advance(mut shared.session, shared.content, held, mut p.view, mut shared.sound, mut shared.devices, felt)?
+    settle(mut shared.session, shared.content.game, mut p.bout)
+    p.resting = !status.ticked
+    p.waiting_for = status.waiting_for
+    p.pace = status.pace
+    for notice in shared.session[0].notices() {
+        p.notice = .Some(notice_text(notice))
+        p.notice_left = 4.0
+    }
+    !shared.session[0].finished()
+}
+
+/// One tick of the session, seen, heard, and felt by a device. Apart from `Shared`, so that each part can be borrowed on its own.
+priv fn advance(
+    mut sessions: Vec<net.Session>,
+    content: content.Content,
+    held: sim.Input,
+    mut picture: view.View,
+    mut sound: audio.Control,
+    mut devices: Devices,
+    felt: Option<Source>,
+) -> net.Status needs { std.sys.Net, std.sys.Clock } fails { net.Error } {
+    let me = sessions[0].me()
+    sessions[0].advance(content.game, held, { state, events =>
+        picture.tick(content, state, events.as_slice())
+        sound.events(content.game, state, events.as_slice())
+        if felt is .Some(source) { feel(mut devices, source, me, events.as_slice()) }
+    })?
+}
+
+/// Moves the agreed match on.
+priv fn settle(mut sessions: Vec<net.Session>, data: sim.GameData, mut bout: Bout) {
+    sessions[0].settled({ tick, inputs => bout.follow(data, tick, inputs) })
+}
+
+/// Training: gives the chosen percent back once the partner is out of trouble.
+priv fn Play.refill(mut p: Play) {
+    let .Some(options) = p.training else { return }
+    // What a dummy does between two combos.
+    let calm = p.bout.state.fighters[1].action is .Idle | .Crouch | .Shield | .JumpSquat | .Air | .Land
+    p.calm = if calm { p.calm.saturating_add(1) } else { 0 }
+    if options.hold && p.calm >= 40 { p.bout.state.fighters[1].percent = options.percent.to_f32() }
+}
+
+pub fn Play.restart(mut p: Play, mut shared: Shared) {
+    if p.online { return }
+    shared.sound.silence()
+    p.bout.restart(shared.content.game)
+    if p.training is .Some(options) { p.bout.state.fighters[1].percent = options.percent.to_f32() }
+    p.view.reset(p.bout.state)
+    p.clock.restart()
+    p.leave_menu(mut shared)
+}
+
+/// The buttons that closed a menu must not act in the match.
+pub fn Play.leave_menu(p: Play, mut shared: Shared) {
+    if p.online {
+        let before = shared.session[0].state().fighters[shared.session[0].me()].input.raw()
+        shared.devices.leave_menu(p.source, shared.store.settings.profiles[0], before)
+        return
+    }
+    for i in 0..PLAYERS {
+        if p.bout.plan.drivers[i] is .Some(.Human { source, profile }) {
+            let before = p.bout.state.fighters[i].input.raw()
+            shared.devices.leave_menu(source, shared.store.settings.profiles[profile], before)
+        }
+    }
+}
+
+/// Where the picture is between the last two ticks.
+pub fn Play.alpha(p: Play) -> f32 { if p.is_frozen() || p.resting { 1.0 } else { p.clock.alpha() } }
+
+/// The moment on screen, in ticks.
+pub fn Play.moment(p: Play, shared: Shared) -> f32 { p.state(shared).tick.to_f32() - 1.0 + p.alpha() }
+
+/// Whether nobody plays with this key: a training shortcut gives way to the player's own binding.
+priv fn Play.is_free_key(p: Play, shared: Shared, key: input.Key) -> bool {
+    if p.online { return true }
+    for driver in p.bout.plan.drivers {
+        if driver is .Some(.Human { source: .Keys(seat), profile }) {
+            if shared.store.settings.profiles[profile].keys_bindings(seat).uses_key(key) { return false }
+        }
+    }
+    true
+}
+
+/// The same for the Back button of this controller.
+priv fn Play.is_free_button(p: Play, shared: Shared, pad: Pad) -> bool {
+    if p.online { return true }
+    for driver in p.bout.plan.drivers {
+        if driver is .Some(.Human { source: .Pad(id), profile }) {
+            if id == pad.id && shared.store.settings.profiles[profile].pad_bindings(pad.style).uses_button(.Back) { return false }
+        }
+    }
+    true
+}
+
+/// A key that only exists in training mode, and what it does.
+pub struct Shortcut { pub key: input.Key, pub what: str }
+
+pub const SHORTCUTS: [Shortcut; 6] = [
+    Shortcut { key: .F1, what: "boxes" },
+    Shortcut { key: .F2, what: "freeze" },
+    Shortcut { key: .F3, what: "next frame" },
+    Shortcut { key: .F4, what: "reset" },
+    Shortcut { key: .F5, what: "speed" },
+    Shortcut { key: .F6, what: "frame data" },
+]
+
+/// The shortcuts that work now, such as "F1 boxes · F2 freeze".
+pub fn Play.shortcut_help(p: Play, shared: Shared, wanted: [Shortcut]) -> str {
+    let back: Option<str> = .None
+    for pad in shared.devices.pads {
+        if back.is_none() && p.is_free_button(shared, pad) { back = .Some(input.PadButton.Back.label(pad.style)) }
+    }
+    // What Back does: the next frame of a frozen match, otherwise a reset.
+    let on_pad: input.Key = if p.is_frozen() { .F3 } else { .F4 }
+    let freezes = p.is_free_key(shared, .F2)
+    let help = ""
+    for shortcut in wanted {
+        let names = ""
+        if p.is_free_key(shared, shortcut.key) && (shortcut.key != input.Key.F3 || freezes) {
+            names.push(shortcut.key.label(shared.devices.layout))
+        }
+        if shortcut.key == on_pad && back is .Some(label) {
+            if !names.is_empty() { names.push(" or ") }
+            names.push(label)
+        }
+        if names.is_empty() { continue }
+        if !help.is_empty() { help.push(" · ") }
+        help.push(names)
+        help.push(" ")
+        help.push(shortcut.what)
+    }
+    help
+}
+
+/// Keys and buttons that only exist in training mode.
+priv fn Play.shortcuts(mut p: Play, mut shared: Shared) {
+    let .Some(options) = p.training else { return }
+    let back = false
+    for pad in shared.devices.pads {
+        if pad.state.just_pressed() == .Some(input.PadButton.Back) && p.is_free_button(shared, pad) { back = true }
+    }
+    let key = shared.devices.keys.just_pressed()
+    if key is .Some(k) { if !p.is_free_key(shared, k) { key = .None } }
+    // Only F2 ends a freeze: without it, there is none.
+    let stuck = (options.frozen || key == .Some(input.Key.F3)) && !p.is_free_key(shared, .F2)
+    let reset = back && !options.frozen
+    if back && options.frozen { p.advance = true }
+    match key {
+        .Some(.F1) => { options.boxes = !options.boxes },
+        .Some(.F2) => { options.frozen = !options.frozen },
+        .Some(.F3) => {
+            options.frozen = true
+            p.advance = true
+        },
+        .Some(.F4) => { reset = true },
+        .Some(.F5) => { options.speed = next_speed(options.speed, 1) },
+        .Some(.F6) => { options.frame_data = !options.frame_data },
+        _ => {},
+    }
+    if stuck { options.frozen = false }
+    p.training = .Some(options)
+    if reset { p.restart(mut shared) }
+}
+
+/// A speed that is not in the list counts as the first one.
+pub fn next_speed(now: u32, by: i32) -> u32 {
+    let at = SPEEDS.find_index { s => s == now } ?? 0
+    SPEEDS[moved_by(at, by, SPEEDS.len)]
+}
+
+priv fn Play.overlay(p: Play) -> view.Overlay {
+    let .Some(o) = p.training else { return view.Overlay {} }
+    view.Overlay {
+        hitboxes: o.boxes,
+        hurtboxes: o.boxes,
+        ledges: o.boxes,
+        trajectory: o.boxes,
+        frames: o.frame_data,
+        inputs: o.frame_data,
+        combos: o.combos,
+        no_hud: false,
+    }
+}
+
+/// Pauses when a player's controller disappears, and gives their place to the next free device that confirms.
+/// Returns true when a device took a place: its press must do nothing else.
+priv fn Play.watch_controllers(mut p: Play, mut shared: Shared) -> bool {
+    let lost: Option<u64> = .None
+    let taken_over = false
+    if p.online {
+        if !shared.devices.is_connected(p.source) { p.adrift = true }
+        if p.adrift && p.source != shared.leader() {
+            p.source = shared.leader()
+            taken_over = true
+        }
+    } else {
+        for i in 0..PLAYERS {
+            let .Some(.Human { source, profile }) = p.bout.plan.drivers[i] else { continue }
+            if shared.devices.is_connected(source) { continue }
+            if p.newcomer(shared.devices) is .Some(found) {
+                p.bout.set_driver(i, .Human { source: found, profile }, shared.controls(found, profile))
+                taken_over = true
+            } else {
+                lost = .Some(i)
+            }
+            break
+        }
+        let wanted = if p.training is .Some(o) { o.partner == Partner.Human } else { false }
+        if wanted && p.bout.plan.drivers[1] == .Some(Driver.Dummy) && lost.is_none() {
+            if second_player(shared.devices, p.bout.plan.drivers[0]) is .Some(driver) {
+                set_partner(mut p.bout, shared, driver)
+            }
+        }
+    }
+    if taken_over { p.leave_menu(mut shared) }
+    if lost.is_some() && !p.paused { p.open_pause() }
+    p.missing = lost
+    taken_over
+}
+
+/// A device that nobody plays with, and that has just confirmed.
+priv fn Play.newcomer(p: Play, devices: Devices) -> Option<Source> {
+    for cursor in devices.cursors {
+        if !(cursor.fired.has(.Confirm) || cursor.fired.has(.Start)) { continue }
+        let used = false
+        for driver in p.bout.plan.drivers {
+            if driver is .Some(.Human { source, .. }) { if cursor.source.overlaps(source) { used = true } }
+        }
+        if !used { return .Some(cursor.source) }
+    }
+    .None
+}
+
+/// Why an online match stops before its end: nobody is left to play against. Once it is decided, it plays out.
+priv fn Play.abandoned(p: Play, shared: Shared) -> Option<str> {
+    if !p.online { return .None }
+    let undecided = shared.session[0].state().phase is .Countdown | .Fight
+    if !undecided || shared.session[0].opponents() != 0 { return .None }
+    if p.notice is .Some(text) { .Some(text.clone()) } else { .Some("everyone left the match") }
+}
+
+/// Leaves a match that is over.
+priv fn Play.finish(mut p: Play, shared: Shared) -> Go {
+    if p.bout.is_playback() { return .Replays }
+    let replay = p.bout.finished_replay()
+    let state = p.bout.state
+    if p.online && !p.bout.is_over() {
+        replay = .None
+        state = shared.session[0].state().to_owned()
+    }
+    .Results(std.Box.new(Outcome { plan: p.bout.plan, state, replay, online: p.online }))
+}
+
+pub fn Play.update(mut p: Play, mut shared: Shared, time: Time) -> Go needs { Pump, std.sys.Net, std.sys.Clock } {
+    let taken_over = p.watch_controllers(mut shared)
+    if p.paused && !p.online { return if taken_over { .Stay } else { p.pause_menu(mut shared, time.dt) } }
+    let speed = FULL_SPEED
+    if p.online {
+        speed = (FULL_SPEED.to_f32() / p.pace.max(0.5)).round().to_u32()
+    } else if p.training is .Some(options) {
+        if !options.frozen { speed = options.speed * FULL_SPEED / 100 }
+    }
+    for _ in 0..p.clock.advance(time.elapsed, speed) {
+        Pump.read(mut shared.devices)
+        shared.devices.tick(TICK)
+        // Until the match has really moved.
+        p.resting = true
+        let replaced = p.online && p.watch_controllers(mut shared)
+        if p.paused {
+            if !replaced {
+                match move p.pause_menu(mut shared, TICK) {
+                    .Stay => {},
+                    go => return go,
+                }
+            }
+        } else if shared.devices.menu().has(.Pause) {
+            shared.sound.play(.MenuConfirm)
+            p.open_pause()
+            if !p.online { break }
+        }
+        p.shortcuts(mut shared)
+        let frozen = p.is_frozen()
+        if frozen && !p.advance { continue }
+        if frozen { p.advance = false }
+        p.advanced = frozen
+        match (try p.tick(mut shared)) {
+            .Ok(true) => {
+                if p.abandoned(shared) is .Some(reason) {
+                    shared.notice = .Some(reason)
+                    return .Online
+                }
+            },
+            .Ok(false) => return p.finish(shared),
+            .Err(e) => {
+                // The others may leave first once the match is over: its result stands.
+                if p.state(shared).phase == sim.Phase.Over { return p.finish(shared) }
+                shared.notice = .Some("$e")
+                return .Online
+            },
+        }
+        p.refill()
+    }
+    if p.notice.is_some() {
+        p.notice_left -= time.dt
+        if p.notice_left <= 0.0 { p.notice = .None }
+    }
+    .Stay
+}
+
+pub fn Play.draw(mut p: Play, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let still = p.paused && !p.online
+    let speed: f32 = if p.training is .Some(o) { o.speed.to_f32() / 100.0 } else { 1.0 }
+    let dt = if still {
+        0.0
+    } else if p.advanced {
+        TICK
+    } else if p.is_frozen() {
+        0.0
+    } else {
+        canvas.dt * speed
+    }
+    p.advanced = false
+    let shown = p.overlay()
+    if still {
+        // The plates and the frame data would show through the menu's own text.
+        shown.no_hud = true
+        shown.frames = false
+        shown.inputs = false
+        shown.combos = false
+    }
+    p.view.frame(shared.content, p.alpha(), dt, canvas.size, shown, mut list)
+    let ui = overlay_sheet(shared, mut list, canvas)
+    p.banner(ui, mut list, shared)
+    if p.paused { p.draw_pause(ui, mut list, shared) }
+}
+
+pub fn Play.focus_lost(mut p: Play) { if !p.paused && !p.online && !p.bout.is_playback() { p.open_pause() } }
+
+/// Training: the partner on the first device that is not the player's.
+fn second_player(devices: Devices, player: Option<Driver>) -> Option<Driver> {
+    let best: Option<Source> = .None
+    for cursor in devices.cursors {
+        let source = cursor.source
+        if player is .Some(.Human { source: taken, .. }) { if source.overlaps(taken) { continue } }
+        // Two players rarely share a keyboard when there is a controller.
+        if best is .Some(.Pad(_)) { break }
+        if best.is_none() || source is .Pad(_) { best = .Some(source) }
+    }
+    if best is .Some(source) { .Some(.Human { source, profile: 1 }) } else { .None }
+}
+
+fn set_partner(mut bout: Bout, shared: Shared, driver: Driver) {
+    let controls = if driver is .Human { source, profile } { shared.controls(source, profile) } else { sim.Controls {} }
+    bout.set_driver(1, driver, controls)
+}
+
+/// Rumble for the hits a player gives and takes.
+priv fn feel(mut devices: Devices, source: Source, me: u8, events: [sim.Event]) {
+    for event in events {
+        match event {
+            .Hit { attacker, victim, damage, hitlag, .. } => {
+                if victim == me {
+                    devices.rumble(source, 0.25 + damage / 25.0, 60 + 12 * hitlag.to_u32())
+                } else if attacker == me {
+                    devices.rumble(source, 0.1 + damage / 50.0, 70)
+                }
+            },
+            .Knockout { fighter, .. } => if fighter == me { devices.rumble(source, 1.0, 400) },
+            .ShieldBroken { fighter, .. } => if fighter == me { devices.rumble(source, 0.9, 350) },
+            _ => {},
+        }
+    }
+}
+
+priv fn notice_text(notice: net.Notice) -> str {
+    match notice {
+        .Interrupted { player } => "P${player + 1} is not answering",
+        .Resumed { player } => "P${player + 1} is back",
+        .Left { player } => "P${player + 1} left the match",
+        .Lost { player } => "P${player + 1} was disconnected",
+    }
+}

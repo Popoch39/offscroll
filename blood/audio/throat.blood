@@ -1,0 +1,155 @@
+/// Animal voices: pulses of the vocal folds, shaped by a throat that opens and closes.
+namespace audio
+
+/// Resonances of a throat: pitch in Hz, sharpness, level. They slide from `closed` to `open` with the mouth.
+@derive(Copy)
+pub struct Throat {
+    pub closed: [(f32, f32, f32); 5]
+    pub open: [(f32, f32, f32); 5]
+}
+
+/// A curve over a call: up to four points (part of its length from 0 to 1, value). Held by value, because a struct
+/// cannot keep a slice of a literal.
+@derive(Copy)
+pub struct Curve {
+    points: [(f32, f32); 4]
+    len: u64
+}
+
+pub fn curve(points: [(f32, f32)]) -> Curve {
+    let c = Curve { points: [(0.0, 0.0); 4], len: points.len() }
+    for i in 0..points.len() { c.points[i] = points[i] }
+    c
+}
+
+/// One cry, grunt or squeak.
+@derive(Copy)
+pub struct Call {
+    pub at: f32 = 0.0
+    pub length: f32 = 0.2
+    pub throat: Throat
+    /// In Hz.
+    pub pitch: Curve
+    /// From 0, closed, to 1, wide open.
+    pub mouth: Curve = open_and_close()
+    /// Loudness.
+    pub swell: Curve = rise_and_fall()
+    /// Effort: the frequency around which the harmonics fade. A shout reaches higher than a murmur.
+    pub push: f32 = 2500.0
+    /// Share of air in the voice.
+    pub breath: f32 = 0.1
+    /// From 0, a clean voice, to 1, a torn one.
+    pub rough: f32 = 0.1
+    /// Speed in Hz, bend of the pitch, and dip in loudness of a trill.
+    pub trill: (f32, f32, f32) = no_trill()
+    pub gain: f32 = 1.0
+}
+
+priv fn open_and_close() -> Curve { curve([(0.0, 0.1), (0.3, 1.0), (0.7, 0.8), (1.0, 0.1)]) }
+
+priv fn rise_and_fall() -> Curve { curve([(0.0, 0.0), (0.08, 1.0), (0.55, 0.8), (1.0, 0.0)]) }
+
+priv fn no_trill() -> (f32, f32, f32) { (0.0, 0.0, 0.0) }
+
+/// Reads a curve, easing between its points.
+priv fn along(c: Curve, x: f32) -> f32 {
+    let next: u64 = 0
+    while next < c.len && c.points[next].0 <= x { next += 1 }
+    if next == 0 { return c.points[0].1 }
+    if next == c.len { return c.points[c.len - 1].1 }
+    let (x0, y0) = c.points[next - 1]
+    let (x1, y1) = c.points[next]
+    let t = (x - x0) / (x1 - x0)
+    y0 + (y1 - y0) * t * t * (3.0 - 2.0 * t)
+}
+
+/// Every harmonic up to `top`, each `fall` times the one before, at constant power. The sum has a closed form, so a
+/// low voice with two hundred harmonics costs as much as a high one, and nothing folds back above the limit.
+@derive(Copy)
+priv struct Folds {
+    fall: f32 = 0.0
+    top: f32 = 0.0
+    /// What the first harmonic left out would weigh.
+    rest: f32 = 0.0
+    level: f32 = 0.0
+}
+
+priv fn folds_new(fall: f32, top: f32) -> Folds {
+    Folds { fall, top, rest: powf(fall, top + 1.0), level: (1.0 - fall * fall).sqrt() / fall }
+}
+
+priv fn folds_at(f: Folds, phase: f32) -> f32 {
+    let x = phase * TAU
+    let sum = f.fall * sinf(x) - f.rest * sinf((f.top + 1.0) * x) + f.rest * f.fall * sinf(f.top * x)
+    sum / (1.0 - 2.0 * f.fall * cosf(x) + f.fall * f.fall) * f.level
+}
+
+pub fn Take.call(mut t: Take, c: Call) {
+    let start = t.start(c.at)
+    let span = c.length * t.rate
+    let count = std.num.min(span.to_u64(), t.wave.len() - start)
+    let filters: [Filter; 5] = [Filter {}; 5]
+    let levels: [f32; 5] = [0.0; 5]
+    let phase: f32 = 0.0
+    let trill: f32 = 0.0
+    let second = false
+    // Bend and strength of the last fold pulse and of the next one. No two pulses of a living voice are equal.
+    let from = pair(0.0, 1.0)
+    let to = pair(0.0, 1.0)
+    let pitch: f32 = 0.0
+    let loud: f32 = 0.0
+    let onset: f32 = 0.0
+    let folds = Folds {}
+    // Muscles never hold a note still.
+    let drift: f32 = 0.0
+    let lean: f32 = 0.0
+    // Curves are read every few samples. This hides the steps.
+    let level: f32 = 0.0
+    let smooth = 1.0 - expf(-TAU * 400.0 / t.rate)
+    let settle = 1.0 - expf(-TAU * 9.0 / t.rate)
+    let bite = 1.0 + 2.5 * c.rough
+    for i in 0..count {
+        let x = i.to_f32() / span
+        if i % 16 == 0 {
+            pitch = along(c.pitch, x)
+            folds = folds_new(expf(-pitch / c.push), (t.rate * 0.4 / pitch).floor().max(1.0))
+            // The air rushes out before the folds close on it.
+            onset = expf(-x * 14.0)
+            loud = along(c.swell, x)
+            let open = along(c.mouth, x)
+            for k in 0..5u64 {
+                let (f0, q0, l0) = c.throat.closed[k]
+                let (f1, q1, l1) = c.throat.open[k]
+                filters[k].tune(f0 * powf(f1 / f0, open), q0 + (q1 - q0) * open, t.rate)
+                // Neighbours in opposite phase: in phase, they would dig a hole between them.
+                let sign: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+                levels[k] = (l0 + (l1 - l0) * open) * sign
+            }
+        }
+        trill = (trill + c.trill.0 / t.rate).fract()
+        let wave = sinf(trill * TAU)
+        let bend = from.0 + (to.0 - from.0) * phase
+        lean += (t.noise() - lean) * settle
+        drift += (lean - drift) * settle
+        let f = pitch * (1.0 + c.trill.1 * wave) * (1.0 + bend + 1.6 * drift)
+        let strength = from.1 + (to.1 - from.1) * phase
+        // More air at each pulse.
+        let air = t.noise() * (1.6 - 1.2 * phase) * (1.0 + 2.5 * onset)
+        let voiced = folds_at(folds, phase) * (1.0 - 0.6 * c.breath) * (1.0 - 0.5 * onset)
+        let source = (voiced + air * c.breath) * strength
+        phase += f / t.rate
+        if phase >= 1.0 {
+            phase = phase.fract()
+            second = !second
+            from = to
+            // A torn voice skips every other pulse: that is the growl an octave below.
+            let skip: f32 = if second { 0.5 } else { 0.0 }
+            let sway = t.noise() * (0.006 + 0.07 * c.rough)
+            to = (sway, 1.0 - c.rough * (skip + 0.4 * t.unit()))
+        }
+        let out: f32 = 0.0
+        for k in 0..5u64 { out += filters[k].next(source, .Mid) * levels[k] }
+        level += (loud * (1.0 - c.trill.2 * (0.5 + 0.5 * wave)) - level) * smooth
+        t.wave[start + i] += tanhf(out * bite) / bite.sqrt() * level * c.gain
+    }
+}

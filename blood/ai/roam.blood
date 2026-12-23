@@ -1,0 +1,205 @@
+/// How a computer player moves around between attacks.
+namespace ai
+
+/// Opponents this far above or below stand on another floor.
+priv const STOREY: f32 = 12.0
+
+@derive(Copy)
+priv struct Choice {
+    intent: Intent
+    /// Ticks to stick to it.
+    ticks: u16
+}
+
+priv fn next_intent(mut c: Cpu, world: World, me: sim.Fighter, foe: Foe) -> Choice {
+    let gap = (foe.now.pos.x - me.pos.x).abs()
+    c.mood.refuge = me.pos.x + way_out(world, me, foe) * 40.0
+    if foe.now.invincible > 20 || foe.now.action.is_respawning() {
+        return Choice { intent: if gap < 45.0 { .Retreat } else { .Wait }, ticks: 20 }
+    }
+    if foe.free_at > 8 && chance(mut c, c.skill.chase) {
+        return Choice { intent: .Approach, ticks: std.num.min(foe.free_at, 30) }
+    }
+    if is_bored(c) { return Choice { intent: .Approach, ticks: 40 } }
+    // Slow players also take longer to make up their mind.
+    let slack = pause(mut c) / 2
+    let shoots = c.arsenals[world.me].shot.is_some() && gap > 45.0 && can_shoot(c)
+    let reach = c.arsenals[foe.id].poke
+    c.mood.rush = chance(mut c, if gap > 60.0 { 45 } else { 25 })
+    let level = c.level.to_u32()
+    // Wait, approach, space, retreat, guard, hop, shoot: the order of `Intent`.
+    let weights: [u32; 7] = [
+        40 - level * 2,
+        26 + level,
+        if gap < 70.0 { 14 + level } else { 4 },
+        if gap < reach + 12.0 { 9 } else { 0 },
+        if gap < reach + 8.0 { 6 + (c.skill.guard.to_f32() / 4.0).to_u32() } else { 0 },
+        if gap < 55.0 { 10 } else { 3 },
+        if shoots { 16 } else { 0 },
+    ]
+    // All drawn before the choice, like the Rust code, so both take the same decisions from a seed.
+    let wait = between(mut c, 12, 34) + slack
+    let approach = between(mut c, 24, 44) + slack
+    let space = between(mut c, 20, 44) + slack
+    let retreat = between(mut c, 14, 22)
+    let guard = between(mut c, 8, 20) + slack
+    let ticks: [u16; 7] = [wait, approach, space, retreat, guard, 10, 14]
+    let total: u32 = 0
+    for w in weights { total += w }
+    let roll = c.rng.below(total)
+    for i in 0..7u64 {
+        if roll < weights[i] { return Choice { intent: std.arena.Ordinal.of(i), ticks: ticks[i] } }
+        roll -= weights[i]
+    }
+    Choice { intent: .Wait, ticks: wait }
+}
+
+priv fn roam(mut c: Cpu, world: World, me: sim.Fighter, foe: Foe) -> sim.Input {
+    let stage: view sim.StageDef = world.stage
+    let body = foe.at(8).body.center()
+    let dx = body.x - me.pos.x
+    let side = if dx == 0.0 { me.facing } else { sim.sign(dx) }
+    let edge = main_edge(world)
+
+    if is_offstage(stage, foe.now) || foe.now.action.is_on_ledge() { return watch_the_edge(mut c, world, me, foe) }
+    if c.mood.intent_left == 0 {
+        let choice = next_intent(mut c, world, me, foe)
+        c.mood.intent = choice.intent
+        c.mood.intent_left = choice.ticks
+    }
+    let poke = c.arsenals[world.me].poke
+    let climb = foe.now.pos.y - me.pos.y
+    let other_floor = foe.now.grounded() && climb.abs() > STOREY
+    if other_floor && (c.mood.intent == .Approach || c.mood.intent == .Hop) {
+        return change_floor(mut c, world, me, foe, climb)
+    }
+    match c.mood.intent {
+        .Approach => {
+            let goal = body.x - side * poke * 0.6
+            if dx.abs() < poke * 0.7 {
+                // Arrived: stands its ground until the next decision.
+                c.mood.intent = .Wait
+                c.mood.intent_left = std.num.min(c.mood.intent_left, 12)
+                return face(me, side)
+            }
+            let hurry = c.mood.rush || foe.free_at > 8 || is_bored(c)
+            sim.Input.new(head_for(stage, me, goal, hurry && dx.abs() > 34.0), 0)
+        },
+        .Space => {
+            let reach = c.arsenals[foe.id].poke + 9.0
+            // Never backs into the edge.
+            let goal = (body.x - side * reach).clamp(-edge + 14.0, edge - 14.0)
+            if (goal - me.pos.x).abs() < 4.0 { return face(me, side) }
+            // Walking keeps every answer open. Only someone caught too close runs.
+            let caught = dx.abs() < reach - 12.0
+            sim.Input.new(head_for(stage, me, goal, c.level >= 5 && caught), 0)
+        },
+        .Retreat => {
+            if (c.mood.refuge - me.pos.x).abs() < 6.0 { return face(me, side) }
+            sim.Input.new(head_for(stage, me, c.mood.refuge, true), 0)
+        },
+        .Guard => {
+            c.mood.guard_left = c.mood.intent_left
+            c.mood.intent_left = 0
+            sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD)
+        },
+        .Hop => {
+            c.mood.intent_left = 0
+            let hold: u8 = if chance(mut c, 30) { 5 } else { 1 }
+            let toward = if chance(mut c, 70) { side } else { way_out(world, me, foe) }
+            start(mut c, Script.new().then(sim.vec2(toward * PUSH, 0.0), sim.button.JUMP, hold).drifting(toward))
+        },
+        .Shoot => shoot(mut c, world, me, side),
+        .Wait => face(me, side),
+    }
+}
+
+/// Turns toward the opponent and stands still.
+priv fn face(me: sim.Fighter, side: f32) -> sim.Input {
+    if me.facing == side || me.action is .Turn | .Dash | .Run { sim.Input {} } else { sideways(side * 0.5) }
+}
+
+priv fn shoot(mut c: Cpu, world: World, me: sim.Fighter, side: f32) -> sim.Input {
+    c.mood.intent_left = 0
+    let .Some(slot) = c.arsenals[world.me].shot else { return sim.Input {} }
+    if me.facing != side && slot != .SpecialSide {
+        c.mood.intent_left = 3
+        return sideways(side * 0.5)
+    }
+    let stick = match slot {
+        .SpecialSide => sim.vec2(side * PUSH, 0.0),
+        .SpecialDown => sim.vec2(0.0, -PUSH),
+        _ => sim.Vec2.ZERO,
+    }
+    c.mood.reload = between(mut c, 50, 200)
+    start(mut c, Script.new().then(stick, sim.button.SPECIAL, 1))
+}
+
+priv fn change_floor(mut c: Cpu, world: World, me: sim.Fighter, foe: Foe, climb: f32) -> sim.Input {
+    let dx = foe.now.pos.x - me.pos.x
+    let soft = if floor_of(world.stage, me) is .Some(floor) { floor.soft } else { false }
+    if climb < 0.0 {
+        if soft && dx.abs() < 30.0 {
+            // Dropping needs a flick from the centre.
+            let ready = me.input.stick.y.abs() < 0.2 && me.action != .Crouch
+            return sim.Input.new(if ready { sim.vec2(0.0, -1.0) } else { sim.Vec2.ZERO }, 0)
+        }
+        return sim.Input.new(head_for(world.stage, me, foe.now.pos.x, true), 0)
+    }
+    if dx.abs() > 26.0 {
+        return sim.Input.new(head_for(world.stage, me, foe.now.pos.x - sim.sign(dx) * 14.0, true), 0)
+    }
+    let leap = Script.new().then(sim.vec2(dx * 0.02, 0.0), sim.button.JUMP, 6)
+    start(mut c, leap.drifting((dx * 0.05).clamp(-1.0, 1.0)))
+}
+
+/// The opponent is beyond the edge or hanging from it.
+priv fn watch_the_edge(mut c: Cpu, world: World, me: sim.Fighter, foe: Foe) -> sim.Input {
+    let edge = main_edge(world)
+    let out = sim.sign(foe.now.pos.x)
+    let hanging = foe.now.action.is_on_ledge()
+    let keen = c.mood.outing == .Some(true)
+    let from_edge = edge - me.pos.x * out
+    let distance = (foe.now.pos.x - me.pos.x).abs()
+    let depth = foe.at(14).body.center().y
+    let reachable = distance < 75.0 && depth > -45.0 && depth < 50.0
+    if keen && !hanging && from_edge < 16.0 && reachable && c.skill.edge_guard >= 40 {
+        let hold: u8 = if depth > 12.0 { 5 } else { 1 }
+        return start(mut c, Script.new().then(sim.vec2(out * PUSH, 0.0), sim.button.JUMP, hold).drifting(out))
+    }
+    let room: f32 = if hanging { c.arsenals[world.me].poke + 6.0 } else if keen { 7.0 } else { 30.0 }
+    let goal = out * (edge - room)
+    if (goal - me.pos.x).abs() < 5.0 { return face(me, out) }
+    sim.Input.new(head_for(world.stage, me, goal, c.level >= 3), 0)
+}
+
+/// In the air above the stage, free to act.
+priv fn glide(mut c: Cpu, world: World, me: sim.Fighter, foe: Foe) -> sim.Input {
+    let to_stage = inward(world, me)
+    let body = foe.at(10).body.center()
+    let dx = body.x - me.pos.x
+    let climb = body.y - me.pos.y
+    let low = height(world, me) < 14.0
+    if me.action is .Tumble && low && me.vel.y < 0.0 && chance(mut c, c.skill.tech) {
+        // Anything beats landing on the back.
+        let button = if me.jumps_left > 0 { sim.button.JUMP } else { sim.button.ATTACK }
+        if !me.input.holds(button) { return sim.Input.new(sim.vec2(to_stage, 0.0), button) }
+    }
+    let bold = c.mood.intent == .Approach || c.mood.intent == .Hop || is_bored(c)
+    let foe_grounded_above = foe.now.grounded() && climb > STOREY
+    let can_rise = me.jumps_left > 0 && me.vel.y < 0.3 && !me.input.holds(sim.button.JUMP)
+    if bold && foe_grounded_above && can_rise && dx.abs() < 24.0 {
+        return sim.Input.new(sim.vec2(sim.sign(dx), 0.0), sim.button.JUMP)
+    }
+    let x = if to_stage != 0.0 {
+        to_stage
+    } else if bold || foe.free_at > 10 {
+        (dx * 0.1).clamp(-1.0, 1.0)
+    } else {
+        // Comes down beside the opponent rather than on top of it.
+        -sim.sign(dx) * (if dx.abs() < 40.0 { 1.0 } else { 0.0 })
+    }
+    let quick = c.level >= 4 && me.vel.y <= 0.0 && !me.fast_fall && !low && climb < 4.0
+    if quick && me.input.stick.y > -0.2 && chance(mut c, 12) { return sim.Input.new(sim.vec2(x * 0.5, -1.0), 0) }
+    sideways(x)
+}

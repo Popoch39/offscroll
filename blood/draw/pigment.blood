@@ -1,0 +1,39 @@
+/// Pigments of the ink set. A fighter's palette picks one, so recolouring costs nothing.
+///
+/// A pigment is how strongly it absorbs red, green and blue: the shader computes `paper * transmittance ^ pigment`.
+namespace draw
+
+pub const pigment.CINNABAR: [f32; 3] = [0.052, 0.688, 1.0]
+pub const pigment.MALACHITE: [f32; 3] = [0.92, 0.208, 0.264]
+pub const pigment.INDIGO: [f32; 3] = [1.0, 0.54, 0.168]
+pub const pigment.OCHRE: [f32; 3] = [0.088, 0.328, 1.0]
+pub const pigment.PLUM: [f32; 3] = [0.38, 0.92, 0.42]
+pub const pigment.MOSS: [f32; 3] = [0.6, 0.288, 0.92]
+pub const pigment.RUST: [f32; 3] = [0.22, 0.6, 0.96]
+pub const pigment.SLATE: [f32; 3] = [0.68, 0.5, 0.38]
+
+pub const pigment.ALL: [(str, [f32; 3]); 8] = [
+    ("cinnabar", pigment.CINNABAR),
+    ("malachite", pigment.MALACHITE),
+    ("indigo", pigment.INDIGO),
+    ("ochre", pigment.OCHRE),
+    ("plum", pigment.PLUM),
+    ("moss", pigment.MOSS),
+    ("rust", pigment.RUST),
+    ("slate", pigment.SLATE),
+]
+
+/// Finds a pigment by the name used in data files.
+pub fn pigment.named(name: str) -> Option<[f32; 3]> {
+    for i in 0..pigment.ALL.len() {
+        if pigment.ALL[i].0 == name { return .Some(pigment.ALL[i].1) }
+    }
+    .None
+}
+
+/// The pigments a new list starts with, in the order of `pigment.ALL`.
+pub fn pigment.set() -> [[f32; 3]; 8] {
+    let out: [[f32; 3]; 8] = [[0.0; 3]; 8]
+    for i in 0..8u64 { out[i] = pigment.ALL[i].1 }
+    out
+}

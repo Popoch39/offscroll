@@ -1,0 +1,208 @@
+/// What the player chose, kept in one RON file. A missing or broken file never stops the game.
+namespace game
+
+pub const PLAYERS: u64 = 4
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum VSync {
+    /// Newest picture at each refresh, never blocks: low latency without tearing.
+    Mailbox,
+    /// One picture per refresh, saves power.
+    Fifo,
+    /// No wait at all. Can tear.
+    Off,
+}
+
+priv const VSYNCS: [str; 3] = ["Mailbox", "Fifo", "Off"]
+
+@derive(Copy, Eq)
+pub struct Video {
+    pub fullscreen: bool = true
+    pub vsync: VSync = VSync.Mailbox
+    /// Frames per second, 0 for no limit.
+    pub frame_limit: u32 = 0
+    pub show_fps: bool = false
+    pub screen_shake: bool = true
+    /// The picture turns negative for an instant on a hit that will KO.
+    pub ko_flash: bool = true
+    pub rumble: bool = true
+}
+
+/// Percent, so the file and the sliders agree exactly.
+@derive(Copy, Eq)
+pub struct SoundLevels {
+    pub master: u8 = 80
+    pub effects: u8 = 100
+    pub music: u8 = 70
+    pub interface: u8 = 80
+}
+
+priv fn part(percent: u8) -> f32 { std.num.min(percent, 100).to_f32() / 100.0 }
+
+pub fn SoundLevels.volumes(s: SoundLevels) -> audio.Volumes {
+    audio.Volumes {
+        master: part(s.master),
+        effects: part(s.effects),
+        music: part(s.music),
+        interface: part(s.interface),
+    }
+}
+
+/// How one player's devices are bound. `None` means the default for the device, which depends on its brand.
+@derive(Eq)
+pub struct Profile {
+    pub pad: Option<input.Bindings> = .None
+    pub keys_alone: Option<input.Bindings> = .None
+    pub keys_left: Option<input.Bindings> = .None
+    pub keys_right: Option<input.Bindings> = .None
+}
+
+/// A copy, to show or to edit. A match reads through `Usual`.
+pub fn Profile.pad_bindings(p: Profile, style: input.PadStyle) -> input.Bindings {
+    if p.pad is .Some(b) { b.clone() } else { input.Bindings.pad(style) }
+}
+
+pub fn Profile.set_keys(mut p: Profile, seat: input.KeyboardSeat, move bindings: Option<input.Bindings>) {
+    match seat {
+        .Alone => { p.keys_alone = bindings },
+        .Left => { p.keys_left = bindings },
+        .Right => { p.keys_right = bindings },
+    }
+}
+
+pub fn Profile.keys_bindings(p: Profile, seat: input.KeyboardSeat) -> input.Bindings {
+    let own: view Option<input.Bindings> = match seat {
+        .Alone => p.keys_alone,
+        .Left => p.keys_left,
+        .Right => p.keys_right,
+    }
+    if own is .Some(b) { b.clone() } else { input.Bindings.keyboard(seat) }
+}
+
+@derive(Copy, Eq)
+pub struct RuleChoice {
+    pub stocks: u8 = 3
+    /// Minutes, 0 for no limit.
+    pub minutes: u8 = 7
+    pub final_smash: bool = false
+    /// Percent.
+    pub launch_rate: u16 = 100
+}
+
+pub fn RuleChoice.rules(r: RuleChoice) -> sim.Rules {
+    sim.Rules {
+        stocks: r.stocks,
+        time: r.minutes.to_u16() * 60,
+        launch_rate: r.launch_rate.to_f32() / 100.0,
+        final_smash: r.final_smash,
+    }
+}
+
+@derive(Eq)
+pub struct Settings {
+    pub video: Video = Video {}
+    pub sound: SoundLevels = SoundLevels {}
+    pub rules: RuleChoice = RuleChoice {}
+    /// One per player.
+    pub profiles: Vec<Profile> = [Profile {}, Profile {}, Profile {}, Profile {}]
+    /// Last address joined online.
+    pub address: str = ""
+}
+
+pub const FRAME_LIMITS: [u32; 9] = [0, 60, 90, 120, 144, 165, 180, 240, 360]
+pub const LAUNCH_RATE_MIN: u16 = 50
+pub const LAUNCH_RATE_MAX: u16 = 200
+pub const MAX_STOCKS: u8 = 9
+pub const MAX_MINUTES: u8 = 20
+
+priv fn clamped(x: u64, low: u64, high: u64) -> u64 { std.num.min(std.num.max(x, low), high) }
+
+/// Completed like `usual`, or forgotten when that is not enough to play a match.
+priv fn repaired_bindings(move bindings: Option<input.Bindings>, usual: input.Bindings) -> Option<input.Bindings> {
+    match move bindings {
+        .Some(b) => {
+            let fixed = input.Bindings.repaired(move b, usual)
+            if (try fixed.validate()) is .Ok(_) { .Some(fixed) } else { .None }
+        },
+        .None => .None,
+    }
+}
+
+/// Brings values edited by hand back into range, and completes bindings a match could not be played with.
+pub fn Settings.repair(mut s: Settings) {
+    if s.video.frame_limit != 0 { s.video.frame_limit = clamped(s.video.frame_limit.to_u64(), 30, 1000).to_u32() }
+    s.sound.master = std.num.min(s.sound.master, 100)
+    s.sound.effects = std.num.min(s.sound.effects, 100)
+    s.sound.music = std.num.min(s.sound.music, 100)
+    s.sound.interface = std.num.min(s.sound.interface, 100)
+    s.rules.stocks = clamped(s.rules.stocks.to_u64(), 1, MAX_STOCKS.to_u64()).to_u8()
+    s.rules.minutes = std.num.min(s.rules.minutes, MAX_MINUTES)
+    s.rules.launch_rate = clamped(s.rules.launch_rate.to_u64(), LAUNCH_RATE_MIN.to_u64(), LAUNCH_RATE_MAX.to_u64()).to_u16()
+    for p in mut s.profiles {
+        p.pad = repaired_bindings(p.pad.take(), input.Bindings.pad(.Xbox))
+        p.keys_alone = repaired_bindings(p.keys_alone.take(), input.Bindings.keyboard(.Alone))
+        p.keys_left = repaired_bindings(p.keys_left.take(), input.Bindings.keyboard(.Left))
+        p.keys_right = repaired_bindings(p.keys_right.take(), input.Bindings.keyboard(.Right))
+    }
+}
+
+/// The settings and where they are saved.
+pub struct Store {
+    pub settings: Settings = Settings {}
+    pub saved: Settings = Settings {}
+    pub path: Option<str> = .None
+}
+
+/// Reads the user's file.
+pub fn Store.open() -> Store needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    if config_dir() is .Some(dir) { Store.load(join_path(dir, "settings.ron")) } else { Store {} }
+}
+
+/// Never writes: for captures, benchmarks and tests.
+pub fn Store.in_memory() -> Store { Store {} }
+
+pub fn Store.load(path: str) -> Store needs { std.sys.Fs, std.sys.Stdio } {
+    let settings = Settings {}
+    let read: Result<str, str> = try {
+        .Ok(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { kind, .. } => if kind == std.sys.IoKind.NotFound { .Err("") } else { .Err(kind.message()) },
+        std.Malformed { .. } => .Err("stream did not contain valid UTF-8"),
+    }
+    match move read {
+        .Ok(text) => {
+            match (try Settings.from_ron(text)) {
+                .Ok(found) => {
+                    settings = found
+                    settings.repair()
+                },
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("${path}: ${e.line}: ${e.message}. Starting with the default settings.")
+                    keep_broken(path)
+                },
+            }
+        },
+        .Err(why) => {
+            if !why.is_empty() {
+                std.sys.Stdio.eprintln("${path}: ${why}. Starting with the default settings.")
+                keep_broken(path)
+            }
+        },
+    }
+    Store { saved: settings.clone(), settings, path: .Some(path.clone()) }
+}
+
+/// Writes the file if something changed.
+pub fn Store.save(mut s: Store) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = s.path.clone() ?? ""
+    if path.is_empty() || s.settings == s.saved { return }
+    write_file(path, s.settings.to_ron())?
+    s.saved = s.settings.clone()
+}
+
+/// Moves the unreadable file aside, so the next save does not destroy what the player had written.
+priv fn keep_broken(path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if (try std.sys.Fs.rename(path, "${path}.broken")) is .Err(e) {
+        std.sys.Stdio.eprintln("${path}: could not be set aside: ${e.kind.message()}")
+    }
+}

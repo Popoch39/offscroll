@@ -1,0 +1,386 @@
+/// The audio thread's end: voices, buses, reverb and limiter. Nothing here allocates, locks or waits.
+namespace audio
+
+/// Frames mixed at once.
+const BLOCK: u64 = 128
+/// Effects heard at the same time. Music has its own voices, so a busy fight never eats a melody.
+const EFFECT_VOICES: u64 = 64
+const MUSIC_VOICES: u64 = 56
+const INTERFACE_VOICES: u64 = 8
+/// Room for voices that are fading out after losing their place.
+const SPARE: u64 = 24
+/// Time to fade a voice that loses its place. Short enough to go unnoticed, long enough not to click.
+const STEAL: f32 = 0.004
+const SWITCH: f32 = 0.7
+/// Balance of the buses with all sliders at the top.
+const EFFECTS_LEVEL: f32 = 0.73
+const MUSIC_LEVEL: f32 = 0.51
+const INTERFACE_LEVEL: f32 = 0.68
+
+const NO_HOLD_LIMIT: u32 = 0xffff_ffff
+
+@derive(Copy)
+priv struct Voice {
+    clip: u64 = 0
+    /// 32.32 fixed point, so a long note never drifts.
+    position: u64 = 0
+    step: u64 = 0
+    left: f32 = 0.0
+    right: f32 = 0.0
+    send: f32 = 0.0
+    /// Frames before the first sample.
+    delay: u32 = 0
+    /// What is missing to its full level. A recording started partway rises from silence, or it would click.
+    dip: f32 = 0.0
+    dip_step: f32 = 0.0
+    /// Frames before the fade begins.
+    hold: u32 = 0
+    fade: f32 = 0.0
+    fade_step: f32 = 0.0
+    priority: u8 = 0
+    choke: u8 = 0
+    serial: u64 = 0
+    active: bool = false
+}
+
+priv struct Pool {
+    voices: Vec<Voice>
+    limit: u64
+    serial: u64
+    steal_step: f32
+}
+
+priv fn pool_new(limit: u64, rate: f32) -> Pool {
+    Pool { voices: Vec.filled(limit + SPARE, Voice {}), limit, serial: 0, steal_step: 1.0 / (STEAL * rate) }
+}
+
+/// Neither silent nor on its way out.
+@inline
+priv fn holding(v: Voice) -> bool { v.active && v.hold > 0 }
+
+priv fn pool_start(mut p: Pool, voice: Voice) {
+    let count: u64 = 0
+    let weakest: u64 = 0
+    for i in 0..p.voices.len() {
+        let v = p.voices[i]
+        if !holding(v) { continue }
+        let w = p.voices[weakest]
+        if count == 0 || v.priority < w.priority || v.priority == w.priority && v.serial < w.serial { weakest = i }
+        count += 1
+    }
+    if count >= p.limit {
+        if p.voices[weakest].priority > voice.priority { return }
+        voice_release(mut p.voices[weakest], p.steal_step)
+    }
+    // With every spare slot still fading, more than eighty voices hide the end of the faintest one.
+    let slot: u64 = p.voices.len()
+    let least = std.f32.INFINITY
+    for i in 0..p.voices.len() {
+        let v = p.voices[i]
+        if holding(v) { continue }
+        let left = if v.active { v.fade } else { -1.0 }
+        if left < least {
+            least = left
+            slot = i
+        }
+    }
+    if slot == p.voices.len() { return }
+    p.serial += 1
+    p.voices[slot] = Voice { serial: p.serial, ..voice }
+}
+
+priv fn pool_release(mut p: Pool, step: f32) {
+    for v in mut p.voices { if v.active { voice_release(mut v, step) } }
+}
+
+priv fn pool_choke(mut p: Pool, group: u8, step: f32) {
+    for v in mut p.voices { if v.active && v.choke == group { voice_release(mut v, step) } }
+}
+
+priv fn pool_stop(mut p: Pool) { for v in mut p.voices { v.active = false } }
+
+/// `stem` is one bus before its volume: left, right, and what goes to the hall.
+priv fn pool_render(mut p: Pool, bank: Bank, mut stem: [[f32; 128]; 3], frames: u64) {
+    for lane in mut stem { for i in 0..frames { lane[i] = 0.0 } }
+    for v in mut p.voices { if v.active { voice_render(mut v, bank.clip(v.clip), mut stem, frames) } }
+}
+
+/// Starts fading out now, never slower than it already does.
+priv fn voice_release(mut v: Voice, step: f32) {
+    if v.delay > 0 { v.active = false }
+    v.fade_step = if v.hold == 0 { v.fade_step.max(step) } else { step }
+    v.hold = 0
+}
+
+/// Reads from the current position, and returns how many samples were left to read.
+priv fn voice_read(v: Voice, wave: [f32], mut out: [f32]) -> u64 {
+    let position = v.position
+    for made in 0..out.len() {
+        let at = position >> 32
+        if at + 4 > wave.len() { return made }
+        let a = wave[at]
+        let b = wave[at + 1]
+        let c = wave[at + 2]
+        let d = wave[at + 3]
+        // Cubic Hermite between b and c: keeps the treble that a straight line would lose.
+        let x = (position & 0xffff_ffff).to_u32().to_f32() * (1.0 / 4_294_967_296.0)
+        let slope = (c - a) * 0.5
+        let curve = a - 2.5 * b + 2.0 * c - 0.5 * d
+        let twist = 0.5 * (d - a) + 1.5 * (b - c)
+        out[made] = ((twist * x + curve) * x + slope) * x + b
+        position += v.step
+    }
+    out.len()
+}
+
+priv fn voice_render(mut v: Voice, clip: Clip, mut stem: [[f32; 128]; 3], frames: u64) {
+    let skip = std.num.min(v.delay.to_u64(), frames)
+    v.delay -= skip.to_u32()
+    let middle: [f32; 128] = [0.0; 128]
+    let side: [f32; 128] = [0.0; 128]
+    let room = frames - skip
+    let made = voice_read(v, clip.wave, mut middle[0..room])
+    let wide = clip.side.len() > 0
+    if wide { let _ = voice_read(v, clip.side, mut side[0..made]) }
+    v.position += v.step * made
+    if made < room { v.active = false }
+
+    if v.dip > 0.0 {
+        for i in 0..made {
+            v.dip = (v.dip - v.dip_step).max(0.0)
+            middle[i] *= 1.0 - v.dip
+            side[i] *= 1.0 - v.dip
+        }
+    }
+    if v.hold.to_u64() >= made {
+        v.hold -= made.to_u32()
+    } else {
+        let from = v.hold.to_u64()
+        v.hold = 0
+        for i in from..made {
+            v.fade = (v.fade - v.fade_step).max(0.0)
+            middle[i] *= v.fade
+            side[i] *= v.fade
+        }
+        if v.fade == 0.0 { v.active = false }
+    }
+
+    add_scaled(mut stem[0][skip..frames], middle[0..made], v.left)
+    add_scaled(mut stem[1][skip..frames], middle[0..made], v.right)
+    add_scaled(mut stem[2][skip..frames], middle[0..made], v.send)
+    if wide {
+        // Only the ears get the side. The hall is fed from the middle and makes its own width.
+        add_scaled(mut stem[0][skip..frames], side[0..made], v.left)
+        add_scaled(mut stem[1][skip..frames], side[0..made], -v.right)
+    }
+}
+
+@inline
+priv fn add_scaled(mut out: [f32], xs: [f32], gain: f32) {
+    for i in 0..std.num.min(out.len(), xs.len()) { out[i] += xs[i] * gain }
+}
+
+/// What the music is doing. A change of track fades the old one out first.
+priv struct Player {
+    track: Option<Track>
+    /// Means nothing while `track` is `None`.
+    band: Ensemble
+    /// Frames before the next sixteenth.
+    wait: f64
+    fade: f32
+    fade_step: f32
+    /// Both scores, by track.
+    styles: Vec<Style>
+    /// Notes of the current sixteenth.
+    notes: Vec<Note>
+}
+
+/// The audio thread's end. Any thread may call `fill`, one at a time: an SDL audio callback, or a thread that feeds an
+/// SDL audio stream.
+pub linear struct Mixer {
+    receiver: Receiver
+    bank: Bank
+    rate: f32
+    effects: Pool
+    interface: Pool
+    music: Pool
+    player: Player
+    /// Effects, interface, music.
+    stems: [[[f32; 128]; 3]; 3]
+    /// Master, effects, music, interface.
+    volumes: [Glide; 4]
+    duck: Duck
+    silences: u32
+    hall: Hall
+    limiter: Limiter
+}
+
+pub fn Mixer.new(move receiver: Receiver, sample_rate: u32) -> Mixer needs { std.tasks.Tasks } {
+    // Below this the filters have no room to work; no real device goes there.
+    let rate = std.num.max(sample_rate, 8_000).to_f32()
+    let styles: Vec<Style> = [Style.of(.Menu), Style.of(.Battle)]
+    let band = Ensemble.new(styles[0], .Menu)
+    Mixer {
+        receiver: move receiver,
+        bank: Bank.new(rate),
+        rate,
+        effects: pool_new(EFFECT_VOICES, rate),
+        interface: pool_new(INTERFACE_VOICES, rate),
+        music: pool_new(MUSIC_VOICES, rate),
+        player: Player {
+            track: .None,
+            band,
+            wait: 0.0,
+            fade: 1.0,
+            fade_step: 0.0,
+            styles: move styles,
+            notes: Vec.with_capacity(CHORD_ROOM),
+        },
+        stems: [[[0.0; 128]; 3]; 3],
+        volumes: [Glide.new(1.0, 0.02, rate); 4],
+        duck: Duck.new(rate),
+        silences: 0,
+        hall: Hall.new(rate),
+        limiter: Limiter.new(rate),
+    }
+}
+
+/// Ends the audio thread's side. The recordings go with it.
+pub fn Mixer.release(move m: Mixer) {
+    let Mixer { receiver, .. } = move m
+    receiver.release()
+}
+
+/// Overwrites `stereo` with interleaved left and right samples.
+pub fn Mixer.fill(mut m: Mixer, mut stereo: [f32]) {
+    m.receive()
+    let total = stereo.len() / 2
+    if stereo.len() % 2 == 1 { stereo[stereo.len() - 1] = 0.0 }
+    let at: u64 = 0
+    while at < total {
+        let count = m.conduct(std.num.min(total - at, BLOCK))
+        m.mix(mut stereo[at * 2..(at + count) * 2])
+        at += count
+    }
+}
+
+priv fn Mixer.receive(mut m: Mixer) {
+    let silences = m.receiver.silences()
+    if silences != m.silences {
+        m.silences = silences
+        pool_release(mut m.effects, 1.0 / (0.15 * m.rate))
+    }
+    let v = m.receiver.volumes()
+    let sliders: [f32; 4] = [v.master, v.effects, v.music, v.interface]
+    // Loudness grows about like the square of the slider.
+    for i in 0..4u64 { m.volumes[i].target = sliders[i] * sliders[i] }
+    while m.receiver.next() is .Some(play) { start_voice(mut m, play) }
+}
+
+priv fn start_voice(mut m: Mixer, play: Play) {
+    m.duck.push(play.duck)
+    if play.choke != 0 { pool_choke(mut m.effects, play.choke, 1.0 / (0.05 * m.rate)) }
+    if play.gain <= 0.0 { return }
+    let (left, right) = equal_power(play.pan)
+    let wait = play.delay * m.rate
+    let step = fixed(play.rate)
+    let voice = Voice {
+        clip: m.bank.sound(play.sound, play.take.to_u64()),
+        position: (-wait).max(0.0).to_u64().saturating_mul(step),
+        step,
+        left: left * play.gain,
+        right: right * play.gain,
+        send: play.sound.send() * play.gain,
+        delay: wait.max(0.0).to_u32(),
+        dip: if wait < 0.0 { 1.0 } else { 0.0 },
+        dip_step: m.effects.steal_step,
+        hold: NO_HOLD_LIMIT,
+        fade: 1.0,
+        priority: play.sound.priority(),
+        choke: play.choke,
+        active: true,
+    }
+    match play.sound.bus() {
+        .Effects => pool_start(mut m.effects, voice),
+        .Interface => pool_start(mut m.interface, voice),
+    }
+}
+
+/// Advances the music and returns how many frames can be mixed before it has something new to play.
+priv fn Mixer.conduct(mut m: Mixer, frames: u64) -> u64 {
+    let wanted = m.receiver.track()
+    if wanted != m.player.track {
+        if m.player.fade > 0.0 && m.player.track.is_some() {
+            m.player.fade_step = 1.0 / (SWITCH * m.rate)
+        } else {
+            pool_stop(mut m.music)
+            m.player.track = wanted
+            if wanted is .Some(track) { m.player.band = Ensemble.new(m.player.styles[track.index()], track) }
+            m.player.wait = 0.0
+            m.player.fade = 1.0
+            m.player.fade_step = 0.0
+        }
+    }
+    let .Some(track) = m.player.track else { return frames }
+    if m.player.wait < 1.0 {
+        m.player.notes.clear()
+        m.player.band.step(m.player.styles[track.index()], mut m.player.notes)
+        for i in 0..m.player.notes.len() {
+            let voice = voice_of(m.player.notes[i], m.bank, m.rate)
+            pool_start(mut m.music, voice)
+        }
+        m.player.wait += m.player.band.step_length.to_f64() * m.rate.to_f64()
+    }
+    let count = std.num.min(frames, m.player.wait.to_u64())
+    m.player.wait -= count.to_f64()
+    count
+}
+
+priv fn Mixer.mix(mut m: Mixer, mut out: [f32]) {
+    let frames = out.len() / 2
+    pool_render(mut m.effects, m.bank, mut m.stems[0], frames)
+    pool_render(mut m.interface, m.bank, mut m.stems[1], frames)
+    pool_render(mut m.music, m.bank, mut m.stems[2], frames)
+    for i in 0..frames {
+        let master = m.volumes[0].next()
+        m.player.fade = (m.player.fade - m.player.fade_step).max(0.0)
+        let effects = m.volumes[1].next() * master * EFFECTS_LEVEL
+        let interface = m.volumes[3].next() * master * INTERFACE_LEVEL
+        let music = m.volumes[2].next() * master * MUSIC_LEVEL * m.duck.next() * m.player.fade
+        let left = m.stems[0][0][i] * effects + m.stems[1][0][i] * interface + m.stems[2][0][i] * music
+        let right = m.stems[0][1][i] * effects + m.stems[1][1][i] * interface + m.stems[2][1][i] * music
+        let send = m.stems[0][2][i] * effects + m.stems[1][2][i] * interface + m.stems[2][2][i] * music
+        let wet = m.hall.next(send)
+        let done = m.limiter.next([left + wet[0], right + wet[1]])
+        out[i * 2] = done[0]
+        out[i * 2 + 1] = done[1]
+    }
+}
+
+priv fn voice_of(note: Note, bank: Bank, rate: f32) -> Voice {
+    let seat = note.instrument.seat()
+    let (clip, speed) = bank.note(note.instrument, note.midi, note.take)
+    let (left, right) = equal_power(note.pan)
+    Voice {
+        clip,
+        step: fixed(speed),
+        left: left * note.gain,
+        right: right * note.gain,
+        send: seat.send * note.gain,
+        delay: (note.delay * rate).to_u32(),
+        // An infinite length saturates.
+        hold: (note.length * rate).to_u32(),
+        fade: 1.0,
+        fade_step: 1.0 / (seat.release * rate),
+        priority: seat.priority,
+        active: true,
+    }
+}
+
+/// Equal power, so a sound keeps its loudness as it crosses the stage.
+priv fn equal_power(at: f32) -> (f32, f32) {
+    let angle = (at.clamp(-1.0, 1.0) + 1.0) * (std.f32.PI / 4.0)
+    (cosf(angle), sinf(angle))
+}
+
+priv fn fixed(rate: f32) -> u64 { (rate.clamp(0.25, 4.0).to_f64() * 4_294_967_296.0).to_u64() }

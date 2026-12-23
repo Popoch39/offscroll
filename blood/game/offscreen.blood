@@ -1,0 +1,205 @@
+/// Captures and benchmarks without a window.
+namespace game
+
+pub const SCENES: [str; 15] = [
+    "title",
+    "menu",
+    "rules",
+    "select",
+    "stages",
+    "options",
+    "controls",
+    "online",
+    "replays",
+    "versus",
+    "match",
+    "training",
+    "pause",
+    "results",
+    "wipe",
+]
+
+/// Nanoseconds of a frame at 60 fps.
+priv const FRAME: u64 = SECOND / 60
+
+/// One line for each scene.
+pub fn scene_list(between: str) -> str {
+    let all = ""
+    for scene in SCENES {
+        if !all.is_empty() { all.push(between) }
+        all.push(scene)
+    }
+    all
+}
+
+/// The game without a window or a sound device.
+priv fn start_app(move content: content.Content) -> App needs { std.sys.Env, std.tasks.Tasks } {
+    let (control, speaker) = open_speaker()
+    speaker.close_silent()
+    App.new(content, Store.in_memory(), Devices.new(.Qwerty), move control, 1)
+}
+
+priv fn start_renderer(image: render.AtlasImage, size: [u32; 2]) -> (render.Instance, render.Renderer) needs { render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
+    let instance = render.Instance.from_env()
+    let renderer = render.Renderer.new(instance, .None, size, image) catch { e => fail Failure { why: e.message() } }
+    (instance, renderer)
+}
+
+priv fn demo(app: App, lineup: Option<MatchOptions>, fighters: u64, stocks: u8, time: u16) -> Plan fails { Failure } {
+    if lineup is .Some(options) { return plan_match(options, app.shared)? }
+    let count = std.num.max(app.shared.content.fighters.len(), 1)
+    let options = MatchOptions { stocks: .Some(stocks), time: .Some(time), seed: 3 }
+    for i in 0..fighters { options.fighters.push(FighterOptions { fighter: "${i % count}", cpu: .Some(9) }) }
+    plan_match(options, app.shared)?
+}
+
+/// Runs the page as if `ticks` frames had passed at 60 fps.
+priv fn play_frames(mut app: App, mut list: draw.DrawList, size: [f32; 2], ticks: u32) needs { System, Pump } {
+    for _ in 0..ticks {
+        // One nanosecond more than a tick, so that every frame holds exactly one.
+        app.update(FRAME + 1)
+        // Drawing moves the camera and the effects too.
+        app.draw(mut list, size, to_seconds(FRAME))
+    }
+}
+
+/// The same for a match that is not open yet.
+priv fn play_page(mut app: App, mut page: Play, mut list: draw.DrawList, size: [f32; 2], ticks: u32) needs { System, Pump } {
+    let dt = to_seconds(FRAME)
+    for i in 0..ticks {
+        let age = i.to_f32() * dt
+        let _ = page.update(mut app.shared, Time { elapsed: FRAME + 1, dt, age })
+        page.draw(app.shared, mut list, Canvas { size, age, clock: age, dt })
+    }
+}
+
+pub fn screenshot(path: str, scene: str, tick: Option<u32>, lineup: Option<MatchOptions>, size: [u32; 2]) needs { System, render.Gpu } fails { Failure } {
+    let known = false
+    for s in SCENES { if s == scene { known = true } }
+    if !known { fail Failure { why: "unknown scene ${scene}: there are ${scene_list(", ")}" } }
+    let Loaded { content, image } = load_all()?
+    let (instance, renderer) = start_renderer(image, size)?
+    let app = start_app(content)
+    let list = draw.DrawList.new()
+    let done = try {
+        provide { Pump.Silent } { stage_scene(mut app, mut list, scene, tick, lineup, [size[0].to_f32(), size[1].to_f32()])? }
+        take_picture(mut renderer, list, path) catch { e => fail Failure { why: e.message() } }
+    }
+    app.close()
+    renderer.destroy()
+    instance.destroy()
+    done?
+}
+
+priv fn take_picture(mut renderer: render.Renderer, list: draw.DrawList, path: str) needs { render.Gpu, std.sys.Fs } fails { render.Error } {
+    let image = renderer.capture(list)?
+    renderer.check()?
+    image.write_png(path)?
+}
+
+/// Opens the scene, and runs it for as long as it takes to look like something.
+priv fn stage_scene(mut app: App, mut list: draw.DrawList, scene: str, tick: Option<u32>, lineup: Option<MatchOptions>, size: [f32; 2]) needs { System, Pump } fails { Failure } {
+    let ticks = tick ?? 90
+    match scene {
+        "menu" => app.open(.Menu),
+        "rules" => app.open(.Rules),
+        "select" => app.open(.Select { training: false }),
+        "stages" => {
+            app.open(.Select { training: false })
+            app.open(.Stages)
+        },
+        "options" => app.open(.Options),
+        "controls" => app.open(.Controls),
+        "online" => app.open(.Online),
+        "replays" => app.open(.Replays),
+        "versus" => {
+            ticks = tick ?? 45
+            app.open(.Fight(demo(app, lineup, 2, 3, 420)?))
+        },
+        "match" | "pause" => {
+            ticks = tick ?? 900
+            let page = Play.local(app.shared, demo(app, lineup, 4, 3, 420)?)
+            if scene == "pause" {
+                play_page(mut app, mut page, mut list, size, ticks)
+                page.open_pause()
+                ticks = 30
+            }
+            app.show(Page { scene: .Play, play: [page] }, .None)
+        },
+        "training" => {
+            ticks = tick ?? 400
+            let plan = demo(app, lineup, 2, 3, 0)?
+            plan.setup.rules.training = true
+            let page = Play.local(app.shared, plan)
+            page.show_boxes()
+            app.show(Page { scene: .Play, play: [page] }, .None)
+        },
+        "results" => {
+            let plan = demo(app, lineup, 4, 1, 60)?
+            app.open(.Results(std.Box.new(played_out(app, plan))))
+        },
+        "wipe" => {
+            ticks = tick ?? 7
+            app.open(.Menu)
+            app.go(.Options)
+        },
+        _ => app.open(.Title),
+    }
+    play_frames(mut app, mut list, size, ticks)
+}
+
+/// A match between CPUs, played to its end at once.
+pub fn played_out(app: App, plan: Plan) -> Outcome {
+    let bout = Bout.new(app.shared.content.game, plan, .Some(app.shared.fingerprint))
+    while bout.tick_with(app.shared.content.game, { _, _ => sim.Input {} }) {}
+    let replay = bout.finished_replay()
+    Outcome { plan: bout.plan, state: bout.state, replay, online: false }
+}
+
+/// Four CPUs, drawn as fast as the GPU allows, at a steady 144 simulated frames per second.
+pub fn bench_offscreen(seconds: u32, size: [u32; 2]) needs { System, render.Gpu } fails { Failure } {
+    let Loaded { content, image } = load_all()?
+    let (instance, renderer) = start_renderer(image, size)?
+    let app = start_app(content)
+    app.shared.timings.push(Ticks.new(seconds.to_u64() * 60 * 20 + 600))
+    let page = Play.local(app.shared, bench_plan(app.shared.content))
+    app.show(Page { scene: .Play, play: [page] }, .None)
+    let target = render.Target.new(renderer, render.texture_use.RENDER_ATTACHMENT)
+    let report = Report.new(seconds)
+    provide { Pump.Silent } { bench_loop(mut app, mut renderer, target, mut report, seconds, [size[0].to_f32(), size[1].to_f32()]) }
+    let checked = try renderer.check()
+    let title = "offscreen ${size[0]}x${size[1]}, 4 CPU fighters, ${renderer.adapter().name}"
+    let done = try {
+        if checked is .Err(e) { fail Failure { why: e.message() } }
+        report.conclude(title, app.shared.timings)?
+    }
+    app.close()
+    target.destroy()
+    renderer.destroy()
+    instance.destroy()
+    done?
+}
+
+priv fn bench_loop(mut app: App, mut renderer: render.Renderer, target: render.Target, mut report: Report, seconds: u32, size: [f32; 2]) needs { System, Pump, render.Gpu } {
+    let step = SECOND / 144
+    let list = draw.DrawList.new()
+    let begin = std.perf.now_ns() + SECOND
+    loop {
+        let start = std.perf.now_ns()
+        app.update(step)
+        let updated = std.perf.now_ns()
+        app.draw(mut list, size, to_seconds(step))
+        let drawn = std.perf.now_ns()
+        renderer.render(list, target.view)
+        let submitted = std.perf.now_ns()
+        renderer.wait()
+        if start >= begin {
+            report.cpu.push(submitted - start)
+            report.draw.push(drawn - updated)
+            report.submit.push(submitted - drawn)
+            report.frame.push(std.perf.now_ns() - start)
+            report.push_gpu(renderer.gpu_time())
+        }
+        if start >= begin + seconds.to_u64() * SECOND { break }
+    }
+}

@@ -1,0 +1,198 @@
+/// Controller state for one tick, and the buffer that turns it into commands.
+namespace sim
+
+pub const NEVER: u8 = 255
+
+/// What one player holds during one tick. Eight bytes on the wire.
+@derive(Copy, Eq)
+pub struct Input {
+    pub stick: [i8; 2] = [0, 0]
+    pub cstick: [i8; 2] = [0, 0]
+    pub buttons: u16 = 0
+}
+
+pub fn Input.to_bits(i: Input) -> u64 {
+    let a = i.stick[0].to_u8().to_u64()
+    let b = i.stick[1].to_u8().to_u64()
+    let c = i.cstick[0].to_u8().to_u64()
+    let d = i.cstick[1].to_u8().to_u64()
+    a | (b << 8) | (c << 16) | (d << 24) | (i.buttons.to_u64() << 32)
+}
+
+pub fn Input.from_bits(bits: u64) -> Input {
+    Input {
+        stick: [bits.to_i8(), (bits >> 8).to_i8()],
+        cstick: [(bits >> 16).to_i8(), (bits >> 24).to_i8()],
+        buttons: (bits >> 32).to_u16(),
+    }
+}
+
+/// Builds an input from a stick in -1..1.
+pub fn Input.new(stick: Vec2, buttons: u16) -> Input { Input { stick: quantize(stick), cstick: [0, 0], buttons } }
+
+pub fn Input.with_cstick(i: Input, stick: Vec2) -> Input { Input { cstick: quantize(stick), ..i } }
+
+pub fn Input.holds(i: Input, button: u16) -> bool { (i.buttons & button) != 0 }
+
+/// What a real controller could have sent. A peer can put anything on the wire.
+priv fn honest(i: Input) -> Input {
+    Input {
+        stick: within_circle(i.stick),
+        cstick: within_circle(i.cstick),
+        buttons: i.buttons & button.ALL,
+    }
+}
+
+/// Twice the distance on this axis from the center to the closest value that rounds to `v`.
+priv fn near(v: i8) -> i32 { std.num.max(2 * unsigned_abs(v).to_i32() - 1, 0) }
+
+priv fn unsigned_abs(v: i8) -> u8 {
+    let wide = v.to_i32()
+    if wide < 0 { (-wide).to_u8() } else { wide.to_u8() }
+}
+
+/// Brings a stick back to the unit circle. One that is already there keeps its exact bits, even when `quantize`
+/// rounded it out by up to half a step on each axis.
+priv fn within_circle(raw: [i8; 2]) -> [i8; 2] {
+    let full = STICK_SATURATION.to_i32()
+    let x = near(raw[0])
+    let y = near(raw[1])
+    if x * x + y * y <= (2 * full) * (2 * full) { return raw }
+    quantize(vec2(raw[0].to_f32(), raw[1].to_f32()).normalized())
+}
+
+priv fn quantize_axis(x: f32) -> i8 { (x.clamp(-1.0, 1.0) * STICK_SATURATION).round().to_i8() }
+
+priv fn quantize(v: Vec2) -> [i8; 2] { [quantize_axis(v.x), quantize_axis(v.y)] }
+
+priv fn dequantize_axis(v: i8) -> f32 {
+    if unsigned_abs(v) < STICK_DEADZONE.to_u8() { 0.0 } else { (v.to_f32() / STICK_SATURATION).clamp(-1.0, 1.0) }
+}
+
+priv fn dequantize(raw: [i8; 2]) -> Vec2 { vec2(dequantize_axis(raw[0]), dequantize_axis(raw[1])) }
+
+/// Everything the buffer can hold.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Command {
+    Attack,
+    Special,
+    Jump,
+    Shield,
+    Grab,
+    Taunt,
+    /// Stick flicked sideways.
+    Dash,
+}
+
+/// Buttons of each command, in the order of `Command`. A dash has none.
+priv const BUTTONS: [u16; 6] = [
+    button.ATTACK,
+    button.SPECIAL,
+    button.JUMP | button.JUMP_ALT,
+    button.SHIELD,
+    button.GRAB,
+    button.TAUNT,
+]
+
+/// A command taken from the buffer, with the stick as it was when the button went down.
+@derive(Copy, Eq)
+pub struct Press {
+    pub stick: Vec2
+    /// Flicked stick, C-stick set to smash, or attack + special.
+    pub smash: bool
+    /// Ticks since the press.
+    pub age: u8
+}
+
+/// What the right stick does. Chosen per player before the match, so it is part of the deterministic setup.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum CStick {
+    Smash,
+    Tilt,
+    Special,
+}
+
+/// Per-player options that change how inputs are read.
+@derive(Copy, Eq)
+pub struct Controls {
+    pub tap_jump: bool = true
+    pub cstick: CStick = CStick.Smash
+    /// Attack and special pressed together give a smash attack.
+    pub smash_shortcut: bool = true
+}
+
+pub fn Controls.digest(s: Controls, mut h: Digester) {
+    h.flag(s.tap_jump)
+    h.write(s.cstick.index())
+    h.flag(s.smash_shortcut)
+}
+
+@derive(Copy, Eq)
+pub struct InputBuffer {
+    pub now: [u64; 1] = [0]
+    pub stick: Vec2 = Vec2.ZERO
+    pub cstick: Vec2 = Vec2.ZERO
+    /// Ticks since the stick left the dead zone on each axis, in its current direction.
+    pub tilt_age: [u8; 2] = [NEVER, NEVER]
+    /// Ticks since the stick was flicked past the dodge threshold on each axis. Reset when a dodge uses it.
+    pub flick_age: [u8; 2] = [NEVER, NEVER]
+    /// Ticks since each command was pressed.
+    pub age: [u8; 7] = [NEVER; 7]
+    /// Bit per command: still held, and not used by an action yet.
+    pub fresh: u8 = 0
+    pub press_stick: [Vec2; 2] = [Vec2.ZERO; 2]
+    pub press_smash: bool = false
+    /// The last attack or special came from the C-stick, which holds it like a button.
+    pub press_cstick: bool = false
+    /// Buttons that went down on this tick.
+    pub pressed: u16 = 0
+    /// Ticks since attack, special and shield went down, whatever has used them since.
+    pub down_age: [u8; 3] = [NEVER; 3]
+    /// The stick was pushed in a new direction on this tick. Going back from a diagonal does not count.
+    pub stick_moved: bool = false
+    /// The stick has just gone down far enough to drop through a platform, in one tap.
+    pub drop_tap: bool = false
+    pub double_jump_press: bool = false
+    /// The last jump came from the stick, so up + attack is still an up smash.
+    pub tap_jumped: bool = false
+    /// Last side the stick was pushed to, and how long ago.
+    pub last_side: f32 = 0.0
+    pub last_side_age: u8 = NEVER
+    /// Ticks since the stick was last pushed far enough to dash, to the left and to the right. Forgotten when a
+    /// turn or a dash begins, but counted again from zero while the stick stays there.
+    pub push_age: [u8; 2] = [NEVER; 2]
+    /// Side of the last dash flick, kept once the stick is let go, and ticks since. See `flicked_dash`.
+    pub dash_side: f32 = 0.0
+    pub dash_age: u8 = NEVER
+    /// Stick of the last dodge asked, shield and flick together, kept once both are let go, and ticks since.
+    pub dodge_stick: Vec2 = Vec2.ZERO
+    pub dodge_age: u8 = NEVER
+}
+
+pub fn InputBuffer.digest(s: InputBuffer, mut h: Digester) {
+    for x in s.now { h.write(x) }
+    h.vec(s.stick)
+    h.vec(s.cstick)
+    for x in s.tilt_age { h.write(x.to_u64()) }
+    for x in s.flick_age { h.write(x.to_u64()) }
+    for x in s.age { h.write(x.to_u64()) }
+    h.write(s.fresh.to_u64())
+    for x in s.press_stick { h.vec(x) }
+    h.flag(s.press_smash)
+    h.flag(s.press_cstick)
+    h.write(s.pressed.to_u64())
+    for x in s.down_age { h.write(x.to_u64()) }
+    h.flag(s.stick_moved)
+    h.flag(s.drop_tap)
+    h.flag(s.double_jump_press)
+    h.flag(s.tap_jumped)
+    h.float(s.last_side)
+    h.write(s.last_side_age.to_u64())
+    for x in s.push_age { h.write(x.to_u64()) }
+    h.float(s.dash_side)
+    h.write(s.dash_age.to_u64())
+    h.vec(s.dodge_stick)
+    h.write(s.dodge_age.to_u64())
+}

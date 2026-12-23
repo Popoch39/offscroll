@@ -1,0 +1,134 @@
+/// Small numeric helpers shared by the whole view. Paint space: Y down, degrees clockwise.
+namespace view
+
+/// Simulation space to paint space.
+pub fn paint(p: sim.Vec2) -> [f32; 2] {
+    [p.x * rig.PAINT_PER_UNIT, -p.y * rig.PAINT_PER_UNIT]
+}
+
+pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub fn mix(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]
+}
+
+pub fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    [a[0] + b[0], a[1] + b[1]]
+}
+
+pub fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+pub fn length(a: [f32; 2]) -> f32 {
+    a[0].hypot(a[1])
+}
+
+/// Unit vector of an angle in degrees, times `r`.
+pub fn polar(degrees: f32, r: f32) -> [f32; 2] {
+    let (s, c) = num.to_radians(degrees).sin_cos();
+    [c * r, s * r]
+}
+
+pub fn angle_of(v: [f32; 2]) -> f32 {
+    num.to_degrees(v[1].atan2(v[0]))
+}
+
+pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+pub fn ease_out(u: f32) -> f32 {
+    1.0 - cubed(1.0 - u)
+}
+
+pub fn ease_in(u: f32) -> f32 {
+    u * u * u
+}
+
+/// Fast start, long settle: how a spike of ink leaves the point of impact.
+pub fn ease_snap(u: f32) -> f32 {
+    1.0 - fifth(1.0 - u)
+}
+
+/// Overshoots a little before settling.
+pub fn ease_back(u: f32) -> f32 {
+    let v = u - 1.0
+    1.0 + 2.4 * v * v * v + 1.4 * v * v
+}
+
+/// Rust's `powi` multiplies in this order.
+pub fn squared(x: f32) -> f32 { x * x }
+pub fn cubed(x: f32) -> f32 { x * (x * x) }
+pub fn fifth(x: f32) -> f32 { x * ((x * x) * (x * x)) }
+
+/// Critically damped spring, solved exactly, so the result does not depend on the frame rate.
+@derive(Copy)
+pub struct Spring {
+    pub at: f32 = 0.0
+    pub speed: f32 = 0.0
+}
+
+pub fn Spring.resting(at: f32) -> Spring {
+    Spring { at, speed: 0.0 }
+}
+
+/// `rate` in 1/s: the spring covers about 90% of the way in 4 / rate seconds.
+pub fn Spring.follow(mut s: Spring, target: f32, rate: f32, dt: f32) {
+    let gap = s.at - target
+    let push = s.speed + rate * gap
+    let fade = (-rate * dt).exp()
+    s.at = target + (gap + push * dt) * fade
+    s.speed = (s.speed - rate * push * dt) * fade
+}
+
+/// Underdamped oscillator around zero, solved exactly.
+@derive(Copy)
+pub struct Wobble {
+    pub at: f32 = 0.0
+    pub speed: f32 = 0.0
+}
+
+/// `omega` in rad/s, `decay` in 1/s.
+pub fn Wobble.step(mut w: Wobble, omega: f32, decay: f32, dt: f32) {
+    let (s, c) = (omega * dt).sin_cos()
+    let fade = (-decay * dt).exp()
+    let slope = (w.speed + decay * w.at) / omega
+    let at = fade * (w.at * c + slope * s)
+    w.speed = fade * (slope * omega * c - w.at * omega * s) - decay * at
+    w.at = at
+}
+
+/// Random numbers for looks only. The simulation has its own generator, which the view never touches.
+@derive(Copy)
+pub struct Dice {
+    bits: u32
+}
+
+pub fn Dice.new(seed: u32) -> Dice {
+    Dice { bits: seed | 1 }
+}
+
+/// 0 to 1, 1 excluded.
+pub fn Dice.unit(mut d: Dice) -> f32 {
+    d.bits ^= d.bits << 13
+    d.bits ^= d.bits >> 17
+    d.bits ^= d.bits << 5;
+    (d.bits >> 8).to_f32() / (1u32 << 24).to_f32()
+}
+
+pub fn Dice.range(mut d: Dice, a: f32, b: f32) -> f32 {
+    lerp(a, b, d.unit())
+}
+
+/// Triangular spread around zero, -1 to 1.
+pub fn Dice.spread(mut d: Dice) -> f32 {
+    d.unit() + d.unit() - 1.0
+}
+
+pub fn Dice.pick(mut d: Dice, n: u64) -> u64 {
+    std.num.min((d.unit() * n.to_f32()).to_u64(), n.saturating_sub(1))
+}

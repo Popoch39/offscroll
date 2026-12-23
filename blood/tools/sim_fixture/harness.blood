@@ -1,0 +1,196 @@
+/// Drives a match one tick at a time. Fighter 0 starts on the left and faces right.
+namespace sim_fixture
+
+pub const LEFT: sim.Input = sim.Input { stick: [-120, 0] }
+pub const RIGHT: sim.Input = sim.Input { stick: [120, 0] }
+pub const UP: sim.Input = sim.Input { stick: [0, 120] }
+pub const DOWN: sim.Input = sim.Input { stick: [0, -120] }
+pub const NEUTRAL: sim.Input = sim.Input {}
+pub const ATTACK: sim.Input = sim.Input { buttons: sim.button.ATTACK }
+pub const SPECIAL: sim.Input = sim.Input { buttons: sim.button.SPECIAL }
+pub const JUMP: sim.Input = sim.Input { buttons: sim.button.JUMP }
+pub const SHIELD: sim.Input = sim.Input { buttons: sim.button.SHIELD }
+pub const GRAB: sim.Input = sim.Input { buttons: sim.button.GRAB }
+
+pub fn tilt(x: i8, y: i8) -> sim.Input { sim.Input { stick: [x, y] } }
+
+pub fn press(buttons: u16) -> sim.Input { sim.Input { buttons } }
+
+/// Stick of one input with the buttons of both.
+pub fn with(a: sim.Input, b: sim.Input) -> sim.Input { sim.Input { buttons: a.buttons | b.buttons, ..a } }
+
+pub struct Game {
+    pub data: sim.GameData
+    pub state: sim.MatchState
+    pub events: sim.Events
+    /// Held by each player until changed.
+    pub held: [sim.Input; 4]
+}
+
+/// Two fighters without a mechanic, on the tick before the fight starts.
+pub fn Game.new() -> Game { Game.with_fighters([0, 0]) }
+
+pub fn Game.with_fighters(ids: [u8]) -> Game { Game.with_rules(ids, sim.Rules { time: 0 }) }
+
+pub fn Game.with_rules(ids: [u8], rules: sim.Rules) -> Game {
+    let data = data()
+    let setup = sim.MatchSetup { stage: 0, rules, seed: 7 }
+    for i in 0..ids.len() { setup.entrants[i] = .Some(sim.Entrant { fighter: ids[i] }) }
+    let state = sim.new_match(data, setup)
+    let g = Game { data, state, events: sim.Events {}, held: [NEUTRAL; 4] }
+    g.run(179)
+    assert g.state.phase == .Countdown
+    g
+}
+
+pub fn Game.step(mut g: Game) { sim.step(g.data, mut g.state, g.held, mut g.events) }
+
+pub fn Game.run(mut g: Game, ticks: u64) { for _ in 0..ticks { g.step() } }
+
+/// One tick with this input, then back to what was held.
+pub fn Game.tap(mut g: Game, player: u64, input: sim.Input) {
+    let before = g.held[player]
+    g.held[player] = input
+    g.step()
+    g.held[player] = before
+}
+
+/// Ticks until the condition holds, which must happen within 600.
+pub fn Game.until(mut g: Game, what: str, done: Game -> bool) -> u64 {
+    for ticks in 1..601u64 {
+        g.step()
+        if done(g) { return ticks }
+    }
+    let _ = dbg("never happened: $what. Fighters: ${g.show(0)} ${g.show(1)}")
+    assert false
+    0
+}
+
+pub fn Game.until_action(mut g: Game, player: u64, action: sim.Action) -> u64 {
+    g.until("action ${action.index()}", { now => now.f(player).action == action })
+}
+
+pub fn Game.show(g: Game, i: u64) -> str {
+    let f = g.f(i)
+    "action ${f.action.index()} frame ${f.frame}/${f.length} at ${f.pos.x} ${f.pos.y} speed ${f.vel.x} ${f.vel.y}"
+}
+
+pub fn Game.f(g: Game, i: u64) -> view sim.Fighter from { g } { g.state.fighters[i] }
+
+/// Puts a fighter down, standing on the main floor or a platform when there is one at this height.
+pub fn Game.stand(mut g: Game, i: u64, x: f32, y: f32, facing: f32) {
+    let floor = sim.NONE
+    for k in 0..g.data.stages[0].floors.len() {
+        let fl = g.data.stages[0].floors[k]
+        if floor == sim.NONE && fl.y == y && x >= fl.x0 && x <= fl.x1 { floor = k.to_u8() }
+    }
+    assert floor != sim.NONE
+    let def = g.state.fighters[i].def.to_u64()
+    place_at(mut g.state.fighters[i], x, y, facing)
+    g.state.fighters[i].touch_ground(floor, g.data.fighters[def])
+    g.state.fighters[i].start_late(.Idle, 0)
+}
+
+priv fn place_at(mut f: sim.Fighter, x: f32, y: f32, facing: f32) {
+    f.pos = sim.vec2(x, y)
+    f.facing = facing
+    f.vel = sim.Vec2.ZERO
+}
+
+/// Puts a fighter in the air, falling from rest.
+pub fn Game.float(mut g: Game, i: u64, x: f32, y: f32, facing: f32) {
+    g.state.fighters[i].leave_ground()
+    place_at(mut g.state.fighters[i], x, y, facing)
+    g.state.fighters[i].start_late(.Air, 0)
+}
+
+/// Both fighters on the main floor, face to face and in range of every attack.
+pub fn Game.face_off(mut g: Game) {
+    g.stand(0, -5.0, 0.0, 1.0)
+    g.stand(1, 5.0, 0.0, -1.0)
+}
+
+pub fn Game.start_move(mut g: Game, i: u64, slot: sim.Slot) { g.start_id(i, slot.index()) }
+
+/// Starts any move, the ones beyond the slots included.
+pub fn Game.start_id(mut g: Game, i: u64, id: u64) {
+    let def = g.state.fighters[i].def.to_u64()
+    g.state.fighters[i].start_move(id.to_u8(), g.data.fighters[def], i, mut g.events)
+    g.state.fighters[i].frame = 0
+}
+
+/// Runs until this fighter's current attack touches something, and returns the event.
+pub fn Game.until_hit(mut g: Game) -> sim.Event {
+    for _ in 0..120 {
+        g.step()
+        for e in g.events.as_slice() { if e is .Hit { .. } | .Shielded { .. } | .Parried { .. } { return e } }
+    }
+    let _ = dbg("nothing was hit: ${g.show(0)} ${g.show(1)}")
+    assert false
+    .SuddenDeath
+}
+
+pub fn Game.saw(g: Game, wanted: sim.Event -> bool) -> bool {
+    for e in g.events.as_slice() { if wanted(e) { return true } }
+    false
+}
+
+pub fn close(got: f32, expected: f32, tolerance: f32) {
+    assert (got - expected).abs() <= tolerance
+}
+
+/// How many events of the last tick are of this sort.
+pub fn Game.count(g: Game, wanted: sim.Event -> bool) -> u64 {
+    let found: u64 = 0
+    for e in g.events.as_slice() { if wanted(e) { found += 1 } }
+    found
+}
+
+/// Projectiles in flight.
+pub fn Game.shots(g: Game) -> u64 {
+    let found: u64 = 0
+    for p in g.state.projectiles { if p.active { found += 1 } }
+    found
+}
+
+/// The first projectile in flight, which there has to be.
+pub fn Game.shot(g: Game) -> sim.Projectile {
+    for p in g.state.projectiles { if p.active { return p } }
+    assert false
+    sim.Projectile {}
+}
+
+/// Entries of this move in the stale queue of a fighter.
+pub fn Game.uses(g: Game, i: u64, slot: sim.Slot) -> u64 {
+    let found: u64 = 0
+    for s in g.f(i).stale { if s.mv == slot.index().to_u8() { found += 1 } }
+    found
+}
+
+/// Where a hit landed.
+pub fn place_of(event: sim.Event) -> sim.Vec2 {
+    if event is .Hit { at, .. } { return at }
+    assert false
+    sim.Vec2.ZERO
+}
+
+/// Adds an event before the others of a move.
+pub fn put_first(mut mv: sim.MoveDef, event: sim.MoveEvent) {
+    let all: Vec<sim.MoveEvent> = [event]
+    for e in mv.events { all.push(e) }
+    mv.events = all
+}
+
+/// Cues of fighter 0 on the last tick.
+pub fn Game.cues(g: Game) -> Vec<u8> {
+    let heard: Vec<u8> = []
+    for e in g.events.as_slice() { if e is .Cue { fighter: 0, cue } { heard.push(cue) } }
+    heard
+}
+
+/// Damage and victim of a hit that has to be one.
+pub fn damage_of(event: sim.Event) -> f32 {
+    if event is .Hit { damage, .. } { return damage }
+    assert false
+    0.0
+}

@@ -1,7 +1,7 @@
 // Turns the design sources into the game's atlas and clips. Run it again whenever the design changes:
 //
 //   node tools/bake/bake.mjs            everything
-//   node tools/bake/bake.mjs clips      data/clips/{zibel,ghanta,brame}.ron and the reference poses of crates/rig, in a blink
+//   node tools/bake/bake.mjs clips      data/clips/{zibel,ghanta,brame}.ron and the reference poses of blood/rig, in a blink
 //   node tools/bake/bake.mjs atlas      assets/ only
 //
 // It needs Node and Chromium (or CHROME=/path/to/browser), nothing else. The same sources give the same files.
@@ -79,7 +79,7 @@ async function atlas() {
 async function clips() {
   const dir = join(ROOT, 'data', 'clips'); await mkdir(dir, { recursive: true });
   for (const [name, text] of await clipFiles(ROOT)) { await writeFile(join(dir, name), text); console.log('data/clips/' + name); }
-  const reference = 'crates/rig/tests/design.ron'; await writeFile(join(ROOT, reference), await referenceFile(ROOT)); console.log(reference);
+  const reference = 'blood/rig/design.ron'; await writeFile(join(ROOT, reference), await referenceFile(ROOT)); console.log(reference);
 }
 
 const what = process.argv[2];

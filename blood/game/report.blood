@@ -1,0 +1,168 @@
+/// What a benchmark measures and prints.
+namespace game
+
+/// Milliseconds per frame at 144 fps.
+priv const BUDGET: f32 = 1000.0 / 144.0
+/// Milliseconds per tick.
+priv const TICK_BUDGET: f32 = 0.5
+/// Share of the processor that other programs may use before the figures say more about them than about the game.
+priv const TOLERATED: f32 = 0.1
+
+/// Time spent in each part of a simulation tick.
+pub struct Ticks {
+    pub ai: Samples = Samples {}
+    pub simulation: Samples = Samples {}
+    /// Reactions of the picture and of the sound to the tick.
+    pub view: Samples = Samples {}
+}
+
+pub fn Ticks.new(count: u64) -> Ticks {
+    Ticks { ai: Samples.new(count), simulation: Samples.new(count), view: Samples.new(count) }
+}
+
+pub struct Report {
+    /// Start to start.
+    pub frame: Samples
+    /// Everything the game thread does in a frame, without waiting for the display or the GPU.
+    pub cpu: Samples
+    /// Moving the camera and the effects, and building the draw list.
+    pub draw: Samples
+    /// Handing the list to the driver.
+    pub submit: Samples
+    pub gpu: Samples
+    pub before: Option<Usage>
+}
+
+pub fn Report.new(seconds: u32) -> Report needs { std.sys.Fs } {
+    // Enough for 2000 fps.
+    let count = seconds.to_u64() * 2000
+    Report {
+        frame: Samples.new(count),
+        cpu: Samples.new(count),
+        draw: Samples.new(count),
+        submit: Samples.new(count),
+        gpu: Samples.new(count),
+        before: Usage.now(),
+    }
+}
+
+pub fn Report.push_gpu(mut r: Report, time: Option<u64>) {
+    if time is .Some(nanos) { r.gpu.push(nanos) }
+}
+
+/// A number with a fixed count of decimals, right-aligned.
+priv fn push_cell(mut out: str, x: f32, width: u64, decimals: u8) {
+    let text = ""
+    text.push_f32_ties_even(x, decimals)
+    for _ in text.len..width { out.push(" ") }
+    out.push(text)
+}
+
+priv fn push_line(mut out: str, name: str, s: Summary) {
+    out.push(name)
+    for _ in name.len..12 { out.push(" ") }
+    out.push(" ")
+    push_cell(mut out, s.average, 9, 3)
+    out.push(" ")
+    push_cell(mut out, s.low_1, 8, 3)
+    out.push(" ")
+    push_cell(mut out, s.low_01, 9, 3)
+    out.push(" ")
+    push_cell(mut out, s.worst, 8, 3)
+    out.push("  ${s.count} samples\n")
+}
+
+/// Prints the table. `ticks` holds at most one. An error when the run proves nothing, or misses the budget.
+pub fn Report.conclude(r: Report, title: str, ticks: [Ticks]) needs { std.sys.Fs, std.sys.Stdio } fails { Failure } {
+    let out = "${title}\n               average   1% low  0.1% low    worst  (ms)\n"
+    let frame = r.frame.summary()
+    push_line(mut out, "frame", frame)
+    push_line(mut out, "  cpu", r.cpu.summary())
+    let simulation = Summary {}
+    if !ticks.is_empty() {
+        simulation = ticks[0].simulation.summary()
+        push_line(mut out, "    ai", ticks[0].ai.summary())
+        push_line(mut out, "    sim", simulation)
+        push_line(mut out, "    view", ticks[0].view.summary())
+    }
+    push_line(mut out, "    draw list", r.draw.summary())
+    push_line(mut out, "    submit", r.submit.summary())
+    push_line(mut out, "  gpu", r.gpu.summary())
+    out.push("ai, sim and view are per tick, the others per frame\n")
+
+    let others: Option<f32> = .None
+    if r.before is .Some(before) {
+        if Usage.now() is .Some(after) { others = .Some(after.others_since(before)) }
+    }
+    if others is .Some(share) {
+        let load = std.sys.Fs.read_text("/proc/loadavg") ?? ""
+        let words = load.split(" ")
+        let count = std.num.min(words.len(), 3)
+        out.push("other programs used ")
+        out.push_f32_ties_even(share * 100.0, 0)
+        out.push("% of the processor, load average")
+        for word in words[..count] { out.push(" ${word}") }
+        out.push("\n")
+    } else {
+        out.push("the use of the processor by other programs is unknown on this system\n")
+    }
+    print_text(out)
+    if (others ?? 0.0) > TOLERATED {
+        fail Failure { why: "NOT VALID: the machine was busy. Close other programs and run it again." }
+    }
+    if frame.low_1 > BUDGET || simulation.low_1 > TICK_BUDGET {
+        fail Failure { why: "OVER BUDGET: 6.94 ms per frame and 0.5 ms per tick, in 1% lows" }
+    }
+    let verdict = "VALID, within budget: 1% low at "
+    verdict.push_f32_ties_even(1000.0 / frame.low_1.max(0.001), 0)
+    verdict.push(" fps\n")
+    print_text(verdict)
+}
+
+/// Nothing useful can be done about an output that is closed.
+pub fn print_text(text: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out(text)
+}
+
+/// Processor time since the system started, in clock ticks over all cores.
+@derive(Copy, Eq)
+pub struct Usage {
+    pub total: u64 = 0
+    pub idle: u64 = 0
+    pub own: u64 = 0
+}
+
+pub fn Usage.now() -> Option<Usage> needs { std.sys.Fs } {
+    let system = std.sys.Fs.read_text("/proc/stat") ?? ""
+    let own = std.sys.Fs.read_text("/proc/self/stat") ?? ""
+    Usage.parse(system, own)
+}
+
+pub fn Usage.parse(system: str, own: str) -> Option<Usage> {
+    let lines = system.lines()
+    if lines.is_empty() || !lines[0].starts_with("cpu ") { return .None }
+    let fields = lines[0].split_whitespace()
+    // User, nice, system, idle, iowait, irq, softirq, steal. What follows is already counted in user.
+    let times: Vec<u64> = []
+    for i in 1..std.num.min(fields.len(), 9) {
+        let .Some(time) = read_number(fields[i]) else { break }
+        times.push(time)
+    }
+    if times.len() < 5 { return .None }
+    let total: u64 = 0
+    for time in times { total += time }
+    // The program name may contain spaces, so count from its closing parenthesis.
+    let .Ok(at) = try own.rfind(")") else { return .None }
+    let after = own[at + 1..].split_whitespace()
+    if after.len() < 13 { return .None }
+    let .Some(user) = read_number(after[11]) else { return .None }
+    let .Some(kernel) = read_number(after[12]) else { return .None }
+    .Some(Usage { total, idle: times[3] + times[4], own: user + kernel })
+}
+
+/// Share of the processor used by other programs, from 0 to 1.
+pub fn Usage.others_since(after: Usage, before: Usage) -> f32 {
+    let total = std.num.max(after.total.saturating_sub(before.total), 1)
+    let quiet = after.idle.saturating_sub(before.idle) + after.own.saturating_sub(before.own)
+    total.saturating_sub(quiet).to_f32() / total.to_f32()
+}

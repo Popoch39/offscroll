@@ -1,0 +1,164 @@
+/// Fighter select: one column per slot, one hand per device.
+namespace game
+
+priv const COLUMN: f32 = 590.0
+priv const FEET: f32 = 250.0
+
+pub struct SelectPage {
+    /// The fighter of each slot, at most one in each list.
+    pub portraits: [Vec<Portrait>; 4]
+    pub ready: [bool; 4] = [false; 4]
+}
+
+pub fn SelectPage.new(shared: Shared) -> SelectPage {
+    let page = SelectPage { portraits: [[], [], [], []] }
+    if shared.lobby is .Some(lobby) { page.follow(shared.content, lobby) }
+    page
+}
+
+/// Shows the fighter of each slot, and salutes when a player is ready.
+priv fn SelectPage.follow(mut p: SelectPage, content: content.Content, lobby: Lobby) {
+    for i in 0..PLAYERS {
+        let slot = lobby.slots[i]
+        let fighter = slot.fighter.to_u64()
+        if !slot.is_open() {
+            p.portraits[i].clear()
+        } else if p.portraits[i].is_empty() || p.portraits[i][0].fighter != fighter {
+            p.portraits[i].clear()
+            p.portraits[i].push(Portrait.new(content, fighter, .Idle))
+        }
+        if slot.ready && !p.ready[i] && !p.portraits[i].is_empty() { p.portraits[i][0].play(.Taunt) }
+        p.ready[i] = slot.ready
+    }
+}
+
+pub fn SelectPage.update(mut p: SelectPage, mut shared: Shared, time: Time) -> Go {
+    let .Some(lobby) = shared.lobby.take() else { return .Menu }
+    lobby.drop_missing(shared.devices)
+    let start = false
+    let leave = false
+    for i in 0..shared.devices.cursors.len() {
+        if start || leave { break }
+        let source = shared.devices.cursors[i].source
+        let fired = shared.devices.cursors[i].fired
+        match lobby.press(source, fired) {
+            .Nothing => {},
+            .Moved => shared.sound.play(.MenuMove),
+            .Confirmed => shared.sound.play(.MenuConfirm),
+            .Picked(fighter) => shared.sound.pick(fighter_name(shared.content, fighter)),
+            .Undone => shared.sound.play(.MenuBack),
+            .Start => {
+                start = true
+                shared.sound.play(.MenuStart)
+            },
+            .Leave => {
+                leave = true
+                shared.sound.play(.MenuBack)
+            },
+        }
+    }
+    p.follow(shared.content, lobby)
+    for i in 0..PLAYERS { if !p.portraits[i].is_empty() { p.portraits[i][0].update(shared.content, time.dt) } }
+    shared.lobby = .Some(lobby)
+    if start { .Stages } else if leave { .Menu } else { .Stay }
+}
+
+pub fn SelectPage.draw(p: SelectPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.45)
+    if shared.lobby is .Some(lobby) {
+        let guide = lobby.guide(shared.devices.last_pressed())
+        ui.title(mut list, if lobby.training { "Training" } else { "Fighters" })
+        for i in 0..PLAYERS { p.column(ui, mut list, shared, lobby, i) }
+        if lobby.everyone_ready() {
+            let glow = 0.85 + 0.15 * (canvas.clock * 5.0).sin()
+            ui.brush(mut list, [-520.0, -10.0], [560.0, -30.0], 105.0, 1.0, 9.0, .Ink)
+            let button = prompt(shared.devices, guide, .Start)
+            let _ = ui.faded_text(mut list, "Ready! Press ${button}", [0.0, 18.0], 120.0, .Center, .Paper, glow)
+        }
+        let hints = [
+            hint(.Right, "Fighter · palette · level"),
+            hint(.Confirm, "Ready"),
+            hint(.Next, "Next slot"),
+            hint(.Cancel, "Back"),
+        ]
+        ui.prompts_for(mut list, shared.devices, guide, hints)
+    }
+}
+
+/// Who holds a slot.
+priv fn seat_label(slot: Slot, number: u64, training: bool) -> str {
+    match slot.seat {
+        .Closed => "Empty",
+        .Cpu(level) => if training { "Dummy" } else { "CPU ${level}" },
+        .Human(.Pad(_)) => "P${number} · Controller",
+        .Human(.Keys(.Alone)) => "P${number} · Keyboard",
+        .Human(.Keys(.Left)) => "P${number} · Left keys",
+        .Human(.Keys(.Right)) => "P${number} · Right keys",
+    }
+}
+
+/// One line of a slot: a text the hands on it can change.
+@derive(Copy)
+priv struct Line { row: Row, text: view str, size: f32, y: f32 }
+
+priv fn SelectPage.column(p: SelectPage, ui: Ui, mut list: draw.DrawList, shared: Shared, lobby: Lobby, i: u64) {
+    let slot = lobby.slots[i]
+    let x = (i.to_f32() - 1.5) * COLUMN
+    let seed = i.to_f32()
+    let player = i.to_u8()
+    let look = shared.content.fighters[slot.fighter]
+    let palette = look.palettes[slot.palette.to_u64() % look.palettes.len()]
+    list.pigments[i] = palette.pigment
+    let open = slot.is_open()
+    if !open && lobby.training { return }
+    if !p.portraits[i].is_empty() {
+        ui.brush(mut list, [x - 220.0, FEET + 8.0], [x + 230.0, FEET], 26.0, ui.enter(i), seed + 2.0, .Pigment(player))
+        let facing: f32 = if i < 2 { 1.0 } else { -1.0 }
+        let scale = p.portraits[i][0].fit(COLUMN - 20.0, 590.0).min(0.6)
+        p.portraits[i][0].draw_centred(shared.content, mut list, [x, FEET], scale, facing, player)
+    }
+    let label = seat_label(slot, i + 1, lobby.training)
+    let lines = [
+        Line { row: .Fighter, text: fighter_name(shared.content, slot.fighter), size: 96.0, y: 372.0 },
+        Line { row: .Colour, text: palette.name, size: 50.0, y: 452.0 },
+        Line { row: .Seat, text: label, size: 50.0, y: 536.0 },
+    ]
+    let mine = false
+    for h in lobby.hands { if h.slot == i { mine = true } }
+    for line in lines {
+        if !open && line.row != Row.Seat { continue }
+        let focused = false
+        for h in lobby.hands { if h.slot == i && h.row == line.row && !slot.ready { focused = true } }
+        let size = line.size
+        let y = line.y
+        let half = (ui.width(line.text, size) * 0.5 + 90.0).min(280.0)
+        if focused {
+            let middle = y - size * 0.33
+            ui.brush(mut list, [x - half, middle], [x + half, middle], size * 0.62, 1.0, seed + y * 0.01, .Pigment(player))
+        }
+        let tint: Tint = if focused { .Paper } else if open { .Ink } else { .Wash }
+        ui.fitted(mut list, line.text, [x, y], size, if focused { 420.0 } else { 520.0 }, .Center, tint)
+        if focused {
+            let _ = ui.text(mut list, "<", [x - half + 34.0, y], size.min(70.0), .Center, .Paper)
+            let _ = ui.text(mut list, ">", [x + half - 34.0, y], size.min(70.0), .Center, .Paper)
+        }
+    }
+    if !open {
+        // An unpainted silhouette: the slot waits for its fighter.
+        stroke(mut list, [x - 215.0, FEET + 6.0], [x + 215.0, FEET], 20.0, ui.enter(i), seed + 2.0, .Wash, [0.35, 0.75])
+        let _ = ui.faded_text(mut list, "?", [x, FEET - 110.0], 420.0, .Center, .Wash, 0.3 * ui.enter(i))
+        let _ = ui.text(mut list, "Confirm on another", [x, 372.0], 44.0, .Center, .Wash)
+        let _ = ui.text(mut list, "controller to join", [x, 424.0], 44.0, .Center, .Wash)
+    }
+    if !mine && !(slot.seat is .Human(_)) {
+        let guide = lobby.guide(shared.devices.last_pressed())
+        let button = prompt(shared.devices, guide, .Next)
+        let what = if open { "to change it" } else { "to add a CPU" }
+        let _ = ui.text(mut list, "${button} ${what}", [x, 598.0], 38.0, .Center, .Wash)
+    }
+    if slot.ready {
+        let width = ui.width("Ready", 76.0) + 76.0 * 0.7
+        let _ = ui.seal(mut list, [x - width * 0.5, -365.0], "Ready", 76.0, .Pigment(player))
+    }
+}

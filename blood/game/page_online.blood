@@ -1,0 +1,337 @@
+/// Online play by address: host or join, choose, then start together.
+namespace game
+
+/// Painted keyboard, so an address can be typed with a controller. The last key erases.
+priv const PAINTED: [str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl.", "zxcvbnm-:<"]
+priv const PAINTED_WIDTH: u64 = 10
+priv const LONGEST: u64 = 64
+
+/// Where the page is: hosting or joining, typing the address, or in the lobby that `Shared.meeting` holds.
+@derive(Copy, Eq)
+pub enum Step { Choose, Address, Lobby }
+
+pub struct OnlinePage {
+    pub step: Step = Step.Choose
+    pub list: List
+    /// The key under the cursor of the painted keyboard.
+    pub row: u64 = 0
+    pub column: u64 = 0
+    pub me: net.Player = net.Player {}
+    pub stage: u8 = 0
+    pub pigments: Vec<[u8; 8]>
+    pub message: Option<str>
+}
+
+priv fn colour_of(pigments: [[u8; 8]], player: net.Player) -> u8 { pigments[player.fighter][player.palette % PALETTES] }
+
+/// Whether two seats would be painted alike.
+pub fn clash(pigments: [[u8; 8]], seats: [Option<net.Player>; 4]) -> bool {
+    for i in 0..PLAYERS {
+        let .Some(one) = seats[i] else { continue }
+        for j in i + 1..PLAYERS {
+            if seats[j] is .Some(other) { if colour_of(pigments, one) == colour_of(pigments, other) { return true } }
+        }
+    }
+    false
+}
+
+/// Nearest palette from `start` whose pigment no other seat has.
+pub fn free_seat_palette(pigments: [[u8; 8]], seats: [Option<net.Player>; 4], mine: Option<u8>, me: net.Player, start: u8, by: i32) -> u8 {
+    for n in 0..PALETTES.to_i32() {
+        let palette = wrapped(start.to_i32(), n * by, 0, PALETTES.to_i32() - 1).to_u8()
+        let taken = false
+        for i in 0..PLAYERS {
+            if mine == .Some(i.to_u8()) { continue }
+            if seats[i] is .Some(other) { if colour_of(pigments, other) == pigments[me.fighter][palette] { taken = true } }
+        }
+        if !taken { return palette }
+    }
+    start % PALETTES
+}
+
+priv fn seated_count(seats: [Option<net.Player>; 4]) -> u64 {
+    let count: u64 = 0
+    for seat in seats { if seat.is_some() { count += 1 } }
+    count
+}
+
+priv fn all_ready(seats: [Option<net.Player>; 4]) -> bool {
+    for seat in seats { if seat is .Some(p) { if !p.ready { return false } } }
+    seated_count(seats) >= 2
+}
+
+pub fn OnlinePage.new(mut shared: Shared) -> OnlinePage {
+    OnlinePage { list: List.new(3), pigments: all_pigments(shared.content), message: shared.notice.take() }
+}
+
+/// Opens or joins the last lobby once more. The host may take a moment to be back: a failed try can be repeated.
+pub fn OnlinePage.again(mut p: OnlinePage, mut shared: Shared) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    let .Some(last) = shared.last_lobby else { return }
+    let me = last.player
+    me.ready = false
+    me.controls = own_controls(shared)
+    p.enter(mut shared, last.hosted, me)
+}
+
+/// Two players only meet when they run the same build and the same data. The program names itself by its own bytes: a
+/// version number would miss local changes.
+priv fn identity(shared: Shared) -> net.Identity needs { std.sys.Fs } {
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    if (try std.sys.Fs.read("/proc/self/exe")) is .Ok(program) {
+        for byte in program { hash = (hash ^ byte.to_u64()).wrapping_mul(0x0100_0000_01b3) }
+    }
+    net.Identity.new("$hash", shared.content.hash, shared.content.game)
+}
+
+/// Of the device that would play if the match started now.
+priv fn own_controls(shared: Shared) -> sim.Controls { shared.controls(shared.leader(), 0) }
+
+/// Hosts, or joins the address of the settings.
+priv fn OnlinePage.enter(mut p: OnlinePage, mut shared: Shared, host: bool, me: net.Player) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    shared.close_meeting()
+    let named = identity(shared)
+    let opened = try {
+        if host { net.Lobby.host(shared.port, named, me)? } else { net.Lobby.join(shared.store.settings.address, named, me)? }
+    }
+    match move opened {
+        .Ok(lobby) => {
+            shared.meeting.push_linear(move lobby)
+            p.message = .None
+            p.step = .Lobby
+            p.me = me
+            p.list = List.new(4)
+            p.stage = shared.stage
+        },
+        .Err(e) => { p.message = .Some("$e") },
+    }
+}
+
+priv fn OnlinePage.choose(mut p: OnlinePage, mut shared: Shared, menu: input.MenuSet, dt: f32) -> Go needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    let moved = p.list.update(menu, dt)
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) { return .Menu }
+    if !(menu.has(.Confirm) || menu.has(.Start)) { return .Stay }
+    match p.list.cursor {
+        0 => p.enter(mut shared, true, net.Player { controls: own_controls(shared) }),
+        1 => {
+            p.step = .Address
+            p.row = 0
+            p.column = 0
+        },
+        _ => return .Menu,
+    }
+    .Stay
+}
+
+priv fn OnlinePage.back(mut p: OnlinePage) {
+    p.step = .Choose
+    p.list = List.new(3)
+}
+
+priv fn OnlinePage.address(mut p: OnlinePage, mut shared: Shared, menu: input.MenuSet) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    let address = shared.store.settings.address.clone()
+    let before = address.len()
+    let typed = !shared.devices.typed.is_empty()
+    for c in shared.devices.typed.chars() { if c > 0x20 && c < 0x7f { address.push_char(c) } }
+    shared.devices.typed.clear()
+    let erased = shared.devices.keys.just_pressed() == .Some(input.Key.Backspace)
+    if erased { drop_last(mut address) }
+    if menu.has(.Start) {
+        shared.store.settings.address = address
+        shared.sound.play(.MenuConfirm)
+        p.enter(mut shared, false, net.Player { controls: own_controls(shared) })
+        return
+    }
+    // Backspace is also the way back in other menus.
+    if menu.has(.Cancel) && !erased {
+        shared.store.settings.address = address
+        shared.sound.play(.MenuBack)
+        p.back()
+        p.message = .None
+        return
+    }
+    // Letters typed on a real keyboard are also menu directions.
+    if !typed {
+        let down = if menu.has(.Down) { 1 } else { 0 } - if menu.has(.Up) { 1 } else { 0 }
+        p.row = moved_by(p.row, down, PAINTED.len)
+        p.column = moved_by(p.column, sideways(menu), PAINTED_WIDTH)
+        if menu.has(.Confirm) {
+            let key = PAINTED[p.row][p.column..p.column + 1]
+            if key == "<" { drop_last(mut address) } else { address.push(key) }
+        }
+    }
+    while address.len() > LONGEST { drop_last(mut address) }
+    if address.len() != before || !menu.is_empty() { shared.sound.play(.MenuMove) }
+    shared.store.settings.address = address
+}
+
+/// The address only holds ASCII.
+priv fn drop_last(mut text: str) { if !text.is_empty() { text = text[0..text.len() - 1].clone() } }
+
+priv fn OnlinePage.gather(mut p: OnlinePage, mut shared: Shared, menu: input.MenuSet, dt: f32) -> Go needs { std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    let moved = p.list.update(menu, dt)
+    let seat = shared.meeting[0].seat()
+    let host = seat == .Some(0)
+    let by = sideways(menu)
+    let confirm = menu.has(.Confirm) || menu.has(.Start)
+    if shared.meeting[0].stage() == net.Stage.Open {
+        let seats = shared.meeting[0].players()
+        let row = p.list.cursor
+        if row == 0 && by != 0 && !p.me.ready {
+            p.me.fighter = moved_by(p.me.fighter.to_u64(), by, std.num.max(shared.content.fighters.len(), 1)).to_u8()
+            moved = true
+        } else if row == 1 && by != 0 && !p.me.ready {
+            let start = moved_by(p.me.palette.to_u64(), by, PALETTES.to_u64()).to_u8()
+            p.me.palette = free_seat_palette(p.pigments, seats, seat, p.me, start, by)
+            moved = true
+        } else if row == 2 && by != 0 && host {
+            // One more than there are stages, for a random one.
+            p.stage = moved_by(p.stage.to_u64(), by, shared.content.stages.len() + 1).to_u8()
+            moved = true
+        } else if confirm {
+            if host && p.me.ready && all_ready(seats) && !clash(p.pigments, seats) {
+                let rules = shared.store.settings.rules.rules()
+                rules.players = seated_count(seats).to_u8()
+                let stage = shared.stage_for(p.stage)
+                // The lobby stays open after a refusal.
+                if (try shared.meeting[0].start(stage, rules)) is .Err(e) { p.message = .Some("$e") }
+            } else {
+                p.me.ready = !p.me.ready
+            }
+        }
+        // Whoever sits later gives way when two players picked the same pigment, so the host never has to.
+        let before: [Option<net.Player>; 4] = [.None; 4]
+        let earlier: u64 = if seat is .Some(s) { s.to_u64() } else { 0 }
+        for i in 0..earlier { before[i] = seats[i] }
+        p.me.palette = free_seat_palette(p.pigments, before, .None, p.me, p.me.palette, 1)
+        p.me.controls = own_controls(shared)
+        shared.meeting[0].choose(p.me)
+    }
+    let before = seated_count(shared.meeting[0].players())
+    let ready = try shared.meeting[0].poll(shared.content.game)
+    let after = seated_count(shared.meeting[0].players())
+    if after < before {
+        shared.sound.play(.MenuBack)
+        p.message = .Some("A player left the lobby")
+    } else if after > before {
+        p.message = .None
+    }
+    // Before Cancel: once the match exists the others are in it, and an error has to be explained.
+    match move ready {
+        .Ok(.Some(session)) => {
+            shared.last_lobby = .Some(LastLobby { hosted: host, player: p.me })
+            shared.session.push_linear(move session)
+            return .Connect
+        },
+        .Ok(.None) => {},
+        .Err(e) => {
+            shared.sound.play(.MenuBack)
+            p.message = .Some("$e")
+            p.back()
+            shared.close_meeting()
+            return .Stay
+        },
+    }
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) {
+        if p.me.ready {
+            p.me.ready = false
+        } else {
+            p.back()
+            shared.close_meeting()
+        }
+    }
+    .Stay
+}
+
+pub fn OnlinePage.update(mut p: OnlinePage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    let menu = shared.devices.menu()
+    match p.step {
+        .Choose => p.choose(mut shared, menu, time.dt),
+        .Address => {
+            p.address(mut shared, menu)
+            .Stay
+        },
+        .Lobby => p.gather(mut shared, menu, time.dt),
+    }
+}
+
+pub fn OnlinePage.draw(p: OnlinePage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) needs { std.sys.Net } {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.6)
+    ui.title(mut list, "Online")
+    match p.step {
+        .Choose => {
+            let rows = Rows { left: -760.0, right: 760.0, top: -200.0, step: 170.0, size: 110.0, list: p.list }
+            ui.row(mut list, rows, 0, "Host a match", .None, true)
+            ui.row(mut list, rows, 1, "Join by address", .None, true)
+            ui.row(mut list, rows, 2, "Back", .None, true)
+            ui.prompts(mut list, shared.devices, [hint(.Confirm, "Choose"), hint(.Cancel, "Back")])
+        },
+        .Address => p.draw_address(ui, mut list, shared, canvas),
+        .Lobby => p.draw_lobby(ui, mut list, shared),
+    }
+    if p.message is .Some(message) { ui.fitted(mut list, message, [1170.0, 668.0], 48.0, 1300.0, .Right, .Ink) }
+}
+
+priv fn OnlinePage.draw_address(p: OnlinePage, ui: Ui, mut list: draw.DrawList, shared: Shared, canvas: Canvas) {
+    let _ = ui.text(mut list, "Address of the host", [0.0, -330.0], 64.0, .Center, .Wash)
+    let caret = if canvas.clock % 1.0 < 0.5 { "_" } else { " " }
+    let address = "${shared.store.settings.address}${caret}"
+    ui.fitted(mut list, address, [0.0, -200.0], 120.0, 2100.0, .Center, .Ink)
+    for y in 0..PAINTED.len {
+        for x in 0..PAINTED_WIDTH {
+            let at = [(x.to_f32() - 4.5) * 150.0, 20.0 + y.to_f32() * 130.0]
+            let here = y == p.row && x == p.column
+            if here {
+                let left = [at[0] - 55.0, at[1] - 30.0]
+                stroke(mut list, left, [at[0] + 55.0, at[1] - 30.0], 58.0, 1.0, 2.0, .Pigment(ACCENT), [0.0, 0.1])
+            }
+            let _ = ui.text(mut list, PAINTED[y][x..x + 1], at, 88.0, .Center, if here { .Paper } else { .Ink })
+        }
+    }
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Type"), hint(.Start, "Join"), hint(.Cancel, "Back")])
+}
+
+priv fn lobby_status(shared: Shared, host: bool) -> str needs { std.sys.Net } {
+    match shared.meeting[0].stage() {
+        .Connecting => "Looking for the host…",
+        .Starting => "Starting…",
+        .Open => {
+            if host { return "Others can join your address, port ${shared.meeting[0].port() ?? shared.port}" }
+            if shared.meeting[0].ping() is .Some(ping) { "Connected · ${ping.ns / 1000000} ms" } else { "Connected" }
+        },
+    }
+}
+
+priv fn OnlinePage.draw_lobby(p: OnlinePage, ui: Ui, mut list: draw.DrawList, shared: Shared) needs { std.sys.Net } {
+    let seat = shared.meeting[0].seat()
+    let host = seat == .Some(0)
+    let seats = shared.meeting[0].players()
+    let _ = ui.text(mut list, lobby_status(shared, host), [0.0, -400.0], 60.0, .Center, .Wash)
+    let look = shared.content.fighters[p.me.fighter]
+    let palette: view str = look.palettes[p.me.palette.to_u64() % look.palettes.len()].name
+    let stage: view str = "Host's choice"
+    if host {
+        stage = "Random"
+        if p.stage.to_u64() < shared.content.stages.len() { stage = shared.content.stages[p.stage].title }
+    }
+    let go = if host && all_ready(seats) { "Start" } else if p.me.ready { "Not ready" } else { "Ready" }
+    let rows = Rows { left: -1100.0, right: 60.0, top: -200.0, step: 150.0, size: 88.0, list: p.list }
+    ui.row(mut list, rows, 0, "Fighter", .Some(fighter_name(shared.content, p.me.fighter)), !p.me.ready)
+    ui.row(mut list, rows, 1, "Colour", .Some(palette), !p.me.ready)
+    ui.row(mut list, rows, 2, "Stage", .Some(stage), host)
+    ui.row(mut list, rows, 3, go, .None, true)
+    for i in 0..PLAYERS {
+        let y = -200.0 + 150.0 * i.to_f32()
+        let _ = ui.text(mut list, "P${i + 1}", [260.0, y], 70.0, .Left, .Wash)
+        if seats[i] is .Some(player) {
+            ui.fitted(mut list, fighter_name(shared.content, player.fighter), [390.0, y], 84.0, 480.0, .Left, .Ink)
+            if player.ready { let _ = ui.text(mut list, "✓", [980.0, y], 84.0, .Center, .Pigment(ACCENT)) }
+        } else {
+            ui.fitted(mut list, "Free seat", [390.0, y], 84.0, 480.0, .Left, .Wash)
+        }
+        if seat == .Some(i.to_u8()) { let _ = ui.text(mut list, "you", [1060.0, y], 50.0, .Left, .Wash) }
+    }
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, go), hint(.Cancel, "Leave")])
+}

@@ -1,0 +1,278 @@
+/// Draws small scenes on the real GPU and looks at the pixels. Needs a Vulkan driver; a software one is enough.
+namespace render
+
+/// Two parts, exactly two paddings apart: solid ink and solid pigment, both painted up to their very edge.
+priv const ATLAS: str = "(size: (256, 256), padding: 16, pages: [\"0\", \"1\"], parts: {
+    \"ink\": (at: (16, 16), bounds: (-32, -32, 32, 32)),
+    \"pigment\": (at: (112, 16), bounds: (-32, -32, 32, 32)),
+    \"second\": (page: 1, at: (16, 16), bounds: (-32, -32, 32, 32)),
+})"
+
+priv const SIZE: [u32; 2] = [320, 180]
+/// One paint unit per pixel.
+priv const ZOOM: f32 = 8.0
+
+priv struct Bench { atlas: draw.Atlas, instance: Instance, renderer: Renderer, list: draw.DrawList, ink: draw.PartId }
+
+/// A page of 256 x 256 with a square of 64 texels at each corner given.
+priv fn page(parts: [([u32; 2], [u8; 4])]) -> Image {
+    let rgba: Vec<u8> = Vec.filled(256 * 256 * 4, 0u8)
+    for i in 0..256u64 * 256 { rgba[i * 4 + 3] = 255 }
+    for (at, color) in parts {
+        for y in at[1]..at[1] + 64 {
+            for x in at[0]..at[0] + 64 {
+                for c in 0..4u64 { rgba[(y * 256 + x).to_u64() * 4 + c] = color[c] }
+            }
+        }
+    }
+    Image { size: [256, 256], rgba: move rgba }
+}
+
+priv fn setup(size: [u32; 2]) -> Bench needs { Gpu, std.sys.Env, std.tasks.Tasks } fails { Error, draw.Bad } {
+    let atlas = draw.Atlas.parse(ATLAS)?
+    let ink: [u8; 4] = [0, 255, 255, 255]
+    let pigment: [u8; 4] = [255, 10, 255, 255]
+    let pages: Vec<Image> = [page([([16, 16], ink), ([112, 16], pigment)]), page([([16, 16], pigment)])]
+    let image = AtlasImage.from_pages(atlas, move pages)?
+    let instance = Instance.from_env()
+    let renderer = Renderer.new(instance, .None, size, image)?
+    let ink_part = part(atlas, "ink")
+    Bench { atlas: move atlas, instance: move instance, renderer: move renderer, list: draw.DrawList.new(), ink: ink_part }
+}
+
+priv fn close(move b: Bench) needs { Gpu } {
+    b.renderer.destroy()
+    b.instance.destroy()
+}
+
+priv fn part(atlas: draw.Atlas, name: str) -> draw.PartId { atlas.part(name) ?? draw.PartId { index: 999 } }
+
+priv fn seen(size: [u32; 2], zoom: f32) -> draw.View { draw.View { zoom, size: [size[0].to_f32(), size[1].to_f32()] } }
+
+priv fn luma(p: [u8; 4]) -> u32 { (p[0].to_u32() + p[1].to_u32() + p[2].to_u32()) / 3 }
+
+priv fn mean(image: Image) -> [f32; 3] {
+    let sums: [u64; 3] = [0; 3]
+    let count = image.rgba.len() / 4
+    for i in 0..count { for c in 0..3u64 { sums[c] += image.rgba[i * 4 + c].to_u64() } }
+    let out: [f32; 3] = [0.0; 3]
+    for c in 0..3u64 { out[c] = sums[c].to_f32() / count.to_f32() }
+    out
+}
+
+test "an empty frame is bare paper and its negative is night" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.begin(seen(SIZE, ZOOM))
+        let paper = b.renderer.capture(b.list)?
+        assert paper.size == SIZE
+        for i in 0..paper.rgba.len() / 4 { assert paper.rgba[i * 4 + 3] == 255 }
+        let m = mean(paper)
+        assert (m[0] - 233.0).abs() < 9.0 && (m[1] - 225.0).abs() < 9.0 && (m[2] - 208.0).abs() < 9.0
+        b.list.negative = 1.0
+        let night = mean(b.renderer.capture(b.list)?)
+        assert night[0] < 18.0 && night[1] < 18.0 && night[2] < 18.0
+        close(move b)
+    }
+}
+
+test "a sheet of paper first changes nothing" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.begin(seen(SIZE, ZOOM))
+        b.list.sprite(b.atlas, b.ink, [0.0, 0.0], 0.0, [1.0, 1.0])
+        let without = b.renderer.capture(b.list)?
+        b.list.begin(seen(SIZE, ZOOM))
+        b.list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
+        b.list.sprite(b.atlas, b.ink, [0.0, 0.0], 0.0, [1.0, 1.0])
+        assert b.renderer.capture(b.list)? == without
+        close(move b)
+    }
+}
+
+test "a sprite lands on its exact pixels" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.begin(seen(SIZE, ZOOM))
+        b.list.sprite(b.atlas, b.ink, [-60.0, 20.0], 0.0, [1.0, 1.0])
+        let image = b.renderer.capture(b.list)?
+        // Centre at pixel (100, 110), 32 pixels each way.
+        let inside: [[u32; 2]; 5] = [[100, 110], [69, 110], [130, 110], [100, 79], [100, 140]]
+        for p in inside { assert luma(image.pixel(p[0], p[1])) < 40 }
+        let outside: [[u32; 2]; 5] = [[66, 110], [133, 110], [100, 76], [100, 143], [220, 70]]
+        for p in outside { assert luma(image.pixel(p[0], p[1])) >= 40 }
+        close(move b)
+    }
+}
+
+test "later quads cover earlier ones and pages do not mix" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        let second = part(b.atlas, "second")
+        b.list.begin(seen(SIZE, ZOOM))
+        b.list.pigments[0] = pigment.CINNABAR
+        b.list.sprite(b.atlas, b.ink, [-20.0, 0.0], 0.0, [1.0, 1.0])
+        b.list.sprite(b.atlas, second, [20.0, 0.0], 0.0, [1.0, 1.0])
+        let image = b.renderer.capture(b.list)?
+        let top = image.pixel(160, 90)
+        assert top[0] > 150 && top[1] < 60
+        assert luma(image.pixel(120, 90)) < 40
+        close(move b)
+    }
+}
+
+test "small parts do not pick up their neighbours" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.pigments[0] = pigment.CINNABAR
+        for scale in [0.5f32, 0.25, 0.12, 0.05] {
+            b.list.begin(seen(SIZE, ZOOM))
+            for i in 0..200u64 {
+                let at: [f32; 2] = [(i % 20).to_f32() * 15.3 - 145.0, (i / 20).to_f32() * 16.7 - 75.0]
+                b.list.sprite(b.atlas, b.ink, at, i.to_f32() * 7.0, [scale, scale])
+            }
+            let image = b.renderer.capture(b.list)?
+            // Ink over paper stays grey: any red tint comes from the pigment part next to it.
+            for i in 0..image.rgba.len() / 4 {
+                assert image.rgba[i * 4].to_f32() - image.rgba[i * 4 + 1].to_f32() * 0.941 / 0.91 < 6.0
+            }
+        }
+        close(move b)
+    }
+}
+
+/// Height of the top edge in a column, in fractions of a pixel.
+priv fn edge(image: Image, bare: Image, x: u32) -> f32 {
+    let sum: f32 = 0.0
+    for y in 0..90u32 { sum += luma(image.pixel(x, y)).to_f32() / luma(bare.pixel(x, y)).to_f32() }
+    sum
+}
+
+test "a rotated edge is smooth" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.begin(seen(SIZE, ZOOM))
+        let bare = b.renderer.capture(b.list)?
+        for scale in [0.4f32, 1.0, 2.5] {
+            b.list.begin(seen(SIZE, ZOOM))
+            b.list.sprite(b.atlas, b.ink, [0.0, 0.0], 11.0, [scale, scale])
+            let image = b.renderer.capture(b.list)?
+            // The tangent of 11 degrees. A staircase would jump by whole pixels.
+            let slope: f32 = 0.194_380_3
+            for x in 152..168u32 {
+                assert (edge(image, bare, x + 1) - edge(image, bare, x) - slope).abs() < 0.13
+            }
+        }
+        close(move b)
+    }
+}
+
+test "hairline strokes stay unbroken" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.begin(seen(SIZE, ZOOM))
+        let rows: Vec<draw.StrokeRow> = []
+        for i in 0..30u64 {
+            let f = i.to_f32()
+            rows.push(draw.StrokeRow { at: [f * 10.0 - 145.0, f * 3.1 - 45.0], half_width: 0.3, dryness: -1.0, length: f * 10.5 })
+        }
+        b.list.stroke(rows, 0.0, 1.0)
+        let line = b.renderer.capture(b.list)?
+        b.list.begin(seen(SIZE, ZOOM))
+        let bare = b.renderer.capture(b.list)?
+        for x in 20..300u32 {
+            let ink: u32 = 0
+            for y in 0..SIZE[1] { ink += std.u32.saturating_sub(luma(bare.pixel(x, y)), luma(line.pixel(x, y))) }
+            assert ink > 40
+        }
+        close(move b)
+    }
+}
+
+test "a frame larger than the buffers is drawn whole" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.begin(seen(SIZE, ZOOM))
+        for _ in 0..30_000u64 { b.list.circle([-100.0, 0.0], 2.0, [1.0, 0.0, 0.0, 1.0]) }
+        b.list.sprite(b.atlas, b.ink, [80.0, 0.0], 0.0, [1.0, 1.0])
+        let image = b.renderer.capture(b.list)?
+        assert luma(image.pixel(240, 90)) < 40
+        b.renderer.check()?
+        close(move b)
+    }
+}
+
+test "resizing works at any size" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup([0, 0])?
+        let sizes: [[u32; 2]; 6] = [[0, 0], [1, 1], [333, 77], [0, 50], [1281, 721], [64, 64]]
+        for size in sizes {
+            b.renderer.resize(size)
+            b.list.begin(seen(size, 1.0))
+            b.list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
+            b.list.sprite(b.atlas, b.ink, [0.0, 0.0], 0.0, [30.0, 30.0])
+            let image = b.renderer.capture(b.list)?
+            assert image.size == size
+            assert image.rgba.len() == (size[0] * size[1] * 4).to_u64()
+            if size[0] > 0 && size[1] > 0 { assert luma(image.pixel(size[0] / 2, size[1] / 2)) < 40 }
+        }
+        b.renderer.check()?
+        close(move b)
+    }
+}
+
+test "the GPU time is measured when supported" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.list.begin(seen(SIZE, ZOOM))
+        for _ in 0..20u64 { let _ = b.renderer.capture(b.list)? }
+        let time = b.renderer.gpu_time()
+        assert time.is_some() == (Gpu.device_has(b.renderer.device, TIMESTAMP_QUERY) != 0)
+        assert (time ?? 0) < 500_000_000
+        close(move b)
+    }
+}
+
+test "atlas pages must match the atlas" {
+    provide { std.sys.FsSys, std.sys.SystemFs, std.tasks.PoolTasks } {
+        let atlas = draw.Atlas.parse(ATLAS)?
+        let small = Image { size: [128, 256], rgba: Vec.filled(128 * 256 * 4, 0u8) }
+        assert (try AtlasImage.from_pages(atlas, [small])).is_err()
+        assert (try AtlasImage.from_pages(atlas, [])).is_err()
+        assert (try AtlasImage.load(atlas, "/nonexistent")).is_err()
+    }
+}
+
+test "a refused command is reported once" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        b.renderer.check()?
+        let device = b.renderer.device
+        // A texture without a size.
+        Gpu.release_texture(Gpu.texture(device, c"empty", 0, 0, 1, 1, render.format.RGBA8_UNORM, render.texture_use.COPY_SRC))
+        let refused = try b.renderer.check()
+        assert refused.is_err()
+        b.renderer.check()?
+        close(move b)
+    }
+}
+
+test "a frame allocates nothing on the heap" {
+    provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let b = setup(SIZE)?
+        let target = Target.new(b.renderer, render.texture_use.RENDER_ATTACHMENT)
+        let before: u64 = 0
+        for i in 0..120u64 {
+            if i == 60 { before = std.perf.heap_allocs() }
+            b.renderer.catch_up()
+            b.list.begin(seen(SIZE, ZOOM))
+            for _ in 0..500u64 { b.list.sprite(b.atlas, b.ink, [-60.0, 20.0], 0.0, [1.0, 1.0]) }
+            b.renderer.render(b.list, target.view)
+            let _ = b.renderer.gpu_time()
+            b.renderer.check()?
+        }
+        assert std.perf.heap_allocs() == before
+        target.destroy()
+        close(move b)
+    }
+}

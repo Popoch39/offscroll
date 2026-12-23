@@ -1,0 +1,113 @@
+namespace tool_contact_sheet
+
+/// The feet in a cell.
+const FEET: [f32; 2] = [520.0, 930.0]
+
+/// Which animation of the fighter plays a clip first.
+priv fn animation_of(look: content.FighterLook, clip: rig.ClipId) -> Option<u64> {
+    for i in 0..look.clips.len() {
+        if look.clips[i] == clip { return .Some(i) }
+    }
+    .None
+}
+
+/// Clip time after some frames of the move, which content may play faster or slower.
+priv fn played(look: Option<view content.FighterLook>, clip: rig.ClipId, frames: f32) -> f32 {
+    if look is .Some(l) && animation_of(l, clip) is .Some(i) { l.timelines[i].tick(frames + 1.0) } else { frames }
+}
+
+priv fn paint(body: rig.Rig, look: Option<view content.FighterLook>, atlas: draw.Atlas, cell: Cell, mut list: draw.DrawList) {
+    let info = body.clip_info(cell.clip)
+    let tick = cell.frame.to_f32() - 1.0
+    paint_marks(info, atlas, cell, mut list)
+
+    let outside = list.transform
+    list.transform = outside.then_inner(draw.Transform.new(FEET, 0.0, [1.0, 1.0]))
+    let puppet = rig.Puppet.new(body, atlas)
+    let pose = rig.Pose {}
+    let motion = rig.Motion { position: [0.0; 2], facing: 1.0, ground: if info.air { .None } else { .Some(0.0) } }
+    let trails: Vec<Vec<[f32; 2]>> = []
+    for _ in info.trails { trails.push([]) }
+    // A loop is shown once its springs have settled.
+    let warm: f32 = if info.looping { info.len.to_f32() } else { 0.0 }
+    let steps = ((warm + tick) * 4.0).to_u32()
+    for i in 0..=steps {
+        let time = i.to_f32() / 4.0
+        let shown = if info.looping { time } else { played(look, cell.clip, time) }
+        body.sample(cell.clip, shown, mut pose)
+        puppet.step(body, pose, motion, 1.0 / 240.0)
+        for k in 0..info.trails.len() {
+            let now = shown - warm
+            if now < info.trails[k].from || now > info.trails[k].to { continue }
+            if puppet.point(body, pose, info.trails[k].point) is .Some(at) { trails[k].push(at) }
+        }
+    }
+    let end = if info.looping { tick } else { played(look, cell.clip, tick) }
+    for k in 0..info.trails.len() { paint_trail(info.trails[k], trails[k], end, mut list) }
+    puppet.draw(body, atlas, pose, mut list)
+    list.transform = outside
+}
+
+/// What surrounds the fighter: tint of the active frames, dot of the charge, ground and frame number.
+priv fn paint_marks(info: rig.ClipInfo, atlas: draw.Atlas, cell: Cell, mut list: draw.DrawList) {
+    let active = false
+    for (from, to) in info.active {
+        if cell.frame >= from && cell.frame <= to { active = true }
+    }
+    if active { list.capsule([140.0, CELL[1] / 2.0], [CELL[0] - 140.0, CELL[1] / 2.0], 130.0, [0.96, 0.72, 0.4, 0.45]) }
+    if info.charge is .Some((_, held)) && held == cell.frame {
+        list.circle([CELL[0] - 90.0, 90.0], 40.0, [0.2, 0.4, 0.8, 0.8])
+    }
+    if !info.air { list.line([30.0, FEET[1]], [CELL[0] - 30.0, FEET[1]], 6.0, [0.2, 0.2, 0.2, 0.5]) }
+    let label = if cell.frame == 1 { "${info.name} 1/${info.len}" } else { "${cell.frame}" }
+    let _ = list.text(atlas, label, [40.0, CELL[1] - 40.0], 92.0, .Left)
+}
+
+priv fn paint_trail(trail: rig.Trail, points: [[f32; 2]], tick: f32, mut list: draw.DrawList) {
+    let age = (tick - trail.to).max(0.0) / 60.0
+    // Lighter than in the game, to leave the neighbouring poses readable.
+    list.alpha = 0.45
+    list.to_pigment = if trail.ink { 0.0 } else { 1.0 }
+    let length: f32 = 0.0
+    let rows: Vec<draw.StrokeRow> = Vec.with_capacity(points.len())
+    for i in 0..points.len() {
+        let at = points[i]
+        let before = points[i.saturating_sub(1)]
+        length += ((at[0] - before[0]) * (at[0] - before[0]) + (at[1] - before[1]) * (at[1] - before[1])).sqrt()
+        let t = i.to_f32() / std.num.max(points.len() - 1, 1).to_f32()
+        rows.push(draw.StrokeRow {
+            at,
+            half_width: trail.width * (t * 3.0).min(1.0),
+            dryness: trail.dry + age * trail.rate,
+            length,
+        })
+    }
+    list.stroke(rows, 0.3, 1.0)
+    list.to_pigment = 0.0
+    list.alpha = 1.0
+}
+
+/// Hurtboxes and hitboxes of the first move or animation that plays this clip.
+priv fn boxes(def: sim.FighterDef, look: content.FighterLook, cell: Cell, mut list: draw.DrawList) {
+    let .Some(animation) = animation_of(look, cell.clip) else { return }
+    let outside = list.transform
+    list.transform = outside.then_inner(draw.Transform.new(FEET, 0.0, [1.0, 1.0]))
+    for c in def.animations[animation].hurtboxes_at(cell.frame.to_f32()) { paint_capsule(c, [0.95, 0.8, 0.1, 0.35], mut list) }
+    for m in 0..def.moves.len() {
+        if def.move_animation(m.to_u8()) != animation { continue }
+        // The hitboxes of a throw are not places in space.
+        if def.moves[m].kind == .Throw { break }
+        for hit in def.moves[m].hitboxes {
+            let (from, to) = hit.frames
+            if cell.frame < from || cell.frame > to { continue }
+            paint_capsule(hit.shapes[(cell.frame - from).to_u64()], [0.9, 0.05, 0.1, 0.45], mut list)
+        }
+        break
+    }
+    list.transform = outside
+}
+
+priv fn paint_capsule(c: sim.Capsule, color: [f32; 4], mut list: draw.DrawList) {
+    let scale = rig.PAINT_PER_UNIT
+    list.capsule([c.a.x * scale, -c.a.y * scale], [c.b.x * scale, -c.b.y * scale], c.r * scale, color)
+}

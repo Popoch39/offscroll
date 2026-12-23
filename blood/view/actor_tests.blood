@@ -1,0 +1,68 @@
+namespace view
+
+fn acting(action: sim.Action, serial: u16, x: f32) -> sim.Fighter {
+    sim.Fighter { action, action_serial: serial, pos: sim.vec2(x, 0.0) }
+}
+
+test "walks smoothly between ticks" {
+    assert feet(acting(.Run, 1, 0.0), acting(.Run, 1, 2.0), 0.25)[0] == 0.5 * rig.PAINT_PER_UNIT
+}
+
+test "fast launches are not teleports" {
+    assert feet(acting(.Hitstun, 1, 0.0), acting(.Hitstun, 1, 30.0), 0.5)[0] == 15.0 * rig.PAINT_PER_UNIT
+}
+
+test "snaps to ledges, respawns and teleports" {
+    let from = acting(.Air, 1, 0.0)
+    for to in [acting(.LedgeSnap, 2, 3.0), acting(.RespawnDescent, 2, 40.0), acting(.Air, 2, 20.0)] {
+        assert feet(from, to, 0.1) == paint(to.pos)
+    }
+}
+
+test "a fade is over before the move strikes" {
+    for first in 1u16..20 {
+        let mv = sim.MoveDef { total: 40, hitboxes: [sim.HitboxDef { frames: (first, first + 2) }] }
+        let def = sim.FighterDef { moves: [mv] }
+        let f = sim.Fighter { action: .Move, mv: 0, frame: 1 }
+        let ticks = fade_ticks(f, def)
+        assert ticks <= 3.0
+        // Frame n is reached n - 1 ticks after the start, at the end of that tick.
+        if ticks > 0.0 { assert fade_share(first.to_u32() - 1, 0.0, ticks, 0.5) == 1.0 }
+    }
+}
+
+test "a new action shows at least half on its first tick" {
+    assert fade_share(0, 0.0, 4.0, 0.5) == 0.5
+    assert fade_share(1, 1.0, 4.0, 0.5) > 0.6
+    assert fade_share(5, 0.0, 4.0, 0.5) == 1.0
+}
+
+test "being hit never fades" {
+    for action in [sim.Action.Hitstun, sim.Action.ShieldStun, sim.Action.LedgeSnap, sim.Action.Grabbed] {
+        assert fade_ticks(sim.Fighter { action, frame: 1 }, sim.FighterDef {}) == 0.0
+    }
+}
+
+test "a looping clip plays its cues on every turn" {
+    let count: u64 = 0
+    let last: f32 = -1.0
+    for i in 0..=600 {
+        let now = i.to_f32() * 0.25
+        if passes(last, now, 16.0, 30.0) { count += 1 }
+        last = now
+    }
+    assert count == 5
+    assert !passes(-1.0, 0.0, 16.0, 30.0)
+    assert passes(-1.0, 0.0, 0.0, std.f32.MAX)
+}
+
+test "finds the nearest floor below" {
+    let floors = [
+        sim.Floor { x0: -80.0, x1: 80.0, y: 0.0, soft: false },
+        sim.Floor { x0: -10.0, x1: 10.0, y: 20.0, soft: true },
+    ]
+    assert ground_below(floors, paint(sim.vec2(0.0, 30.0))) == .Some(10.0 * rig.PAINT_PER_UNIT)
+    assert ground_below(floors, paint(sim.vec2(0.0, 10.0))) == .Some(10.0 * rig.PAINT_PER_UNIT)
+    assert ground_below(floors, paint(sim.vec2(50.0, 0.0))) == .Some(0.0)
+    assert ground_below(floors, paint(sim.vec2(100.0, 5.0))).is_none()
+}

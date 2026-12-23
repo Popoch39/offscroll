@@ -1,0 +1,12 @@
+/// Atlas metadata and CPU draw lists: sprites, ribbons, strokes, text.
+///
+/// A [[DrawList]] is a list of quads in painter's order: what is drawn last is on top. Positions are in paint space
+/// (Y down, see `docs/architecture.md`). Angles are in degrees, clockwise on screen. The renderer turns the list into
+/// pixels and knows nothing else.
+namespace draw
+
+/// Why a file was refused. Blood cannot fail with plain text, so this is where Rust has `Result<_, String>`.
+@derive(Eq)
+pub struct Bad { pub message: str }
+
+priv fn bad(message: str) -> Bad { Bad { message: message.clone() } }

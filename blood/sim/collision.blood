@@ -1,0 +1,168 @@
+/// Fighters against the stage. A body is a diamond: feet, head, and one point on each side.
+namespace sim
+
+/// Longest step tested at once. Shorter than any solid is thick, so nothing tunnels.
+priv const STEP: f32 = 1.5
+/// Distances closer than this are equal, whatever the rounding.
+priv const TIE: f32 = 0.001
+/// Sine of the angle under which a ceiling counts as flat.
+priv const FLAT: f32 = 0.05
+
+@derive(Copy)
+pub struct Body {
+    pub half_width: f32
+    pub height: f32
+}
+
+/// What a move ran into, last contact of each kind.
+@derive(Copy, Eq)
+pub struct Contact {
+    pub floor: Option<u8> = .None
+    /// Outward direction of the wall: 1 when it pushes right.
+    pub wall: Option<f32> = .None
+    pub ceiling: bool = false
+    /// Way up along an underside, whether it counts as a ceiling or a wall. Zero when flat.
+    pub slope: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+}
+
+/// Moves an airborne body and stops at the first floor. `passes` tells which floors it ignores.
+pub fn move_airborne(stage: StageDef, mut pos: Vec2, delta: Vec2, body: Body, passes: u8 -> bool) -> Contact {
+    let contact = Contact {}
+    let steps = (delta.length() / STEP).ceil().max(1.0)
+    let step = delta.scale(1.0 / steps)
+    for _ in 0..steps.to_u32().to_u64() {
+        let from = pos
+        let to = from.add(step)
+        if floor_crossed(stage, from, to, passes) is .Some(crossed) {
+            pos = crossed.1
+            contact.floor = .Some(crossed.0)
+            return contact
+        }
+        push_out(stage, mut to, body, mut contact)
+        // Being pushed sideways may put the feet through a floor.
+        if floor_crossed(stage, from, to, passes) is .Some(crossed) {
+            pos = crossed.1
+            contact.floor = .Some(crossed.0)
+            return contact
+        }
+        pos = to
+    }
+    contact
+}
+
+priv fn floor_crossed(stage: StageDef, from: Vec2, to: Vec2, passes: u8 -> bool) -> Option<(u8, Vec2)> {
+    if to.y > from.y { return .None }
+    let best: Option<(u8, Vec2)> = .None
+    for i in 0..stage.floors.len() {
+        let floor = stage.floors[i]
+        if from.y < floor.y || to.y > floor.y || passes(i.to_u8()) { continue }
+        let drop = from.y - to.y
+        let t: f32 = if drop > 0.000001 { (from.y - floor.y) / drop } else { 0.0 }
+        let x = from.x + (to.x - from.x) * t
+        let higher = if best is .Some(b) { floor.y > b.1.y } else { true }
+        if x >= floor.x0 && x <= floor.x1 && higher {
+            best = .Some((i.to_u8(), vec2(to.x.clamp(floor.x0, floor.x1), floor.y)))
+        }
+    }
+    best
+}
+
+/// Pushes the diamond out of every solid it overlaps.
+pub fn push_out(stage: StageDef, mut pos: Vec2, body: Body, mut contact: Contact) {
+    let middle = body.height * 0.5
+    for solid in stage.solids {
+        probe_out(solid, mut pos, vec2(body.half_width, middle), mut contact)
+        probe_out(solid, mut pos, vec2(-body.half_width, middle), mut contact)
+        probe_out(solid, mut pos, vec2(0.0, body.height), mut contact)
+        // Corners poking into the diamond, so a body slides along an edge instead of snapping past it.
+        for corner in solid {
+            let height = corner.y - pos.y
+            if height <= 0.0 || height >= body.height { continue }
+            let share = if height < middle { height / middle } else { (body.height - height) / (body.height - middle) }
+            let width = share * body.half_width
+            let dx = pos.x - corner.x
+            if dx.abs() < width && !inside(solid, vec2(pos.x, corner.y)) {
+                // A body that a wall has just pushed is right on the corner: it goes on the same way, outward. So does
+                // one that the thin tip of a stage runs through, or the next corner would push it back.
+                let outward = dx.abs() < TIE || is_top(solid, corner.y)
+                let side = if outward { corner.x - middle_x(solid) } else { dx }
+                let push = if side < 0.0 { -width - dx } else { width - dx }
+                pos.x += push
+                note(vec2(push, 0.0), mut contact)
+            }
+        }
+    }
+}
+
+priv fn probe_out(solid: [Vec2], mut pos: Vec2, probe: Vec2, mut contact: Contact) {
+    if exit(solid, pos.add(probe)) is .Some(push) {
+        pos = pos.add(push)
+        note(push, mut contact)
+    }
+}
+
+priv fn is_top(solid: [Vec2], y: f32) -> bool {
+    for c in solid { if c.y > y { return false } }
+    true
+}
+
+priv fn middle_x(solid: [Vec2]) -> f32 {
+    let sum: f32 = 0.0
+    for c in solid { sum += c.x }
+    sum / solid.len().to_f32()
+}
+
+priv fn note(push: Vec2, mut contact: Contact) {
+    if push.y < 0.0 {
+        let along = vec2(push.y, -push.x).normalized()
+        contact.slope = if along.y.abs() < FLAT { Vec2.ZERO } else { along.scale(num.signum(along.y)) }
+    }
+    if push.x.abs() >= push.y.abs() {
+        contact.wall = .Some(num.signum(push.x))
+    } else if push.y < 0.0 {
+        contact.ceiling = true
+    }
+}
+
+pub fn inside_solid(stage: StageDef, p: Vec2) -> bool {
+    for solid in stage.solids { if inside(solid, p) { return true } }
+    false
+}
+
+/// Index of the corner after `i`.
+priv fn next_corner(solid: [Vec2], i: u64) -> u64 { if i + 1 == solid.len() { 0 } else { i + 1 } }
+
+priv fn inside(solid: [Vec2], p: Vec2) -> bool {
+    for i in 0..solid.len() {
+        let a = solid[i]
+        let b = solid[next_corner(solid, i)]
+        if !(b.sub(a).cross(p.sub(upper(a, b))) > 0.0) { return false }
+    }
+    true
+}
+
+/// The end of an edge to measure from. The first one would be another point in the mirror, rounded another way.
+priv fn upper(a: Vec2, b: Vec2) -> Vec2 { if a.y >= b.y { a } else { b } }
+
+/// Shortest way out of a convex counter-clockwise polygon, never through its top.
+priv fn exit(solid: [Vec2], p: Vec2) -> Option<Vec2> {
+    let found = false
+    let nearest: f32 = 0.0
+    let way = Vec2.ZERO
+    for i in 0..solid.len() {
+        let a = solid[i]
+        let b = solid[next_corner(solid, i)]
+        let along = b.sub(a).normalized()
+        let outward = vec2(along.y, -along.x)
+        let depth = -(p.sub(upper(a, b)).dot(outward))
+        if depth <= 0.0 { return .None }
+        // At equal depths the steeper side wins, so a corner stops nobody and does not depend on the edge order.
+        let better = !found || depth < nearest - TIE || (depth < nearest + TIE && outward.x.abs() > way.x.abs())
+        if outward.y < 0.7 && better {
+            found = true
+            nearest = depth
+            way = outward
+        }
+    }
+    if found { .Some(way.scale(nearest)) } else { .None }
+}

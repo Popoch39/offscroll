@@ -1,0 +1,608 @@
+/// The whole mutable state of a match: plain data, no pointers, copied with one `memcpy`.
+namespace sim
+
+/// "No fighter", "no surface", "no projectile".
+pub const NONE: u8 = 255
+
+/// What a fighter is doing. Durations live in `Fighter::length`.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Action {
+    /// Slot unused, or out of stocks.
+    Out,
+    // Ground
+    Idle,
+    Walk,
+    Dash,
+    Run,
+    RunStop,
+    RunTurn,
+    Turn,
+    Crouch,
+    JumpSquat,
+    Land,
+    // Air
+    Air,
+    AirJump,
+    PlatformDrop,
+    WallJump,
+    Helpless,
+    // Moves: `Fighter::mv` says which one
+    Move,
+    /// Holding a grabbed fighter.
+    GrabHold,
+    Rebound,
+    // Defence
+    Shield,
+    ShieldStun,
+    ShieldDrop,
+    SpotDodge,
+    RollForward,
+    RollBack,
+    AirDodge,
+    // Being hit
+    Hitstun,
+    /// Past hitstun but still spinning: can act, falls into a knockdown.
+    Tumble,
+    Bounce,
+    Lying,
+    JabLock,
+    GetupStand,
+    GetupRoll,
+    TechPlace,
+    TechRoll,
+    TechWall,
+    TechCeiling,
+    Trip,
+    Grabbed,
+    GrabRelease,
+    BreakLaunch,
+    BreakStand,
+    Dizzy,
+    // Ledge
+    LedgeSnap,
+    LedgeHang,
+    LedgeGetup,
+    LedgeRoll,
+    LedgeJump,
+    LedgeTrumped,
+    // Between stocks
+    Dead,
+    StarKo,
+    ScreenKo,
+    RespawnDescent,
+    RespawnWait,
+    Taunt,
+}
+
+/// Out of play: cannot be hit, does not collide.
+pub fn Action.is_absent(a: Action) -> bool { a is .Out | .Dead | .StarKo | .ScreenKo }
+
+pub fn Action.is_on_ledge(a: Action) -> bool { a is .LedgeSnap | .LedgeHang | .LedgeGetup | .LedgeRoll | .LedgeJump }
+
+pub fn Action.is_respawning(a: Action) -> bool { a is .RespawnDescent | .RespawnWait }
+
+pub fn Armor.digest(a: Armor, mut h: Digester) {
+    let (tag, value): (u64, f32) = match a {
+        .None => (0, 0.0),
+        .Super => (1, 0.0),
+        .Damage(v) => (2, v),
+        .Knockback(v) => (3, v),
+    }
+    h.write(tag)
+    h.float(value)
+}
+
+/// Launch physics runs faster than real time during tumble hitstun. This tracks how far along it is.
+@derive(Copy, Eq)
+pub struct HitstunClock {
+    pub total: f32 = 0.0
+    pub left: f32 = 0.0
+}
+
+pub fn HitstunClock.digest(c: HitstunClock, mut h: Digester) {
+    h.float(c.total)
+    h.float(c.left)
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Phase {
+    Countdown,
+    Fight,
+    /// The last hit has landed. Fighters keep moving but the outcome is fixed.
+    Finish,
+    Over,
+}
+
+/// One entry of the stale-move queue. `mv` is `NONE` when empty.
+@derive(Copy, Eq)
+pub struct StaleMove {
+    pub mv: u8 = NONE
+    pub on_shield: bool = false
+}
+
+pub fn StaleMove.digest(s: StaleMove, mut h: Digester) {
+    h.write(s.mv.to_u64())
+    h.flag(s.on_shield)
+}
+
+/// Numbers for the results screen.
+@derive(Copy, Eq)
+pub struct Stats {
+    pub kos: u8 = 0
+    pub falls: u8 = 0
+    pub self_destructs: u8 = 0
+    pub dealt: f32 = 0.0
+    pub taken: f32 = 0.0
+    /// Tick of the last fall, once out of stocks.
+    pub out_at: u32 = 0
+    /// Stocks left when sudden death began. It starts again from one stock, or none for those left out of it.
+    pub stocks_before_sudden_death: u8 = 0
+}
+
+pub fn Stats.digest(s: Stats, mut h: Digester) {
+    h.write(s.kos.to_u64())
+    h.write(s.falls.to_u64())
+    h.write(s.self_destructs.to_u64())
+    h.float(s.dealt)
+    h.float(s.taken)
+    h.write(s.out_at.to_u64())
+    h.write(s.stocks_before_sudden_death.to_u64())
+}
+
+@derive(Copy, Eq)
+pub struct Fighter {
+    // Identity, fixed for the match
+    pub def: u8 = 0
+    pub controls: Controls = Controls {}
+    pub input: InputBuffer = InputBuffer {}
+
+    // Match standing
+    pub stocks: u8 = 0
+    pub percent: f32 = 0.0
+    pub stats: Stats = Stats {}
+    pub last_hit_by: u8 = NONE
+    pub last_hit_tick: u32 = 0
+    pub stale: [StaleMove; 9] = [StaleMove {}; 9]
+    pub meter: u16 = 0
+    pub meter_ready: u16 = 0
+
+    // Motion
+    pub pos: Vec2 = Vec2.ZERO
+    /// Position at the start of the tick, so hitboxes sweep instead of jumping over thin targets.
+    pub last_pos: Vec2 = Vec2.ZERO
+    /// Velocity the fighter controls.
+    pub vel: Vec2 = Vec2.ZERO
+    /// Velocity from being hit, fading along the launch direction.
+    pub launch: Vec2 = Vec2.ZERO
+    pub launch_decay: Vec2 = Vec2.ZERO
+    /// Shield pushback and other ground slides.
+    pub push: f32 = 0.0
+    pub facing: f32 = 1.0
+    /// Floor under the feet, `NONE` in the air.
+    pub floor: u8 = NONE
+
+    // Action
+    pub action: Action = Action.Out
+    /// Counts from 1 on the tick the action starts.
+    pub frame: u16 = 0
+    /// Last frame of the action, 0 when it has no fixed end.
+    pub length: u16 = 0
+    pub mv: u8 = NONE
+    /// Move that started the chain `mv` belongs to: the attack the player chose.
+    pub attack: u8 = NONE
+    /// Speed the move gave itself on each axis. It raises `MAX_AIR_SPEED` up to that speed until the move ends.
+    pub move_speed: Vec2 = Vec2.ZERO
+    /// Grows with every action started, so the renderer can tell two identical actions apart.
+    pub action_serial: u16 = 0
+    /// Animation time of a walk, which follows the walking speed.
+    pub stride: f32 = 1.0
+    pub hitlag: u16 = 0
+    pub hitlag_total: u16 = 0
+    /// Hitlag held this fighter on this tick, its last one included, so `frame` did not advance.
+    pub frozen: bool = false
+
+    // Move in progress
+    /// Per hit group: bit per fighter already hit.
+    pub hit_mask: [u8; 8] = [0; 8]
+    pub connected: bool = false
+    /// This use of the move is in the stale queue.
+    pub counted: bool = false
+    pub charge: u16 = 0
+    pub charging: bool = false
+    pub move_gravity: f32 = 1.0
+    pub move_drift: f32 = 1.0
+    pub move_traction: f32 = 1.0
+    pub reversed: bool = false
+    pub armor: Armor = Armor.None
+    pub armor_left: u16 = 0
+    pub reflect_left: u16 = 0
+    pub counter_left: u16 = 0
+    pub counter_damage: f32 = 0.0
+    /// Damage bonus of the move in progress: counters and spent signatures.
+    pub power: f32 = 1.0
+    pub power_knockback: f32 = 1.0
+    /// Stale multiplier of the move in progress, fixed when it starts so a multi-hit does not stale itself.
+    pub staleness: f32 = 1.0
+    pub short_hop_attack: bool = false
+    /// Landing lag of the current helpless fall.
+    pub landing_lag: u16 = 0
+
+    // Air
+    pub jumps_left: u8 = 0
+    /// The midair jump in progress was made with the stick held backward, so it is a backflip.
+    pub jumps_back: bool = false
+    pub jump_rise: u8 = 0
+    pub rise_speed: f32 = 0.0
+    pub rise_after: f32 = 0.0
+    pub fast_fall: bool = false
+    pub short_hop: bool = false
+    pub fall_frames: u8 = 0
+    pub airtime: u16 = 0
+    pub air_dodged: bool = false
+    pub dodge_direction: Vec2 = Vec2.ZERO
+    /// Bit per special already spent since the last landing.
+    pub specials_spent: u8 = 0
+    pub wall_jumps: u8 = 0
+    pub no_drift: u8 = 0
+    /// Ticks left in which a jump makes this dash, which came out of a turnaround, a reverse aerial rush.
+    pub late_rush: u8 = 0
+    /// This dash is a dash dance reversal, whose first frames give a pivot smash.
+    pub pivots: bool = false
+    pub drop_floor: u8 = NONE
+    pub drop_ticks: u8 = 0
+    pub footstools: u8 = 0
+    pub footstool_lock: u8 = 0
+
+    // Defence
+    pub shield: f32 = SHIELD_MAX
+    pub shield_tilt: Vec2 = Vec2.ZERO
+    pub shield_regen_delay: u8 = 0
+    pub parry_lock: u8 = 0
+    pub blocked_hits: u8 = 0
+    pub grab_delay: u8 = 0
+    pub dodge_stale: u8 = 0
+    /// Stale level of the dodge in progress.
+    pub dodge_level: u8 = 0
+    pub dodge_clock: u16 = 0
+    pub dodge_end: u16 = 0
+    pub intangible: u16 = 0
+    pub invincible: u16 = 0
+
+    // Being hit
+    pub clock: HitstunClock = HitstunClock { total: 0.0, left: 0.0 }
+    pub tumble: bool = false
+    pub vertical: bool = false
+    pub meteor: bool = false
+    pub untechable: bool = false
+    pub launch_speed: f32 = 0.0
+    /// Where a launched body is heading, in degrees from its facing: 0 forward, 90 up, 180 backward, 270 down. It
+    /// turns at a limited pace, so a bounce rolls the body over instead of flipping it.
+    pub heading: f32 = 180.0
+    pub pending_di: bool = false
+    pub hit_effect: Effect = Effect.Normal
+    pub sdi_scale: f32 = 1.0
+    pub sdi_clock: u8 = 0
+    pub sdi_count: u8 = 0
+    pub sdi_queued: Vec2 = Vec2.ZERO
+    /// Was standing when hit, so SDI stays horizontal.
+    pub sdi_ground: bool = false
+    pub consecutive_hits: u8 = 0
+    pub tech_window: u8 = 0
+    pub tech_lock: u8 = 0
+    pub jab_locks: u8 = 0
+    pub trip_lock: u8 = 0
+    /// Getting up from a trip, which has its own animation and protects less.
+    pub tripped: bool = false
+    pub roll_direction: f32 = 0.0
+
+    // Grab
+    pub partner: u8 = NONE
+    pub hold: f32 = 0.0
+    pub hold_ticks: u16 = 0
+    /// How the holder carries this fighter, see `Carry`.
+    pub grip: Grip = Grip.Upright
+    pub turn: f32 = 0.0
+    pub hold_damage: f32 = 0.0
+    pub mash_lock: u8 = 0
+    /// Buttons of the last mash input, 0 for the stick.
+    pub mash_last: u16 = 0
+    pub mash_jumps: u8 = 0
+    pub grab_immunity: u8 = 0
+
+    // Ledge
+    pub ledge: u8 = NONE
+    pub ledge_grabs: u8 = 0
+    pub ledge_lock: u8 = 0
+    pub trumped: bool = false
+    /// Someone else took the ledge while an option was buffered. Without one when the snap ends, it is a trump.
+    pub trump_pending: bool = false
+
+    // Offscreen damage
+    pub offscreen: u16 = 0
+
+    /// Used by `Mechanic`: the attacks that have painted a stroke on this fighter, and who painted them. One byte
+    /// per stroke, the move id plus one, so no two ids can be confused.
+    pub strokes: [u8; 16] = [0; 16]
+    pub strokes_by: u8 = NONE
+}
+
+pub fn Fighter.digest(s: Fighter, mut h: Digester) {
+    h.write(s.def.to_u64())
+    s.controls.digest(mut h)
+    s.input.digest(mut h)
+    h.write(s.stocks.to_u64())
+    h.float(s.percent)
+    s.stats.digest(mut h)
+    h.write(s.last_hit_by.to_u64())
+    h.write(s.last_hit_tick.to_u64())
+    for x in s.stale { x.digest(mut h) }
+    h.write(s.meter.to_u64())
+    h.write(s.meter_ready.to_u64())
+    h.vec(s.pos)
+    h.vec(s.last_pos)
+    h.vec(s.vel)
+    h.vec(s.launch)
+    h.vec(s.launch_decay)
+    h.float(s.push)
+    h.float(s.facing)
+    h.write(s.floor.to_u64())
+    h.write(s.action.index())
+    h.write(s.frame.to_u64())
+    h.write(s.length.to_u64())
+    h.write(s.mv.to_u64())
+    h.write(s.attack.to_u64())
+    h.vec(s.move_speed)
+    h.write(s.action_serial.to_u64())
+    h.float(s.stride)
+    h.write(s.hitlag.to_u64())
+    h.write(s.hitlag_total.to_u64())
+    h.flag(s.frozen)
+    for x in s.hit_mask { h.write(x.to_u64()) }
+    h.flag(s.connected)
+    h.flag(s.counted)
+    h.write(s.charge.to_u64())
+    h.flag(s.charging)
+    h.float(s.move_gravity)
+    h.float(s.move_drift)
+    h.float(s.move_traction)
+    h.flag(s.reversed)
+    s.armor.digest(mut h)
+    h.write(s.armor_left.to_u64())
+    h.write(s.reflect_left.to_u64())
+    h.write(s.counter_left.to_u64())
+    h.float(s.counter_damage)
+    h.float(s.power)
+    h.float(s.power_knockback)
+    h.float(s.staleness)
+    h.flag(s.short_hop_attack)
+    h.write(s.landing_lag.to_u64())
+    h.write(s.jumps_left.to_u64())
+    h.flag(s.jumps_back)
+    h.write(s.jump_rise.to_u64())
+    h.float(s.rise_speed)
+    h.float(s.rise_after)
+    h.flag(s.fast_fall)
+    h.flag(s.short_hop)
+    h.write(s.fall_frames.to_u64())
+    h.write(s.airtime.to_u64())
+    h.flag(s.air_dodged)
+    h.vec(s.dodge_direction)
+    h.write(s.specials_spent.to_u64())
+    h.write(s.wall_jumps.to_u64())
+    h.write(s.no_drift.to_u64())
+    h.write(s.late_rush.to_u64())
+    h.flag(s.pivots)
+    h.write(s.drop_floor.to_u64())
+    h.write(s.drop_ticks.to_u64())
+    h.write(s.footstools.to_u64())
+    h.write(s.footstool_lock.to_u64())
+    h.float(s.shield)
+    h.vec(s.shield_tilt)
+    h.write(s.shield_regen_delay.to_u64())
+    h.write(s.parry_lock.to_u64())
+    h.write(s.blocked_hits.to_u64())
+    h.write(s.grab_delay.to_u64())
+    h.write(s.dodge_stale.to_u64())
+    h.write(s.dodge_level.to_u64())
+    h.write(s.dodge_clock.to_u64())
+    h.write(s.dodge_end.to_u64())
+    h.write(s.intangible.to_u64())
+    h.write(s.invincible.to_u64())
+    s.clock.digest(mut h)
+    h.flag(s.tumble)
+    h.flag(s.vertical)
+    h.flag(s.meteor)
+    h.flag(s.untechable)
+    h.float(s.launch_speed)
+    h.float(s.heading)
+    h.flag(s.pending_di)
+    h.write(s.hit_effect.index())
+    h.float(s.sdi_scale)
+    h.write(s.sdi_clock.to_u64())
+    h.write(s.sdi_count.to_u64())
+    h.vec(s.sdi_queued)
+    h.flag(s.sdi_ground)
+    h.write(s.consecutive_hits.to_u64())
+    h.write(s.tech_window.to_u64())
+    h.write(s.tech_lock.to_u64())
+    h.write(s.jab_locks.to_u64())
+    h.write(s.trip_lock.to_u64())
+    h.flag(s.tripped)
+    h.float(s.roll_direction)
+    h.write(s.partner.to_u64())
+    h.float(s.hold)
+    h.write(s.hold_ticks.to_u64())
+    h.write(s.grip.index())
+    h.float(s.turn)
+    h.float(s.hold_damage)
+    h.write(s.mash_lock.to_u64())
+    h.write(s.mash_last.to_u64())
+    h.write(s.mash_jumps.to_u64())
+    h.write(s.grab_immunity.to_u64())
+    h.write(s.ledge.to_u64())
+    h.write(s.ledge_grabs.to_u64())
+    h.write(s.ledge_lock.to_u64())
+    h.flag(s.trumped)
+    h.flag(s.trump_pending)
+    h.write(s.offscreen.to_u64())
+    h.bytes16(s.strokes)
+    h.write(s.strokes_by.to_u64())
+}
+
+@derive(Copy, Eq)
+pub struct Projectile {
+    pub active: bool = false
+    /// Tells two shots in the same slot apart.
+    pub serial: u16 = 0
+    pub owner: u8 = NONE
+    /// Fighter whose data describes it. Stays the same when reflected.
+    pub source: u8 = 0
+    pub def: u8 = 0
+    pub mv: u8 = NONE
+    /// Attack it comes from, see `Fighter.attack`.
+    pub attack: u8 = NONE
+    pub pos: Vec2 = Vec2.ZERO
+    pub last_pos: Vec2 = Vec2.ZERO
+    pub vel: Vec2 = Vec2.ZERO
+    pub facing: f32 = 1.0
+    /// Ticks before its age starts to count: the hitlag of the victim it follows.
+    pub wait: u16 = 0
+    pub age: u16 = 0
+    pub life: u16 = 0
+    pub hit_mask: u8 = 0
+    /// Already in the owner's stale queue.
+    pub counted: bool = false
+    pub power: f32 = 1.0
+    pub reflections: u8 = 0
+    pub resting: bool = false
+}
+
+pub fn Projectile.digest(s: Projectile, mut h: Digester) {
+    h.flag(s.active)
+    h.write(s.serial.to_u64())
+    h.write(s.owner.to_u64())
+    h.write(s.source.to_u64())
+    h.write(s.def.to_u64())
+    h.write(s.mv.to_u64())
+    h.write(s.attack.to_u64())
+    h.vec(s.pos)
+    h.vec(s.last_pos)
+    h.vec(s.vel)
+    h.float(s.facing)
+    h.write(s.wait.to_u64())
+    h.write(s.age.to_u64())
+    h.write(s.life.to_u64())
+    h.write(s.hit_mask.to_u64())
+    h.flag(s.counted)
+    h.float(s.power)
+    h.write(s.reflections.to_u64())
+    h.flag(s.resting)
+}
+
+/// Everything that changes during a match.
+@derive(Copy, Eq)
+pub struct MatchState {
+    pub tick: u32 = 0
+    pub phase: Phase = Phase.Countdown
+    pub phase_ticks: u16 = 0
+    /// Ticks left on the match timer. 0 with no time limit.
+    pub time_left: u32 = 0
+    pub sudden_death: bool = false
+    /// `NONE` until decided, and for a draw.
+    pub winner: u8 = NONE
+    pub stage: u8 = 0
+    pub rules: Rules = Rules {}
+    pub rng: Rng = Rng {}
+    pub fighters: [Fighter; 4] = [Fighter {}; 4]
+    pub projectiles: [Projectile; 16] = [Projectile {}; 16]
+    pub projectile_serial: u16 = 0
+}
+
+pub fn MatchState.digest(s: MatchState, mut h: Digester) {
+    h.write(s.tick.to_u64())
+    h.write(s.phase.index())
+    h.write(s.phase_ticks.to_u64())
+    h.write(s.time_left.to_u64())
+    h.flag(s.sudden_death)
+    h.write(s.winner.to_u64())
+    h.write(s.stage.to_u64())
+    s.rules.digest(mut h)
+    s.rng.digest(mut h)
+    for x in s.fighters { x.digest(mut h) }
+    for x in s.projectiles { x.digest(mut h) }
+    h.write(s.projectile_serial.to_u64())
+}
+
+@derive(Copy, Eq)
+pub struct Rules {
+    pub players: u8 = 2
+    pub stocks: u8 = 3
+    /// In seconds. 0 for no limit.
+    pub time: u16 = 420
+    pub launch_rate: f32 = 1.0
+    pub final_smash: bool = false
+    /// No countdown, no KO limit, endless time.
+    pub training: bool = false
+}
+
+pub fn Rules.digest(s: Rules, mut h: Digester) {
+    h.write(s.players.to_u64())
+    h.write(s.stocks.to_u64())
+    h.write(s.time.to_u64())
+    h.float(s.launch_rate)
+    h.flag(s.final_smash)
+    h.flag(s.training)
+}
+
+pub fn Fighter.grounded(f: Fighter) -> bool { f.floor != NONE }
+
+pub fn Fighter.is_present(f: Fighter) -> bool { !f.action.is_absent() }
+
+pub fn Fighter.is_untouchable(f: Fighter) -> bool { f.intangible > 0 }
+
+pub fn Fighter.stroke_count(f: Fighter) -> u8 {
+    let n: u8 = 0
+    for b in f.strokes { if b != 0 { n += 1 } }
+    n
+}
+
+/// Sorts fighters at the end of a match behind the winner, the best one highest: stocks at the end of the regular
+/// time, then the tick they went out.
+pub fn Fighter.ranking(f: Fighter) -> (u8, u32) {
+    (std.num.max(f.stocks, f.stats.stocks_before_sudden_death), f.stats.out_at)
+}
+
+/// Adds a stroke, unless this attack has already painted one or there is no room left.
+pub fn Fighter.paint_stroke(mut f: Fighter, attack: u8) {
+    let stroke = attack.saturating_add(1)
+    for b in mut f.strokes {
+        if b == stroke || b == 0 {
+            b = stroke
+            return
+        }
+    }
+}
+
+/// 64-bit fingerprint of the full state.
+pub fn MatchState.hash(s: MatchState) -> u64 {
+    let h = Digester {}
+    s.digest(mut h)
+    h.finish()
+}
+
+/// Fighters that started the match.
+pub fn MatchState.players(s: MatchState) -> u64 { s.rules.players.to_u64() }
+
+/// Which animation to show, and how far into it, from 1 to its length.
+@derive(Copy, Eq)
+pub struct Pose {
+    /// Index into `FighterDef.animations`.
+    pub anim: u64 = 0
+    pub frame: f32 = 0.0
+}
+
+pub fn Pose.new(anim: Anim, frame: f32) -> Pose { Pose { anim: anim.index(), frame } }
+
+pub fn unit_x(facing: f32) -> Vec2 { vec2(facing, 0.0) }

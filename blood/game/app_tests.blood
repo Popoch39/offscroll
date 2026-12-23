@@ -1,0 +1,672 @@
+/// The real game with scripted controllers, and no window.
+namespace game
+
+/// The real system, without a window: nobody presses anything but the test.
+bundle TestWorld = { std.sys.Host, std.sys.FsSys, std.tasks.PoolTasks, Pump.Silent, net.Names.Live }
+
+priv const TEST_FRAME: u64 = 16_666_667
+
+fn test_app() -> App needs { System } fails { Failure } {
+    let .Some(root) = content_root() else { fail Failure { why: "data and assets folders" } }
+    let content = content.load(root) catch { e => fail Failure { why: "$e" } }
+    let devices = Devices.new(.Qwerty)
+    devices.plug(1, "Pad", .Xbox)
+    let (control, speaker) = open_speaker()
+    speaker.close_silent()
+    let app = App.new(content, Store.in_memory(), devices, move control, 1)
+    app.shared.replay_dir = .None
+    app
+}
+
+fn frames(mut app: App, count: u64) needs { System, Pump } {
+    let list = draw.DrawList.new()
+    for _ in 0..count {
+        app.update(TEST_FRAME)
+        app.draw(mut list, [1280.0, 720.0], to_seconds(TEST_FRAME))
+    }
+}
+
+fn press(mut app: App, button: input.PadButton) needs { System, Pump } { press_on(mut app, 1, button) }
+
+fn press_on(mut app: App, pad: u32, button: input.PadButton) needs { System, Pump } {
+    app.shared.devices.button(pad, button, true)
+    frames(mut app, 2)
+    app.shared.devices.button(pad, button, false)
+    // Long enough for a wipe.
+    frames(mut app, 40)
+}
+
+fn press_key(mut app: App, key: input.Key) needs { System, Pump } {
+    app.shared.devices.keys.set(key, true)
+    frames(mut app, 2)
+    app.shared.devices.keys.set(key, false)
+    frames(mut app, 40)
+}
+
+fn hold(mut app: App, button: input.PadButton, down: bool) { app.shared.devices.button(1, button, down) }
+
+priv fn first_play(v: Versus) -> view Play from { v } { v.play[0] }
+
+/// The match on screen.
+fn shown_play(app: App) -> view Play from { app } {
+    if app.page.scene == Scene.Versus { return first_play(app.page.versus[0]) }
+    app.page.play[0]
+}
+
+fn shown_state(app: App) -> view sim.MatchState from { app } { shown_play(app).state(app.shared) }
+
+fn attacks(app: App) -> bool { shown_state(app).fighters[0].action == sim.Action.Move }
+
+/// Two fighters, driven like this.
+priv fn pair_plan(first: Driver, second: Driver, controls: sim.Controls) -> Plan {
+    let plan = Plan.empty()
+    plan.setup.entrants[0] = .Some(sim.Entrant { fighter: 0, controls })
+    plan.setup.entrants[1] = .Some(sim.Entrant { fighter: 1, controls })
+    plan.drivers[0] = .Some(first)
+    plan.drivers[1] = .Some(second)
+    plan
+}
+
+/// The scripted controller against a dummy.
+priv fn duel(app: App, training: bool) -> Plan {
+    let plan = pair_plan(.Human { source: .Pad(1), profile: 0 }, .Dummy, app.shared.controls(.Pad(1), 0))
+    plan.setup.rules.training = training
+    plan
+}
+
+priv fn show_match(mut app: App, plan: Plan) needs { System, Pump } {
+    let play = Play.local(app.shared, plan)
+    app.show(Page { scene: .Play, play: [play] }, .None)
+}
+
+/// Runs the match until it accepts inputs.
+priv fn fight(mut app: App, training: bool) needs { System, Pump } {
+    show_match(mut app, duel(app, training))
+    frames(mut app, 200)
+}
+
+/// Like `fight`, for a player on the whole keyboard.
+priv fn fight_with_the_keyboard(mut app: App, training: bool) needs { System, Pump } {
+    let plan = duel(app, training)
+    plan.drivers[0] = .Some(.Human { source: .Keys(.Alone), profile: 0 })
+    show_match(mut app, plan)
+    frames(mut app, 200)
+}
+
+priv fn short_plan(app: App) -> Plan {
+    let plan = bench_plan(app.shared.content)
+    plan.setup.rules.time = 5
+    plan
+}
+
+priv fn recorded(app: App, plan: Plan) -> Replay {
+    let outcome = played_out(app, plan)
+    match move outcome.replay {
+        .Some(replay) => replay,
+        .None => {
+            assert false
+            Replay.new(0, plan.setup, plan.palettes)
+        },
+    }
+}
+
+/// A folder of its own for one test.
+fn test_folder(name: str) -> str needs { std.sys.Clock } { "/tmp/offscroll-${name}-${std.sys.Clock.wall().ns}" }
+
+test "a controller alone goes through every screen" {
+    provide { TestWorld } {
+        let app = test_app()?
+        assert app.page.name() == "title"
+        press(mut app, .South)
+        assert app.page.name() == "menu"
+        let visits: [(u64, str); 4] = [(2, "online"), (3, "replays"), (4, "rules"), (5, "options")]
+        for visit in visits {
+            for _ in 0..visit.0 { press(mut app, .DpadDown) }
+            press(mut app, .South)
+            assert app.page.name() == visit.1
+            press(mut app, .East)
+            assert app.page.name() == "menu"
+        }
+        press(mut app, .South)
+        assert app.page.name() == "select"
+        press(mut app, .South)
+        press(mut app, .Start)
+        assert app.page.name() == "stages"
+        press(mut app, .South)
+        assert app.page.name() == "versus"
+        frames(mut app, 120)
+        press(mut app, .Start)
+        // Paused: down to the last line, which leaves.
+        press(mut app, .DpadUp)
+        press(mut app, .South)
+        assert app.page.name() == "menu"
+        press(mut app, .East)
+        press(mut app, .East)
+        assert app.quit
+        app.close()
+    }
+}
+
+test "a match ends on the results and starts again" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let plan = pair_plan(.Cpu(9), .Cpu(9), sim.Controls {})
+        plan.setup.rules.time = 3
+        app.open(.Watch(std.Box.new(recorded(app, plan))))
+        frames(mut app, 60 * 20)
+        assert app.page.name() == "replays"
+        app.open(.Fight(plan))
+        let left: u64 = 60 * 60
+        while app.page.name() == "versus" && left > 0 {
+            frames(mut app, 1)
+            left -= 1
+        }
+        assert app.page.name() == "results"
+        press(mut app, .South)
+        assert app.page.name() == "versus"
+        app.close()
+    }
+}
+
+test "the winner cheers as the animation starts" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let plan = bench_plan(app.shared.content)
+        let state = sim.new_match(app.shared.content.game, plan.setup)
+        for winner in [1u8, sim.NONE] {
+            let (control, mixer) = audio.mixer(48_000)
+            let before = std.mem.replace(mut app.shared.sound, move control)
+            before.release()
+            state.phase = .Over
+            state.winner = winner
+            let page = ResultsPage.new(app.shared.content, Outcome { plan, state, replay: .None, online: false })
+            let _ = page.update(mut app.shared, Time { elapsed: 900_000_000, dt: 0.1, age: 0.0 })
+            // A slow start shifts nothing.
+            assert page.portraits[0].frame == 1.0
+            let _ = page.update(mut app.shared, Time { elapsed: TEST_FRAME * 49, dt: 0.1, age: 0.0 })
+            // Neither does a slow frame.
+            assert (page.portraits[0].frame - 50.0).abs() < 0.01
+            let heard: Vec<f32> = Vec.filled(9600, 0.0f32)
+            mixer.fill(mut heard)
+            let loud = heard.view_of().any({ s => s.abs() > 0.0001 })
+            assert loud == (winner != sim.NONE)
+            mixer.release()
+        }
+        app.close()
+    }
+}
+
+test "a saved replay can be watched" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let folder = test_folder("replays")
+        app.shared.replay_dir = .Some(folder.clone())
+        let outcome = played_out(app, short_plan(app))
+        app.open(.Results(std.Box.new(outcome)))
+        press(mut app, .DpadRight)
+        press(mut app, .South)
+        assert app.page.message() == .Some("Replay saved")
+        app.open(.Replays)
+        press(mut app, .South)
+        assert app.page.name() == "match"
+        app.close()
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+test "an unplugged controller pauses and another one takes over" {
+    provide { TestWorld } {
+        let app = test_app()?
+        show_match(mut app, pair_plan(.Human { source: .Pad(1), profile: 0 }, .Cpu(1), sim.Controls {}))
+        frames(mut app, 30)
+        app.shared.devices.unplug(1)
+        frames(mut app, 2)
+        // The match waits.
+        assert !app.page.reads_ticks()
+        app.shared.devices.plug(1, "Pad", .Xbox)
+        frames(mut app, 2)
+        press(mut app, .South)
+        press(mut app, .South)
+        assert app.page.reads_ticks()
+        app.close()
+    }
+}
+
+/// The button is still down from a menu: it does nothing until it is pressed again.
+priv fn acts_only_once_pressed_again(mut app: App, button: input.PadButton) needs { System, Pump } {
+    assert app.page.reads_ticks()
+    for _ in 0..30u64 {
+        frames(mut app, 1)
+        assert !attacks(app)
+    }
+    hold(mut app, button, false)
+    frames(mut app, 2)
+    hold(mut app, button, true)
+    frames(mut app, 4)
+    assert attacks(app)
+    hold(mut app, button, false)
+    frames(mut app, 150)
+}
+
+test "what closes a menu does nothing in the match" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, false)
+        for button in [input.PadButton.South, input.PadButton.East] {
+            app.focus_lost()
+            frames(mut app, 2)
+            hold(mut app, button, true)
+            frames(mut app, 1)
+            acts_only_once_pressed_again(mut app, button)
+        }
+        // "Reset positions".
+        fight(mut app, true)
+        app.focus_lost()
+        press(mut app, .DpadDown)
+        hold(mut app, .South, true)
+        frames(mut app, 1)
+        assert shown_state(app).tick == 0
+        acts_only_once_pressed_again(mut app, .South)
+        app.close()
+    }
+}
+
+test "a focus lost before the match pauses it" {
+    provide { TestWorld } {
+        for during_the_wipe in [false, true] {
+            let app = test_app()?
+            let plan = duel(app, false)
+            if during_the_wipe { app.go(.Fight(plan)) } else { app.open(.Fight(plan)) }
+            frames(mut app, 3)
+            app.focus_lost()
+            frames(mut app, 200)
+            assert app.page.name() == "versus" && !app.page.reads_ticks()
+            assert shown_state(app).tick == 0
+            app.close()
+        }
+    }
+}
+
+/// One frame: the tick on screen, and the clock of the camera, the puppets and the effects.
+priv fn draw_once(mut app: App) -> (u32, f32) needs { System, Pump } {
+    app.update(TEST_FRAME)
+    let list = draw.DrawList.new()
+    app.draw(mut list, [1280.0, 720.0], to_seconds(TEST_FRAME))
+    (shown_state(app).tick, list.view().time)
+}
+
+test "a frame played by hand moves the whole picture" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, true)
+        press_key(mut app, .F2)
+        let still = draw_once(mut app)
+        let again = draw_once(mut app)
+        assert again.0 == still.0 && again.1 == still.1
+        app.shared.devices.keys.set(.F3, true)
+        let moved = still
+        for _ in 0..4u64 { moved = draw_once(mut app) }
+        assert moved.0 == still.0 + 1
+        assert (moved.1 - still.1 - to_seconds(TEST_FRAME)).abs() < 0.001
+        app.close()
+    }
+}
+
+test "a pause does not move the picture" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, false)
+        app.update(9_000_000)
+        let before = shown_play(app).moment(app.shared)
+        app.focus_lost()
+        frames(mut app, 5)
+        assert shown_play(app).moment(app.shared) == before
+        app.close()
+    }
+}
+
+test "the second player of the training gets the free controller" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.plug(2, "Other", .Xbox)
+        fight(mut app, true)
+        app.focus_lost()
+        for _ in 0..6u64 { press(mut app, .DpadDown) }
+        // The one before the dummy.
+        press(mut app, .DpadLeft)
+        assert shown_play(app).bout.plan.drivers[1] == .Some(Driver.Human { source: .Pad(2), profile: 1 })
+        app.close()
+    }
+}
+
+test "a free controller plugged later becomes the second player" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.unplug(1)
+        fight_with_the_keyboard(mut app, true)
+        app.focus_lost()
+        for _ in 0..6u64 { press_key(mut app, .Down) }
+        press_key(mut app, .Left)
+        // Nothing left to play with.
+        assert shown_play(app).bout.plan.drivers[1] == .Some(Driver.Dummy)
+        app.shared.devices.plug(2, "Other", .Xbox)
+        assert shown_play(app).second_player_name() == "Player 2 · no controller"
+        frames(mut app, 2)
+        assert shown_play(app).bout.plan.drivers[1] == .Some(Driver.Human { source: .Pad(2), profile: 1 })
+        assert shown_play(app).second_player_name() == "Player 2 · controller"
+        app.close()
+    }
+}
+
+priv fn help(app: App) -> str { shown_play(app).shortcut_help(app.shared, SHORTCUTS) }
+
+test "a bound button is not a training shortcut" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let pad = input.Bindings.pad(.Xbox)
+        pad.bind_button(.Attack, .Back)
+        app.shared.store.settings.profiles[0].pad = .Some(pad)
+        fight(mut app, true)
+        let tick = shown_state(app).tick
+        hold(mut app, .Back, true)
+        frames(mut app, 4)
+        // Back attacks, and resets nothing.
+        assert attacks(app) && shown_state(app).tick > tick
+        assert help(app).contains("F4 reset")
+        // Another controller, that nobody plays with, still resets.
+        app.shared.devices.plug(2, "Other", .Xbox)
+        app.shared.devices.button(2, .Back, true)
+        frames(mut app, 3)
+        assert shown_state(app).tick < 5
+        assert help(app).contains("F4 or View reset")
+        app.close()
+    }
+}
+
+test "a bound key is not a training shortcut" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let keys = input.Bindings.keyboard(.Alone)
+        keys.bind_key(.Attack, .F4)
+        keys.bind_key(.Special, .F2)
+        app.shared.store.settings.profiles[0].keys_alone = .Some(keys)
+        fight_with_the_keyboard(mut app, true)
+        // F3 only helps in a frozen match, and F2 no longer ends that.
+        for key in [input.Key.F4, input.Key.F2, input.Key.F3] {
+            let tick = shown_state(app).tick
+            press_key(mut app, key)
+            assert shown_state(app).tick >= tick + 40
+        }
+        assert help(app) == "F1 boxes · View reset · F5 speed · F6 frame data"
+        // The controller has no key bound.
+        fight(mut app, true)
+        press_key(mut app, .F4)
+        assert shown_state(app).tick < 50
+        app.close()
+    }
+}
+
+/// A key, and the part of the keyboard the first seat has after it.
+@derive(Copy)
+priv struct SeatMove { key: input.Key, seat: input.KeyboardSeat }
+
+test "one press on the seat row moves one seat" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.unplug(1)
+        app.open(.Select { training: false })
+        press_key(mut app, .Up)
+        // D moves the left hand, and the right hand has the arrows.
+        let moves = [
+            SeatMove { key: .D, seat: .Left },
+            SeatMove { key: .D, seat: .Right },
+            SeatMove { key: .Right, seat: .Alone },
+            SeatMove { key: .Left, seat: .Right },
+            SeatMove { key: .Left, seat: .Left },
+            SeatMove { key: .A, seat: .Alone },
+        ]
+        for m in moves {
+            press_key(mut app, m.key)
+            let seat = if app.shared.lobby is .Some(lobby) { lobby.slots[0].seat } else { Seat.Closed }
+            assert seat == Seat.Human(.Keys(m.seat))
+        }
+        app.close()
+    }
+}
+
+priv fn guide_of(app: App) -> Source {
+    if app.shared.lobby is .Some(lobby) { lobby.guide(app.shared.devices.last_pressed()) } else { .Pad(99) }
+}
+
+test "escape goes back from a split keyboard" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.unplug(1)
+        app.open(.Select { training: false })
+        press_key(mut app, .Up)
+        press_key(mut app, .D)
+        // No hand holds Enter or Escape: the prompts name the keys of the half.
+        assert guide_of(app) == Source.Keys(.Left)
+        press_key(mut app, .Enter)
+        assert guide_of(app) == Source.Keys(.Left)
+        // The second player joins, and the first one is ready.
+        press_key(mut app, .K)
+        assert guide_of(app) == Source.Keys(.Right)
+        press_key(mut app, .F)
+        press_key(mut app, .Escape)
+        let ready = if app.shared.lobby is .Some(lobby) { lobby.slots[0].ready } else { true }
+        assert !ready
+        assert app.page.name() == "select"
+        press_key(mut app, .Escape)
+        assert app.page.name() == "menu"
+        app.close()
+    }
+}
+
+test "a controller that takes over chooses nothing" {
+    provide { TestWorld } {
+        let choices: [(u64, str); 3] = [(1, "menu"), (2, "select"), (3, "versus")]
+        for choice in choices {
+            let app = test_app()?
+            fight(mut app, false)
+            app.focus_lost()
+            for _ in 0..choice.0 { press(mut app, .DpadUp) }
+            let tick = shown_state(app).tick
+            app.shared.devices.unplug(1)
+            frames(mut app, 2)
+            // The system gives a new number to the same controller.
+            app.shared.devices.plug(2, "Pad", .Xbox)
+            frames(mut app, 2)
+            press_on(mut app, 2, .South)
+            assert app.page.name() == "match" && !app.page.reads_ticks()
+            assert shown_state(app).tick == tick
+            press_on(mut app, 2, .South)
+            assert app.page.name() == choice.1
+            app.close()
+        }
+    }
+}
+
+test "a new device brings its options" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, false)
+        assert shown_state(app).fighters[0].controls.tap_jump
+        app.shared.devices.unplug(1)
+        frames(mut app, 2)
+        press_key(mut app, .Enter)
+        press_key(mut app, .Enter)
+        assert app.page.reads_ticks()
+        // The keyboard has a key to jump.
+        assert !shown_state(app).fighters[0].controls.tap_jump
+        app.close()
+    }
+}
+
+test "players of the command line have their own options" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.unplug(1)
+        match (try plan_match(MatchOptions { fighters: [FighterOptions { fighter: "0" }] }, app.shared)) {
+            .Ok(plan) => {
+                let tap_jump = if plan.setup.entrants[0] is .Some(e) { e.controls.tap_jump } else { true }
+                assert !tap_jump
+            },
+            .Err(_) => { assert false },
+        }
+        app.close()
+    }
+}
+
+test "controls without a jump are refused with a reason" {
+    provide { TestWorld } {
+        let app = test_app()?
+        // The page opens on the device in hand.
+        app.open(.Menu)
+        press(mut app, .DpadDown)
+        app.open(.Controls)
+        frames(mut app, 2)
+        // Attack and special take the two jump buttons: tap jump is what is left.
+        press(mut app, .DpadDown)
+        press(mut app, .DpadDown)
+        press(mut app, .South)
+        press(mut app, .West)
+        assert app.page.message().is_none()
+        press(mut app, .DpadDown)
+        press(mut app, .South)
+        press(mut app, .North)
+        assert app.page.message().is_none()
+        let before = app.shared.store.settings.to_ron()
+        assert app.shared.store.settings.profiles[0].pad.is_some()
+        for _ in 0..15u64 { press(mut app, .DpadDown) }
+        press(mut app, .South)
+        assert app.page.message() == .Some("Not changed: nothing would be left for Jump")
+        assert app.shared.store.settings.to_ron() == before
+        app.close()
+    }
+}
+
+test "a failed save is announced and loses nothing" {
+    provide { TestWorld } {
+        let folder = test_folder("full")
+        std.sys.Fs.make_dir_all(folder)?
+        // A file where the folder should be.
+        let blocked = join_path(folder, "blocked")
+        std.sys.Fs.write(blocked, [])?
+        let path = join_path(blocked, "settings.ron")
+        let app = test_app()?
+        app.shared.store = Store.load(path)
+        app.shared.store.settings.sound.music = 3
+        app.open(.Options)
+        press(mut app, .East)
+        assert app.page.name() == "menu"
+        assert app.shared.alert.is_some()
+        frames(mut app, 60 * 7)
+        assert app.shared.alert.is_none()
+        assert app.shared.store.settings.sound.music == 3
+        let freed = try std.sys.Fs.remove(blocked)
+        assert freed.is_ok()
+        app.shared.save()
+        assert app.shared.alert.is_none()
+        assert Store.load(path).settings.sound.music == 3
+        app.close()
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+
+/// Opens a screen by name.
+priv fn open_screen(mut app: App, name: str) needs { System, Pump } {
+    match name {
+        "title" => app.open(.Title),
+        "menu" => app.open(.Menu),
+        "select" => app.open(.Select { training: false }),
+        "training select" => app.open(.Select { training: true }),
+        "stages" => app.open(.Stages),
+        "rules" => app.open(.Rules),
+        "options" => app.open(.Options),
+        "controls" => app.open(.Controls),
+        "online" => app.open(.Online),
+        "replays" => app.open(.Replays),
+        "versus" => app.open(.Fight(short_plan(app))),
+        "watch" => app.open(.Watch(std.Box.new(recorded(app, short_plan(app))))),
+        _ => {
+            let plan = short_plan(app)
+            let state = sim.new_match(app.shared.content.game, plan.setup)
+            state.winner = 0
+            app.open(.Results(std.Box.new(Outcome { plan, state, replay: .None, online: false })))
+        },
+    }
+}
+
+priv const SCREENS: [str; 13] = [
+    "title",
+    "menu",
+    "select",
+    "training select",
+    "stages",
+    "rules",
+    "options",
+    "controls",
+    "online",
+    "replays",
+    "versus",
+    "watch",
+    "results",
+]
+
+test "a controller can go and come back on every screen" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for name in SCREENS {
+            // Without a press first, and in the middle of two.
+            for presses in 0..3u64 {
+                app.quit = false
+                app.open(.Select { training: false })
+                open_screen(mut app, name)
+                for _ in 0..presses { press(mut app, .South) }
+                hold(mut app, .DpadDown, true)
+                hold(mut app, .South, true)
+                frames(mut app, 1)
+                app.shared.devices.unplug(1)
+                frames(mut app, 60)
+                app.shared.devices.plug(1, "Pad", .Xbox)
+                frames(mut app, 60)
+                // Nothing was left pressed, and the controller finds its way back to the first screens.
+                let tries: u64 = 0
+                while !(app.page.scene is .Title | .Menu) && !app.quit {
+                    tries += 1
+                    assert tries < 12
+                    if app.page.scene is .Versus | .Play {
+                        press(mut app, .Start)
+                        press(mut app, .DpadUp)
+                        press(mut app, .South)
+                    } else {
+                        press(mut app, .East)
+                    }
+                }
+            }
+        }
+        app.close()
+    }
+}
+
+test "a match allocates nothing, neither to play nor to draw" {
+    provide { TestWorld } {
+        let app = test_app()?
+        show_match(mut app, bench_plan(app.shared.content))
+        let list = draw.DrawList.new()
+        let size: [f32; 2] = [2560.0, 1440.0]
+        // The lists grow to their size first.
+        for _ in 0..3000u64 {
+            app.update(TEST_FRAME)
+            app.draw(mut list, size, to_seconds(TEST_FRAME))
+        }
+        let before = std.perf.heap_allocs()
+        for _ in 0..1200u64 {
+            app.update(TEST_FRAME)
+            app.draw(mut list, size, to_seconds(TEST_FRAME))
+        }
+        assert std.perf.heap_allocs() == before
+        app.close()
+    }
+}

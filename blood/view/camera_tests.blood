@@ -1,0 +1,100 @@
+namespace view
+
+const WIDE: [f32; 2] = [2560.0, 1440.0]
+
+fn standing(x: f32, y: f32) -> Subject {
+    Subject {
+        at: [x * rig.PAINT_PER_UNIT, -y * rig.PAINT_PER_UNIT],
+        velocity: [0.0, 0.0],
+        reach: 12.0 * rig.PAINT_PER_UNIT,
+        height: 20.0 * rig.PAINT_PER_UNIT,
+    }
+}
+
+fn settle(subjects: [Subject], size: [f32; 2]) -> (Camera, Shot) {
+    let camera = Camera.new(sim.Bounds { left: -170.0, right: 170.0, top: 130.0, bottom: -80.0 })
+    for _ in 0..1000 { camera.step(subjects, size, 1.0 / 144.0) }
+    let shot = camera.shot(1.0)
+    (camera, shot)
+}
+
+fn on_screen(shot: Shot, p: [f32; 2], size: [f32; 2]) -> [f32; 2] {
+    [
+        (p[0] - shot.center[0]) * shot.zoom / LINES * size[1] / size[0] + 0.5,
+        (p[1] - shot.center[1]) * shot.zoom / LINES + 0.5,
+    ]
+}
+
+test "every fighter is framed above the plates" {
+    let cases: Vec<Vec<Subject>> = [
+        [standing(0.0, 0.0), standing(10.0, 0.0)],
+        [standing(-75.0, 0.0), standing(75.0, 0.0)],
+        [standing(-130.0, 60.0), standing(120.0, -45.0), standing(0.0, 95.0), standing(40.0, 47.0)],
+    ]
+    let sizes: [[f32; 2]; 4] = [WIDE, [3440.0, 1440.0], [1280.0, 960.0], [1920.0, 1200.0]]
+    for size in sizes {
+        for subjects in cases {
+            let (_, shot) = settle(subjects, size)
+            for s in subjects {
+                let feet = on_screen(shot, s.at, size)
+                let head = on_screen(shot, [s.at[0], s.at[1] - 18.0 * rig.PAINT_PER_UNIT], size)
+                assert feet[0] >= 0.02 && feet[0] < 0.98
+                assert head[1] > 0.0 && feet[1] < 1.0 - BOTTOM_BAR + 0.02
+            }
+        }
+    }
+}
+
+test "frames the same on narrow and wide windows" {
+    let sizes: [[f32; 2]; 3] = [WIDE, [1280.0, 960.0], [3440.0, 1440.0]]
+    for size in sizes {
+        let shot = Shot { center: [40.0, -300.0], zoom: 0.4 }
+        let seen = shot.view(size, 0.0)
+        assert 0.00001 > (line_zoom(seen) - shot.zoom).abs()
+        assert 0.1 > (seen.half_extent()[1] - LINES * 0.5 / shot.zoom).abs()
+    }
+}
+
+test "stops zooming in when fighters are close" {
+    let two = [standing(0.0, 0.0), standing(5.0, 0.0)]
+    let (_, near) = settle(two, WIDE)
+    let visible = LINES / near.zoom / rig.PAINT_PER_UNIT
+    assert 0.5 > (visible - 96.0).abs()
+}
+
+test "never shows past the camera bounds" {
+    let two = [standing(-239.0, 0.0), standing(-230.0, 10.0)]
+    let (_, shot) = settle(two, WIDE)
+    let left = shot.center[0] - WIDE[0] * 0.5 / shot.zoom
+    assert left >= -170.5 * rig.PAINT_PER_UNIT
+}
+
+test "moves without a cut when a fighter appears or vanishes" {
+    let two = [standing(-60.0, 0.0), standing(110.0, 70.0)]
+    let (camera, last) = settle(two, WIDE)
+    for count in [1u64, 2, 0] {
+        for _ in 0..400 {
+            camera.step(two[0..count], WIDE, 1.0 / 144.0)
+            let shot = camera.shot(1.0)
+            let moved = (shot.center[0] - last.center[0]).hypot(shot.center[1] - last.center[1]) * shot.zoom
+            assert moved < 40.0
+            assert 0.03 > (shot.zoom / last.zoom - 1.0).abs()
+            last = shot
+        }
+    }
+}
+
+test "shake and push fade out" {
+    let subjects = [standing(0.0, 0.0)]
+    let (camera, rest) = settle(subjects, WIDE)
+    camera.shake(0.0, 6000.0)
+    camera.push_in([500.0, -300.0], 0.2, 0.2)
+    let furthest: f32 = 0.0
+    for i in 0..400 {
+        camera.step(subjects, WIDE, 1.0 / 144.0)
+        let moved = (camera.shot(1.0).center[0] - rest.center[0]).abs() * rest.zoom
+        furthest = furthest.max(moved)
+        if i == 399 { assert moved < 0.5 }
+    }
+    assert furthest > 20.0 && furthest < 200.0
+}

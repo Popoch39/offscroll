@@ -1,0 +1,437 @@
+/// Draws the effects. Everything here is a brush mark: strokes, spikes and stains of ink.
+namespace view
+
+/// Longest stroke, in cross-sections.
+const ROWS: u64 = 640
+/// Pixels between two cross-sections of a trail.
+const STEP: f32 = 18.0
+
+/// How the brush is loaded for one stroke.
+@derive(Copy)
+pub struct Load {
+    pub half_width: f32
+    pub dryness: f32
+    /// Share of the stroke already painted, 0 to 1.
+    pub done: f32
+    pub seed: f32
+}
+
+/// Scratch space for strokes, kept between frames.
+pub struct Brush {
+    rows: Vec<draw.StrokeRow>
+}
+
+pub fn Brush.new() -> Brush {
+    Brush { rows: Vec.with_capacity<draw.StrokeRow>(ROWS) }
+}
+
+pub fn Brush.clear(mut b: Brush) {
+    b.rows.clear()
+}
+
+/// Adds a cross-section and keeps count of the length.
+pub fn Brush.row(mut b: Brush, at: [f32; 2], half_width: f32, dryness: f32) {
+    if b.rows.len() == ROWS {
+        return
+    }
+    let count = b.rows.len()
+    let walked = if count > 0 { b.rows[count - 1].length + length(sub(at, b.rows[count - 1].at)) } else { 0.0 }
+    b.rows.push(draw.StrokeRow { at, half_width, dryness, length: walked })
+}
+
+pub fn Brush.paint(b: Brush, mut list: draw.DrawList, seed: f32, tone: f32) {
+    list.stroke(b.rows.view_of(), seed, tone)
+}
+
+fn Brush.length(b: Brush) -> f32 {
+    if b.rows.is_empty() { 0.0 } else { b.rows[b.rows.len() - 1].length }
+}
+
+/// A straight stroke, pointed at both ends, painted up to `done` (0 to 1).
+pub fn Brush.line(mut b: Brush, mut list: draw.DrawList, from: [f32; 2], to: [f32; 2], load: Load) {
+    let Load { half_width, dryness, done, seed } = load
+    let n: u64 = 24
+    b.clear()
+    for i in 0..=n {
+        let u = i.to_f32() / n.to_f32()
+        let body = (u * (1.0 - u) * 4.0).max(0.0).pow(0.28)
+        let wave = (u * 9.0 + seed).sin() * half_width * 0.12
+        let p = mix(from, to, u * done)
+        b.row([p[0], p[1] + wave], half_width * body, dryness * (0.4 + 0.9 * u))
+    }
+    b.paint(mut list, seed, 1.0)
+}
+
+/// A broad stroke with round ends, loaded at the start and dry at the end. Something is written in it.
+pub fn Brush.banner(mut b: Brush, mut list: draw.DrawList, half_length: f32, load: Load) {
+    let n: u64 = 56
+    let Load { half_width, dryness, done, seed } = load
+    b.clear()
+    for i in 0..=n {
+        let u = i.to_f32() / n.to_f32()
+        let body = round_end(u.min(1.0 - u) * 2.0 * half_length, half_width * 0.8)
+            * (1.0 + 0.05 * (u * 11.0 + seed).sin())
+        let x = lerp(-half_length, half_length, u * done)
+        // Only the tail past the word runs dry.
+        let tail = smoothstep(1.0 - 0.7 * half_width / half_length, 1.0, u)
+        b.row([x, (0.5 - u) * 26.0], half_width * body, dryness + 0.55 * tail)
+    }
+    b.paint(mut list, seed, 1.0)
+}
+
+/// A circle painted in one stroke, up to `done` (0 to 1), starting from the top left.
+pub fn Brush.enso(mut b: Brush, mut list: draw.DrawList, at: [f32; 2], radius: f32, load: Load) {
+    let Load { half_width, dryness, done, seed } = load
+    let n: u64 = 56
+    b.clear()
+    for i in 0..=n {
+        let u = i.to_f32() / n.to_f32() * done
+        let wobble = 1.0 + 0.035 * (u * 5.0 + seed).sin() + 0.05 * u
+        let p = add(at, polar(-130.0 + u * 342.0, radius * wobble))
+        let body = smoothstep(0.0, 0.08, u) * (1.0 - 0.75 * smoothstep(0.7, 1.0, u))
+        // While it is being painted, the stroke ends in the round tip of the brush.
+        let tip = round_end((done - u) * num.to_radians(342.0) * radius, half_width)
+        b.row(p, half_width * (0.25 + 0.75 * body) * tip, dryness + 0.55 * u * u)
+    }
+    b.paint(mut list, seed, 1.0)
+}
+
+/// Share of the full width at a distance from the end of a stroke, for an end as round as the brush.
+fn round_end(distance: f32, radius: f32) -> f32 {
+    let u = (distance / radius).clamp(0.0, 1.0);
+    (u * (2.0 - u)).sqrt()
+}
+
+fn load(mut list: draw.DrawList, tint: Tint) {
+    list.pigment = tint.slot
+    list.to_pigment = if tint.ink { 0.0 } else { 1.0 }
+}
+
+/// Washes in the paper itself, behind the stage.
+pub fn Effects.draw_washes(fx: Effects, mut list: draw.DrawList) {
+    for p in fx.blooms.items {
+        load(mut list, p.tint)
+        let u = p.age / p.life
+        let spread = 0.95 * (1.0 - (-p.age * 5.5).exp()) + 0.05 * u
+        let density = p.density * (1.0 - smoothstep(0.2, 1.0, u))
+        list.shape(draw.Mode.Bloom, p.at, [p.radius; 2], 0.0, [spread * 0.8, density, p.seed])
+    }
+    list.reset()
+}
+
+/// Everything on the stage but behind the fighters.
+pub fn Effects.draw_behind(fx: Effects, mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, mut brush: Brush) {
+    for p in fx.stains.items {
+        load(mut list, p.tint)
+        list.alpha = 1.0 - smoothstep(0.5, 1.0, p.age / p.life)
+        let half = [p.half[0] * (0.4 + p.age * 14.0).min(1.0), p.half[1]]
+        list.shape(draw.Mode.Drop, p.at, half, 0.0, [0.0; 3])
+    }
+    list.reset()
+    for p in fx.splats.items {
+        load(mut list, p.tint)
+        let open = ease_snap((p.age / 0.09).min(1.0))
+        let dried = smoothstep(0.35, 1.0, p.age / p.life)
+        list.shape(draw.Mode.Splat, p.at, p.half, p.angle, [open, dried, p.seed])
+    }
+    list.reset()
+    fx.draw_shocks(mut list, Layer.Behind)
+    for t in fx.trails {
+        if !(t.rows.len() >= 2) { continue }
+        fx.draw_trail(mut list, mut brush, t)
+    }
+    for p in fx.slashes.items {
+        if !(p.age >= 0.0) { continue }
+        draw_slash(mut list, mut brush, p)
+    }
+    fx.draw_smokes(mut list)
+    for p in fx.slips.items {
+        draw_slip(mut list, mut brush, p)
+    }
+    fx.draw_rings(mut list, mut brush, Layer.Behind)
+    fx.draw_spikes(mut list, atlas, parts, Layer.Behind)
+    for p in fx.puffs.items {
+        let .Some(part) = parts.dust[p.kind.to_u64()] else {
+            continue
+        }
+        let u = p.age / p.life
+        let s = p.scale * (0.6 + 1.1 * ease_out(u))
+        // Thins out like a diluted wash. Dissolving something this small would leave grain.
+        list.alpha = 0.85 * (1.0 - smoothstep(0.15, 1.0, u))
+        list.far = 0.5
+        list.sprite(atlas, part, [p.at[0], p.at[1] - s * 16.0], p.angle * p.side, [s * p.side, s])
+    }
+    list.reset()
+    fx.draw_glints(mut list, 1.0)
+    fx.draw_flashes(mut list, atlas, parts, 1.0)
+}
+
+/// Whole behind the fighters. In front, only its heart: a star must not hide them.
+fn Effects.draw_glints(fx: Effects, mut list: draw.DrawList, size: f32) {
+    for p in fx.glints.items {
+        list.pigment = p.slot
+        // The light ones are small enough as they are.
+        let size = size.max(200.0 / p.half[0]).min(1.0)
+        list.shape(draw.Mode.Glint, p.at, [p.half[0] * size, p.half[1] * size], p.angle, [p.age / p.life, 0.0, 0.0])
+    }
+}
+
+fn Effects.draw_smokes(fx: Effects, mut list: draw.DrawList) {
+    for p in fx.smokes.items {
+        if !(p.age >= 0.0) { continue }
+        load(mut list, p.tint)
+        let u = p.age / p.life
+        let r = lerp(p.radius.0, p.radius.1, ease_out(u))
+        // The long ones are round again once they have slowed down.
+        let long = lerp(p.stretch, 1.0, u * 0.6)
+        let density = p.density * (1.0 - 0.6 * u)
+        list.shape(draw.Mode.Smoke, p.at, [r * long, r], p.angle, [u, density, p.seed])
+    }
+    list.reset()
+}
+
+fn Effects.draw_shocks(fx: Effects, mut list: draw.DrawList, layer: Layer) {
+    for p in fx.shocks.items {
+        if !(p.layer == layer && p.age >= 0.0) { continue }
+        load(mut list, p.tint)
+        let u = p.age / p.life
+        let r = lerp(p.radius.0, p.radius.1, ease_out(u))
+        list.shape(draw.Mode.Shock, p.at, [r * p.squash, r], p.angle, [u, p.thickness, p.seed])
+    }
+    list.reset()
+}
+
+fn Effects.draw_spikes(fx: Effects, mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, layer: Layer) {
+    for p in fx.spikes.items {
+        if !(p.layer == layer && p.age >= 0.0) { continue }
+        draw_spike(mut list, atlas, parts, p)
+    }
+    list.reset()
+}
+
+fn Effects.draw_flashes(fx: Effects, mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, size: f32) {
+    for p in fx.flashes.items {
+        let u = p.age / p.life
+        let s = p.scale.min(2.0 / size) * size * (0.75 + 0.5 * ease_out(u))
+        list.to_pigment = -1.0
+        list.alpha = 1.0 - smoothstep(0.6, 1.0, u)
+        for (blot, turn, size) in [(parts.blots[0], 0.0f32, 1.0f32), (parts.blots[2], 70.0, 0.9)] {
+            if blot is .Some(part) {
+                list.sprite(atlas, part, p.at, p.angle + turn, [s * size; 2])
+            }
+        }
+    }
+    list.reset()
+}
+
+/// Thin marks that may pass in front of a fighter without hiding it.
+pub fn Effects.draw_front(fx: Effects, mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, mut brush: Brush) {
+    fx.draw_flashes(mut list, atlas, parts, 0.4)
+    fx.draw_spikes(mut list, atlas, parts, Layer.Front)
+    fx.draw_rings(mut list, mut brush, Layer.Front)
+    fx.draw_shocks(mut list, Layer.Front)
+    for p in fx.motes.items {
+        if !(p.age >= 0.0) { continue }
+        load(mut list, p.tint)
+        let u = p.age / p.life
+        let v = length(p.velocity)
+        let r = p.radius * (1.0 - smoothstep(0.45, 1.0, u))
+        let half = [r * (1.0 + (v * 0.0016).min(5.0)), r]
+        list.shape(draw.Mode.Drop, p.at, half, angle_of(p.velocity), [(v * 0.001).min(1.0), 0.0, 0.0])
+    }
+    for p in fx.drops.items {
+        if !(p.age >= 0.0) { continue }
+        load(mut list, p.tint)
+        let v = length(p.velocity)
+        let stretch = 1.0 + (v * 0.0011).min(4.5)
+        // A slow drop quivers.
+        let quiver = 0.16 * (p.age * 46.0 + p.radius).sin() * (1.0 - (v * 0.0007).min(1.0))
+        let half = [p.radius * stretch * (1.0 + quiver), p.radius * (1.0 - quiver)]
+        let wet = smoothstep(9.0, 15.0, p.radius)
+        list.shape(draw.Mode.Drop, p.at, half, angle_of(p.velocity), [(v * 0.001).min(1.0), wet, 0.0])
+    }
+    fx.draw_glints(mut list, 0.62)
+    list.reset()
+}
+
+fn Effects.draw_rings(fx: Effects, mut list: draw.DrawList, mut brush: Brush, layer: Layer) {
+    let n: u64 = 48
+    for p in fx.rings.items {
+        if !(p.layer == layer && p.age >= 0.0) { continue }
+        load(mut list, p.tint)
+        let u = p.age / p.life
+        let r = lerp(p.from, p.to, ease_out(u))
+        let (s, c) = num.to_radians(p.angle).sin_cos()
+        brush.clear()
+        for i in 0..=n {
+            let t = i.to_f32() / n.to_f32()
+            let (y, x) = (t * std.f32.TAU * 0.93 + p.seed * 7.0).sin_cos()
+            let (x, y) = (x * r * p.squash, y * r)
+            let body = (std.f32.PI * (t + 0.04).min(1.0)).sin().max(0.0).sqrt()
+            let at = [p.at[0] + x * c - y * s, p.at[1] + x * s + y * c]
+            brush.row(at, p.width * body * (1.0 - u * 0.5), 0.05 + u * u * 1.1)
+        }
+        brush.paint(mut list, p.seed, 1.0)
+    }
+    list.reset()
+}
+
+fn Effects.draw_trail(fx: Effects, mut list: draw.DrawList, mut brush: Brush, t: Trail) {
+    // The recorded path is resampled with a spline, so a whip crack stays a curve.
+    let last = t.rows.len() - 1
+    let budget = ROWS / t.rows.len()
+    let pixels = list.view().scale()
+    brush.clear()
+    for i in 0..last {
+        let (row, next) = (t.rows[i], t.rows[i + 1])
+        let gap = length(sub(next.at, row.at))
+        let steps = std.num.clamp((gap * pixels / STEP).ceil().to_u64(), 1, std.num.min(budget, 8))
+        let (p0, p1) = (t.rows[i.saturating_sub(1)].at, row.at)
+        let (p2, p3) = (next.at, t.rows[std.num.min(i + 2, last)].at)
+        for j in 0..steps {
+            let u = j.to_f32() / steps.to_f32()
+            let p = [spline(p0[0], p1[0], p2[0], p3[0], u), spline(p0[1], p1[1], p2[1], p3[1], u)]
+            // The time of the passage travels in the dryness until the length is known.
+            brush.row(p, 0.0, lerp(row.time, next.time, u))
+        }
+    }
+    brush.row(t.rows[last].at, 0.0, t.rows[last].time)
+    let total = brush.length()
+    if total < 12.0 {
+        return
+    }
+    let ended = if t.live { 0.0 } else { fx.time - t.ended }
+    let style = t.style
+    let tail = if t.live { 0.2 } else { 0.72 }
+    let swell = 1.0 + 0.12 * (ended * 3.0).min(1.0)
+    for row in mut brush.rows {
+        let f = row.length / total
+        let age = fx.time - row.dryness
+        let shape = (0.12 + (f * 2.6).pow(0.8)).min(1.0) * (1.0 - tail * smoothstep(0.8, 1.0, f))
+        row.half_width = style.width * shape * swell * round_end(total - row.length, style.width * 0.8)
+        row.dryness =
+            style.dry + age * style.rate * (0.75 + 0.5 * (1.0 - f)) + 0.34 * (1.0 - f) * (1.0 - f) + ended * 0.35
+    }
+    load(mut list, style.tint)
+    brush.paint(mut list, t.seed, 1.0)
+    if style.core is .Some(slot) {
+        load(mut list, Tint.pigment(slot))
+        for row in mut brush.rows {
+            row.half_width *= 0.3
+        }
+        brush.paint(mut list, t.seed + 1.0, 1.0)
+    }
+    list.reset()
+}
+
+/// Catmull-Rom, between `b` and `c`.
+priv fn spline(a: f32, b: f32, c: f32, d: f32, u: f32) -> f32 {
+    0.5 * (2.0 * b
+        + (c - a) * u
+        + (2.0 * a - 5.0 * b + 4.0 * c - d) * u * u
+        + (3.0 * b - a - 3.0 * c + d) * u * u * u)
+}
+
+fn draw_spike(mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, p: Spike) {
+    let .Some(part) = parts.spikes[p.kind.to_u64()] else {
+        return
+    }
+    load(mut list, p.tint)
+    let u = p.age / p.life
+    let outer = p.inner + p.reach * ease_snap(u)
+    let inner = p.inner + p.reach * 0.96 * ease_in(u)
+    let points = [
+        add(p.at, polar(p.angle, inner)),
+        add(p.at, polar(p.angle, (inner + outer) * 0.5)),
+        add(p.at, polar(p.angle, outer)),
+    ]
+    let width = p.width * (1.0 - u * u * 0.7)
+    list.ribbon(atlas, part, points[0..3], [0.0, 260.0]) { _ => width }
+}
+
+/// Fills the brush with the bent line of a dash.
+priv fn slip_rows(mut brush: Brush, p: Slip, drop: f32, half: |f32| -> f32, dry: |f32| -> f32) {
+    let n: u64 = 64
+    let across = sub(p.to, p.from)
+    brush.clear()
+    for i in 0..n {
+        let u = i.to_f32() / (n - 1).to_f32()
+        let bend = (-(u * std.f32.PI * 1.9).sin() * 34.0 - u * 26.0) * (length(across) / 700.0).min(1.0)
+        let body = (std.f32.PI * (u * 0.96 + 0.02)).sin().max(0.0).pow(0.45)
+        let at = [p.from[0] + across[0] * u, p.from[1] + across[1] * u + bend + drop]
+        brush.row(at, body * half(u), dry(u))
+    }
+}
+
+/// The tip of the brush, which is as long and as thick as a crouching body. `far` is the distance to the end.
+priv fn slip_belly(p: Slip, u: f32) -> f32 {
+    if !p.loaded { return 0.0 }
+    let far = (1.0 - u) * length(sub(p.to, p.from))
+    smoothstep(0.0, 110.0, far) * smoothstep(420.0, 120.0, far)
+}
+
+/// How much a cut has dried, from its tail to its tip.
+priv fn slip_dry(since: f32, u: f32) -> f32 {
+    0.02 + 1.15 * squared((since / 0.95 + (1.0 - u) * 0.15).clamp(0.0, 1.0))
+}
+
+fn draw_slip(mut list: draw.DrawList, mut brush: Brush, p: Slip) {
+    load(mut list, Tint { slot: p.slot, ink: p.cut.is_none() })
+    match p.cut {
+        .None => {
+            let thin = 5.0 + 26.0 * (-p.age * 13.0).exp()
+            let dry = 0.02 + 0.8 * smoothstep(0.7, 1.2, p.age)
+            slip_rows(mut brush, p, 0.0, { u => thin + 74.0 * slip_belly(p, u) }, { _ => dry })
+            brush.paint(mut list, p.seed, 1.0)
+            if p.loaded {
+                load(mut list, Tint.pigment(p.slot))
+                slip_rows(mut brush, p, 0.0, { u => 30.0 * slip_belly(p, u) }, { _ => 0.1 })
+                brush.paint(mut list, p.seed + 1.0, 1.0)
+            }
+        }
+        .Some(since) => {
+            let open = ease_snap((since / 0.07).min(1.0)) * (1.0 - 0.25 * smoothstep(0.1, 0.7, since))
+            let wide = 7.0 + p.width * open
+            slip_rows(mut brush, p, 0.0, { _ => wide }, { u => slip_dry(since, u) })
+            brush.paint(mut list, p.seed, 1.0)
+            load(mut list, Tint.ink(p.slot))
+            slip_rows(mut brush, p, 46.0, { _ => wide * 0.16 }, { u => slip_dry(since, u) })
+            brush.paint(mut list, p.seed + 2.0, 1.0)
+        }
+    }
+    list.reset()
+}
+
+fn draw_slash(mut list: draw.DrawList, mut brush: Brush, p: Slash) {
+    let n: u64 = 28
+    load(mut list, p.tint)
+    let u = p.age / p.life
+    let done = ease_out((p.age / 0.06).min(1.0))
+    let across = sub(p.to, p.from)
+    let l = length(across).max(1.0)
+    let side = [-across[1] / l, across[0] / l]
+    brush.clear()
+    for i in 0..=n {
+        let t = i.to_f32() / n.to_f32()
+        let zigzag = if p.jag > 0.0 {
+            let step = t * 7.0 + p.seed
+            let saw = (step.fract() - 0.5).abs() * 4.0 - 1.0
+            saw * p.jag * (0.5 + 0.5 * (step.floor() * 12.9 + p.seed).sin()) * (1.0 - t * 0.5)
+        } else {
+            0.0
+        }
+        let bend = p.bow * (1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0)) + zigzag
+        let at = mix(p.from, p.to, t * done)
+        let body = if p.jag > 0.0 {
+            1.0 - t
+        } else if p.flick {
+            (t * 7.0).min(1.0).sqrt() * (1.0 - t).pow(0.75)
+        } else {
+            (t * (1.0 - t) * 4.0).max(0.0).pow(0.45)
+        }
+        let width = p.width * body * (1.0 - 0.6 * u)
+        brush.row([at[0] + side[0] * bend, at[1] + side[1] * bend], width, 0.02 + 1.15 * u * u + 0.2 * t)
+    }
+    brush.paint(mut list, p.seed, 1.0)
+    list.reset()
+}

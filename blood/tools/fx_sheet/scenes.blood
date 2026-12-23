@@ -1,0 +1,117 @@
+/// The scenes, and what each one does to the match.
+namespace tool_fx_sheet
+
+const SCENES: [str; 26] = [
+    "hit-light", "hit-medium", "hit-strong", "hit-finisher", "hit-slash", "hit-electric", "hit-toll",
+    "ko-side", "ko-bottom", "ko-top", "ko-star", "ko-screen",
+    "shield", "parry", "clank", "shield-break", "slam", "landing", "dash", "air-jump", "hit-monster",
+    "spike-slow", "spike-fast", "ko-slow", "ko-fast", "run",
+]
+/// Ticks the heavy fighter runs for, before the edge of the stage.
+const RUN: u32 = 45
+
+@derive(Copy)
+struct Blow { knockback: f32 = 200.0, damage: f32 = 20.0, effect: sim.Effect = sim.Effect.Normal, lethal: bool = false }
+
+/// Changes the match on a tick counted from the start of the effect, and says what happened. Everything happens on the
+/// first one: the simulation plays what follows.
+fn play(name: str, t: u32, mut state: sim.MatchState, mut events: sim.Events) {
+    if t > 0 { return }
+    match name {
+        "hit-light" => hit(mut state, mut events, Blow { knockback: 40.0, damage: 4.0 }),
+        "hit-medium" => hit(mut state, mut events, Blow { knockback: 95.0, damage: 11.0 }),
+        "hit-strong" => hit(mut state, mut events, Blow { knockback: 160.0, damage: 18.0 }),
+        "hit-finisher" => hit(mut state, mut events, Blow { lethal: true }),
+        "hit-slash" => hit(mut state, mut events, Blow { effect: sim.Effect.Slash }),
+        "hit-electric" => hit(mut state, mut events, Blow { effect: sim.Effect.Electric }),
+        "hit-toll" => hit(mut state, mut events, Blow { effect: sim.Effect.Toll }),
+        "ko-side" => knock_out(mut state, mut events, sim.Knockout.Side),
+        "ko-bottom" => knock_out(mut state, mut events, sim.Knockout.Bottom),
+        "ko-top" => knock_out(mut state, mut events, sim.Knockout.Top),
+        "ko-star" => knock_out(mut state, mut events, sim.Knockout.Star),
+        "ko-screen" => knock_out(mut state, mut events, sim.Knockout.Screen),
+        "shield" => events.push(sim.Event.Shielded { attacker: 0, victim: 1, at: sim.vec2(4.0, 9.0), damage: 14.0 }),
+        "parry" => events.push(sim.Event.Parried { attacker: 0, victim: 1, at: sim.vec2(4.0, 9.0) }),
+        "clank" => events.push(sim.Event.Clanked { at: sim.vec2(2.0, 9.0), damage: 12.0 }),
+        "shield-break" => events.push(sim.Event.ShieldBroken { fighter: 1, at: sim.vec2(10.0, 8.0) }),
+        "slam" => {
+            state.fighters[1].action = .Hitstun
+            events.push(sim.Event.Bounced { fighter: 1, at: sim.vec2(10.0, 0.0), speed: 3.0 })
+        }
+        "landing" => events.push(sim.Event.Landed { fighter: 0, at: sim.vec2(-10.0, 0.0), hard: true }),
+        "dash" => events.push(sim.Event.Dashed { fighter: 0, at: sim.vec2(-10.0, 0.0) }),
+        "air-jump" => events.push(sim.Event.Jumped { fighter: 0, at: sim.vec2(-10.0, 12.0), in_air: true }),
+        "hit-monster" => {
+            state.fighters[1].percent = 160.0
+            hit(mut state, mut events, Blow { knockback: 380.0, damage: 24.0 })
+        }
+        // The simulation plays these: slow and fresh, then fast and battered.
+        "spike-slow" => throw(mut state.fighters[1], sim.vec2(10.0, 40.0), sim.vec2(0.3, -3.2), 10.0),
+        "spike-fast" => throw(mut state.fighters[1], sim.vec2(4.0, 40.0), sim.vec2(2.0, -8.0), 150.0),
+        "ko-slow" => throw(mut state.fighters[1], sim.vec2(215.0, 40.0), sim.vec2(3.0, 0.5), 20.0),
+        "ko-fast" => throw(mut state.fighters[1], sim.vec2(170.0, 40.0), sim.vec2(10.0, 0.5), 170.0),
+        // "run" is played with the stick, see `film`.
+        _ => {}
+    }
+}
+
+priv fn hit(mut state: sim.MatchState, mut events: sim.Events, blow: Blow) {
+    let knockback = blow.knockback
+    let hitlag = (blow.damage * 0.65 + 6.0).to_u16() + (if blow.lethal { 8 } else { 0 })
+    state.fighters[0].hitlag = hitlag
+    let v = state.fighters[1]
+    v.start_late(.Hitstun, sim.hitstun(knockback, 0.0, false))
+    v.hitlag = hitlag
+    v.floor = sim.NONE
+    v.tumble = sim.causes_tumble(knockback)
+    v.launch = sim.vec2(0.77, 0.64).scale(knockback * 0.03)
+    v.launch_speed = v.launch.length()
+    v.launch_decay = sim.launch_decay(v.launch)
+    v.clock = sim.HitstunClock.tumble(knockback, 0.0)
+    state.fighters[1] = v
+    events.push(sim.Event.Hit {
+        attacker: 0,
+        victim: 1,
+        at: sim.vec2(6.0, 9.0),
+        damage: blow.damage,
+        knockback,
+        angle: 40.0,
+        effect: blow.effect,
+        hitlag,
+        lethal: blow.lethal,
+        signed: false,
+    })
+}
+
+/// Launches a fighter from a place, and lets the simulation do the rest.
+priv fn throw(mut f: sim.Fighter, from: sim.Vec2, launch: sim.Vec2, percent: f32) {
+    f.start_late(.Hitstun, 90)
+    f.pos = from
+    f.last_pos = from
+    f.floor = sim.NONE
+    f.tumble = true
+    f.percent = percent
+    f.launch = launch
+    f.launch_speed = launch.length()
+    f.launch_decay = sim.launch_decay(launch)
+}
+
+/// Right, bottom and top of the first stage's blast zone, or close enough for a picture.
+const BLAST: [f32; 3] = [240.0, -140.0, 192.0]
+
+priv fn knock_out(mut state: sim.MatchState, mut events: sim.Events, kind: sim.Knockout) {
+    let at = match kind {
+        .Side => sim.vec2(BLAST[0], 40.0),
+        .Bottom => sim.vec2(30.0, BLAST[1]),
+        .Top | .Star | .Screen => sim.vec2(30.0, BLAST[2]),
+    }
+    let action: sim.Action = match kind {
+        .Star => .StarKo,
+        .Screen => .ScreenKo,
+        .Side | .Bottom | .Top => .Dead,
+    }
+    state.fighters[1].floor = sim.NONE
+    state.fighters[1].start_late(action, sim.STAR_KO_FRAMES)
+    state.fighters[1].pos = at
+    events.push(sim.Event.Knockout { fighter: 1, by: 0, at, kind })
+}

@@ -1,0 +1,144 @@
+/// Movement techniques that reward practice: wavedash, waveland, slide, pivot smash and skid dash.
+namespace sim_fixture
+
+/// Stick aimed this many degrees below the horizontal, on one side.
+priv fn below(degrees: f32, side: f32) -> sim.Input {
+    let aim = sim.polar(-degrees, 1.0)
+    sim.Input.new(sim.vec2(aim.x * side, aim.y), 0)
+}
+
+/// Jumps, then air dodges on the first frame in the air. Stops on the tick it lands, and returns the ticks it took.
+priv fn wavedash(mut g: Game, aim: sim.Input) -> u64 {
+    g.tap(0, JUMP)
+    g.held[0] = aim
+    g.step()
+    g.tap(0, with(aim, SHIELD))
+    let ticks = 3 + g.until_action(0, sim.Action.Land)
+    g.held[0] = NEUTRAL
+    ticks
+}
+
+test "a perfect wavedash lands on the tick it takes off" {
+    for side in [1.0f32, -1.0] {
+        let g = Game.new()
+        g.stand(0, 0.0, 0.0, 1.0)
+        // Three frames of jumpsquat, then the ground.
+        assert wavedash(mut g, below(45.0, side)) == 4
+        let last = g.f(0).pos.x
+        assert last * side >= 0.0
+        for _ in 0..10 {
+            g.step()
+            assert (g.f(0).pos.x - last) * side > 0.0
+            assert g.f(0).facing == 1.0
+            last = g.f(0).pos.x
+        }
+        // Free after ten frames of lag.
+        g.held[0] = SHIELD
+        g.step()
+        assert g.f(0).action == sim.Action.Shield
+    }
+}
+
+test "a shallower wavedash goes farther" {
+    let last: Option<f32> = .None
+    for degrees in [80.0f32, 60.0, 45.0, 30.0, 15.0] {
+        let g = Game.new()
+        g.stand(0, 0.0, 0.0, 1.0)
+        let _ = wavedash(mut g, below(degrees, 1.0))
+        g.run(60)
+        let slide = g.f(0).pos.x
+        if last is .Some(before) { assert before + 1.0 < slide }
+        last = .Some(slide)
+    }
+}
+
+test "a dodge aimed too flat still winds up" {
+    for (degrees, forward) in [(5.0f32, false), (15.0, true)] {
+        let g = Game.new()
+        g.float(0, 0.0, 60.0, 1.0)
+        g.tap(0, with(below(degrees, 1.0), SHIELD))
+        assert (g.f(0).vel.x > 0.0) == forward
+    }
+}
+
+test "wavedashes in a row do not get shorter" {
+    let g = Game.new()
+    let first: Option<f32> = .None
+    for _ in 0..6 {
+        g.stand(0, 0.0, 0.0, 1.0)
+        let _ = wavedash(mut g, below(30.0, 1.0))
+        g.run(10)
+        assert g.f(0).dodge_stale == 0
+        let slide = g.f(0).pos.x
+        if first is .Some(expected) { close(slide, expected, 0.001) } else { first = .Some(slide) }
+        g.run(1)
+    }
+}
+
+test "a waveland slides on a platform and off its edge" {
+    let g = Game.new()
+    g.float(0, 10.0, 47.2 + 4.0, 1.0)
+    g.tap(0, with(below(30.0, 1.0), SHIELD))
+    let _ = g.until_action(0, sim.Action.Land)
+    assert (g.f(0).pos.y, g.f(0).length) == (47.2, 10)
+    // The edge cancels what is left of the landing lag, and gives the dodge and the jump back.
+    assert g.until_action(0, sim.Action.Air) < 10
+    assert !g.f(0).air_dodged && g.f(0).jumps_left == 1
+}
+
+test "down during a dash slides into a crouch that can shield" {
+    for shown in 1..10u64 {
+        let g = Game.new()
+        g.stand(0, 0.0, 0.0, 1.0)
+        g.held[0] = RIGHT
+        g.run(shown)
+        g.held[0] = DOWN
+        g.step()
+        let slides = shown + 1 >= 7
+        assert (g.f(0).action == sim.Action.Crouch) == slides
+        if slides {
+            // Keeps its speed.
+            assert g.f(0).vel.x > 1.5
+            g.held[0] = SHIELD
+            g.step()
+            assert g.f(0).action == sim.Action.Shield
+        }
+    }
+}
+
+test "a smash right after a dash dance reversal slides backward" {
+    let smash = sim.Slot.SmashForward.index().to_u8()
+    // The attack comes on this frame of the dash the other way.
+    for (frame, slides) in [(2u64, true), (3, true), (4, false)] {
+        let g = Game.new()
+        g.stand(0, 0.0, 0.0, 1.0)
+        g.held[0] = RIGHT
+        g.run(4)
+        g.held[0] = LEFT
+        g.run(frame - 1)
+        assert (g.f(0).action, g.f(0).facing) == (sim.Action.Dash, -1.0)
+        g.tap(0, with(LEFT, ATTACK))
+        assert (g.f(0).mv, g.f(0).facing) == (smash, -1.0)
+        assert (g.f(0).vel.x > 1.0) == slides
+    }
+    // A first dash is no reversal of another, even when it turns the fighter around.
+    let g = Game.new()
+    g.held[0] = LEFT
+    g.step()
+    g.tap(0, with(LEFT, ATTACK))
+    assert (g.f(0).mv, g.f(0).vel.x) == (smash, 0.0)
+}
+
+test "a skid dashes again from its fifth frame" {
+    for (skid, frame) in [(1u64, 5u64), (6, 7)] {
+        let g = Game.new()
+        g.stand(0, -60.0, 0.0, 1.0)
+        g.held[0] = RIGHT
+        g.run(20)
+        g.held[0] = NEUTRAL
+        g.run(skid)
+        assert (g.f(0).action, g.f(0).frame) == (sim.Action.RunStop, skid.to_u16())
+        g.held[0] = RIGHT
+        assert skid + g.until_action(0, sim.Action.Dash) == frame
+    }
+}

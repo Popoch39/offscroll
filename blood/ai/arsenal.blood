@@ -1,0 +1,105 @@
+/// What a fighter's data says about its moves, measured once per match.
+namespace ai
+
+/// The box a move covers, in the fighter's space, facing right.
+@derive(Copy)
+pub struct Reach {
+    pub back: f32
+    pub front: f32
+    pub low: f32
+    pub high: f32
+    pub first: u16
+    pub last: u16
+    /// How far the move itself can carry its user before the last hit.
+    pub travel: f32
+}
+
+@derive(Copy)
+pub struct Arsenal {
+    /// By slot, used in the air and on the ground.
+    priv in_air: [Option<Reach>; 28] = [.None; 28]
+    priv on_floor: [Option<Reach>; 28] = [.None; 28]
+    /// Distance from which grounded pokes and short hops threaten.
+    pub poke: f32 = 15.0
+    /// Special that throws something.
+    pub shot: Option<sim.Slot> = .None
+}
+
+priv const POKES: [sim.Slot; 5] = [
+    sim.Slot.Jab,
+    sim.Slot.TiltForward,
+    sim.Slot.TiltDown,
+    sim.Slot.AirForward,
+    sim.Slot.AirNeutral,
+]
+priv const SHOOTERS: [sim.Slot; 3] = [sim.Slot.SpecialNeutral, sim.Slot.SpecialSide, sim.Slot.SpecialDown]
+
+pub fn Arsenal.of(def: sim.FighterDef) -> Arsenal {
+    let arsenal = Arsenal {}
+    for i in 0..std.num.min(sim.Slot.COUNT, def.moves.len()) {
+        arsenal.in_air[i] = measure(def, i, false)
+        let grounded = i
+        if def.moves[i].on_ground is .Some(id) && id.to_u64() < def.moves.len() { grounded = id.to_u64() }
+        arsenal.on_floor[i] = measure(def, grounded, true)
+    }
+    arsenal.poke = 10.0
+    for slot in POKES {
+        if arsenal.get(slot, true) is .Some(r) { arsenal.poke = arsenal.poke.max(r.front) }
+    }
+    for slot in SHOOTERS {
+        if arsenal.shot.is_none() && slot.index() < def.moves.len() && shoots(def.moves[slot.index()]) {
+            arsenal.shot = .Some(slot)
+        }
+    }
+    arsenal
+}
+
+pub fn Arsenal.get(a: Arsenal, slot: sim.Slot, grounded: bool) -> Option<Reach> {
+    if grounded { a.on_floor[slot.index()] } else { a.in_air[slot.index()] }
+}
+
+/// Whether a move throws something.
+priv fn shoots(mv: sim.MoveDef) -> bool {
+    for e in mv.events { if e.kind is .Projectile { .. } { return true } }
+    false
+}
+
+priv fn measure(def: sim.FighterDef, id: u64, grounded: bool) -> Option<Reach> {
+    let mv: view sim.MoveDef = def.moves[id]
+    let reach = Reach {
+        back: std.f32.MAX,
+        front: std.f32.MIN,
+        low: std.f32.MAX,
+        high: std.f32.MIN,
+        first: 0,
+        last: 0,
+        travel: 0.0,
+    }
+    let found = false
+    for i in 0..mv.hitboxes.len() {
+        let h: view sim.HitboxDef = mv.hitboxes[i]
+        if h.kind == .Wind || !h.when.allows(grounded) { continue }
+        let (first, last) = h.frames
+        reach.first = if found { std.num.min(reach.first, first) } else { first }
+        reach.last = if found { std.num.max(reach.last, last) } else { last }
+        found = true
+        for c in h.shapes {
+            reach.back = reach.back.min(c.a.x.min(c.b.x) - c.r)
+            reach.front = reach.front.max(c.a.x.max(c.b.x) + c.r)
+            reach.low = reach.low.min(c.a.y.min(c.b.y) - c.r)
+            reach.high = reach.high.max(c.a.y.max(c.b.y) + c.r)
+        }
+    }
+    if !found { return .None }
+    // Rust looks at chained moves here for a move without a hitbox, which never gets this far.
+    for e in mv.events {
+        if e.frame > reach.last || !e.when.allows(grounded) { continue }
+        let speed: f32 = match e.kind {
+            .Velocity { x, y } => (x ?? 0.0).abs().max((y ?? 0.0).abs()),
+            .Aim { speed, .. } => speed,
+            _ => 0.0,
+        }
+        reach.travel = reach.travel.max(speed * (reach.last - e.frame).to_f32())
+    }
+    .Some(reach)
+}

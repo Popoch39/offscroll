@@ -1,0 +1,4 @@
+Package {
+    name: "rig"
+    deps: [Dep { name: "draw" }, Dep { name: "num" }, Dep { name: "ron" }]
+}

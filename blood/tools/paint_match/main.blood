@@ -1,0 +1,151 @@
+/// Plays scripted scenes in the real simulation and saves pictures of them.
+///
+/// blood run tool_paint_match.main -- <directory> [scene] [width]x[height]
+namespace tool_paint_match
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
+    let args = std.os.args()
+    let size: Option<[u32; 2]> = if args.len() > 2 { size_of(args[2]) } else { .Some([1280, 720]) }
+    if args.len() == 0 || size.is_none() {
+        std.sys.Stdio.eprintln("usage: paint_match <directory> [scene, all or sweep] [1280x720]")
+        return 2
+    }
+    let only = if args.len() > 1 { args[1].clone() } else { "all".clone() }
+    provide { render.Gpu, std.tasks.PoolTasks } { run(args[0], only, size.unwrap_or([1280, 720]))? }
+    0
+}
+
+priv fn size_of(text: str) -> Option<[u32; 2]> {
+    let sides: Vec<u32> = []
+    for side in text.split("x") { sides.push(std.num.parse_u32(side) catch { _ => return .None }) }
+    if sides.len() == 2 { .Some([sides[0], sides[1]]) } else { .None }
+}
+
+/// Where the pictures go, and what paints them.
+struct Studio { data: content.Content, renderer: render.Renderer, size: [u32; 2], out: str }
+
+priv fn run(
+    out: str,
+    only: str,
+    size: [u32; 2],
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { content.Error, render.Error, std.sys.IoError } {
+    let data = content.load("..")?
+    let pages = render.AtlasImage.load(data.atlas, "../assets")?
+    let instance = render.Instance.from_env()
+    let renderer = render.Renderer.new(instance, .None, size, pages)?
+    std.sys.Fs.make_dir_all(out)?
+    let studio = Studio { data: move data, renderer: move renderer, size, out: out.clone() }
+    for scene in scenes() {
+        if only == "all" || only == scene.name { play(mut studio, scene, .None)? }
+    }
+    if only == "sweep" { sweep(mut studio)? }
+    let Studio { renderer, .. } = move studio
+    renderer.destroy()
+    instance.destroy()
+}
+
+/// Every move of every fighter with its hitboxes, on the frames where one appears or leaves.
+priv fn sweep(
+    mut studio: Studio,
+) needs { render.Gpu, std.sys.Fs, std.sys.Stdio } fails { render.Error, std.sys.IoError } {
+    let pairs: [[u8; 2]; 3] = [[0, 1], [1, 0], [2, 1]]
+    for fighters in pairs {
+        let count = studio.data.game.fighters[fighters[0].to_u64()].moves.len()
+        for i in 0..count {
+            let edges: Vec<u32> = []
+            for h in studio.data.game.fighters[fighters[0].to_u64()].moves[i].hitboxes {
+                edges.push(h.frames.0.to_u32())
+                edges.push(h.frames.0.to_u32() + 2)
+                edges.push(h.frames.1.to_u32())
+            }
+            edges.sort()
+            edges.dedup()
+            let step = std.num.max((edges.len() + 5) / 6, 1)
+            let shots: Vec<u32> = []
+            for k in 0..edges.len() { if k % step == 0 { shots.push(edges[k]) } }
+            let scene = Scene {
+                name: "sweep",
+                fighters: [fighters[0], fighters[1]],
+                setup: Setup { spots: [(0.0, 1.0), (75.0, -1.0)] },
+                script: [Hold { player: 1, from: 100, to: 101, stick: U }],
+                overlay: view.Overlay { hitboxes: true, no_hud: true },
+                shots: move shots,
+            }
+            play(mut studio, scene, .Some(i.to_u8()))?
+        }
+    }
+}
+
+/// Three digits, so that the pictures sort by time.
+priv fn padded(n: u64, digits: u64) -> str {
+    let text = "$n"
+    while text.len() < digits { text = "0$text" }
+    text
+}
+
+/// With `mv`, the first fighter is made to start that move on the first tick.
+priv fn play(
+    mut studio: Studio,
+    scene: Scene,
+    mv: Option<u8>,
+) needs { render.Gpu, std.sys.Fs, std.sys.Stdio } fails { render.Error, std.sys.IoError } {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..scene.fighters.len() { entrants[i] = .Some(sim.Entrant { fighter: scene.fighters[i] }) }
+    let setup = sim.MatchSetup { stage: scene.stage, rules: scene.rules, entrants, seed: scene.seed }
+    let state = sim.new_match(studio.data.game, setup)
+    scene.setup.apply(mut state)
+    let name = scene.name.clone()
+    if mv is .Some(id) {
+        let first = scene.fighters[0].to_u64()
+        let chosen = studio.data.game.fighters[first].moves[id.to_u64()].name.replace(" ", "_")
+        name = "$name-${studio.data.game.fighters[first].name}-${padded(id.to_u64(), 2)}-$chosen"
+        force(mut state.fighters[0], id, studio.data.game.fighters[first].moves[id.to_u64()])
+    }
+    let looks = [
+        view.PlayerLook { palette: 0, tag: "P1" },
+        view.PlayerLook { palette: 0, tag: "P2" },
+        view.PlayerLook { palette: 2, tag: "P3" },
+        view.PlayerLook { palette: 2, tag: "P4" },
+    ]
+    let shown = view.View.new(studio.data, state, looks)
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    let seed = scene.seed
+    let players = [ai.Cpu.new(9, seed), ai.Cpu.new(9, seed + 1), ai.Cpu.new(9, seed + 2), ai.Cpu.new(9, seed + 3)]
+    let pixels = [studio.size[0].to_f32(), studio.size[1].to_f32()]
+    let end: u32 = 0
+    for shot in scene.shots { end = std.num.max(end, shot) }
+    for tick in 1..=end {
+        let inputs = [sim.Input {}; 4]
+        for h in scene.script {
+            if tick >= h.from && tick <= h.to { inputs[h.player] = sim.Input.new(sim.vec2(h.stick[0], h.stick[1]), h.buttons) }
+        }
+        if scene.cpus {
+            for i in 0..4 { inputs[i] = players[i].think(studio.data.game, state, i.to_u8()) }
+        }
+        events.clear()
+        sim.step(studio.data.game, mut state, inputs, mut events)
+        shown.tick(studio.data, state, events.as_slice())
+        for alpha in [0.5f32, 1.0] { shown.frame(studio.data, alpha, 1.0 / 120.0, pixels, scene.overlay, mut list) }
+        if scene.shots.contains(tick) {
+            let picture = studio.renderer.capture(list)?
+            picture.write_png(std.path.join(studio.out, "$name-${padded(tick.to_u64(), 3)}.png"))?
+        }
+    }
+    std.sys.Stdio.write_out("$name: ${list.quads()} quads in the last frame\n")?
+}
+
+/// Starts a move at once, in the air for an aerial.
+priv fn force(mut f: sim.Fighter, id: u8, mv: sim.MoveDef) {
+    f.action = .Move
+    f.mv = id
+    f.attack = id
+    f.frame = 0
+    f.length = mv.total
+    f.action_serial += 1
+    if mv.kind == sim.MoveKind.Aerial {
+        f.pos.y = 45.0
+        f.last_pos = f.pos
+        f.floor = sim.NONE
+    }
+}

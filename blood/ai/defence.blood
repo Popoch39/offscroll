@@ -1,0 +1,217 @@
+/// The defence of a computer player: attacks seen coming, the shield, the ledge, the way back to the stage.
+namespace ai
+
+/// A shield this thin may break on the next strong hit.
+priv const WORN: f32 = 20.0
+
+/// Guesses that an opponent coming closer is about to attack. Fast moves cannot be seen coming.
+priv fn expects_attack(mut c: Cpu, me: sim.Fighter, foe: Foe) -> bool {
+    // An aerial in progress may still drift into me, whatever its path says.
+    let diving = foe.now.action is .Move && !foe.now.grounded()
+    let ready = foe.free_at <= 3 || diving
+    if c.mood.alarm > 0 || !me.grounded() || me.action is .Dash || !ready || me.shield < WORN + 5.0 { return false }
+    let gap = me.pos.sub(foe.now.pos)
+    let closing = foe.now.vel.x * sim.sign(gap.x)
+    let reach = c.arsenals[foe.id].poke + 5.0
+    // Coming in, or already there and facing me.
+    let charging = closing >= 0.5 && gap.x.abs() < reach + closing * 10.0
+    let looming = gap.x.abs() < reach && foe.now.facing == sim.sign(gap.x)
+    if gap.y.abs() > 26.0 || !(charging || looming) { return false }
+    c.mood.alarm = 24
+    // Only good players guess, and a charge says more than a stare.
+    let sense = num.sat_sub_u8(c.skill.guard, 45).to_f32()
+    let odds = if charging { (sense * 1.5).to_u8() } else { (sense * 0.5).to_u8() }
+    chance(mut c, odds)
+}
+
+/// Decides once per attack.
+priv fn judge(mut c: Cpu, me: sim.Fighter, threat: Threat) -> Answer {
+    if c.mood.judged is .Some(verdict) && verdict.serial == threat.serial { return verdict.answer }
+    let answer = first_thought(mut c, me, threat)
+    c.mood.judged = .Some(Verdict { serial: threat.serial, answer })
+    answer
+}
+
+priv fn first_thought(mut c: Cpu, me: sim.Fighter, threat: Threat) -> Answer {
+    if !chance(mut c, c.skill.guard) { return .Ignore }
+    if !me.grounded() { return if !me.air_dodged && chance(mut c, 45) { .Dodge } else { .Ignore } }
+    if threat.grab { return if chance(mut c, 50) { .Leap } else { .Dodge } }
+    if me.shield < WORN { return if chance(mut c, 50) { .Roll } else { .Leap } }
+    if threat.at >= 4 && chance(mut c, c.skill.parry) { return .Parry }
+    let roll = c.rng.below(100)
+    if roll < 62 { .Block } else if roll < 76 { .Dodge } else if roll < 88 { .Roll } else { .Leap }
+}
+
+priv fn respond(
+    mut c: Cpu,
+    world: World,
+    me: sim.Fighter,
+    foe: Foe,
+    threat: Threat,
+    decided: Answer,
+) -> Option<sim.Input> {
+    if decided == .Ignore { return .None }
+    let new = Script.new()
+    if !me.grounded() {
+        // Intangible from its third frame.
+        if decided != .Dodge || me.air_dodged || threat.at < 2 || threat.at > 12 { return .None }
+        return .Some(start(mut c, new.then(sim.Vec2.ZERO, sim.button.SHIELD, 1)))
+    }
+    if threat.at > 11 { return .Some(sim.Input {}) }
+    let away = way_out(world, me, foe)
+    let answer = decided
+    if me.action is .Dash {
+        // No shield out of a dash.
+        answer = .Leap
+    } else if decided == .Dodge {
+        if threat.at > 9 { return .Some(sim.Input {}) }
+        if threat.at < 4 { answer = .Block }
+    }
+    .Some(match answer {
+        .Dodge => start(mut c, new.then(sim.vec2(0.0, -1.0), sim.button.SHIELD, 3)),
+        .Roll => {
+            let rest: u8 = if me.input.stick.x * away >= 0.2 { 1 } else { 0 }
+            let roll = new.then(sim.Vec2.ZERO, sim.button.SHIELD, rest).then(sim.vec2(away, 0.0), sim.button.SHIELD, 3)
+            start(mut c, roll)
+        },
+        .Leap => start(mut c, new.then(sim.vec2(away * PUSH, 0.0), sim.button.JUMP, 5).drifting(away)),
+        _ => {
+            c.mood.guard_left = threat.until + 2
+            sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD)
+        },
+    })
+}
+
+/// Side to flee to: away from the opponent, unless that leads off the stage.
+priv fn way_out(world: World, me: sim.Fighter, foe: Foe) -> f32 {
+    let dx = me.pos.x - foe.now.pos.x
+    let away = if dx == 0.0 { -me.facing } else { sim.sign(dx) }
+    let room = main_edge(world) - me.pos.x * away
+    if room < 38.0 { -away } else { away }
+}
+
+priv fn behind_shield(
+    mut c: Cpu,
+    world: World,
+    mut lab: Lab,
+    me: sim.Fighter,
+    foe: Foe,
+    threat: Option<Threat>,
+) -> sim.Input {
+    let hold = sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD)
+    if is_stuck(me, BUFFERED) { return hold }
+    let near: Option<Threat> = .None
+    let grabbed = false
+    if threat is .Some(t) {
+        let answer = judge(mut c, me, t)
+        if t.at <= 14 && answer != .Ignore {
+            near = threat
+            grabbed = t.grab
+            c.mood.guard_left = std.num.max(c.mood.guard_left, t.until + 2)
+            // The window is the first five frames of the drop.
+            if answer == .Parry && t.at <= 4 && me.frame >= 3 && !t.grab { return sim.Input {} }
+        }
+    }
+    if try_strike(mut c, world, mut lab, me, foe, near) is .Some(input) { return input }
+    if (c.mood.guard_left > 0 && me.shield > WORN && !grabbed) || me.frame < 3 { return hold }
+    let away = way_out(world, me, foe)
+    let flat = me.input.stick.x.abs() < 0.2
+    let roll = c.rng.below(100)
+    let hop = sim.vec2(away * PUSH, 0.0)
+    if grabbed { return start(mut c, Script.new().then(hop, sim.button.JUMP, 5).drifting(away)) }
+    if roll < 15 && flat { return start(mut c, Script.new().then(sim.vec2(away, 0.0), sim.button.SHIELD, 3)) }
+    if roll >= 15 && roll < 30 { return start(mut c, Script.new().then(hop, sim.button.JUMP, 4).drifting(away)) }
+    sim.Input {}
+}
+
+// ---------------------------------------------------------------- beyond the edge
+
+priv fn judge_outing(mut c: Cpu, world: World, foe: Foe) {
+    if !is_offstage(world.stage, foe.now) {
+        c.mood.outing = .None
+    } else if c.mood.outing.is_none() {
+        c.mood.outing = .Some(chance(mut c, c.skill.edge_guard))
+    }
+}
+
+priv fn come_back(mut c: Cpu, world: World, mut lab: Lab) -> sim.Input {
+    let way = c.mood.way_back ?? Return {}
+    let input = find_way_back(mut way, world, mut lab, mut c.rng, c.skill.routes)
+    c.mood.way_back = .Some(way)
+    input
+}
+
+priv fn go_outside(mut c: Cpu, world: World, mut lab: Lab, me: sim.Fighter, foe: Foe) -> sim.Input {
+    let hunting = c.mood.outing == .Some(true) && c.mood.way_back.is_none() && lag_left(me) == .Some(0)
+    if !hunting || !can_return(world, mut lab, me) { return come_back(mut c, world, mut lab) }
+    if try_strike(mut c, world, mut lab, me, foe, .None) is .Some(input) { return input }
+    let target = foe.at(12).body.center()
+    let passed = (target.x - me.pos.x) * sim.sign(me.pos.x) < -4.0
+    if passed || target.y < me.pos.y - 45.0 { return come_back(mut c, world, mut lab) }
+    sideways(sim.sign(target.x - me.pos.x))
+}
+
+priv fn hang(mut c: Cpu, world: World) -> sim.Input {
+    let me: view sim.Fighter = world.state.fighters[world.me]
+    // A stick pushed before the hang began does nothing until it goes back to the centre.
+    if !has_waited(mut c, 2, c.skill.pace[1].to_u16() + 14) || me.input.stick != sim.Vec2.ZERO { return sim.Input {} }
+    let watched = false
+    for id in 0..world.state.players() {
+        let f: view sim.Fighter = c.memory.recall()[id]
+        if id != world.me && f.grounded() && (f.pos.x - me.pos.x).abs() < 34.0 { watched = true }
+    }
+    let toward = sim.vec2(me.facing * PUSH, 0.0)
+    let odds: [u32; 4] = if watched { [15, 45, 75, 90] } else { [45, 65, 85, 90] }
+    let roll = c.rng.below(100)
+    if roll < odds[0] {
+        sim.Input.new(toward, 0)
+    } else if roll < odds[1] {
+        sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD)
+    } else if roll < odds[2] {
+        start(mut c, Script.new().then(toward, sim.button.JUMP, 2).drifting(me.facing))
+    } else if roll < odds[3] || c.skill.edge_guard < 28 || me.ledge_grabs > 2 {
+        sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK)
+    } else {
+        // Lets go, then jumps back up.
+        sim.Input.new(toward.neg(), 0)
+    }
+}
+
+// ---------------------------------------------------------------- waiting for the right time
+
+/// Counts down a wait drawn on the first call of each stay.
+priv fn has_waited(mut c: Cpu, low: u16, high: u16) -> bool {
+    let left: u16 = 0
+    if c.mood.patience is .Some(n) { left = n } else { left = between(mut c, low, high) }
+    c.mood.patience = .Some(num.sat_sub_u16(left, 1))
+    left == 0
+}
+
+priv fn get_up(mut c: Cpu, world: World) -> sim.Input {
+    c.mood.script = .None
+    let me: view sim.Fighter = world.state.fighters[world.me]
+    if !has_waited(mut c, 1, c.skill.pace[1].to_u16()) { return sim.Input {} }
+    let near = false
+    for id in 0..world.state.players() {
+        let f: view sim.Fighter = c.memory.recall()[id]
+        if id != world.me && f.is_present() && f.pos.sub(me.pos).length() < 20.0 { near = true }
+    }
+    let roll = c.rng.below(100)
+    if roll < 30 && near {
+        sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK)
+    } else if roll < 50 {
+        sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD)
+    } else if roll < 75 {
+        sideways(PUSH)
+    } else {
+        sideways(-PUSH)
+    }
+}
+
+priv fn leave_platform(mut c: Cpu, world: World) -> sim.Input {
+    let me: view sim.Fighter = world.state.fighters[world.me]
+    if !has_waited(mut c, 8, 30 + c.skill.pace[1].to_u16()) { return sim.Input {} }
+    let foe: view sim.Fighter = c.memory.recall()[c.mood.target]
+    let side = if foe.is_present() { sim.sign(foe.pos.x - me.pos.x) } else { me.facing }
+    sideways((if side == 0.0 { me.facing } else { side }) * PUSH)
+}

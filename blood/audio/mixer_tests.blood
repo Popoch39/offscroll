@@ -1,0 +1,288 @@
+namespace audio
+
+const LOW_RATE: u32 = 24_000
+
+priv fn seconds(mut m: Mixer, length: f32, block: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled((length * LOW_RATE.to_f32()).to_u64() * 2, 0.0)
+    let at: u64 = 0
+    while at < out.len() {
+        let end = std.num.min(at + block * 2, out.len())
+        m.fill(mut out[at..end])
+        at = end
+    }
+    out
+}
+
+priv fn power_of(wave: [f32]) -> f32 {
+    let sum: f32 = 0.0
+    for x in wave { sum += x * x }
+    (sum / wave.len().to_f32()).sqrt()
+}
+
+priv fn loudest_of(wave: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for x in wave { top = top.max(x.abs()) }
+    top
+}
+
+/// Every sound, twice.
+priv fn play_everything(mut c: Control) { for _ in 0..2u64 { for sound in Sound.ALL { c.play(sound) } } }
+
+priv fn is_clean(wave: [f32]) -> bool {
+    for x in wave { if !x.is_finite() || x != 0.0 && x.abs() < std.f32.MIN_POSITIVE || x.abs() > 0.98 { return false } }
+    true
+}
+
+test "every sound is clean" {
+    provide { std.tasks.PoolTasks } {
+        let bank = Bank.new(LOW_RATE.to_f32())
+        for sound in Sound.ALL {
+            for take in 0..sound.takes() {
+                let clip = bank.clip(bank.sound(sound, take))
+                let len = clip.wave.len()
+                assert is_clean(clip.wave)
+                assert loudest_of(clip.wave) >= 0.02
+                assert clip.wave[0] == 0.0
+                for x in clip.wave[len - PADDING..] { assert x == 0.0 }
+                assert clip.wave[len - PADDING - 1].abs() < 0.001
+                let sum: f32 = 0.0
+                for x in clip.wave { sum += x }
+                assert (sum / len.to_f32()).abs() < 0.002
+            }
+        }
+    }
+}
+
+priv fn starts_and_ends_quietly(wave: [f32]) -> bool {
+    for x in wave[wave.len() - PADDING - 1..] { if x.abs() >= 0.001 { return false } }
+    wave[0] == 0.0 && is_clean(wave)
+}
+
+test "every recording starts and ends without a click" {
+    provide { std.tasks.PoolTasks } {
+        let bank = Bank.new(LOW_RATE.to_f32())
+        for i in 0..bank.count() {
+            let clip = bank.clip(i)
+            assert starts_and_ends_quietly(clip.wave)
+            if clip.side.len() == 0 { continue }
+            assert clip.side.len() == clip.wave.len()
+            assert starts_and_ends_quietly(clip.side)
+        }
+    }
+}
+
+priv fn everything_in_blocks(block: u64) -> Vec<f32> needs { std.tasks.Tasks } {
+    let (control, mixer) = mixer(LOW_RATE)
+    control.music(.Some(.Battle))
+    play_everything(mut control)
+    let out = seconds(mut mixer, 4.0, block)
+    control.release()
+    mixer.release()
+    out
+}
+
+test "the size of the blocks changes nothing" {
+    provide { std.tasks.PoolTasks } {
+        let reference = everything_in_blocks(1024)
+        for block in [1u64, 77, 128] {
+            let other = everything_in_blocks(block)
+            for i in 0..reference.len() { assert other[i] == reference[i] }
+        }
+    }
+}
+
+test "nothing passes the ceiling and everything ends" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        control.music(.Some(.Battle))
+        let loudest: f32 = 0.0
+        for _ in 0..20u64 {
+            play_everything(mut control)
+            loudest = loudest.max(loudest_of(seconds(mut mixer, 0.2, 256)))
+        }
+        control.music(.None)
+        let _ = seconds(mut mixer, 12.0, 256)
+        let rest = power_of(seconds(mut mixer, 1.0, 256))
+        control.release()
+        mixer.release()
+        assert loudest > 0.6 && loudest <= CEILING
+        assert rest < 0.000001
+    }
+}
+
+test "a voice that loses its place fades" {
+    let rate: f32 = 48_000.0
+    let step: f32 = 0.02
+    let wave: Vec<f32> = []
+    for i in 0..48_000u64 { wave.push((i.to_f32() * step).sin()) }
+    for _ in 0..PADDING { wave.push(0.0) }
+    let clip = Clip { wave: move wave }
+    let voice = Voice { step: fixed(1.0), left: 1.0, hold: NO_HOLD_LIMIT, fade: 1.0, active: true }
+    let out: Vec<f32> = []
+    for block in 0..40u64 {
+        if block == 10 { voice_release(mut voice, 1.0 / (STEAL * rate)) }
+        let stem: [[f32; 128]; 3] = [[0.0; 128]; 3]
+        if voice.active { voice_render(mut voice, clip, mut stem, BLOCK) }
+        for x in stem[0] { out.push(x) }
+    }
+    let jump: f32 = 0.0
+    for i in 1..out.len() { jump = jump.max((out[i] - out[i - 1]).abs()) }
+    assert jump < step + 1.5 / (STEAL * rate)
+    assert !voice.active
+}
+
+/// The left side of a whoosh that starts after `delay` seconds.
+priv fn whoosh_after(mut m: Mixer, delay: f32) -> Vec<f32> {
+    pool_stop(mut m.effects)
+    start_voice(mut m, Play { sound: .WhooshHeavy, rate: 1.25, delay })
+    let out: Vec<f32> = []
+    for _ in 0..40u64 {
+        let stem: [[f32; 128]; 3] = [[0.0; 128]; 3]
+        pool_render(mut m.effects, m.bank, mut stem, BLOCK)
+        for x in stem[0] { out.push(x) }
+    }
+    out
+}
+
+test "a sound found late starts partway without a click" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        let whole = whoosh_after(mut mixer, 0.0)
+        let late = whoosh_after(mut mixer, -0.05)
+        control.release()
+        mixer.release()
+        let skipped = (0.05 * LOW_RATE.to_f32()).to_u64()
+        let rise = (STEAL * LOW_RATE.to_f32()).to_u64() + 1
+        assert late[0].abs() < 0.02 * loudest_of(whole)
+        assert power_of(late) > 0.0
+        for i in rise..whole.len() - skipped { assert late[i] == whole[skipped + i] }
+    }
+}
+
+test "a crowd never silences an important sound" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        control.play(.Parry)
+        for _ in 0..150u64 { control.play(.ShotToll) }
+        let _ = seconds(mut mixer, 0.05, 128)
+        let parries: u64 = 0
+        let held: u64 = 0
+        for v in mixer.effects.voices {
+            if !holding(v) { continue }
+            held += 1
+            if v.priority == Sound.Parry.priority() { parries += 1 }
+        }
+        control.release()
+        mixer.release()
+        assert parries == 1
+        assert held == EFFECT_VOICES
+    }
+}
+
+test "volumes and silence apply to their bus" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        control.volumes(Volumes { effects: 0.0 })
+        let _ = seconds(mut mixer, 0.5, 256)
+        control.play(.Knell)
+        let muted = power_of(seconds(mut mixer, 0.5, 256))
+        control.volumes(Volumes {})
+        control.play(.MenuStart)
+        let menu = power_of(seconds(mut mixer, 0.5, 256))
+        control.play(.GameEnd)
+        let _ = seconds(mut mixer, 1.0, 256)
+        control.silence()
+        let _ = seconds(mut mixer, 0.3, 256)
+        let active: u64 = 0
+        for v in mixer.effects.voices { if v.active { active += 1 } }
+        control.release()
+        mixer.release()
+        // The hall keeps a floor near -360 dB on purpose.
+        assert muted < 1e-12
+        assert menu > 0.02
+        assert active == 0
+    }
+}
+
+test "the music changes and stops" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        control.music(.Some(.Menu))
+        let menu = power_of(seconds(mut mixer, 2.0, 256))
+        control.music(.Some(.Battle))
+        let _ = seconds(mut mixer, 1.0, 256)
+        let track = mixer.player.track
+        let battle = power_of(seconds(mut mixer, 2.0, 256))
+        control.music(.None)
+        let _ = seconds(mut mixer, 6.0, 256)
+        let rest = power_of(seconds(mut mixer, 1.0, 256))
+        control.release()
+        mixer.release()
+        assert menu > 0.01
+        assert track == .Some(.Battle)
+        assert battle > 0.01
+        assert rest < 0.00001
+    }
+}
+
+priv fn works_at(rate: u32) -> bool needs { std.tasks.Tasks } {
+    let (control, mixer) = mixer(rate)
+    control.music(.Some(.Menu))
+    control.play(.Finish)
+    let out: Vec<f32> = Vec.filled(rate.to_u64(), 0.0)
+    mixer.fill(mut out)
+    control.release()
+    mixer.release()
+    power_of(out) > 0.02 && loudest_of(out) <= CEILING
+}
+
+test "44.1 kHz works" { provide { std.tasks.PoolTasks } { assert works_at(44_100) } }
+
+test "96 kHz works" { provide { std.tasks.PoolTasks } { assert works_at(96_000) } }
+
+test "the audio thread never allocates" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        let buffer: Vec<f32> = Vec.filled(480, 0.0)
+        control.music(.Some(.Menu))
+        let before = std.perf.heap_allocs()
+        for i in 0..6_000u64 {
+            if i == 3_000 { control.music(.Some(.Battle)) }
+            if i % 400 == 0 { play_everything(mut control) }
+            mixer.fill(mut buffer)
+        }
+        let allocated = std.perf.heap_allocs() - before
+        control.release()
+        mixer.release()
+        assert allocated == 0
+    }
+}
+
+priv fn play_on_a_thread(ends: std.sync.Channel<Mixer>) -> f32 {
+    let mixer = try { ends.recv()? } catch { _ => { return 0.0 } }
+    let power = power_of(seconds(mut mixer, 1.0, 256))
+    mixer.release()
+    power
+}
+
+test "the mixer can move to another thread" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        control.music(.Some(.Battle))
+        let power: f32 = 0.0
+        scope {
+            let ends: std.sync.Channel<Mixer> = std.sync.Channel.new(1)
+            match move ends.try_send(move mixer) {
+                .Ok(_) => {},
+                .Err(.Full { item }) => item.release(),
+                .Err(.Closed { item }) => item.release(),
+            }
+            let player = fork { play_on_a_thread(ends) }
+            for _ in 0..100u64 { control.play(.HitHeavy) }
+            power = std.tasks.Task.join_ok(move player)
+            std.sync.Channel.close_drain(move ends) { move item => item.release() }
+        }
+        control.release()
+        assert power > 0.01
+    }
+}

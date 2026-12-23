@@ -1,0 +1,129 @@
+namespace ron
+
+priv fn message(text: str) -> str {
+    let v = parse(text) catch { Bad { line, message } => { return "$line: $message" } }
+    "accepted as ${write(v)}"
+}
+
+test "names, tuples, lists, maps and nested variants" {
+    let v = parse("// a file\n(name: \"Zibel\", at: (1, -2.5), on: Some(true), off: None, unit: (), kind: OnGround(Velocity(x: 5)), map: {\"a\": 1,}, list: [1, 2,],)")?
+    assert v.need("name")?.as_str()? == "Zibel"
+    let at = v.need("at")?.as_list()?
+    assert at.len() == 2 && at[0].as_f32()? == 1.0 && at[1].as_f32()? == -2.5
+    assert v.need("on")?.as_option() is .Some(on) && on.as_bool()?
+    assert v.need("off")?.as_option().is_none()
+    assert v.need("name")?.as_option().is_some()
+    assert v.need("unit")? is .Unit
+    let kind = v.need("kind")?
+    assert kind.as_name()? == "OnGround"
+    let .Named { items, .. } = kind else { fail wrong("no items") }
+    assert items[0].as_name()? == "Velocity"
+    assert items[0].need("x")?.as_i64()? == 5
+    let map = v.need("map")?.as_map()?
+    assert map.len() == 1 && map[0].key.as_str()? == "a" && map[0].value.as_u64()? == 1
+    assert v.need("list")?.as_list()?.len() == 2
+    assert v.field("nothing").is_none()
+}
+
+test "strings, escapes and raw strings" {
+    assert parse(r#""a\"b\\c\n\u{e9}\x41""#)?.as_str()? == "a\"b\\c\n\u{e9}A"
+    assert parse(r##"r#"a "quote" \n"#"##)?.as_str()? == "a \"quote\" \\n"
+    assert parse("'x'")?.as_str()? == "x"
+}
+
+test "numbers" {
+    assert parse("0x1F")?.as_u64()? == 31
+    assert parse("1_000")?.as_u64()? == 1000
+    assert parse("-9223372036854775808")?.as_i64()? == std.i64.MIN
+    assert parse("18446744073709551615")?.as_u64()? == std.u64.MAX
+    assert parse("-inf")?.as_f32()? == -std.f32.INFINITY
+    assert parse(".5")?.as_f32()? == 0.5
+    assert parse("1e-3")?.as_f32()? == 0.001
+    // Rounding to f64 first gives the float above.
+    assert parse("1.00000017881393432617187499")?.as_f32()?.to_bits() == 0x3f80_0001
+    let too_big: bool = try { parse("18446744073709551616")?.as_u64()? == 0 } catch { Bad { .. } => true }
+    assert too_big
+}
+
+test "comments, attributes and raw names" {
+    let v = parse("#![enable(implicit_some)]\n/* a /* nested */ one */ (r#type: 1, // end\n)")?
+    assert v.need("type")?.as_u64()? == 1
+    let .Named { fields, line, last, .. } = v else { fail wrong("no fields") }
+    assert fields[0].line == 2 && line == 2 && last == 3
+}
+
+test "errors name the line" {
+    assert message("(a: 1 b: 2)") == "1: Expected comma"
+    assert message("(\n a: 1,\n b 2)") == "3: Expected colon"
+    assert message("[1, 2") == "1: Expected closing `]`"
+    assert message("[1, ") == "1: Unexpected end of RON"
+    assert message("(a: \"x)") == "1: Expected end of string"
+    assert message("1 2") == "1: Non-whitespace trailing characters"
+    assert message("/* x") == "1: Unclosed block comment"
+}
+
+test "floats print like Rust, ties included" {
+    let cases: [(f32, str); 9] = [
+        (4332.28125, "4332.2813"), (-2369865.25, "-2369865.3"), (0.1, "0.1"), (0.0, "0.0"), (-0.0, "-0.0"),
+        (1.0e16, "1e16"), (0.0001, "0.0001"), (0.00001, "1e-5"), (16777216.0, "16777216.0"),
+    ]
+    for c in cases {
+        let t = "x"
+        push_f32(mut t, c.0)
+        assert t == "x${c.1}"
+    }
+}
+
+priv fn refusal(text: str) -> str {
+    let v = parse(text) catch { Bad { message, .. } => { return message.clone() } }
+    v.check_fields("Floor", ["x0", "x1", "soft"], ["x0", "x1"]) catch { Bad { line, message } => { return "$line: $message" } }
+    "accepted"
+}
+
+test "structs and enums are checked like serde does" {
+    assert refusal("(x0: 1, x1: 2)") == "accepted"
+    assert refusal("(\n x0: 1,\n x: 2)") == "3: Unexpected field named `x` in `Floor`, expected one of `x0`, `x1`, or `soft` instead"
+    assert refusal("(\n x0: 1,\n)") == "3: Unexpected missing field named `x1` in `Floor`"
+    assert refusal("(x0: 1, x0: 2)") == "1: Unexpected duplicate field named `x0` in `Floor`"
+    let kind = parse("Any")?
+    assert kind.variant_index("When", ["Ground", "Any"])? == 1
+    let refused = try kind.variant_index("When", ["Ground", "Air"])
+    let .Err(e) = refused else { fail wrong("accepted") }
+    assert e.message == "Unexpected variant named `Any` in enum `When`, expected either `Ground` or `Air` instead"
+}
+
+test "writes like the Rust crate" {
+    let list: Vec<Value> = [Value.variant("South"), Value.variant("East")]
+    let fields: Vec<Field> = [
+        Field { name: "pad", value: .Map([Entry { key: Value.variant("Attack"), value: .List(list) }]) },
+        Field { name: "keys", value: .Map([]) },
+        Field { name: "modifier", value: Value.from_f32(0.6) },
+        Field { name: "both", value: Value.tuple([Value.from_u64(1), Value.from_i64(-2)]) },
+        Field { name: "stick", value: Value.some(Value.record([Field { name: "outer", value: Value.from_f32(1.0) }])) },
+        Field { name: "address", value: .Text("it's\n") },
+    ]
+    let expected = r#"(
+    pad: {
+        Attack: [South, East],
+    },
+    keys: {},
+    modifier: 0.6,
+    both: (1, -2),
+    stick: Some((
+        outer: 1.0,
+    )),
+    address: "it\'s\n",
+)"#
+    let text = write(Value.record(fields))
+    assert text == expected
+    assert write(parse(text)?).len() == text.len()
+}
+
+test "every data file reads" {
+    provide { std.sys.Host } {
+        for file in ["data/roster.ron", "data/fighters/zibel.ron", "data/fighters/ghanta.ron", "data/fighters/brame.ron", "data/stages/scroll.ron", "data/stages/raft.ron", "data/clips/zibel.ron", "data/clips/zibel_extra.ron", "data/clips/ghanta.ron", "data/clips/ghanta_extra.ron", "data/clips/brame.ron", "data/clips/brame_extra.ron", "assets/atlas.ron"] {
+            let v = parse(std.sys.Fs.read_text("../$file")?)?
+            assert v.as_fields()?.len() >= 2
+        }
+    }
+}

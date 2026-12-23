@@ -1,0 +1,17 @@
+namespace game
+
+priv fn own_line(user: u32) -> str { "42 (a (b) c) R 1 1 1 0 -1 0 0 0 0 0 ${user} 10 0 0 20 0 1 0 5" }
+
+test "other programs are what is neither idle nor ours" {
+    let before = Usage.parse("cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1", own_line(50)) ?? Usage {}
+    assert before == Usage { total: 1000, idle: 800, own: 60 }
+    let after = Usage.parse("cpu  600 0 100 1200 100 0 0 0 0 0\ncpu0 1", own_line(250)) ?? Usage {}
+    assert (after.others_since(before) - 0.3).abs() < 0.000001
+    assert Usage.parse("", "").is_none()
+}
+
+test "a line of the table is laid out like the title" {
+    let out = ""
+    push_line(mut out, "frame", Summary { count: 12, average: 1.0625, low_1: 2.0, low_01: 13.5, worst: 100.25 })
+    assert out == "frame            1.062    2.000    13.500  100.250  12 samples\n"
+}

@@ -1,0 +1,138 @@
+/// Looks up a host's name without waiting for the answer, which can take seconds.
+///
+/// Rust does it in a thread of its own. Threads do not outlive their caller in Blood, so this asks glibc, which has the
+/// same thing built in. It reads `/etc/hosts` and the system's settings like any other program.
+namespace net
+
+/// A question to the resolver. Give it back with `Names.stop`.
+@derive(Copy)
+pub struct Lookup {
+    /// What the layer knows it by.
+    pub id: u64
+}
+
+@derive(Copy, Eq)
+pub enum Answer {
+    Waiting,
+    Found(std.sys.IpAddr),
+    Unknown,
+}
+
+pub service Names default Names.Live {
+    /// Returns at once.
+    fn start(name: str) -> Lookup fails { std.sys.IoError };
+    fn poll(lookup: Lookup) -> Answer;
+    /// Forgets the question, answered or not.
+    fn stop(lookup: Lookup);
+}
+
+priv const GAI_NOWAIT: i32 = 1
+priv const EAI_INPROGRESS: i32 = -100
+priv const EAI_NOTCANCELED: i32 = -102
+
+/// A question lives in one block of C memory, until glibc is done with it. First comes its `struct gaicb`, which starts
+/// with four pointers: the name, the service, the hints and the result.
+priv const GAICB_HINTS: u64 = 16
+priv const GAICB_RESULT: u64 = 24
+priv const HINTS: u64 = 64
+priv const LIST: u64 = 128
+priv const NAME: u64 = 136
+
+/// Where things are in a `struct addrinfo`, and in the addresses it points to.
+priv const INFO_FAMILY: u64 = 4
+priv const INFO_SOCKTYPE: u64 = 8
+priv const INFO_ADDR: u64 = 24
+priv const INFO_NEXT: u64 = 40
+priv const V4_ADDR: u64 = 4
+priv const V6_ADDR: u64 = 8
+
+/// What `Names.Live` needs from C. Provide it next to it. Addresses are numbers here, and only `load` and `store` follow them.
+pub shareable extern service ResolverSys {
+    priv fn calloc(count: u64, size: u64) -> u64 = "calloc";
+    priv fn free(block: u64) = "free";
+    priv fn load(@ptr mut into: [u8], from: u64, len: u64) -> u64 = "memcpy";
+    priv fn store(into: u64, @ptr from: [u8], len: u64) -> u64 = "memcpy";
+    priv fn getaddrinfo_a(mode: i32, list: u64, count: i32, event: u64) -> i32 = "getaddrinfo_a";
+    priv fn gai_error(request: u64) -> i32 = "gai_error";
+    priv fn gai_cancel(request: u64) -> i32 = "gai_cancel";
+    priv fn freeaddrinfo(info: u64) = "freeaddrinfo";
+}
+
+priv fn load_u64(at: u64) -> u64 needs { ResolverSys } {
+    let bytes: [u8; 8] = [0; 8]
+    let _ = ResolverSys.load(mut bytes, at, 8)
+    let value: u64 = 0
+    for i in 0..8u64 { value = value | (bytes[i].to_u64() << (i * 8)) }
+    value
+}
+
+priv fn load_i32(at: u64) -> i32 needs { ResolverSys } {
+    let bytes: [u8; 4] = [0; 4]
+    let _ = ResolverSys.load(mut bytes, at, 4)
+    let value: u32 = 0
+    for i in 0..4u32 { value = value | (bytes[i].to_u32() << (i * 8)) }
+    value.to_i32()
+}
+
+priv fn store_u64(at: u64, value: u64) needs { ResolverSys } {
+    let bytes: [u8; 8] = [0; 8]
+    for i in 0..8u64 { bytes[i] = (value >> (i * 8)).to_u8() }
+    let _ = ResolverSys.store(at, bytes, 8)
+}
+
+/// The host listens on IPv4, so one of those if there is any.
+priv fn best_address(first: u64) -> Answer needs { ResolverSys } {
+    let best = Answer.Unknown
+    let info = first
+    while info != 0 {
+        let family = load_i32(info + INFO_FAMILY)
+        let address = load_u64(info + INFO_ADDR)
+        if family == std.os.AF_INET && address != 0 {
+            let ip: [u8; 4] = [0; 4]
+            let _ = ResolverSys.load(mut ip, address + V4_ADDR, 4)
+            return .Found(.V4(std.sys.Ipv4Addr.from_octets(ip)))
+        }
+        if family == std.os.AF_INET6 && address != 0 && best == .Unknown {
+            let ip: [u8; 16] = [0; 16]
+            let _ = ResolverSys.load(mut ip, address + V6_ADDR, 16)
+            best = .Found(.V6(std.sys.Ipv6Addr.from_octets(ip)))
+        }
+        info = load_u64(info + INFO_NEXT)
+    }
+    best
+}
+
+pub layer Names.Live: Names needs { ResolverSys } {
+    fn start(name: str) -> Lookup fails { std.sys.IoError } {
+        let bytes: [u8] = name
+        // One zeroed byte more, for C.
+        let block = ResolverSys.calloc(1, NAME + bytes.len + 1)
+        if block == 0 { fail std.sys.io_of(std.os.ENOMEM, name) }
+        let _ = ResolverSys.store(block + NAME, bytes, bytes.len)
+        store_u64(block, block + NAME)
+        store_u64(block + GAICB_HINTS, block + HINTS)
+        // The next field is the protocol, 0 for any.
+        store_u64(block + HINTS + INFO_SOCKTYPE, std.os.SOCK_DGRAM.to_u64())
+        store_u64(block + LIST, block)
+        if ResolverSys.getaddrinfo_a(GAI_NOWAIT, block + LIST, 1, 0) != 0 {
+            ResolverSys.free(block)
+            fail std.sys.io_of(std.os.EAGAIN, name)
+        }
+        Lookup { id: block }
+    }
+
+    fn poll(lookup: Lookup) -> Answer {
+        let code = ResolverSys.gai_error(lookup.id)
+        if code == EAI_INPROGRESS { return .Waiting }
+        if code != 0 { return .Unknown }
+        best_address(load_u64(lookup.id + GAICB_RESULT))
+    }
+
+    fn stop(lookup: Lookup) {
+        // The resolver still writes there: a few hundred bytes are lost each time a player gives up during a lookup.
+        if ResolverSys.gai_cancel(lookup.id) == EAI_NOTCANCELED { return }
+        let result = load_u64(lookup.id + GAICB_RESULT)
+        if ResolverSys.gai_error(lookup.id) == 0 && result != 0 { ResolverSys.freeaddrinfo(result) }
+        ResolverSys.free(lookup.id)
+    }
+}

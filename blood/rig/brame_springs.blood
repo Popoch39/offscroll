@@ -1,0 +1,208 @@
+/// What swings on Brame: ruff, tabard, ears, pauldron and chain. The mantle has its own file.
+namespace rig
+
+/// Position, speed, position one substep earlier.
+@derive(Copy)
+struct Swing { s: [f32; 3] = [0.0; 3] }
+
+pub fn Swing.step(mut w: Swing, goal: f32, pace: f32, damping: f32, h: f32) {
+    let k = std.f32.TAU * pace
+    w.s[2] = w.s[0]
+    w.s[1] += (k * k * (goal - w.s[0]) - 2.0 * damping * k * w.s[1]) * h
+    w.s[0] += w.s[1] * h
+}
+
+pub fn Swing.snap(mut w: Swing, to: f32) { w.s = [to, 0.0, to] }
+
+pub fn Swing.at(w: Swing, blend: f32) -> f32 { lerp(w.s[2], w.s[0], blend) }
+
+/// One lock of the ruff: where it grows on the neck, how it lies, and the swing of its two halves.
+@derive(Copy)
+struct Tuft {
+    along: f32 = 0.0
+    across: f32 = 0.0
+    rest: f32 = 0.0
+    length: f32 = 0.0
+    look: u64 = 0
+    pace: f32 = 0.0
+    phase: f32 = 0.0
+    root: Swing = Swing {}
+    tip: Swing = Swing {}
+}
+
+@derive(Copy)
+struct TuftRow {
+    count: u64
+    along: [f32; 2]
+    across: [f32; 2]
+    rest: f32
+    length: f32
+    white: u64
+}
+
+/// The first row covers the back of the neck. The others lie over it.
+priv const TUFT_ROWS: [TuftRow; 5] = [
+    TuftRow { count: 11, along: [0.0, 0.95], across: [-52.0, -32.0], rest: 172.0, length: 1.12, white: 0 },
+    TuftRow { count: 10, along: [0.04, 0.12], across: [-56.0, 66.0], rest: 192.0, length: 1.28, white: 0 },
+    TuftRow { count: 8, along: [0.2, 0.28], across: [-46.0, 60.0], rest: 188.0, length: 1.12, white: 1 },
+    TuftRow { count: 10, along: [0.4, 0.48], across: [-42.0, 52.0], rest: 190.0, length: 1.08, white: 0 },
+    TuftRow { count: 8, along: [0.68, 0.76], across: [-32.0, 42.0], rest: 186.0, length: 0.86, white: 0 },
+]
+
+/// The ruff grows as in the design.
+priv fn grow() -> [Tuft; 47] {
+    let tufts: [Tuft; 47] = [Tuft {}; 47]
+    let seed: u32 = 19
+    let next: u64 = 0
+    for r in 0..TUFT_ROWS.len() {
+        let row = TUFT_ROWS[r]
+        let behind = r == 0
+        for i in 0..row.count {
+            let f = (i.to_f32() + random(mut seed) * 0.5) / row.count.to_f32()
+            let along = lerp(row.along[0], row.along[1], if behind { f } else { random(mut seed) })
+            let fan: f32 = if behind { 14.0 * f } else { (f - 0.5) * 44.0 }
+            let rest = row.rest - fan + (random(mut seed) - 0.5) * 12.0
+            let length = row.length * (0.85 + random(mut seed) * 0.3)
+            let pace = 3.6 + random(mut seed) * 1.8
+            let phase = random(mut seed) * 6.0
+            tufts[next] = Tuft {
+                along,
+                across: lerp(row.across[0], row.across[1], f),
+                rest,
+                length,
+                look: row.white * 2 + i % 2,
+                pace,
+                phase,
+            }
+            next += 1
+        }
+    }
+    tufts
+}
+
+@derive(Copy)
+struct BrameSprings {
+    mantle: Mantle = Mantle {}
+    tufts: [Tuft; 47]
+    tabard: Chain
+    /// Near and far.
+    ears: [Swing; 2] = [Swing {}; 2]
+    plates: [Swing; 4] = [Swing {}; 4]
+    /// The chain of office, sideways and down.
+    chain: [Swing; 2] = [Swing {}; 2]
+    hem: Swing = Swing {}
+    gusts: [Clock; 2] = [Clock {}; 2]
+    ruff: Clock = Clock {}
+    idle: Clock = Clock {}
+    flutter: Clock = Clock {}
+    wind: [f32; 2] = [0.0; 2]
+    chest: [f32; 2] = [0.0; 2]
+    floor: f32 = std.f32.MAX
+}
+
+pub fn BrameSprings.new() -> BrameSprings { BrameSprings { tufts: grow(), tabard: Chain.new(6, 196.0) } }
+
+/// Direction of something that rests at an angle, pulled by the wind and by its weight, close to `now`.
+priv fn brame_blown(wind: [f32; 2], rest: f32, drag: f32, weight: f32, now: f32) -> f32 {
+    let (s, c) = sin_cos(rest)
+    now + near_zero(direction(c - wind[0] * drag, s + weight - wind[1] * drag) - now)
+}
+
+priv fn set_swing(mut w: Swing, air: Air, goal: f32, pace: f32, damping: f32) {
+    if air.first { w.snap(goal) }
+    w.step(goal, pace, damping, air.h)
+}
+
+priv fn thigh_angle(leg: BrameLeg) -> f32 { angle_between(leg.joints[0], leg.joints[1]) }
+
+pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air) {
+    let h = air.h
+    let size = q.get(.Sy).max(0.1)
+    let chest = j.spine[3]
+    if air.first {
+        s.chest = chest
+        s.wind = [0.0; 2]
+    }
+    let travel: [f32; 2] = [air.velocity[0] / size, air.velocity[1] / size]
+    let speed: [f32; 2] = [travel[0] + (chest[0] - s.chest[0]) / h, travel[1] + (chest[1] - s.chest[1]) / h]
+    s.chest = chest
+    if speed[0].abs() + speed[1].abs() < 90_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-h * 34.0)) }
+    let wind = s.wind
+    let rush = (hypot(wind[0], wind[1]) / 2400.0).min(1.0)
+    s.gusts[0].advance(h * 2.3)
+    s.gusts[1].advance(h * 3.7)
+    s.ruff.advance(h * (2.0 + rush * 13.0))
+    s.idle.advance(h * 0.9)
+    s.flutter.advance(h * (3.0 + rush * 11.0))
+
+    // Below the edge of a stage everything hangs freely.
+    s.floor = if j.spine[0][1] > air.floor { std.f32.MAX } else { air.floor - DRAG }
+    let frame = j.chest()
+    if air.first { s.mantle.hang(frame, s.floor) }
+    let blow = q.get(.Wd)
+    let weather = Weather {
+        h,
+        shift: [travel[0].clamp(-12_000.0, 12_000.0) * h, travel[1].clamp(-12_000.0, 12_000.0) * h],
+        floor: s.floor,
+        wind: [blow * -5200.0 - 190.0, -blow.abs() * 900.0],
+        gust: 230.0 + rush * 900.0,
+        clocks: s.gusts,
+        bodies: [
+            Bulk { at: j.spine[0], radius: 84.0 },
+            Bulk { at: j.near_leg.joints[1], radius: 40.0 },
+            Bulk { at: j.far_leg.joints[1], radius: 40.0 },
+        ],
+    }
+    s.mantle.step(frame, weather)
+
+    let ruff = s.ruff
+    for t in mut s.tufts {
+        let breeze = ruff.wave(t.phase) * (1.4 + rush * 6.0)
+        let rest = lerp(j.neck_angle[0], j.neck_angle[1], t.along) + t.rest + breeze
+        if air.first {
+            t.root.snap(rest)
+            t.tip.snap(rest)
+        }
+        let goal = brame_blown(wind, rest, 0.00026, 0.1, t.root.s[0])
+        t.root.step(goal, t.pace, 0.45, h)
+        let root = t.root.s[0]
+        goal = root + near_zero(brame_blown(wind, root, 0.0003, 0.2, t.tip.s[0]) - root)
+        t.tip.step(goal, t.pace * 0.8, 0.4, h)
+        t.tip.s[0] = t.tip.s[0].clamp(root - 60.0, root + 60.0)
+    }
+
+    // Ears swing back with speed, and pin flat when he strains.
+    for k in 0..2u64 {
+        let i = k.to_f32()
+        let back = wind[0] * 0.008 + q.get(.Ear) * 26.0 + s.idle.wave(i * 2.0) * 2.0
+        let goal = back.clamp(-40.0, 34.0) - (wind[1] * 0.006).clamp(-40.0, 40.0)
+        set_swing(mut s.ears[k], air, goal, 4.6 + i * 0.5, 0.26)
+    }
+    // Each leaf of the pauldron follows the arm a little more, and a little later, than the one above it.
+    let shoulder = j.chest_angle + 180.0
+    let lift = near_zero(angle_between(j.near_arm[0], j.near_arm[1]) - shoulder)
+    for k in 0..4u64 {
+        let i = k.to_f32()
+        let goal = shoulder + lift * (0.16 + i * 0.2)
+        let now = s.plates[k].s[0]
+        if !air.first { goal = now + near_zero(goal - now) }
+        set_swing(mut s.plates[k], air, goal, 7.5 - i * 0.9, 0.34)
+    }
+    set_swing(mut s.hem, air, (-wind[0] * 0.045).clamp(-90.0, 90.0), 2.9, 0.26)
+    set_swing(mut s.chain[0], air, (-wind[0] * 0.02).clamp(-34.0, 34.0), 3.1, 0.25)
+    set_swing(mut s.chain[1], air, (-wind[1] * 0.018).clamp(-30.0, 26.0), 3.1, 0.25)
+
+    // The tabard hangs, and is carried by whichever thigh comes forward.
+    let rest = (thigh_angle(j.near_leg).min(thigh_angle(j.far_leg)) + 10.0).clamp(22.0, 92.0)
+    if air.first { s.tabard.snap({ _ => 90.0 }) }
+    let flutter = s.flutter
+    s.tabard.step(h, Spring { root: 5.4, tip: 3.1, damping: 0.36 }) { t, i, now =>
+        let hang = brame_blown(wind, lerp(rest, 90.0, t * 0.7), 0.00032, 0.5, now)
+        hang + flutter.wave(-i.to_f32() * 0.9) * 4.0 * (0.3 + rush)
+    }
+    s.tabard.relax(38.0)
+}
+
+pub fn BrameSprings.point(s: BrameSprings, q: Pose, j: BrameJoints, name: str, blend: f32) -> Option<[f32; 2]> {
+    brame_point(q, j, name)
+}

@@ -1,0 +1,60 @@
+namespace audio
+
+priv fn well_formed(bar: str, allowed: str) -> bool {
+    if bar.len() != 16 { return false }
+    for i in 0..bar.len() {
+        let known = false
+        for k in 0..allowed.len() { if allowed.byte(k) == bar.byte(i) { known = true } }
+        if !known { return false }
+    }
+    true
+}
+
+test "every line of the score is well formed" {
+    for track in [Track.Menu, Track.Battle] {
+        let style = Style.of(track)
+        for place in style.form { assert place < style.sections.len() }
+        for section in style.sections {
+            for phrase in section.theme { for bar in phrase { assert well_formed(bar, "abcdefghijk.") } }
+            for phrase in section.lead { for bar in phrase { assert well_formed(bar, "abcdefghijk.-") } }
+            for i in 0..section.chords.len() {
+                let known = false
+                for chord in style.chords { if chord.letter == section.chords.byte(i) { known = true } }
+                assert known
+            }
+            for groove in section.grooves { for i in 0..groove.len() { assert well_formed(groove[i].1, "123456789.") } }
+            for groove in section.fills { for i in 0..groove.len() { assert well_formed(groove[i].1, "123456789.") } }
+        }
+        for chord in style.chords { for figure in chord.figures { assert figure.len() == 16 } }
+        for figure in style.bass { assert figure.len() == 16 }
+    }
+}
+
+/// What makes a section recognisable: instruments, notes and strengths.
+priv fn fold(h: u64, n: Note) -> u64 {
+    let part = n.instrument.index() << 32 | n.midi.to_u64() << 16 | (n.gain * 1000.0).to_u64()
+    (h ^ part).wrapping_mul(0x0000_0100_0000_01b3)
+}
+
+test "ten minutes never repeat a section exactly" {
+    for track in [Track.Menu, Track.Battle] {
+        let style = Style.of(track)
+        let band = Ensemble.new(style, track)
+        let seen: Vec<u64> = []
+        let notes: Vec<Note> = Vec.with_capacity(CHORD_ROOM)
+        let h: u64 = 0xcbf2_9ce4_8422_2325
+        for _ in 0..(600.0 / band.step_length).to_u64() {
+            let place = band.section
+            notes.clear()
+            band.step(style, mut notes)
+            assert notes.len() <= CHORD_ROOM
+            for n in notes { h = fold(h, n) }
+            if band.section != place {
+                for old in seen { assert old != h }
+                seen.push(h)
+                h = 0xcbf2_9ce4_8422_2325
+            }
+        }
+        assert seen.len() > 20
+    }
+}

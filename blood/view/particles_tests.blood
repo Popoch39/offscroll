@@ -1,0 +1,37 @@
+namespace view
+
+test "a beat passes the same time at any frame rate" {
+    let coarse = Beat.frozen(0.2)
+    let fine = Beat.frozen(0.2)
+    let one = coarse.step(0.23)
+    one += coarse.step(0.1)
+    let many: f32 = 0.0
+    for _ in 0..3300 { many += fine.step(0.0001) }
+    assert 0.001 > (one - many).abs()
+}
+
+test "a burst hangs during the freeze only" {
+    let beat = Beat.frozen(0.25)
+    assert beat.step(BURST) == BURST
+    let hung = beat.step(0.25 - BURST)
+    assert hung > 0.0 && hung < 0.015
+    beat.step(RELEASE)
+    assert 0.00001 > (beat.step(0.1) - 0.1).abs()
+    let free = Beat {}
+    assert free.step(0.07) == 0.07
+}
+
+test "a drawn mote arrives" {
+    let mote = Mote {
+        at: [300.0, 0.0],
+        velocity: [0.0, 500.0],
+        radius: 5.0,
+        tint: Tint {},
+        pull: .Some([0.0, 0.0]),
+        beat: Beat {},
+        age: 0.0,
+        life: 0.3,
+    }
+    while mote.step(0.0, 1.0 / 144.0) {}
+    assert length(mote.at) < 30.0
+}

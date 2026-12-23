@@ -1,0 +1,117 @@
+/// Input compression and the endpoint of a peer, as GGRS tests them.
+namespace net
+
+priv fn bytes_of(bytes: [u8]) -> InputBytes {
+    let b = InputBytes {}
+    for byte in bytes { b.push(byte) }
+    b
+}
+
+priv fn round_trip(reference: InputBytes, inputs: Vec<InputBytes>) -> bool fails { BadBytes } {
+    let pending: std.VecDeque<InputBytes> = std.VecDeque.new()
+    for input in inputs { pending.push_back(input) }
+    let raw = std.bytes.Bytes.new()
+    let packed = std.bytes.Bytes.new()
+    encode(reference, pending, mut raw, mut packed)
+    let out: Vec<InputBytes> = []
+    decode(reference, packed.view_of(), mut raw, mut out)?
+    if out.len() != inputs.len() { return false }
+    for i in 0..out.len() {
+        if out[i].view_of() != inputs[i].view_of() { return false }
+    }
+    true
+}
+
+test "inputs survive compression" {
+    let zero = bytes_of([0, 0, 0, 1])
+    let rows = [bytes_of([0, 0, 1, 0]), bytes_of([0, 0, 1, 1]), bytes_of([0, 1, 0, 0]), bytes_of([0, 1, 0, 1]), bytes_of([0, 1, 1, 0])]
+    assert round_trip(zero, rows.to_vec())?
+    assert round_trip(zero, [zero, zero, zero])?
+    assert round_trip(zero, [bytes_of([9, 9, 9, 9])])?
+    assert round_trip(bytes_of([0, 0]), [bytes_of([0, 0]), bytes_of([0, 0])])?
+    assert round_trip(zero, [])?
+    // Sizes may change from one input to the next.
+    assert round_trip(zero, [bytes_of([1, 2]), bytes_of([3, 4, 5, 6, 7, 8]), bytes_of([]), bytes_of([1])])?
+}
+
+test "garbage is refused, never a crash" {
+    let rng = sim.Rng.new(7)
+    let raw = std.bytes.Bytes.new()
+    let out: Vec<InputBytes> = []
+    let refused: u64 = 0
+    for _ in 0..20_000u32 {
+        let garbage: Vec<u8> = []
+        for _ in 0..rng.below(24) { garbage.push(rng.below(256).to_u8()) }
+        out.clear()
+        let result = try decode(bytes_of([0, 0, 0, 1]), garbage.view_of(), mut raw, mut out)
+        if result is .Err(_) { refused += 1 }
+    }
+    assert refused > 10_000
+}
+
+test "a truncated run of inputs is refused" {
+    let raw = std.bytes.Bytes.new()
+    let out: Vec<InputBytes> = []
+    // Half a length, then a length without its input. Both are uncompressed runs.
+    assert (try decode(bytes_of([0]), [2, 5], mut raw, mut out)) is .Err(_)
+    assert (try decode(bytes_of([0]), [6, 4, 0, 1], mut raw, mut out)) is .Err(_)
+}
+
+priv fn options(players: u64) -> EndpointOptions {
+    EndpointOptions {
+        num_players: players,
+        local_players: 1,
+        max_prediction: 8,
+        disconnect_timeout: 2000 * MILLI,
+        disconnect_notify_start: 500 * MILLI,
+        fps: 60,
+        desync_detection: .Off,
+    }
+}
+
+priv fn running(move handles: Vec<u64>, players: u64) -> UdpProtocol needs { std.sys.Clock } {
+    let endpoint = UdpProtocol.new(move handles, 9, options(players), 1)
+    endpoint.state = .Running
+    endpoint
+}
+
+/// One input after nothing, which is all zeros.
+priv fn first_input(len: u64, input: [u8]) -> Vec<u8> {
+    let pending: std.VecDeque<InputBytes> = std.VecDeque.new()
+    pending.push_back(bytes_of(input))
+    let raw = std.bytes.Bytes.new()
+    let packed = std.bytes.Bytes.new()
+    encode(InputBytes { len }, pending, mut raw, mut packed)
+    packed.view_of().to_vec()
+}
+
+priv fn message(body: InputMessage, bytes: [u8]) -> Message {
+    let queue = MessageQueue {}
+    queue.push(9, 0, .Input(body), bytes)
+    queue.slots.pop() ?? Message {}
+}
+
+test "malformed inputs are dropped" {
+    provide { std.sys.Clock.Fixed } {
+        // About fewer players than there are.
+        let endpoint = running([0], 2)
+        endpoint.handle_message(message(InputMessage { players: 0, start_frame: 0 }, []))
+        assert endpoint.last_recv_frame() == NULL_FRAME && endpoint.event_queue.is_empty()
+        // Too short for the players behind that address.
+        endpoint = running([0, 1], 2)
+        endpoint.handle_message(message(InputMessage { players: 2, start_frame: 0 }, first_input(16, [1]).view_of()))
+        assert endpoint.last_recv_frame() == NULL_FRAME && endpoint.event_queue.is_empty()
+    }
+}
+
+test "the first inputs may start late, but none may be skipped after" {
+    provide { std.sys.Clock.Fixed } {
+        let endpoint = running([0], 1)
+        let bytes = first_input(8, [42, 0, 0, 0, 0, 0, 0, 0])
+        endpoint.handle_message(message(InputMessage { players: 1, start_frame: 2 }, bytes.view_of()))
+        assert endpoint.last_recv_frame() == 2 && !endpoint.event_queue.is_empty()
+        endpoint.event_queue.clear()
+        endpoint.handle_message(message(InputMessage { players: 1, start_frame: 5 }, bytes.view_of()))
+        assert endpoint.last_recv_frame() == 2 && endpoint.event_queue.is_empty()
+    }
+}

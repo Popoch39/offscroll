@@ -1,0 +1,134 @@
+/// Plays every clip of every fighter through a puppet and a limp body, and compares the fingerprints of all the vertices
+/// and poses with those of the Rust game. With `--clips`, prints them clip by clip, to find where two builds part.
+///
+///   blood run tool_rig_trace.main --release [-- --clips]
+///
+/// The Rust draw lists take sines and arctangents from the system in `Transform::new` and `list::turn`. The vertices
+/// expected here are those of the Rust crates with `libm` in these two places, as in this build: the system moves some of
+/// them by up to 0.0002 units.
+namespace tool_rig_trace
+
+/// FNV-1a on 32-bit words.
+@derive(Copy)
+struct Digest { h: u64 = 0xcbf2_9ce4_8422_2325 }
+
+fn Digest.word(mut d: Digest, w: u32) { d.h = (d.h ^ w.to_u64()).wrapping_mul(0x100_0000_01b3) }
+
+fn Digest.float(mut d: Digest, x: f32) { d.word(x.to_bits()) }
+
+fn Digest.pair(mut d: Digest, p: [f32; 2]) {
+    d.float(p[0])
+    d.float(p[1])
+}
+
+struct Expected {
+    fighter: str
+    vertices: u64
+    limp: u64
+}
+
+/// Every point of every skeleton, and two that no skeleton has.
+const POINTS: [str; 31] = [
+    "near", "far", "elbow", "farElbow", "foot", "farFoot", "knee", "farKnee", "hip", "body", "chest", "head", "tail",
+    "tailMid", "tailRoot", "bell", "bellLip", "bellCrown", "belly", "brow", "horn", "hornN", "tip", "blade", "mid", "guard",
+    "mouth", "antler", "antlerLow", "nothing", "Near",
+]
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { draw.Bad, rig.Bad, std.sys.IoError, std.Malformed } {
+    let by_clip = false
+    for arg in std.os.args() { by_clip = by_clip || arg == "--clips" }
+    let atlas = draw.Atlas.parse(std.sys.Fs.read_text("../assets/atlas.ron")?)?
+    let expected = [
+        Expected { fighter: "zibel", vertices: 0x6359_56de_63e8_6136, limp: 0x3e7a_d67f_3aaf_e61a },
+        Expected { fighter: "ghanta", vertices: 0x4bf1_9890_37c2_f37b, limp: 0x57ad_8353_4910_c56a },
+        Expected { fighter: "brame", vertices: 0xb7d2_41cc_be81_3fc5, limp: 0x0b21_fb98_6a7b_c532 },
+    ]
+    let wrong: u8 = 0
+    for e in expected {
+        let body = rig.Rig.parse(std.sys.Fs.read_text("../data/clips/${e.fighter}.ron")?)?
+        body.extend(std.sys.Fs.read_text("../data/clips/${e.fighter}_extra.ron")?)?
+        let (vertices, limp) = trace(body, atlas, by_clip)?
+        let same = vertices == e.vertices && limp == e.limp
+        if !same { wrong = 1 }
+        std.sys.Stdio.write_out("${e.fighter}: vertices $vertices, limp $limp, ${if same { "same" } else { "DIFFERENT" }}\n")?
+    }
+    wrong
+}
+
+/// The two fingerprints of a fighter. Each clip starts from the last pose of the one before, and they take turns facing
+/// left, flying over the void and leaning.
+priv fn trace(body: rig.Rig, atlas: draw.Atlas, by_clip: bool) -> (u64, u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let vertices = Digest {}
+    let bodies = Digest {}
+    let list = draw.DrawList.new()
+    let boxes: Vec<rig.Hurtbox> = []
+    let last = rig.Pose {}
+    let count: u32 = 0
+    for c in body.clips() {
+        count += 1
+        let pose = rig.Pose {}
+        let puppet = rig.Puppet.new(body, atlas)
+        let limp = rig.Limp.new()
+        let facing: f32 = if count % 2 == 0 { 1.0 } else { -1.0 }
+        let angle: f32 = if count % 5 == 0 { 12.5 } else { 0.0 }
+        for frame in 0..std.num.min(body.clip_info(c.id).len.to_u32() * 12 / 5, 200) + 4 {
+            let f = frame.to_f32()
+            body.sample(c.id, f * (60.0 / 144.0), mut pose)
+            if frame < 8 { pose.blend(last, f / 8.0) }
+            let ground: Option<f32> = if count % 3 == 0 { .None } else { .Some((f * 3.0).min(300.0)) }
+            let motion = rig.Motion { position: [f * 6.5, (f * -3.0).max(-300.0)], facing, ground }
+            puppet.step(body, pose, motion, 1.0 / 144.0)
+            if frame == 5 { puppet.ring(1.0) }
+            list.begin(draw.View { center: [0.0, -300.0], zoom: 1.0, size: [2560.0, 1440.0], time: 0.0 })
+            list.transform = draw.Transform.new(motion.position, angle, [facing, 1.0])
+            puppet.draw(body, atlas, pose, mut list)
+            add_vertices(mut vertices, list.vertices())
+
+            let thrown = pose
+            limp.step(mut thrown, [f * 90.0 - 2000.0, if frame % 40 < 20 { 6000.0 } else { -900.0 }], 0.8, 1.0 / 144.0)
+            body.keep_above(mut thrown, 10.0)
+            body.roll(mut thrown, f * 3.0)
+            let eased = thrown
+            eased.blend_thrown(last, 0.3)
+            eased.turn_around()
+            add_body(mut bodies, body, thrown, mut boxes)
+            add_body(mut bodies, body, eased, mut boxes)
+        }
+        if by_clip { std.sys.Stdio.write_out("  ${c.name}: ${vertices.h} ${bodies.h}\n")? }
+        last = pose
+    }
+    (vertices.h, bodies.h)
+}
+
+priv fn add_vertices(mut d: Digest, vertices: [draw.Vertex]) {
+    for v in vertices {
+        d.pair(v.pos)
+        d.pair(v.uv)
+        for x in v.params { d.float(x) }
+        d.float(v.seed)
+        let tag: u32 = 0
+        for i in 0..4u32 { tag = tag | (v.tag[i.to_u64()].to_u32() << (i * 8)) }
+        d.word(tag)
+    }
+}
+
+priv fn add_body(mut d: Digest, body: rig.Rig, pose: rig.Pose, mut boxes: Vec<rig.Hurtbox>) {
+    boxes.clear()
+    body.hurtboxes(pose, mut boxes)
+    for b in boxes {
+        d.pair(b.a)
+        d.pair(b.b)
+        d.float(b.r)
+    }
+    for name in POINTS {
+        if body.point(pose, name) is .Some(p) { d.pair(p) } else { d.word(7) }
+    }
+    let (scale, shift) = pose.placement()
+    d.pair(scale)
+    d.pair(shift)
+    d.float(body.lean(pose))
+    d.word(if pose.is_visible() { 1 } else { 0 })
+    d.word(pose.face.index().to_u32())
+    d.word(pose.near_hand.index().to_u32())
+    d.word(pose.far_hand.index().to_u32())
+}

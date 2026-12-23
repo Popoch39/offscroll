@@ -1,0 +1,328 @@
+/// Who plays what: the rules of the fighter select screen, without any drawing.
+namespace game
+
+pub const PALETTES: u8 = 8
+
+@derive(Copy, Eq)
+pub enum Seat {
+    Closed,
+    Human(Source),
+    Cpu(u8),
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Row {
+    Seat,
+    Fighter,
+    Colour,
+}
+
+priv const ROW_COUNT: u64 = 3
+
+@derive(Copy, Eq)
+pub struct Slot {
+    pub seat: Seat = Seat.Closed
+    pub fighter: u8 = 0
+    pub palette: u8 = 0
+    pub ready: bool = false
+}
+
+pub fn Slot.is_open(s: Slot) -> bool { s.seat != Seat.Closed }
+
+/// The part of the screen one device is changing.
+@derive(Copy, Eq)
+pub struct Hand {
+    pub source: Source
+    pub slot: u64
+    pub row: Row
+    /// Has pressed something. The first hand may belong to a device nobody holds.
+    pub used: bool
+}
+
+pub struct Lobby {
+    pub slots: [Slot; 4]
+    pub hands: Vec<Hand>
+    pub fighters: u8
+    /// Pigment of each palette of each fighter, so two players never look alike, even with different fighters.
+    pub pigments: Vec<[u8; 8]>
+    /// One human and one dummy, nobody else.
+    pub training: bool
+}
+
+/// What the screen has to do after a press.
+@derive(Copy, Eq)
+pub enum Reply {
+    Nothing,
+    Moved,
+    Confirmed,
+    /// A player is ready with this fighter.
+    Picked(u8),
+    Undone,
+    /// Everyone is ready and someone asked to go on.
+    Start,
+    /// The first player wants to leave the screen.
+    Leave,
+}
+
+/// An open slot and its number.
+@derive(Copy, Eq)
+pub struct Seated { pub number: u64, pub slot: Slot }
+
+/// The device that opened the screen takes the first slot, against a CPU.
+pub fn Lobby.new(source: Source, move pigments: Vec<[u8; 8]>, training: bool) -> Lobby {
+    let fighters = std.num.min(std.num.max(pigments.len(), 1), 255).to_u8()
+    let slots = [Slot {}; 4]
+    slots[0].seat = .Human(source)
+    slots[1] = Slot { seat: .Cpu(5), fighter: 1 % fighters }
+    for i in 2..4u64 { slots[i].fighter = i.to_u8() % fighters }
+    let lobby = Lobby {
+        slots,
+        hands: [Hand { source, slot: 0, row: .Fighter, used: false }],
+        fighters,
+        pigments,
+        training,
+    }
+    for i in 0..4u64 { lobby.slots[i].palette = lobby.free_palette(i, 0, 1) }
+    lobby
+}
+
+/// Coming back from a match: same fighters, nobody ready.
+pub fn Lobby.reopen(mut l: Lobby) { for i in 0..4u64 { l.slots[i].ready = false } }
+
+pub fn Lobby.open_slots(l: Lobby) -> u64 {
+    let n: u64 = 0
+    for s in l.slots { if s.is_open() { n += 1 } }
+    n
+}
+
+pub fn Lobby.everyone_ready(l: Lobby) -> bool {
+    for s in l.slots { if s.seat is .Human(_) && !s.ready { return false } }
+    l.open_slots() >= 2
+}
+
+priv fn Lobby.slot_of(l: Lobby, source: Source) -> Option<u64> {
+    for i in 0..4u64 { if l.slots[i].seat == Seat.Human(source) { return .Some(i) } }
+    .None
+}
+
+/// 255 for a fighter nobody knows.
+pub fn Lobby.pigment(l: Lobby, fighter: u8, palette: u8) -> u8 {
+    if fighter.to_u64() < l.pigments.len() { l.pigments[fighter][palette % PALETTES] } else { 255 }
+}
+
+/// `value` moved by `direction` on a circle of `count` steps.
+priv fn turned(value: u8, direction: i32, count: u8) -> u8 {
+    let n = count.to_i32()
+    (((value.to_i32() + direction) % n + n) % n).to_u8()
+}
+
+/// Nearest palette from `start` in `direction` whose pigment no other slot uses.
+pub fn Lobby.free_palette(l: Lobby, slot: u64, start: u8, direction: i32) -> u8 {
+    let mine = l.slots[slot].fighter
+    for n in 0..PALETTES.to_i32() {
+        let p = turned(start, n * direction, PALETTES)
+        let taken = false
+        for i in 0..4u64 {
+            let s = l.slots[i]
+            if i != slot && s.is_open() && l.pigment(s.fighter, s.palette) == l.pigment(mine, p) { taken = true }
+        }
+        if !taken { return p }
+    }
+    start % PALETTES
+}
+
+/// Removes players whose controller was unplugged.
+pub fn Lobby.drop_missing(mut l: Lobby, devices: Devices) {
+    for i in 0..l.hands.len() {
+        let source = l.hands[i].source
+        if devices.is_connected(source) { continue }
+        if l.slot_of(source) is .Some(slot) {
+            l.slots[slot].seat = .Closed
+            l.slots[slot].ready = false
+        }
+    }
+    l.hands.retain { h => devices.is_connected(h.source) }
+}
+
+priv fn is_half(source: Source) -> bool { source is .Keys(seat) && seat != input.KeyboardSeat.Alone }
+
+/// True while two players share the keyboard.
+pub fn Lobby.splits_keyboard(l: Lobby) -> bool {
+    for s in l.slots { if s.seat is .Human(source) && is_half(source) { return true } }
+    false
+}
+
+/// With a split keyboard the whole one no longer exists, and the other way round.
+priv fn Lobby.speaks(l: Lobby, source: Source) -> bool {
+    if source is .Pad(_) { return true }
+    l.splits_keyboard() == is_half(source)
+}
+
+/// First hand on the keyboard.
+priv fn Lobby.keyboard_hand(l: Lobby) -> Option<u64> {
+    for i in 0..l.hands.len() { if l.hands[i].source is .Keys(_) { return .Some(i) } }
+    .None
+}
+
+/// The device the prompts describe: the last one used, unless it is the part of the keyboard nobody plays with.
+pub fn Lobby.guide(l: Lobby, last: Source) -> Source {
+    if l.speaks(last) { return last }
+    if l.keyboard_hand() is .Some(i) { l.hands[i].source } else { last }
+}
+
+pub fn Lobby.press(mut l: Lobby, source: Source, menu: input.MenuSet) -> Reply {
+    if menu.is_empty() { return .Nothing }
+    if !l.speaks(source) {
+        // Neither half has Escape, but it still goes back.
+        if source == Source.Keys(.Alone) && menu.has(.Cancel) {
+            if l.keyboard_hand() is .Some(hand) { return l.cancel(hand) }
+        }
+        return .Nothing
+    }
+    for i in 0..l.hands.len() { if l.hands[i].source == source { return l.edit(i, menu) } }
+    if menu.has(.Confirm) || menu.has(.Start) { return l.join(source) }
+    if menu.has(.Cancel) && (l.hands.is_empty() || !l.hands[0].used) { return .Leave }
+    .Nothing
+}
+
+/// A closed slot, or else one held by a CPU.
+priv fn Lobby.free_slot(l: Lobby) -> Option<u64> {
+    let limit: u64 = if l.training { 1 } else { 4 }
+    for i in 0..limit { if l.slots[i].seat == Seat.Closed { return .Some(i) } }
+    for i in 0..limit { if l.slots[i].seat is .Cpu(_) { return .Some(i) } }
+    .None
+}
+
+priv fn Lobby.join(mut l: Lobby, source: Source) -> Reply {
+    let .Some(slot) = l.free_slot() else { return .Nothing }
+    l.slots[slot].seat = .Human(source)
+    l.slots[slot].ready = false
+    l.slots[slot].palette = l.free_palette(slot, l.slots[slot].palette, 1)
+    for i in 0..l.hands.len() {
+        if l.hands[i].slot == slot {
+            // Someone was setting up this CPU: back to their own slot.
+            l.hands[i].slot = l.slot_of(l.hands[i].source) ?? 0
+            l.hands[i].row = .Fighter
+        }
+    }
+    l.hands.push(Hand { source, slot, row: .Fighter, used: false })
+    .Confirmed
+}
+
+priv fn Lobby.edit(mut l: Lobby, hand: u64, menu: input.MenuSet) -> Reply {
+    l.hands[hand].used = true
+    let h = l.hands[hand]
+    let slot = h.slot
+    let own = l.slots[slot].seat == Seat.Human(h.source)
+    let locked = own && l.slots[slot].ready
+    if menu.has(.Cancel) { return l.cancel(hand) }
+    if menu.has(.Start) && l.everyone_ready() { return .Start }
+    if menu.has(.Confirm) || menu.has(.Start) {
+        if !own {
+            if l.slots[slot].is_open() { l.go_home(hand) } else { let _ = l.change(hand, 1) }
+            return .Confirmed
+        }
+        if locked { return if l.everyone_ready() { .Start } else { .Nothing } }
+        l.slots[slot].ready = true
+        return .Picked(l.slots[slot].fighter)
+    }
+    if menu.has(.Previous) { return l.hop(hand, 3) }
+    if menu.has(.Next) { return l.hop(hand, 1) }
+    if locked { return .Nothing }
+    if menu.has(.Up) || menu.has(.Down) {
+        l.hands[hand].row = std.arena.Ordinal.of(cycled(h.row.index(), ROW_COUNT, menu.has(.Down)))
+        return .Moved
+    }
+    if menu.has(.Left) || menu.has(.Right) {
+        return if l.change(hand, if menu.has(.Right) { 1 } else { -1 }) { .Moved } else { .Nothing }
+    }
+    .Nothing
+}
+
+priv fn Lobby.go_home(mut l: Lobby, hand: u64) {
+    if l.slot_of(l.hands[hand].source) is .Some(own) {
+        l.hands[hand].slot = own
+        l.hands[hand].row = .Fighter
+    }
+}
+
+priv fn Lobby.cancel(mut l: Lobby, hand: u64) -> Reply {
+    let h = l.hands[hand]
+    if l.slots[h.slot].seat != Seat.Human(h.source) {
+        l.go_home(hand)
+        return .Undone
+    }
+    if l.slots[h.slot].ready {
+        l.slots[h.slot].ready = false
+        return .Undone
+    }
+    if hand == 0 { return .Leave }
+    l.slots[h.slot].seat = .Closed
+    let _ = l.hands.try_remove(hand)
+    .Undone
+}
+
+/// Moves to the next slot that is not another player's.
+priv fn Lobby.hop(mut l: Lobby, hand: u64, step: u64) -> Reply {
+    let h = l.hands[hand]
+    let limit: u64 = if l.training { 2 } else { 4 }
+    let at = h.slot
+    loop {
+        at = (at + step) % 4
+        if at == h.slot { return .Nothing }
+        let free = match l.slots[at].seat {
+            .Human(other) => other == h.source,
+            _ => at < limit,
+        }
+        if free {
+            l.hands[hand].slot = at
+            l.hands[hand].row = if l.slots[at].is_open() { .Fighter } else { .Seat }
+            return .Moved
+        }
+    }
+}
+
+pub fn Lobby.change(mut l: Lobby, hand: u64, direction: i32) -> bool {
+    let h = l.hands[hand]
+    let slot = h.slot
+    match h.row {
+        .Seat => {
+            if l.slots[slot].seat == Seat.Human(h.source) { return l.change_keyboard_seat(hand, direction) }
+            // Closed, then CPU 1 to 9. The training dummy cannot leave.
+            let level: u8 = if l.slots[slot].seat is .Cpu(n) { n } else { 0 }
+            let next = if l.training { turned(level - 1, direction, 9) + 1 } else { turned(level, direction, 10) }
+            l.slots[slot].seat = if next == 0 { .Closed } else { .Cpu(next) }
+            l.slots[slot].palette = l.free_palette(slot, l.slots[slot].palette, 1)
+        },
+        .Fighter => {
+            if !l.slots[slot].is_open() || l.fighters <= 1 { return false }
+            l.slots[slot].fighter = turned(l.slots[slot].fighter, direction, l.fighters)
+            l.slots[slot].palette = l.free_palette(slot, l.slots[slot].palette, 1)
+        },
+        .Colour => {
+            if !l.slots[slot].is_open() { return false }
+            let start = turned(l.slots[slot].palette, direction, PALETTES)
+            l.slots[slot].palette = l.free_palette(slot, start, direction)
+        },
+    }
+    true
+}
+
+/// Whole keyboard, left half, right half. Splitting frees the other half for a second player.
+priv fn Lobby.change_keyboard_seat(mut l: Lobby, hand: u64, direction: i32) -> bool {
+    let h = l.hands[hand]
+    let .Keys(seat) = h.source else { return false }
+    if l.training { return false }
+    for i in 0..l.hands.len() { if i != hand && l.hands[i].source is .Keys(_) { return false } }
+    let next = Source.Keys(std.arena.Ordinal.of(cycled(seat.index(), 3, direction > 0)))
+    l.hands[hand].source = next
+    l.slots[h.slot].seat = .Human(next)
+    true
+}
+
+/// The open slots in order, as the simulation wants them: no holes.
+pub fn Lobby.players(l: Lobby) -> Vec<Seated> {
+    let open: Vec<Seated> = []
+    for i in 0..4u64 { if l.slots[i].is_open() { open.push(Seated { number: i, slot: l.slots[i] }) } }
+    open
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "input"
+    deps: [Dep { name: "sim" }, Dep { name: "ron" }, Dep { name: "num" }]
+    test_deps: [Dep { name: "sim_fixture" }]
+}

@@ -1,0 +1,134 @@
+/// Shield, rolls and spot dodges.
+namespace sim
+
+priv fn shielding(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    f.shield -= SHIELD_DECAY
+    if f.shield <= 0.0 {
+        break_shield(mut f, ctx.me, def, mut events)
+        return
+    }
+    let stick = f.input.stick
+    if ctx.locked {
+        f.go_neutral()
+        return
+    }
+    // Holding special tilts the shield freely: no dodge, no jump. A press of up special still goes through.
+    let tilting = f.input.holds(button.SPECIAL)
+    let allowed = Allowed { grab: .Some(Slot.Grab), jump: !tilting, ..OUT_OF_SHIELD }
+    if on_ground(mut f, mut ctx, def, mut events, allowed) { return }
+    if tilting {
+        f.input.consume(.Special)
+        f.input.consume(.Jump)
+        f.input.dodge_age = NEVER
+    } else if shield_dodge(mut f, mut ctx, def, mut events) {
+        return
+    }
+    f.shield_tilt = f.shield_tilt.lerp(stick, SHIELD_TILT_PACE)
+    if !f.input.holds(button.SHIELD) && f.frame > SHIELD_MIN_HOLD {
+        // A parry is refused when the shield drops too soon after blocking.
+        let too_soon = f.parry_lock > 0
+        f.start(.ShieldDrop, SHIELD_DROP)
+        f.shield_regen_delay = SHIELD_REGEN_DELAY
+        f.parry_lock = if too_soon { SHIELD_DROP.to_u8() + 1 } else { 0 }
+        f.shield_tilt = Vec2.ZERO
+    }
+}
+
+/// Roll or spot dodge out of a shield.
+priv fn shield_dodge(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    let .Some(stick) = f.input.dodge_asked() else { return false }
+    let action: Action = if stick.x.abs() <= stick.y.abs() {
+        .SpotDodge
+    } else if stick.x * f.facing > 0.0 {
+        .RollForward
+    } else {
+        .RollBack
+    }
+    dodge(mut f, mut ctx, def, mut events, action)
+    true
+}
+
+pub fn break_shield(mut f: Fighter, me: u64, def: FighterDef, mut events: Events) {
+    f.shield = SHIELD_AFTER_BREAK
+    f.leave_ground()
+    f.start(.BreakLaunch, 0)
+    set_intangible(mut f, SHIELD_BREAK_LAUNCH_INTANGIBLE)
+    f.push = 0.0
+    let up = jump_speed(SHIELD_BREAK_HEIGHT, def.attributes.gravity)
+    f.vel = vec2(-f.facing * up * cos(SHIELD_BREAK_ANGLE), up)
+    events.push(.ShieldBroken { fighter: me.to_u8(), at: f.pos })
+}
+
+/// Counts a dodge. It plays at the stale level reached before it.
+priv fn begin_dodge(mut f: Fighter) {
+    f.dodge_level = f.dodge_stale
+    f.dodge_stale = std.num.min(f.dodge_stale + 1, DODGE_STALE_MAX)
+    f.dodge_clock = 0
+    f.dodge_end = 0
+}
+
+/// The fighter can act again in `lag` frames: recovery starts from there.
+priv fn end_dodge(mut f: Fighter, lag: u16) { f.dodge_end = lag + DODGE_RECOVERY_AFTER_END }
+
+/// Intangible frames of a dodge: later and fewer once dodges are fully stale.
+priv fn stale_window(window: (u16, u16), level: u8, staling: DodgeStaling) -> (u16, u16) {
+    if level < DODGE_STALE_MAX { return window }
+    let (first, last) = window
+    let frames = ((last - first + 1).to_f32() * staling.lasts).round().to_u16()
+    (first + staling.delay, first + staling.delay + frames - 1)
+}
+
+priv fn dodge(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, action: Action) {
+    let level = f.dodge_stale.to_f32()
+    begin_dodge(mut f)
+    let (frames, staling) = ground_dodge(def.attributes.dodge, action)
+    let length = (frames.total.to_f32() * (1.0 + staling.longer * level) - 0.001).ceil().to_u16()
+    f.shield_tilt = Vec2.ZERO
+    f.shield_regen_delay = SHIELD_REGEN_DELAY
+    f.input.consume(.Dash)
+    f.input.dodge_age = NEVER
+    f.start(action, length)
+    f.roll_direction = if action is .RollForward { f.facing } else { -f.facing }
+    events.push(.Dodged { fighter: ctx.id(), at: f.pos })
+    dodging(mut f, mut ctx, def, mut events, false)
+}
+
+priv fn ground_dodge(d: DodgeDef, action: Action) -> (DodgeFrames, DodgeStaling) {
+    match action {
+        .SpotDodge => (d.spot, SPOT_DODGE_STALING),
+        .RollForward => (d.roll_forward, ROLL_FORWARD_STALING),
+        _ => (d.roll_back, ROLL_BACK_STALING),
+    }
+}
+
+priv fn dodging(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
+    let spot = f.action is .SpotDodge
+    let (frames, staling) = ground_dodge(def.attributes.dodge, f.action)
+    let (first, last) = stale_window(frames.intangible, f.dodge_level, staling)
+    if f.frame == first { set_intangible(mut f, last - first + 1) }
+    if ended {
+        if f.action is .RollForward { f.facing = -f.facing }
+        end_dodge(mut f, 0)
+        become_free(mut f, mut ctx, def, mut events)
+        return
+    }
+    if spot {
+        if f.frame + SPOT_DODGE_CANCEL > f.length {
+            let cancel = Allowed { specials: true, up_special: true, attacks: true, up_smash: true, ..NOTHING }
+            if on_ground(mut f, mut ctx, def, mut events, cancel) { end_dodge(mut f, 0) }
+        }
+    } else {
+        f.vel.x = roll_speed(f.frame, f.length, def.attributes.dodge.roll_distance) * f.roll_direction
+    }
+}
+
+/// Share of the way done after `i` frames of a roll.
+priv fn roll_travel(i: u16, length: u16) -> f32 {
+    let t = (i.to_f32() / (length.to_f32() * ROLL_MOVES)).min(1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Speed on each frame of a roll: smooth start and stop, adding up to `distance`.
+priv fn roll_speed(frame: u16, length: u16, distance: f32) -> f32 {
+    (roll_travel(frame, length) - roll_travel(frame - 1, length)) * distance
+}

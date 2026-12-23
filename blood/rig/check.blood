@@ -1,0 +1,132 @@
+/// Flaws of a clip that the eye misses on a still picture.
+namespace rig
+
+priv const JOINTS: [str; 11] = [
+    "near", "far", "elbow", "farElbow", "foot", "farFoot", "knee", "farKnee", "hip", "chest", "head",
+]
+/// Height of an ankle above the sole, in paint units.
+priv const ANKLE: f32 = 26.0
+/// How far a foot may be from the ground and still look right.
+priv const TOLERANCE: f32 = 22.0
+/// Share of its longest reach that a striking limb has from its first active frame.
+priv const REACH: f32 = 0.65
+
+/// What looks wrong in a clip, in words, for whoever animates it. Meant for tools and tests: it is slow.
+pub fn Rig.flaws(r: Rig, clip: ClipId) -> Vec<str> {
+    let found: Vec<str> = []
+    find_jumps(r, clip, mut found)
+    find_lost_ground(r, clip, mut found)
+    find_late_limbs(r, clip, mut found)
+    found
+}
+
+priv fn joint_at(r: Rig, clip: ClipId, tick: f32, name: str) -> Option<[f32; 2]> {
+    let pose = Pose {}
+    r.sample(clip, tick, mut pose)
+    r.point(pose, name)
+}
+
+priv fn gap_between(r: Rig, clip: ClipId, name: str, a: f32, b: f32) -> f32 {
+    let .Some(p) = joint_at(r, clip, a, name) else { return 0.0 }
+    let .Some(q) = joint_at(r, clip, b, name) else { return 0.0 }
+    distance(p, q)
+}
+
+/// A whole number, as Rust rounds it: halves go to the even one.
+priv fn whole(x: f32) -> str {
+    let s = ""
+    std.text.push_f32_ties_even(mut s, x, 0)
+    s
+}
+
+/// A joint that is in two places at one instant, inside the clip or where a loop starts again.
+priv fn find_jumps(r: Rig, clip: ClipId, mut found: Vec<str>) {
+    let info = r.clip_info(clip)
+    let steps = (if info.looping { info.len.to_u32() } else { info.len.to_u32() - 1 }) * 8
+    for name in JOINTS {
+        for i in 0..steps {
+            let a = i.to_f32() / 8.0
+            let b = (i + 1).to_f32() / 8.0
+            // A fast move shrinks with the interval, a jump does not.
+            for _ in 0..7u64 {
+                if gap_between(r, clip, name, a, b) < TOLERANCE { break }
+                let middle = midpoint(a, b)
+                if gap_between(r, clip, name, a, middle) > gap_between(r, clip, name, middle, b) { b = middle } else { a = middle }
+            }
+            let jump = gap_between(r, clip, name, a, b)
+            if jump >= TOLERANCE {
+                let place = if b >= info.len.to_f32() { "where the loop starts again" } else { frame_name(b) }
+                found.push("$name jumps by ${whole(jump)} $place")
+            }
+        }
+    }
+}
+
+/// How far the deepest sole is under the ground.
+priv fn sole_depth(r: Rig, clip: ClipId, tick: u16) -> f32 {
+    let deepest = std.f32.MIN
+    let feet: [str; 2] = ["foot", "farFoot"]
+    for name in feet {
+        let depth: f32 = if joint_at(r, clip, tick.to_f32(), name) is .Some(p) { p[1] + ANKLE } else { 0.0 }
+        deepest = deepest.max(depth)
+    }
+    deepest
+}
+
+/// Feet through the ground, or a move on the ground that ends without touching it.
+priv fn find_lost_ground(r: Rig, clip: ClipId, mut found: Vec<str>) {
+    let info = r.clip_info(clip)
+    if info.air { return }
+    let deepest: u16 = 0
+    let depth = std.f32.MIN
+    for tick in 0..info.len {
+        let d = sole_depth(r, clip, tick)
+        // Of equal ones, the last.
+        if num.total_order(d) >= num.total_order(depth) {
+            deepest = tick
+            depth = d
+        }
+    }
+    if depth > TOLERANCE { found.push("a foot sinks ${whole(depth)} into the ground ${frame_name(deepest.to_f32())}") }
+    if !info.looping && !r.is_lifted(clip) {
+        let last = info.len - 1
+        if sole_depth(r, clip, last) < -2.0 * TOLERANCE { found.push("no foot on the ground ${frame_name(last.to_f32())}") }
+    }
+}
+
+/// A limb still folded or trailing on the first frame where it hits. The trails tell which limb strikes.
+priv fn find_late_limbs(r: Rig, clip: ClipId, mut found: Vec<str>) {
+    let info = r.clip_info(clip)
+    let .Some(hips) = r.trace(clip, "hip") else { return }
+    let names: Vec<str> = []
+    for t in info.trails { names.push(t.point.clone()) }
+    names.sort_by { a, b => a.cmp(b) }
+    for n in 0..names.len() {
+        if n > 0 && names[n] == names[n - 1] { continue }
+        let name = names[n].clone()
+        let .Some(limb) = r.trace(clip, name) else {
+            found.push("no point named \"$name\"")
+            continue
+        }
+        for (from, to) in info.active {
+            // Late means there a frame or two after. A limb that goes on extending is a choice.
+            let best: f32 = 0.0
+            for frame in from..=std.num.min(to, from + 2) { best = best.max(reach_at(limb, hips, frame)) }
+            let now = reach_at(limb, hips, from)
+            if now < REACH * best {
+                found.push("$name reaches ${whole(now)} on active frame $from, and ${whole(best)} later")
+            }
+        }
+    }
+}
+
+priv fn reach_at(limb: [[f32; 2]], hips: [[f32; 2]], frame: u16) -> f32 {
+    let i = frame.to_u64() - 1
+    if i < limb.len() && i < hips.len() { distance(limb[i], hips[i]) } else { 0.0 }
+}
+
+priv fn frame_name(tick: f32) -> str {
+    let s = "at frame "
+    std.text.push_f32_ties_even(mut s, tick + 1.0, 1)
+    s
+}

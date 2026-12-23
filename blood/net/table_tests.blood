@@ -1,0 +1,411 @@
+/// Whole matches between several sessions in this process, over sockets in memory. This file has what the tests share.
+///
+/// Each player talks to the others through a relay that delays, shuffles and loses packets. Time is simulated, so the
+/// tests run as fast as they can and always see the same weather.
+namespace net
+
+const TICK: u64 = 16_666_666
+
+fn localhost(port: u16) -> std.sys.SocketAddr { std.sys.SocketAddr.localhost(port) }
+
+fn endless() -> sim.Rules { sim.Rules { stocks: 99, time: 0 } }
+
+fn ready(fighter: u8) -> Player { Player { fighter, palette: fighter + 3, ready: true } }
+
+/// For tests where every host is given as an address.
+layer NoNames: Names {
+    fn start(name: str) -> Lookup fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOENT, name) }
+    fn poll(lookup: Lookup) -> Answer { .Unknown }
+    fn stop(lookup: Lookup) {}
+}
+
+/// An `assert` for places that hold a socket: the compiler wants those closed on the way out of a failed one.
+fn ensure(ok: bool) { assert ok }
+
+// ---------------------------------------------------------------- the network between the players
+
+@derive(Copy)
+struct Weather {
+    /// One way, in milliseconds.
+    latency: u32 = 0
+    jitter: u32 = 0
+    /// Percent of packets.
+    loss: u32 = 0
+    twice: u32 = 0
+}
+
+const CALM: Weather = Weather {}
+const STORM: Weather = Weather { latency: 45, jitter: 35, loss: 12, twice: 5 }
+
+struct Flight {
+    due: u64
+    from: u64
+    to: u64
+    bytes: Vec<u8>
+}
+
+const ALL_CUT: [bool; 4] = [true; 4]
+const NONE_CUT: [bool; 4] = [false; 4]
+
+/// One socket stands for each player, like a home router.
+linear struct Relay {
+    links: Vec<Link>
+    players: Vec<std.sys.SocketAddr> = []
+    flying: Vec<Flight> = []
+    weather: Weather
+    /// Links that carry nothing, from and to.
+    cut: [[bool; 4]; 4] = [[false; 4]; 4]
+    rng: sim.Rng
+}
+
+fn Relay.new(players: u64, weather: Weather, seed: u64) -> Relay needs { std.sys.Net } fails { std.sys.IoError } {
+    let relay = Relay { links: Vec.new_linear<Link>(), weather, rng: sim.Rng.new(seed) }
+    errdefer (move relay).close()
+    for _ in 0..players {
+        let link = Link.bind(localhost(0))?
+        relay.links.push_linear(move link)
+    }
+    relay
+}
+
+fn Relay.close(move r: Relay) needs { std.sys.Net } {
+    let Relay { links, .. } = move r
+    (move links).drain_with { move link => (move link).close() }
+}
+
+fn port_of(link: Link) -> u16 needs { std.sys.Net } { std.sys.Net.local_port(link.socket) catch { std.sys.IoError { .. } => 0 } }
+
+fn Relay.pump(mut r: Relay, now: u64) needs { std.sys.Net } {
+    for to in 0..r.links.len_linear() {
+        while r.links[to].receive() is .Some(source) {
+            let known = r.players.find_index { p => p == source }
+            if known is .Some(from) {
+                if !r.cut[from][to] && !r.rng.chance(r.weather.loss) {
+                    let copies: u32 = if r.rng.chance(r.weather.twice) { 2 } else { 1 }
+                    for _ in 0..copies {
+                        let delay = r.weather.latency + r.rng.below(r.weather.jitter + 1)
+                        let bytes = r.links[to].inbox.view_of().to_vec()
+                        r.flying.push(Flight { due: now + delay.to_u64() * MILLI, from, to, bytes })
+                    }
+                }
+            }
+        }
+    }
+    r.flying.sort_by_key { f => f.due }
+    let landed: u64 = 0
+    while landed < r.flying.len() && r.flying[landed].due <= now {
+        let from = r.flying[landed].from
+        r.speak(from, r.flying[landed].to, r.flying[landed].bytes.view_of())
+        landed += 1
+    }
+    r.flying.retain { f => f.due > now }
+}
+
+/// Bytes for a player that seem to come from another one.
+fn Relay.speak(mut r: Relay, from: u64, to: u64, bytes: [u8]) needs { std.sys.Net } {
+    let _ = try std.sys.Net.send_to(r.links[from].socket, r.players[to], bytes)
+}
+
+// ---------------------------------------------------------------- the players
+
+/// Events of the kinds below, counted by kind and fighters.
+struct Counts {
+    by_code: Vec<u32> = []
+}
+
+const HITS: u64 = 16
+
+/// What an event is about, without the numbers that a correction may change.
+fn code_of(event: sim.Event) -> Option<u64> {
+    match event {
+        .Hit { attacker, victim, .. } => .Some(attacker.to_u64() * 4 + victim.to_u64()),
+        .Knockout { fighter, .. } => .Some(HITS + fighter.to_u64()),
+        .Jumped { fighter, .. } => .Some(HITS + 4 + fighter.to_u64()),
+        .MoveStarted { fighter, mv } => .Some(HITS + 8 + mv.to_u64() * 4 + fighter.to_u64()),
+        _ => .None,
+    }
+}
+
+fn Counts.add(mut c: Counts, events: sim.Events) {
+    for event in events.as_slice() {
+        if code_of(event) is .Some(code) {
+            while c.by_code.len() <= code { c.by_code.push(0) }
+            c.by_code[code] += 1
+        }
+    }
+}
+
+fn Counts.get(c: Counts, code: u64) -> u32 { if code < c.by_code.len() { c.by_code[code] } else { 0 } }
+
+fn Counts.total(c: Counts) -> u32 {
+    let sum: u32 = 0
+    for count in c.by_code { sum += count }
+    sum
+}
+
+struct Seat {
+    /// The match simulated again from what the session says is settled, and its number of ticks.
+    replay: sim.MatchState
+    ticks: u32 = 0
+    masher: net.fixture.Masher
+    /// Events given to the caller.
+    heard: Counts = Counts {}
+    notices: Vec<Notice> = []
+    status: Status = Status { ticked: true, rolled_back: 0, ahead: 0.0, pace: 1.0, waiting_for: .None }
+}
+
+/// The match as it should be, simulated once from the inputs that everyone agreed on.
+struct Truth {
+    state: sim.MatchState
+    frame: u32 = 0
+    /// After the first tick, the second and so on.
+    hashes: Vec<u64> = []
+    events: Counts = Counts {}
+    /// How many hashes the sessions had right.
+    checked: u64 = 0
+}
+
+fn Truth.hash_at(t: Truth, frame: u32) -> Option<u64> {
+    if frame > 0 && frame <= t.frame { .Some(t.hashes[frame - 1]) } else { .None }
+}
+
+linear struct Table {
+    data: sim.GameData
+    relay: Relay
+    /// One for each player, or none once they have left.
+    sessions: Vec<Vec<Session>>
+    seats: Vec<Seat>
+    truth: Truth
+    now: u64
+}
+
+/// Takes players from an open lobby to their sessions.
+fn sit(players: u64, weather: Weather, delay: u8, seed: u64) -> Table needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } {
+    sit_for(endless(), players, weather, delay, seed)
+}
+
+fn no_error(e: Error) { assert "$e" == "" }
+
+fn host_lobby(identity: Identity, me: Player) -> Lobby needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error } {
+    Lobby.host(0, identity, me)?
+}
+
+fn sit_for(rules: sim.Rules, players: u64, weather: Weather, delay: u8, seed: u64) -> Table needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } {
+    let table = seat_players(rules, players, weather, delay, seed) catch { e => trapped(e) }
+    move table
+}
+
+/// Never returns: tests have no use for a table that is not there.
+fn trapped(e: Error) -> Table needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } {
+    no_error(e)
+    sit(2, CALM, 0, 0)
+}
+
+priv fn seat_players(rules: sim.Rules, players: u64, weather: Weather, delay: u8, seed: u64) -> Table needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+    let data = net.fixture.game()
+    let identity = Identity.new("test", 1, data)
+    let relay = Relay.new(players, weather, seed) catch { e => fail Error.Io(e) }
+    let table = Table {
+        data,
+        relay,
+        sessions: Vec.new_linear<Vec<Session>>(),
+        seats: [],
+        truth: Truth { state: sim.MatchState {} },
+        now: 0,
+    }
+    errdefer (move table).close()
+    let lobbies = Vec.new_linear<Lobby>()
+    defer close_all(move lobbies)
+    let first = Lobby.host(0, identity, ready(0))?
+    lobbies.push_linear(move first)
+    for _ in 0..players { table.sessions.push_linear(Vec.new_linear<Session>()) }
+
+    while table.playing() < players {
+        table.now += TICK
+        // Otherwise the players never met.
+        ensure(table.now < 20_000 * MILLI)
+        let seated = count_players(lobbies[0].players())
+        if seated == lobbies.len_linear() && lobbies[0].stage() == .Open {
+            if seated == players {
+                lobbies[0].start_at(table.now, 0, rules)?
+                // The same match every time, instead of a random one.
+                if lobbies[0].meeting is .Some(meeting) {
+                    let known: Meeting = meeting
+                    known.agreement.setup.seed = 42
+                    lobbies[0].meeting = .Some(known)
+                }
+            } else {
+                // One by one, so that everyone's seat is their number in the relay.
+                let host = "127.0.0.1:${port_of(table.relay.links[0])}"
+                let guest = Lobby.join(host, identity, ready(seated.to_u8() % 2))?
+                lobbies.push_linear(move guest)
+            }
+        }
+        for i in 0..lobbies.len_linear() {
+            lobbies[i].delay = delay
+            if i == table.relay.players.len() { table.relay.players.push(localhost(lobbies[i].port() ?? 0)) }
+        }
+        table.relay.pump(table.now)
+        for i in 0..lobbies.len_linear() {
+            if table.is_in(i) {
+                let _ = table.sessions[i][0].advance_at(table.now, table.data, sim.Input {}, { _, _ => })?
+            } else {
+                if move lobbies[i].poll_at(table.now, table.data)? is .Some(session) {
+                    table.sessions[i].push_linear(move session)
+                    if table.playing() == 1 { table.truth.state = table.sessions[i][0].rollback.runner.state }
+                }
+            }
+        }
+    }
+    for i in 0..players {
+        let replay = sim.new_match(table.data, table.sessions[i][0].setup())
+        table.seats.push(Seat { replay, masher: net.fixture.Masher.new(seed + i) })
+    }
+    move table
+}
+
+fn close_all(move lobbies: Vec<Lobby>) needs { std.sys.Net, Names } {
+    (move lobbies).drain_with { move lobby => (move lobby).close() }
+}
+
+fn Table.close(move t: Table) needs { std.sys.Net } {
+    let Table { relay, sessions, .. } = move t
+    (move sessions).drain_with { move seat => (move seat).drain_with { move session => (move session).leave() } }
+    (move relay).close()
+}
+
+fn Table.is_in(t: Table, player: u64) -> bool { !t.sessions[player].is_empty_linear() }
+
+fn Table.playing(t: Table) -> u64 {
+    let count: u64 = 0
+    for player in 0..t.sessions.len_linear() {
+        if t.is_in(player) { count += 1 }
+    }
+    count
+}
+
+fn Table.leave(mut t: Table, player: u64) needs { std.sys.Net } {
+    if move t.sessions[player].try_pop() is .Some(session) { (move session).leave() }
+}
+
+fn Table.leave_finished(mut t: Table) needs { std.sys.Net } {
+    for player in 0..t.seats.len() {
+        if t.is_in(player) && t.sessions[player][0].finished() { t.leave(player) }
+    }
+}
+
+fn Table.advance(mut t: Table, player: u64, input: sim.Input) -> Status needs { std.sys.Net, std.sys.Clock } fails { Error } {
+    // A test waiting for something that never comes has to fail, not to run forever.
+    assert t.now < 180_000 * MILLI
+    let calls: u32 = 0
+    let given = sim.Events {}
+    let status = t.sessions[player][0].advance_at(t.now, t.data, input, { _, events =>
+        calls += 1
+        given = events
+    })?
+    assert calls == num.bit(status.ticked).to_u32()
+    t.seats[player].heard.add(given)
+
+    let replay = t.seats[player].replay
+    let ticks = t.seats[player].ticks
+    let events = sim.Events {}
+    let data = t.data
+    t.sessions[player][0].settled { tick, inputs =>
+        assert tick == ticks
+        sim.step(data, mut replay, inputs, mut events)
+        ticks += 1
+    }
+    t.seats[player].replay = replay
+    t.seats[player].ticks = ticks
+    assert status.rolled_back <= MAX_ROLLBACK
+    for notice in t.sessions[player][0].notices() { t.seats[player].notices.push(notice) }
+    t.seats[player].status = status
+    status
+}
+
+/// Advances somebody who has no reason to fail.
+fn Table.play(mut t: Table, player: u64, input: sim.Input) -> Status needs { std.sys.Net, std.sys.Clock } {
+    t.advance(player, input) catch { e => {
+        no_error(e)
+        t.seats[player].status
+    } }
+}
+
+/// Time passes, and packets move.
+fn Table.wait(mut t: Table) needs { std.sys.Net } {
+    t.now += TICK
+    t.relay.pump(t.now)
+}
+
+/// One tick for everyone.
+fn Table.tick(mut t: Table, mash: bool) needs { std.sys.Net, std.sys.Clock } {
+    t.wait()
+    for player in 0..t.seats.len() {
+        if t.is_in(player) {
+            let input = if mash { t.seats[player].masher.play() } else { sim.Input {} }
+            let _ = t.play(player, input)
+        }
+    }
+    t.check()
+}
+
+fn Table.run(mut t: Table, ticks: u64) needs { std.sys.Net, std.sys.Clock } {
+    for _ in 0..ticks { t.tick(true) }
+}
+
+/// Follows the match from the inputs of the first player still there, and compares every session with it.
+fn Table.check(mut t: Table) {
+    let witness: u64 = 0
+    while witness < t.seats.len() && !t.is_in(witness) { witness += 1 }
+    if witness == t.seats.len() { return }
+    let events = sim.Events {}
+    while t.truth.frame < t.sessions[witness][0].rollback.settled {
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        for p in 0..sim.MAX_FIGHTERS {
+            inputs[p] = sim.Input.from_bits(t.sessions[witness][0].rollback.histories[p].get(t.truth.frame) ?? 0)
+        }
+        sim.step(t.data, mut t.truth.state, inputs, mut events)
+        t.truth.frame += 1
+        t.truth.hashes.push(t.truth.state.hash())
+        t.truth.events.add(events)
+    }
+    for player in 0..t.seats.len() {
+        if t.is_in(player) {
+            let (frame, hash) = t.sessions[player][0].rollback.check()
+            if t.truth.hash_at(frame) is .Some(expected) {
+                assert hash == expected
+                t.truth.checked += 1
+            }
+            // Not those who left: they played their very last inputs, which may never have reached the others.
+            if t.truth.hash_at(t.seats[player].ticks) is .Some(expected) { assert t.seats[player].replay.hash() == expected }
+        }
+    }
+}
+
+/// Lets everything arrive, then checks that all sessions ended up in the very same state.
+fn Table.settle(mut t: Table) needs { std.sys.Net, std.sys.Clock } {
+    t.relay.weather = CALM
+    for _ in 0..90u32 { t.tick(false) }
+    for player in 0..t.seats.len() {
+        if t.is_in(player) {
+            let (frame, hash) = t.sessions[player][0].rollback.check()
+            assert frame + 60 > t.truth.frame
+            assert t.seats[player].ticks + 30 > t.truth.frame
+            // Players may be a few ticks apart, on either side of a check.
+            assert (t.truth.hash_at(frame) ?? hash) == hash
+        }
+    }
+    assert t.truth.checked > 0
+}
+
+fn Table.frame(t: Table, player: u64) -> u32 { t.sessions[player][0].rollback.runner.frame }
+
+fn Table.have(t: Table, player: u64) -> [u32; 4] { t.sessions[player][0].rollback.have() }
+
+/// A packet for a player that seems to come from another one.
+fn Table.forge(mut t: Table, from: u64, to: u64, play: Play) needs { std.sys.Net } {
+    let bytes = std.bytes.Bytes.new()
+    let packet: Packet = .Play(play)
+    packet.write(mut bytes)
+    t.relay.speak(from, to, bytes.view_of())
+}

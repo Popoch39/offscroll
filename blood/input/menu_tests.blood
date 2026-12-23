@@ -1,0 +1,57 @@
+namespace input
+
+priv const FRAME: f32 = 1.0 / 144.0
+
+priv fn only(item: Menu) -> MenuSet {
+    let set = MenuSet {}
+    add_item(mut set, item, true)
+    set
+}
+
+test "a press moves once then repeats after a pause" {
+    let nav = Navigator {}
+    let moves: Vec<u64> = []
+    for i in 0..144u64 { if nav.update(only(.Down), FRAME).has(.Down) { moves.push(i) } }
+    assert moves[0] == 0
+    assert (moves[1].to_f32() * FRAME - REPEAT_AFTER).abs() < 0.02
+    assert moves.len() == 2 + ((1.0 - REPEAT_AFTER) / REPEAT_EVERY).to_u64()
+}
+
+test "a frozen frame gives one move only" {
+    let nav = Navigator {}
+    let _ = nav.update(only(.Down), FRAME)
+    assert nav.update(only(.Down), 5.0).has(.Down)
+    assert !nav.update(only(.Down), FRAME).has(.Down)
+    assert !nav.update(only(.Down), FRAME).has(.Down)
+}
+
+test "confirm never repeats" {
+    let nav = Navigator {}
+    let count: u64 = 0
+    for _ in 0..500u64 { if !nav.update(only(.Confirm), FRAME).is_empty() { count += 1 } }
+    assert count == 1
+}
+
+test "a new screen ignores the press that opened it" {
+    let nav = Navigator.holding(only(.Confirm))
+    assert nav.update(only(.Confirm), FRAME).is_empty()
+    let _ = nav.update(MenuSet {}, FRAME)
+    assert nav.update(only(.Confirm), FRAME).has(.Confirm)
+}
+
+test "a diagonal moves one way" {
+    let pad = PadState {}
+    pad.set_axis(.LeftX, 30000)
+    pad.set_axis(.LeftY, 28000)
+    pad.tick()
+    assert MenuSet.from_pad(pad, .Xbox) == only(.Right)
+}
+
+test "each keyboard player moves their own cursor" {
+    let keys = KeyState {}
+    keys.set(.S, true)
+    keys.set(.K, true)
+    keys.tick()
+    assert MenuSet.from_player(Bindings.keyboard(.Left), PadState {}, keys) == only(.Down)
+    assert MenuSet.from_player(Bindings.keyboard(.Right), PadState {}, keys) == only(.Confirm)
+}

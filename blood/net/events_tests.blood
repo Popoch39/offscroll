@@ -1,0 +1,38 @@
+namespace net
+
+priv const CHARGE: sim.Event = .ChargeStarted { fighter: 1 }
+priv const MOVE: sim.Event = .MoveStarted { fighter: 1, mv: 3 }
+
+priv fn list(events: [sim.Event]) -> sim.Events {
+    let list = sim.Events {}
+    for event in events { list.push(event) }
+    list
+}
+
+priv fn show(mut ledger: Ledger, tick: u32, events: [sim.Event]) -> Vec<sim.Event> {
+    let out = sim.Events {}
+    ledger.show(tick, list(events), mut out)
+    out.as_slice().to_vec()
+}
+
+test "an event found by a correction comes with the next tick" {
+    let ledger = Ledger {}
+    for tick in 1..6u32 { assert show(mut ledger, tick, []).is_empty() }
+    ledger.rewind(2)
+    ledger.correct(3, list([MOVE]))
+    ledger.correct(4, list([]))
+    ledger.correct(5, list([]))
+    assert show(mut ledger, 6, [CHARGE]) == [MOVE, CHARGE]
+    assert show(mut ledger, 7, []).is_empty()
+}
+
+test "an event confirmed or moved by a correction is not repeated" {
+    let ledger = Ledger {}
+    assert show(mut ledger, 1, [MOVE]) == [MOVE]
+    assert show(mut ledger, 2, [CHARGE]) == [CHARGE]
+    ledger.rewind(0)
+    ledger.correct(1, list([MOVE]))
+    ledger.correct(2, list([]))
+    assert show(mut ledger, 3, [CHARGE]).is_empty()
+    assert show(mut ledger, 4, [CHARGE]) == [CHARGE]
+}

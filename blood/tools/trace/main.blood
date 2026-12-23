@@ -1,0 +1,178 @@
+/// Plays the same random matches as a Rust oracle, and prints one line per tick: the case, the tick, the hash of the
+/// state and the hash of the events. Two traces are equal only if both simulations are, to the last bit.
+namespace tool_trace
+
+priv const CASES: u64 = 108
+/// From this case on, the moves use what the plain data set leaves out.
+priv const REWORKED: u64 = 36
+/// From this case on, the players know their techniques, and take hits that can KO.
+priv const PRACTISED: u64 = 54
+/// From this case on, everyone rings bells and is brought back together again and again, on the floor or off the stage.
+priv const GATHERED: u64 = 84
+priv const TICKS: u64 = 6000
+
+/// Different rules, line-ups, options and rhythms of play in each case.
+priv fn setup(case: u64, seed: u64) -> sim.MatchSetup {
+    let times: [u16; 4] = [420, 0, 20, 45]
+    let rates: [f32; 5] = [1.0, 1.0, 0.8, 2.0, 1.3]
+    let rules = sim.Rules {
+        stocks: (1 + case % 5).to_u8(),
+        time: times[case % 4],
+        launch_rate: rates[case % 5],
+        final_smash: case % 2 == 0,
+        training: case % 6 == 5,
+    }
+    let setup = sim.MatchSetup { stage: 0, rules, seed }
+    for i in 0..2 + case % 3 {
+        let cstick: sim.CStick = match (case + i) % 3 {
+            0 => .Smash,
+            1 => .Tilt,
+            _ => .Special,
+        }
+        let controls = sim.Controls { tap_jump: (case + i) % 4 != 3, cstick, smash_shortcut: (case + i) % 5 != 4 }
+        setup.entrants[i] = .Some(sim.Entrant { fighter: if case >= GATHERED { 2 } else { ((case / 3 + i) % 3).to_u8() }, controls })
+    }
+    setup
+}
+
+/// Raw bits in a third of the cases, and calmer players in the others.
+priv fn play(mut rng: sim.Rng, case: u64) -> sim.Input {
+    let bits = rng.draw()
+    if case % 3 == 0 { return sim.Input.from_bits(bits) }
+    let ways = [0i8, 0i8, 60, 120, -60, -120, 100, -100]
+    let extra = rng.draw()
+    let button: u16 = if extra % 3 == 0 { 0 } else { 1 << ((extra >> 8).to_u8() % 7).to_u16() }
+    let second: u16 = if extra % 5 == 0 { 1 << ((extra >> 16).to_u8() % 7).to_u16() } else { 0 }
+    let cstick: [i8; 2] = if extra % 7 == 0 { [ways[(bits >> 6) & 7], ways[(bits >> 9) & 7]] } else { [0, 0] }
+    sim.Input { stick: [ways[bits & 7], ways[(bits >> 3) & 7]], cstick, buttons: button | second }
+}
+
+/// One step of a practised player: an input, and the ticks it is held.
+priv fn practise(mut rng: sim.Rng) -> (sim.Input, u64) {
+    let sticks: [[i8; 2]; 12] = [
+        [0i8, 0], [120, 0], [-120, 0], [120, 0], [-120, 0], [0, -120], [0, 120], [85, -85], [-85, -85], [110, -40],
+        [-110, -40], [0, 0],
+    ]
+    let presses: [u16; 10] = [
+        0u16, 0, 0, 0, sim.button.ATTACK, sim.button.ATTACK, sim.button.JUMP, sim.button.SHIELD, sim.button.SPECIAL,
+        sim.button.GRAB,
+    ]
+    let holds: [u64; 8] = [1, 1, 2, 3, 4, 6, 12, 25]
+    let bits = rng.draw()
+    let input = sim.Input { stick: sticks[bits % 12], buttons: presses[(bits >> 8) % 10] }
+    (input, holds[(bits >> 16) % 8])
+}
+
+/// Puts a fighter in the crowd, high or low, over the stage or past its edge.
+priv fn gather(mut f: sim.Fighter, place: u64, i: u64) {
+    if f.action.is_absent() || f.action.is_respawning() || f.partner != sim.NONE || f.hitlag > 0 { return }
+    let x: f32 = if place % 3 == 2 { 145.0 } else { 0.0 }
+    let y: f32 = if place % 4 == 0 { 1.0 } else if place % 4 == 1 { -30.0 } else { 30.0 }
+    if !(f.action is .Hitstun | .Tumble) {
+        f.leave_ground()
+        f.start_late(.Air, 0)
+        f.vel = sim.Vec2.ZERO
+    }
+    let apart: f32 = if place % 5 < 2 { 2.0 } else { 7.0 }
+    if x > 0.0 || y > 0.0 { f.pos = sim.vec2(x + i.to_f32() * apart, y) }
+}
+
+/// Puts a fighter where another player's shot is.
+priv fn meet_shot(mut f: sim.Fighter, shots: [sim.Projectile; 16], i: u64) {
+    if f.action.is_absent() || f.action.is_respawning() || f.partner != sim.NONE || f.grounded() { return }
+    for shot in shots {
+        if shot.active && shot.owner.to_u64() != i {
+            f.pos = shot.pos.sub(sim.vec2(0.0, 7.0))
+            return
+        }
+    }
+}
+
+/// Command grabs with a version aimed down and one for the ground, long throws, and a stick that turns them.
+priv fn rework(mut f: sim.FighterDef) {
+    let forward = sim.Slot.ThrowForward.index()
+    let up = sim.Slot.ThrowUp.index()
+    let aimed = f.moves.len().to_u8()
+    let hands: Vec<sim.HitboxDef> = f.moves[sim.Slot.Grab.index()].hitboxes.clone()
+    let low: Vec<sim.HitboxDef> = hands.clone()
+    let next = sim.FollowUp { next: forward.to_u8(), window: (1, 40), trigger: .Hit }
+    f.moves[sim.Slot.SpecialSide.index()] = sim.MoveDef {
+        kind: .Special,
+        total: 40,
+        hitboxes: move hands,
+        follow_up: .Some(next),
+        aim_down: .Some(sim.AimDown { next: aimed, until: 5 }),
+        on_ground: .Some(sim.Slot.TiltUp.index().to_u8()),
+        landing_lag: 9,
+    }
+    f.moves[sim.Slot.SpecialNeutral.index()].hitboxes = low.clone()
+    f.moves[sim.Slot.SpecialNeutral.index()].follow_up = .Some(next)
+    f.moves.push(sim.MoveDef {
+        kind: .Special,
+        total: 33,
+        hitboxes: move low,
+        follow_up: .Some(sim.FollowUp { next: aimed + 1, window: (1, 33), trigger: .Hit }),
+        landing: .Continue,
+    })
+    let carry: Vec<sim.Carry> = []
+    for i in 0..9u64 {
+        let k = i.to_f32()
+        carry.push(sim.Carry { at: sim.vec2(18.0 - k * 2.0, 3.0 - k), middle: 0.5, grip: .Carried, turn: k * 40.0 })
+    }
+    let slam: sim.MoveDef = f.moves[forward].clone()
+    slam.carry = carry.clone()
+    let entry = sim.ThrowEntry { next: up.to_u8(), from: 4 }
+    let down = sim.ThrowEntry { next: sim.Slot.ThrowDown.index().to_u8(), from: 2 }
+    slam.choice = .Some(sim.ThrowChoice { window: (3, 8), back: entry, up: entry, down })
+    slam.hitboxes[0].hit.direction = .Toward
+    f.moves[forward] = slam.clone()
+    f.moves[forward].on_ground = .Some(up.to_u8())
+    f.moves[up].carry = move carry
+    f.moves.push(move slam)
+    f.moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.direction = .Toward
+    // A body that a backflip moves, and fewer echoes than there can be victims.
+    f.animations[sim.Anim.AirJumpBack.index()].hurtboxes[0] =
+        sim.Capsule { a: sim.vec2(6.0, 3.0), b: sim.vec2(6.0, 12.0), r: 3.0 }
+    f.projectiles[1].max_active = 2
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = sim_fixture.data()
+    for case in 0..CASES {
+        if case == REWORKED { for i in 0..data.fighters.len() { rework(mut data.fighters[i]) } }
+        let state = sim.new_match(data, setup(case, case))
+        let rng = sim.Rng.new(case + 7)
+        let events = sim.Events {}
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        let rhythms: [u64; 4] = [6, 3, 9, 14]
+        let rhythm = rhythms[case % 4]
+        let left: [u64; 4] = [0; 4]
+        let out = ""
+        for tick in 0..TICKS {
+            if case >= PRACTISED {
+                for i in 0..4u64 {
+                    if left[i] == 0 {
+                        let (input, held) = practise(mut rng)
+                        inputs[i] = input
+                        left[i] = held
+                    }
+                    left[i] -= 1
+                    if case >= GATHERED && tick % 25 == 0 { gather(mut state.fighters[i], tick / 25, i) }
+                    if case >= GATHERED && tick % 5 == 1 {
+                        let shots = state.projectiles
+                        meet_shot(mut state.fighters[i], shots, i)
+                    }
+                    if tick % 90 == 0 { state.fighters[i].percent = (tick / 90 % 4 * 50).to_f32() }
+                }
+            } else if tick % rhythm == 0 {
+                for i in 0..4u64 { inputs[i] = play(mut rng, case) }
+            }
+            sim.step(data, mut state, inputs, mut events)
+            let h = sim.Digester {}
+            for e in events.as_slice() { digest_event(e, mut h) }
+            out.push("$case $tick ${state.hash()} ${h.finish()}\n")
+            if state.phase is .Over { state = sim.new_match(data, setup(case, tick)) }
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+}

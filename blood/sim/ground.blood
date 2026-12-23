@@ -1,0 +1,177 @@
+/// Moving on the ground: dash, run, turn, walk, crouch, platform drop and the crouch of a jump.
+namespace sim
+
+/// Dash, turn, walk, crouch and platform drop.
+priv fn steer(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    let a: view Attributes = def.attributes
+    let stick = f.input.stick
+    let on = f.floor.to_u64()
+    let soft = on < ctx.stage.floors.len() && ctx.stage.floors[on].soft
+    // One tap may be seen on its way down, and begin a crouch.
+    let tapped = if f.action is .Crouch {
+        f.input.drop_tap
+    } else {
+        f.input.tapped_down(PLATFORM_DROP_STICK, PLATFORM_DROP_FLICK)
+    }
+    if soft && tapped {
+        let floor = f.floor
+        f.leave_ground()
+        f.start(.PlatformDrop, PLATFORM_DROP_FRAMES)
+        f.drop_floor = floor
+        f.drop_ticks = PLATFORM_DROP_OPEN
+        f.vel = vec2(f.vel.x, -PLATFORM_DROP_SPEED)
+        f.input.spend_down_flick()
+        return true
+    }
+    if f.input.wants(.Dash) && stick.x.abs() >= DASH_STICK {
+        begin_dash(mut f, ctx, def, mut events, num.signum(stick.x))
+        return true
+    }
+    if stick.y <= CROUCH_STICK && stick.y.abs() > stick.x.abs() {
+        if f.action != .Crouch { f.start(.Crouch, 0) }
+        return true
+    }
+    if f.input.flicked_dash() is .Some(side) {
+        begin_dash(mut f, ctx, def, mut events, side)
+        return true
+    }
+    if stick.x.abs() >= TILT_STICK && !f.input.springs_back() {
+        if sign(stick.x) != f.facing {
+            f.facing = sign(stick.x)
+            f.start(.Turn, TURN)
+        } else if f.action != .Walk && f.action != .Turn {
+            f.start(.Walk, 0)
+        }
+        f.vel.x = approach(f.vel.x, stick.x * a.walk_speed, a.walk_accel)
+        return true
+    }
+    if f.action is .Walk | .Crouch { f.start(.Idle, 0) }
+    false
+}
+
+priv fn begin_dash(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, direction: f32) {
+    let reversing = direction != f.facing
+    f.pivots = reversing && f.action is .Dash
+    f.facing = direction
+    f.input.consume(.Dash)
+    f.input.flick_age[0] = NEVER
+    f.input.spend_pushes()
+    f.late_rush = 0
+    f.start(.Dash, def.attributes.dash_frames + (if reversing { DASH_REVERSE } else { 0 }))
+    f.vel.x = direction * def.attributes.dash_speed.min(DASH_SPEED_CAP)
+    events.push(.Dashed { fighter: ctx.id(), at: f.pos })
+}
+
+priv fn dash(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    let turns = back(f) >= DASH_STICK
+    let at_once = turns && f.frame <= DASH_DANCE + 1 && f.input.wants(.Dash) && !ctx.locked
+    if at_once && f.input.wants(.Jump) {
+        begin_dash(mut f, ctx, def, mut events, -f.facing)
+    } else {
+        turn_before_jump(mut f, ctx)
+    }
+    let allowed = Allowed { smashes: f.frame <= SMASH_FLICK_X.to_u16(), ..FROM_DASH }
+    if on_ground(mut f, mut ctx, def, mut events, allowed) || ctx.locked { return }
+    if at_once || (f.frame > f.length && turn_waits(f)) {
+        begin_dash(mut f, ctx, def, mut events, -f.facing)
+        return
+    }
+    // Back then forward is the start of a reverse aerial rush: a new dash would forget the way back.
+    if f.frame >= DASH_REPEAT && f.input.wants(.Dash) && !pushed_back(f) {
+        begin_dash(mut f, ctx, def, mut events, f.facing)
+        return
+    }
+    if f.frame > f.length {
+        if f.input.stick.x * f.facing >= TILT_STICK {
+            f.start(.Run, 0)
+            run(mut f, mut ctx, def, mut events)
+        } else {
+            become_free(mut f, mut ctx, def, mut events)
+        }
+    } else if f.frame >= DASH_SLIDE && !turn_waits(f) && f.input.stick.y <= CROUCH_STICK &&
+        f.input.stick.y.abs() > f.input.stick.x.abs() {
+        // Keeps its speed, which traction then stops.
+        f.start(.Crouch, 0)
+        events.push(.Skidded { fighter: ctx.id(), at: f.pos })
+    }
+}
+
+/// Back and jump on the same frame, or back during the part of a dash that cannot turn: the jump would win, and the
+/// fighter would leave the ground facing the wrong way. The speed is kept, for a reverse aerial rush.
+priv fn turn_before_jump(mut f: Fighter, ctx: Ctx) {
+    let late_rush = f.action is .Dash && f.late_rush > 0
+    if !ctx.locked && (pushed_back(f) || late_rush) && f.input.wants(.Jump) { turn_around(mut f) }
+}
+
+priv fn run(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    turn_before_jump(mut f, ctx)
+    // Let go and attack on the same tick: the skid has not started yet, but the run is over.
+    let let_go = f.input.stick.x.abs() < TILT_STICK
+    let allowed = if let_go { Allowed { shield: true, ..FROM_SKID } } else { FROM_RUN }
+    if on_ground(mut f, mut ctx, def, mut events, allowed) || ctx.locked { return }
+    let forward = f.input.stick.x * f.facing
+    if forward <= -TILT_STICK && !f.input.springs_back() {
+        turn_around(mut f)
+        f.start(.RunTurn, RUN_TURN)
+        events.push(.Skidded { fighter: ctx.id(), at: f.pos })
+    } else if f.input.stick.y <= CROUCH_STICK && f.input.stick.y.abs() > forward {
+        f.start(.Crouch, 0)
+    } else if forward < TILT_STICK {
+        f.start(.RunStop, RUN_STOP)
+        events.push(.Skidded { fighter: ctx.id(), at: f.pos })
+    }
+}
+
+priv fn run_turn(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
+    if !ended {
+        let allowed = Allowed { grab: .Some(Slot.PivotGrab), stick: false, shield: false, ..EVERYTHING }
+        if on_ground(mut f, mut ctx, def, mut events, allowed) || ctx.locked { return }
+        if f.frame >= RUN_TURN_DASH && turn_waits(f) {
+            begin_dash(mut f, ctx, def, mut events, -f.facing)
+            f.late_rush = LATE_RUSH
+        }
+    } else if f.input.stick.x * f.facing >= TILT_STICK {
+        f.start(.Run, 0)
+        run(mut f, mut ctx, def, mut events)
+    } else {
+        become_free(mut f, mut ctx, def, mut events)
+    }
+}
+
+priv fn jump_squat(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    if ctx.locked {
+        f.go_neutral()
+        return
+    }
+    // Up smash and up special come straight out of a jump squat.
+    if on_ground(mut f, mut ctx, def, mut events, Allowed { jump: false, ..OUT_OF_SHIELD }) { return }
+    if f.frame <= f.length { return }
+    let a: view Attributes = def.attributes
+    let wants_aerial = f.input.wants(.Attack)
+    let held = f.input.holds_jump() || (f.input.tap_jumped && f.input.stick.y >= TILT_STICK)
+    let short = !held || f.input.double_jump_press || wants_aerial
+    // Both buttons made this one jump, even when the second came a frame later.
+    if f.input.double_jump_press { f.input.consume(.Jump) }
+    f.input.recall_early_shield(JUMPSQUAT.to_u8())
+    f.leave_ground()
+    f.start(.Air, 0)
+    f.jumps_left = a.air_jumps
+    if short {
+        f.short_hop = true
+        f.vel.y = jump_speed(a.short_hop, a.gravity)
+        f.jump_rise = 0
+    } else {
+        // More than half of the height comes in the first four frames, then a normal arc.
+        f.rise_speed = JUMP_RISE_PART * a.full_hop / JUMP_RISE_FRAMES.to_f32()
+        f.rise_after = jump_speed(a.full_hop * (1.0 - JUMP_RISE_PART), a.gravity)
+        f.jump_rise = JUMP_RISE_FRAMES
+        f.vel.y = f.rise_speed
+    }
+    let limit = a.air_speed.max(a.run_speed * JUMP_KEEP)
+    f.vel.x = (f.vel.x * JUMP_KEEP + f.input.stick.x * JUMP_STICK).clamp(-limit, limit)
+    events.push(.Jumped { fighter: ctx.id(), at: f.pos, in_air: false })
+    let _ = in_air(mut f, mut ctx, def, mut events)
+}
+
+/// Take-off speed that reaches `height` under gravity applied once per frame before moving.
+pub fn jump_speed(height: f32, gravity: f32) -> f32 { (2.0 * gravity * height).sqrt() + gravity * 0.5 }

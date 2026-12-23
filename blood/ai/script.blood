@@ -1,0 +1,55 @@
+/// Short input sequences: what a hand does once a move is chosen.
+namespace ai
+
+@derive(Copy)
+priv struct Step {
+    stick: sim.Vec2 = sim.Vec2 {}
+    buttons: u16 = 0
+    ticks: u8 = 0
+}
+
+priv const STEPS: u64 = 5
+
+@derive(Copy)
+pub struct Script {
+    priv steps: [Step; 5] = [Step {}; 5]
+    priv count: u8 = 0
+    /// Sideways stick held once the steps are done.
+    priv drift: f32 = 0.0
+}
+
+pub fn Script.new() -> Script { Script {} }
+
+pub fn Script.then(s: Script, stick: sim.Vec2, buttons: u16, ticks: u8) -> Script {
+    let next = s
+    let i = s.count.to_u64()
+    if i < STEPS && ticks > 0 {
+        next.steps[i] = Step { stick, buttons, ticks }
+        next.count += 1
+    }
+    next
+}
+
+pub fn Script.drifting(s: Script, x: f32) -> Script {
+    let next = s
+    next.drift = x
+    next
+}
+
+/// Ticks taken by the steps.
+pub fn Script.len(s: Script) -> u16 {
+    let total: u16 = 0
+    for i in 0..s.count.to_u64() { total += s.steps[i].ticks.to_u16() }
+    total
+}
+
+/// The input on tick `t`, from 0.
+pub fn Script.at(s: Script, t: u16) -> sim.Input {
+    let left = t
+    for i in 0..s.count.to_u64() {
+        let ticks = s.steps[i].ticks.to_u16()
+        if left < ticks { return sim.Input.new(s.steps[i].stick, s.steps[i].buttons) }
+        left -= ticks
+    }
+    sim.Input.new(sim.vec2(s.drift, 0.0), 0)
+}

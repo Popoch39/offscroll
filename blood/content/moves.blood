@@ -1,0 +1,317 @@
+/// Moves: hitboxes, events, throws and projectiles, with the rules they must follow.
+namespace content
+
+/// Path of a field of this move, for errors.
+fn MoveFile.field(m: MoveFile, name: str) -> str { "moves.${m.id}.$name" }
+
+priv fn slot_kind(slot: sim.Slot) -> sim.MoveKind {
+    match slot {
+        .Jab | .DashAttack | .TiltForward | .TiltUp | .TiltDown => .Ground,
+        .SmashForward | .SmashUp | .SmashDown => .Smash,
+        .AirNeutral | .AirForward | .AirBack | .AirUp | .AirDown => .Aerial,
+        .SpecialNeutral | .SpecialSide | .SpecialUp | .SpecialDown | .FinalSmash => .Special,
+        .Grab | .DashGrab | .PivotGrab => .Grab,
+        .Pummel => .Pummel,
+        .ThrowForward | .ThrowBack | .ThrowUp | .ThrowDown => .Throw,
+        .GetupAttack => .Getup,
+        .LedgeAttack => .LedgeAttack,
+    }
+}
+
+priv fn kind_of(m: MoveFile, report: Report) -> sim.MoveKind fails { Error } {
+    if slot_named(m.id) is .Some(slot) {
+        check(report, m.kind.is_none(), m.field("kind"), "is implied by the slot")?
+        return slot_kind(slot)
+    }
+    if m.kind is .Some(kind) { return kind }
+    fail error(report, m.field("kind"), "is required for an extra move")
+}
+
+fn MoveFile.inside(m: MoveFile, frame: u16) -> bool { frame >= 1 && frame <= m.total }
+
+fn MoveFile.holds_window(m: MoveFile, w: (u16, u16)) -> bool { m.inside(w.0) && m.inside(w.1) && w.0 <= w.1 }
+
+priv fn build_move(m: MoveFile, baker: Baker, names: Names, mut cues: Vec<str>) -> sim.MoveDef fails { Error } {
+    let report = baker.report
+    let kind = kind_of(m, report)?
+    check(report, m.total > 0, m.field("total"), "must be above zero")?
+
+    let hitboxes: Vec<sim.HitboxDef> = Vec.with_capacity(m.hits.len() + 1)
+    let carry: Vec<sim.Carry> = []
+    if m.throw is .Some(t) {
+        add_throw_hits(m, t, report, mut hitboxes)?
+        carry = build_carry(t, baker, m.field("throw.holds"))?
+    }
+    for i in 0..m.hits.len() {
+        let field = m.field("hits[$i]")
+        check(report, m.holds_window(m.hits[i].frames), "$field.frames", "must fit in 1..=${m.total}")?
+        hitboxes.push(build_hitbox(m.hits[i], i, baker, field)?)
+    }
+
+    let events: Vec<sim.MoveEvent> = Vec.with_capacity(m.events.len() + 1)
+    for i in 0..m.events.len() {
+        let field = m.field("events[$i]")
+        let frame = m.events[i].0
+        check(report, m.inside(frame), field, "frame $frame is outside the move")?
+        let kind = build_event(m.events[i].1, frame, baker, names, mut cues, field)?
+        events.push(sim.MoveEvent { frame, when: m.events[i].1.when, kind })
+    }
+    if m.throw is .Some(t) {
+        for i in 0..t.blows.len() {
+            events.push(sim.MoveEvent { frame: t.blows[i].0, when: .Any, kind: .Blow((i + 1).to_u8()) })
+        }
+        events.push(sim.MoveEvent { frame: t.release, when: .Any, kind: .Release })
+    }
+    // Stable: events of one frame stay in the order of the file.
+    events.sort_by { a, b => a.frame.cmp(b.frame) }
+
+    let follow_up: Option<sim.FollowUp> = .None
+    if m.follow_up is .Some(f) {
+        check(report, m.holds_window(f.window), m.field("follow_up.window"), "is outside the move")?
+        let next = names.mv(f.next, m.field("follow_up.next"))?
+        follow_up = .Some(sim.FollowUp { next, window: f.window, trigger: f.trigger })
+    }
+    let choice: Option<sim.ThrowChoice> = .None
+    if m.throw is .Some(t) {
+        if t.choice is .Some(c) {
+            let field = m.field("throw.choice")
+            choice = .Some(sim.ThrowChoice {
+                window: c.window,
+                back: sim.ThrowEntry { next: names.mv(c.back.0, field)?, from: c.back.1 },
+                up: sim.ThrowEntry { next: names.mv(c.up.0, field)?, from: c.up.1 },
+                down: sim.ThrowEntry { next: names.mv(c.down.0, field)?, from: c.down.1 },
+            })
+        }
+    }
+    let on_ground: Option<u8> = .None
+    if m.on_ground is .Some(next) { on_ground = .Some(names.mv(next, m.field("on_ground"))?) }
+    let aim_down: Option<sim.AimDown> = .None
+    if m.aim_down is .Some(aim) {
+        aim_down = .Some(sim.AimDown { next: names.mv(aim.0, m.field("aim_down"))?, until: aim.1 })
+    }
+    let def = sim.MoveDef {
+        name: m.name.clone(),
+        kind,
+        total: m.total,
+        hitboxes,
+        events,
+        landing_lag: m.landing_lag,
+        autocancel: m.autocancel ?? (0, 0xffff),
+        charge: m.charge,
+        follow_up,
+        landing: m.landing,
+        helpless: m.helpless,
+        ledge_from: m.ledge_from,
+        carry,
+        choice,
+        once_per_air: m.once_per_air,
+        on_ground,
+        aim_down,
+    }
+    check_move(def, m, report)?
+    def
+}
+
+/// The launch of a throw, then its blows. Never active by themselves: the simulation reads them on their events.
+priv fn add_throw_hits(m: MoveFile, t: ThrowFile, report: Report, mut hitboxes: Vec<sim.HitboxDef>) fails { Error } {
+    check(report, m.inside(t.release), m.field("throw.release"), "is outside the move")?
+    check_hit(t.hit, m.field("throw.hit"), report)?
+    hitboxes.push(sim.HitboxDef { shapes: [sim.Capsule {}], hit: t.hit })
+    for i in 0..t.blows.len() {
+        let field = m.field("throw.blows[$i]")
+        let frame = t.blows[i].0
+        let blow = t.blows[i].1
+        check(report, frame >= 1 && frame < t.release, field, "must come before the release")?
+        check(report, blow.damage > 0.0, field, "must hurt")?
+        let hit = sim.HitDef { damage: blow.damage, hitlag: blow.hitlag, effect: blow.effect, growth: 0.0, base: 0.0 }
+        check_hit(hit, field, report)?
+        hitboxes.push(sim.HitboxDef { shapes: [sim.Capsule {}], hit })
+    }
+}
+
+/// Where a throw holds its victim, on each frame until the release.
+priv fn build_carry(t: ThrowFile, baker: Baker, field: str) -> Vec<sim.Carry> fails { Error } {
+    let n = t.holds.len()
+    let ordered = n > 0 && t.holds[0].0 == 1
+    for i in 1..n { ordered = ordered && t.holds[i - 1].0 < t.holds[i].0 }
+    check(baker.report, ordered, field, "must start on frame 1 and go up")?
+    let carry: Vec<sim.Carry> = Vec.with_capacity(t.release.to_u64())
+    for k in 0..t.release {
+        let frame = k + 1
+        let i: u64 = 0
+        while i + 1 < n && t.holds[i + 1].0 <= frame { i += 1 }
+        // The last hold lasts until the release.
+        let j = std.num.min(i + 1, n - 1)
+        let start = t.holds[i].0
+        let end = t.holds[j].0
+        let u: f32 = 0.0
+        if end > start { u = t.holds[j].1.ease.at((frame - start).to_f32() / (end - start).to_f32()) }
+        // A body leaves the floor, or its feet, as soon as it moves.
+        let grip = if u > 0.0 && t.holds[j].1.grip == .Carried { t.holds[j].1.grip } else { t.holds[i].1.grip }
+        let from = place(t.holds[i].1, frame, baker, field)?
+        let to = place(t.holds[j].1, frame, baker, field)?
+        let middle = middle_of(t.holds[i].1)
+        let turn = t.holds[i].1.turn
+        carry.push(sim.Carry {
+            at: from.lerp(to, u),
+            middle: middle + (middle_of(t.holds[j].1) - middle) * u,
+            grip,
+            turn: (turn + (t.holds[j].1.turn - turn) * u).rem_euclid(360.0),
+        })
+    }
+    carry
+}
+
+priv fn place(h: HoldFile, frame: u16, baker: Baker, field: str) -> sim.Vec2 fails { Error } {
+    let hand = if h.by is .Some(by) { baker.point(frame, by, field)? } else { sim.Vec2.ZERO }
+    hand.add(h.offset)
+}
+
+priv fn middle_of(h: HoldFile) -> f32 { if h.grip == .Carried { 1.0 } else { 0.0 } }
+
+/// Rules that depend on the kind of move.
+priv fn check_move(def: sim.MoveDef, m: MoveFile, report: Report) fails { Error } {
+    let kind = def.kind
+    let grabs: u64 = 0
+    for h in def.hitboxes {
+        if h.kind == .Grab { grabs += 1 }
+    }
+    let all_grab = grabs == def.hitboxes.len() && grabs > 0
+    let throws = false
+    if def.follow_up is .Some(f) { throws = f.trigger == .Hit }
+    let only_grab = match kind {
+        .Grab => all_grab,
+        .Special => grabs == 0 || (all_grab && throws),
+        _ => grabs == 0,
+    }
+    let rule = "grab hitboxes belong to grabs, and to specials that follow up with a throw on a hit, with nothing else"
+    check(report, only_grab, m.field("hits"), rule)?
+    check(report, (kind == .Throw) == m.throw.is_some(), m.field("throw"), "belongs to throws, and to all of them")?
+
+    let aerial = kind == .Aerial
+    check(report, aerial == m.autocancel.is_some(), m.field("autocancel"), "belongs to aerials, and to all of them")?
+    if aerial {
+        let (before, from) = def.autocancel
+        let first = first_hit(m)
+        let last: u16 = 0
+        for h in def.hitboxes { last = std.num.max(last, h.frames.1) }
+        let coherent = before >= 1 && before <= first && from > last && from <= def.total + 1
+        let message = "must leave every active frame in the landing lag window"
+        check(report, coherent, m.field("autocancel"), message)?
+        check(report, def.landing_lag > 0, m.field("landing_lag"), "is required for an aerial")?
+    }
+
+    check(report, (kind == .Smash) == m.charge.is_some(), m.field("charge"), "belongs to smashes, and to all of them")?
+    check(report, def.ledge_from <= def.total, m.field("ledge_from"), "is outside the move")?
+    if kind == .Pummel {
+        let launches: bool = def.hitboxes.any { h => h.hit.growth != 0.0 || h.hit.base != 0.0 || h.hit.set != 0.0 }
+        check(report, !launches, m.field("hits"), "a pummel must not launch")?
+    }
+}
+
+priv fn check_hit(hit: sim.HitDef, field: str, report: Report) fails { Error } {
+    let numbers: [(str, f32); 9] = [
+        ("damage", hit.damage),
+        ("growth", hit.growth),
+        ("base", hit.base),
+        ("set", hit.set),
+        ("hitlag", hit.hitlag),
+        ("sdi", hit.sdi),
+        ("shield_damage", hit.shield_damage),
+        ("shieldstun", hit.shieldstun),
+        ("hitstun", hit.hitstun),
+    ]
+    for n in numbers { check(report, factor(n.1), "$field.${n.0}", "must be zero or more")? }
+    check(report, hit.angle <= 368, "$field.angle", "must be 0 to 368")?
+}
+
+priv fn build_hitbox(h: HitboxFile, index: u64, baker: Baker, field: str) -> sim.HitboxDef fails { Error } {
+    let report = baker.report
+    check(report, h.radius.is_finite() && h.radius > 0.0, "$field.radius", "must be above zero")?
+    check(report, h.group < 8, "$field.group", "must be below 8")?
+    check_hit(h.hit, "$field.hit", report)?
+    check(report, h.kind != .Strike || h.hit.damage > 0.0, "$field.hit.damage", "a strike needs damage")?
+    let (first, last) = h.frames
+    let shapes: Vec<sim.Capsule> = Vec.with_capacity((last - first).to_u64() + 1)
+    for k in 0..last - first + 1 {
+        let frame = first + k
+        let a = baker.point(frame, h.point, "$field.point")?.add(h.offset)
+        let b = a
+        if h.to is .Some(to) { b = baker.point(frame, to, "$field.to")?.add(h.offset) }
+        shapes.push(sim.Capsule { a, b: b.add(h.reach), r: h.radius })
+    }
+    sim.HitboxDef {
+        id: h.id ?? index.to_u8(),
+        group: h.group,
+        frames: h.frames,
+        when: h.when,
+        rehit: h.rehit,
+        shapes,
+        hit: h.hit,
+        kind: h.kind,
+    }
+}
+
+/// Units per frame, about a tenth of the main floor.
+priv const FASTEST: f32 = 15.0
+
+// The simulation follows whatever the data says, so a slip of the keyboard has to stop here.
+priv fn speed(v: f32) -> bool { v.is_finite() && v.abs() <= FASTEST }
+priv fn factor(v: f32) -> bool { v.is_finite() && v >= 0.0 }
+
+priv fn build_event(
+    e: EventFile,
+    frame: u16,
+    baker: Baker,
+    names: Names,
+    mut cues: Vec<str>,
+    field: str,
+) -> sim.EventKind fails { Error } {
+    let report = baker.report
+    check(report, !e.nested, field, "has two conditions, ground or air is enough")?
+    let sound = match e.kind {
+        .Velocity { x, y } => speed(x ?? 0.0) && speed(y ?? 0.0),
+        .Aim { speed: v, angle, spread } => speed(v) && v >= 0.0 && angle.is_finite() && factor(spread),
+        .Air { gravity, drift } => factor(gravity) && factor(drift),
+        .Traction(k) => factor(k),
+        .Reflect { damage, speed: v, lifetime, .. } => factor(damage) && factor(v) && factor(lifetime),
+        .Counter { multiplier, min, max, .. } => factor(multiplier) && factor(min) && factor(max),
+        .Projectile { angle, .. } => angle.is_finite(),
+        _ => true,
+    }
+    check(report, sound, field, "has a number out of range (speeds go up to ${plain(FASTEST)})")?
+    match e.kind {
+        .Velocity { x, y } => .Velocity { x, y },
+        .Aim { speed: v, angle, spread } => .Aim { speed: v, angle, spread },
+        .Air { gravity, drift } => .Air { gravity, drift },
+        .Traction(k) => .Traction(k),
+        .Intangible(frames) => .Intangible(frames),
+        .Armor { frames, armor } => .Armor { frames, armor },
+        .Reflect { frames, damage, speed: v, lifetime } => .Reflect { frames, damage, speed: v, lifetime },
+        .Counter { frames, multiplier, min, max, next } => {
+            check(report, min <= max, field, "min is above max")?
+            .Counter { frames, multiplier, min, max, next: names.mv(next, "$field.next")? }
+        },
+        .Projectile { name, point, offset, angle } => {
+            let id = names.projectile(name, "$field.name")?
+            .Projectile { id, offset: baker.point(frame, point, "$field.point")?.add(offset), angle }
+        },
+        .Flip => .Flip,
+        .Cue(name) => {
+            let index: u64 = 0
+            while index < cues.len() && cues[index] != name { index += 1 }
+            if index == cues.len() { cues.push(name.clone()) }
+            check(report, index < 256, field, "too many cues")?
+            .Cue(index.to_u8())
+        },
+    }
+}
+
+priv fn check_projectile(p: ProjectileFile, report: Report) fails { Error } {
+    let at = "projectiles.${p.name}"
+    let d = p.def
+    check_hit(d.hit, "$at.hit", report)?
+    check(report, d.lifetime > 0, "$at.lifetime", "must be above zero")?
+    check(report, d.radius + d.growth * d.lifetime.to_f32() > 0.0, "$at.radius", "must be above zero")?
+    check(report, d.length >= 0.0 && d.speed >= 0.0, "$at.speed", "speed and length must be zero or more")?
+}

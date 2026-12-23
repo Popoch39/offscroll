@@ -1,0 +1,564 @@
+/// A running match over UDP.
+namespace net
+
+/// Longest input delay, in ticks.
+pub const MAX_DELAY: u8 = 8
+
+/// Silence before the player is told that a connection is in trouble, then before going on without that peer.
+priv const INTERRUPTED_AFTER: u64 = 700 * MILLI
+priv const LOST_AFTER: u64 = 5000 * MILLI
+/// Ticks after the end of the match during which we wait for the others to have our last inputs.
+priv const FAREWELL: u32 = 5 * sim.TICKS_PER_SECOND
+/// Packets read in one call. A flood fills the rest of the system's buffer, but cannot freeze the game.
+const MAX_PACKETS_READ: u64 = 256
+
+/// How much a tick stretches per tick ahead of the others, and at most.
+priv const PACE_PER_TICK: f32 = 0.015
+priv const MAX_STRETCH: f32 = 0.05
+priv const LEAD_SMOOTHING: f32 = 0.1
+
+/// The socket, with buffers for one packet each way.
+linear struct Link {
+    socket: std.os.Fd
+    out: std.bytes.Bytes
+    /// The last packet that came.
+    inbox: std.bytes.Bytes
+}
+
+fn Link.bind(address: std.sys.SocketAddr) -> Link needs { std.sys.Net } fails { std.sys.IoError } {
+    let socket = std.sys.Net.socket(address.family(), .Datagram)?
+    errdefer close_socket(move socket)
+    std.sys.Net.bind(socket, address)?
+    std.sys.Net.set_nonblocking(socket, true)?
+    // One byte too long, so an oversized packet is not mistaken for a full one.
+    let room = MAX_PACKET + 1
+    Link { socket, out: std.bytes.Bytes.with_capacity(room), inbox: std.bytes.Bytes.with_capacity(room) }
+}
+
+priv fn close_socket(move socket: std.os.Fd) needs { std.sys.Net } {
+    // Nothing to do about a failure.
+    let _ = try std.sys.Net.close(move socket)
+}
+
+fn Link.close(move link: Link) needs { std.sys.Net } {
+    let Link { socket, out: _, inbox: _ } = move link
+    close_socket(move socket)
+}
+
+fn Link.send(mut link: Link, packet: Packet, to: std.sys.SocketAddr) needs { std.sys.Net } {
+    packet.write(mut link.out)
+    // A failed send is a lost packet. If it lasts, the connection times out.
+    let _ = try std.sys.Net.send_to(link.socket, to, link.out.view_of())
+}
+
+/// Puts the next packet in `inbox`, and returns where it came from.
+fn Link.receive(mut link: Link) -> Option<std.sys.SocketAddr> needs { std.sys.Net } {
+    for _ in 0..MAX_PACKETS_READ {
+        link.inbox.clear()
+        let received = try std.sys.Net.recv_from(link.socket, mut link.inbox, MAX_PACKET + 1)
+        match received {
+            .Ok(info) => return .Some(info.addr),
+            .Err(e) => {
+                if e.kind is .WouldBlock { return .None }
+                // Some systems report here that an earlier send was refused, or that a packet was too long.
+            }
+        }
+    }
+    .None
+}
+
+priv fn micros(now: u64) -> u32 { (now / 1000).to_u32() }
+
+/// Round trip time to one peer, measured on every packet.
+@derive(Copy)
+struct Ping {
+    /// Last clock value that came from the peer, and when.
+    theirs: Option<(u32, u64)> = .None
+    /// Smoothed, in seconds.
+    smooth: Option<f32> = .None
+}
+
+/// What to put in the next packet.
+fn Ping.stamp(p: Ping, now: u64) -> Stamp {
+    let echo: Option<(u32, u32)> = .None
+    if p.theirs is .Some(last) { echo = .Some((last.0, micros(now.saturating_sub(last.1)))) }
+    Stamp { sent: micros(now), echo }
+}
+
+/// Returns false for a packet older than the last one.
+fn Ping.read(mut p: Ping, stamp: Stamp, now: u64) -> bool {
+    if p.theirs is .Some(last) {
+        if stamp.sent.wrapping_sub(last.0) >= 0x8000_0000 { return false }
+    }
+    p.theirs = .Some((stamp.sent, now))
+    if stamp.echo is .Some(echo) {
+        let trip = micros(now).wrapping_sub(echo.0).wrapping_sub(echo.1)
+        // Also throws away a forged echo.
+        if trip < 10_000_000 {
+            let seconds = trip.to_f32() / 1000000.0
+            p.smooth = .Some(if p.smooth is .Some(old) { old + (seconds - old) * 0.1 } else { seconds })
+        }
+    }
+    true
+}
+
+fn Ping.trip(p: Ping) -> Option<std.time.Duration> {
+    let .Some(seconds) = p.smooth else { return .None }
+    .Some(std.time.Duration { ns: (seconds.to_f64() * 1000000000.0).round().to_i64() })
+}
+
+/// Rounded like a duration in whole nanoseconds, and 0 before the first measure.
+fn Ping.trip_seconds(p: Ping) -> f32 {
+    let .Some(trip) = p.trip() else { return 0.0 }
+    (trip.ns / 1_000_000_000).to_f32() + (trip.ns % 1_000_000_000).to_f32() / 1000000000.0
+}
+
+/// Something to tell the player.
+@derive(Copy, Eq)
+pub enum Notice {
+    /// Nothing comes from this player any more. The match waits for them.
+    Interrupted { player: u8 },
+    Resumed { player: u8 },
+    /// Quit the match. Their fighter stands still from now on.
+    Left { player: u8 },
+    /// Silent for too long. Their fighter stands still from now on.
+    Lost { player: u8 },
+}
+
+/// The result of one `advance`.
+@derive(Copy, Eq)
+pub struct Status {
+    /// False when the match had to wait for a player: nothing moved and `on_tick` was not called.
+    pub ticked: bool
+    /// Ticks simulated again to correct the past.
+    pub rolled_back: u32
+    /// Ticks ahead of the slowest player, on average. Negative when behind.
+    pub ahead: f32
+    /// Multiply the length of the next tick by this. It is slightly above 1 when ahead of the others, which lets them
+    /// catch up without a visible pause.
+    pub pace: f32
+    /// The player the match is waiting for.
+    pub waiting_for: Option<u8>
+}
+
+@derive(Copy)
+struct Peer {
+    address: std.sys.SocketAddr
+    heard: u64
+    interrupted: bool = false
+    ping: Ping = Ping {}
+    /// How far we run ahead of this peer, by our measure and by theirs.
+    lead: f32 = 0.0
+    their_lead: f32 = 0.0
+    /// Inputs this peer has, per player.
+    have: [u32; 4] = [0; 4]
+    /// Players this peer has lost.
+    gone: u8 = 0
+}
+
+/// Has given up on `player` too, with the same last input.
+fn Peer.agrees_on(p: Peer, player: u64, have: u32) -> bool { (p.gone & bit(player)) != 0 && p.have[player] == have }
+
+@derive(Copy)
+enum Fatal {
+    Dropped,
+    Desync { tick: u32 },
+}
+
+pub linear struct Session {
+    link: Link
+    epoch: u64
+    token: u64
+    seat: u64
+    seats: [Option<Player>; 4]
+    began: sim.MatchSetup
+    peers: [Option<Peer>; 4]
+    rollback: Rollback
+    /// Players we lost, a bit each. Their last inputs are being shared among those who remain.
+    gone: u8 = 0
+    /// Lost players whose last input everyone agrees on.
+    retired: u8 = 0
+    waiting_since: Option<u64> = .None
+    /// Presses that came while the match was waiting.
+    missed: u16 = 0
+    last_buttons: u16 = 0
+    news: Vec<Notice> = []
+    fatal: Option<Fatal> = .None
+}
+
+/// Everything the lobby agreed on.
+@derive(Copy)
+struct Agreement {
+    token: u64
+    me: u8
+    setup: Setup
+    addresses: [Option<std.sys.SocketAddr>; 4]
+}
+
+fn bit(player: u64) -> u8 { 1u8 << player.to_u8() }
+
+/// Closes `link` if it fails.
+fn Session.new(
+    move link: Link,
+    epoch: u64,
+    now: u64,
+    data: sim.GameData,
+    agreement: Agreement,
+    delay: u8,
+) -> Session needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error } {
+    errdefer (move link).close()
+    let setup = sim.MatchSetup { stage: agreement.setup.stage, rules: agreement.setup.rules, seed: agreement.setup.seed }
+    let peers: [Option<Peer>; 4] = [.None; 4]
+    for i in 0..sim.MAX_FIGHTERS {
+        if agreement.setup.players[i] is .Some(p) {
+            setup.entrants[i] = .Some(sim.Entrant { fighter: p.fighter, controls: p.controls })
+        }
+        if agreement.addresses[i] is .Some(address) { peers[i] = .Some(Peer { address, heard: now }) }
+    }
+    let state = sim.new_match(data, setup)
+    let me = agreement.me.to_u64()
+    let rollback = Rollback.new(state, me, std.num.min(delay, MAX_DELAY).to_u32())?
+    Session { link, epoch, token: agreement.token, seat: me, seats: agreement.setup.players, began: setup, peers, rollback }
+}
+
+/// Our own seat, from 0.
+pub fn Session.me(s: Session) -> u8 { s.seat.to_u8() }
+
+pub fn Session.players(s: Session) -> [Option<Player>; 4] { s.seats }
+
+pub fn Session.state(s: Session) -> view sim.MatchState { s.rollback.runner.state }
+
+/// What the match started from. With the inputs of `settled`, this is a replay.
+pub fn Session.setup(s: Session) -> sim.MatchSetup { s.began }
+
+/// Gives, once and in order, each tick that can no longer change, with the inputs it was simulated with: the input
+/// delay is applied, and a player who left stands still. Stops at the tick that ends the match.
+///
+/// Everyone who plays to the end gets the same ticks. Somebody cut off from the others does not: their own last inputs
+/// are in it, even those that never arrived.
+///
+/// Call it after every `advance`. Only the last few seconds are kept, so older ticks are skipped if it is not
+/// called for long: the tick number, from 0, then jumps.
+pub fn Session.settled(mut s: Session, each: (u32, [sim.Input; 4]) -> ()) { s.rollback.tell_settled(each) }
+
+/// True once the match is over for good and the others have what they need to see the same end. Until then, keep
+/// calling `advance`, even when the state says that the match is over. This takes about a round trip, and never much
+/// longer than it takes to give up on a lost player.
+pub fn Session.finished(s: Session) -> bool {
+    let .Some(end) = s.rollback.end() else { return false }
+    if s.rollback.runner.frame >= end + FAREWELL { return true }
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(peer) && peer.have[s.seat] < end { return false }
+    }
+    true
+}
+
+/// Round trip to another player.
+pub fn Session.ping(s: Session, player: u8) -> Option<std.time.Duration> {
+    if player >= sim.MAX_FIGHTERS { return .None }
+    if s.peers[player] is .Some(peer) { peer.ping.trip() } else { .None }
+}
+
+/// Other players still in the match.
+pub fn Session.opponents(s: Session) -> u64 {
+    let count: u64 = 0
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(_) { count += 1 }
+    }
+    count
+}
+
+/// What happened since the last call.
+pub fn Session.notices(mut s: Session) -> Vec<Notice> { std.mem.take(mut s.news) }
+
+/// Ends the session, and tells the others at once, instead of letting them wait.
+pub fn Session.leave(move s: Session) needs { std.sys.Net } {
+    let bye: Packet = .Bye { secret: s.token, dropped: false }
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(peer) {
+            for _ in 0..3u32 { s.link.send(bye, peer.address) }
+        }
+    }
+    let Session { link, .. } = move s
+    (move link).close()
+}
+
+/// Call once per tick, with what the local player holds. See the package documentation for `on_tick`.
+///
+/// After an error the match is over, and every call returns the same error.
+pub fn Session.advance(
+    mut s: Session,
+    data: sim.GameData,
+    local: sim.Input,
+    on_tick: (sim.MatchState, sim.Events) -> (),
+) -> Status needs { std.sys.Net, std.sys.Clock } fails { Error } {
+    s.advance_at(std.sys.Clock.now() - s.epoch, data, local, on_tick)?
+}
+
+fn Session.advance_at(
+    mut s: Session,
+    now: u64,
+    data: sim.GameData,
+    local: sim.Input,
+    on_tick: (sim.MatchState, sim.Events) -> (),
+) -> Status needs { std.sys.Net, std.sys.Clock } fails { Error } {
+    s.receive(now)
+    if s.fatal is .Some(fatal) {
+        match fatal {
+            .Dropped => fail Error.Dropped,
+            .Desync(tick) => {
+                // Lets the others find out too.
+                s.send(now)
+                fail Error.Desync { tick }
+            }
+        }
+    }
+    s.watch_silence(now)
+    s.give_up_waiting(now)
+    s.retire_the_gone()
+
+    // A press during a wait counts on the next tick, however short it was.
+    s.missed = s.missed | (local.buttons & ~s.last_buttons)
+    s.last_buttons = local.buttons
+    let input = sim.Input { buttons: local.buttons | s.missed, ..local }
+    let done = s.rollback.advance(data, input.to_bits(), on_tick)?
+    if done is .Some(_) {
+        s.missed = 0
+        s.waiting_since = .None
+    } else if s.waiting_since is .None {
+        s.waiting_since = .Some(now)
+    }
+    s.send(now)
+
+    let furthest: Option<f32> = .None
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(peer) {
+            let ahead = (peer.lead - peer.their_lead) / 2.0
+            furthest = .Some(std.f32.max(furthest ?? ahead, ahead))
+        }
+    }
+    let ahead = furthest ?? 0.0
+    Status {
+        ticked: done is .Some(_),
+        rolled_back: done ?? 0,
+        ahead,
+        pace: 1.0 + (ahead * PACE_PER_TICK).clamp(0.0, MAX_STRETCH),
+        waiting_for: if done is .Some(_) { .None } else { s.shortest_history() },
+    }
+}
+
+/// The player whose inputs are missing the most.
+priv fn Session.shortest_history(s: Session) -> Option<u8> {
+    let have = s.rollback.have()
+    let shortest: Option<u8> = .None
+    let least: u32 = std.u32.MAX
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.peers[player] is .Some(_) && (s.retired & bit(player)) == 0 && (shortest is .None || have[player] < least) {
+            shortest = .Some(player.to_u8())
+            least = have[player]
+        }
+    }
+    shortest
+}
+
+/// The peer on this seat, unless we lost them.
+priv fn Session.connected(s: Session, player: u64) -> Option<Peer> {
+    if (s.gone & bit(player)) == 0 { s.peers[player] } else { .None }
+}
+
+priv fn Session.lose(mut s: Session, player: u64, notice: Notice) {
+    if (s.gone & bit(player)) == 0 {
+        s.gone = s.gone | bit(player)
+        s.news.push(notice)
+        // Agreeing on their last input takes a moment.
+        s.waiting_since = .None
+    }
+}
+
+priv fn Session.fail_with(mut s: Session, fatal: Fatal) {
+    if s.fatal is .None { s.fatal = .Some(fatal) }
+}
+
+priv fn Session.player_at(s: Session, address: std.sys.SocketAddr) -> Option<u64> {
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.peers[player] is .Some(peer) && peer.address == address { return .Some(player) }
+    }
+    .None
+}
+
+priv fn Session.receive(mut s: Session, now: u64) needs { std.sys.Net } {
+    for _ in 0..MAX_PACKETS_READ {
+        let .Some(from) = s.link.receive() else { return }
+        let .Some(player) = s.player_at(from) else { continue }
+        let .Some(packet) = read(s.link.inbox.view_of()) else { continue }
+        match packet {
+            .Play(play) => {
+                if play.token == s.token && play.from == player {
+                    if (s.gone & bit(player)) == 0 {
+                        s.on_play(player, play, now)
+                    } else {
+                        // Back after we gave up on them: the match went on, tell them.
+                        s.link.send(.Bye { secret: s.token, dropped: true }, from)
+                    }
+                }
+            }
+            .Bye { secret, dropped } => {
+                if secret == s.token {
+                    if dropped && (s.gone & bit(player)) == 0 { s.fail_with(.Dropped) }
+                    s.lose(player, .Left { player: player.to_u8() })
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+priv fn Session.on_play(mut s: Session, player: u64, play: Play, now: u64) {
+    if (play.gone & bit(s.seat)) != 0 {
+        s.fail_with(.Dropped)
+        return
+    }
+    let frame = s.rollback.runner.frame
+    let .Some(known) = s.peers[player] else { return }
+    let peer: Peer = known
+    peer.heard = now
+    if peer.interrupted {
+        peer.interrupted = false
+        s.news.push(.Resumed { player: player.to_u8() })
+    }
+    if peer.ping.read(play.stamp, now) {
+        let trip = peer.ping.trip_seconds()
+        let theirs = play.frame.to_f32() + trip / 2.0 * sim.TICKS_PER_SECOND.to_f32()
+        // Bounded: a peer with a wild clock must not stretch our ticks for long.
+        let lead = (frame.to_f32() - theirs).clamp(-60.0, 60.0)
+        peer.lead += (lead - peer.lead) * LEAD_SMOOTHING
+        peer.their_lead = play.lead.clamp(-60.0, 60.0)
+    }
+    for i in 0..sim.MAX_FIGHTERS { peer.have[i] = std.num.max(peer.have[i], play.have[i]) }
+    peer.gone = peer.gone | play.gone
+    s.peers[player] = .Some(peer)
+
+    // Whoever one player has lost, all give up: the match cannot wait for someone that only some can hear.
+    for lost in 0..sim.MAX_FIGHTERS {
+        if (play.gone & bit(lost)) != 0 && s.peers[lost] is .Some(_) { s.lose(lost, .Lost { player: lost.to_u8() }) }
+    }
+    for i in 0..sim.MAX_FIGHTERS {
+        if play.inputs[i] is .Some(inputs) {
+            let about = inputs.player.to_u64()
+            // Their own, or the last ones of somebody who is gone.
+            if about == player || (s.gone & play.gone & bit(about)) != 0 {
+                s.rollback.receive(about, inputs.first, inputs.packed)
+            }
+        }
+    }
+    if !s.rollback.agrees(play.check) { s.fail_with(.Desync { tick: play.check.0 }) }
+}
+
+priv fn Session.watch_silence(mut s: Session, now: u64) {
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(known) {
+            let silence = now.saturating_sub(known.heard)
+            if silence >= LOST_AFTER {
+                s.lose(player, .Lost { player: player.to_u8() })
+            } else if silence >= INTERRUPTED_AFTER && !known.interrupted {
+                let peer: Peer = known
+                peer.interrupted = true
+                s.peers[player] = .Some(peer)
+                s.news.push(.Interrupted { player: player.to_u8() })
+            }
+        }
+    }
+}
+
+/// Somebody who keeps talking but holds back what the match needs is not playing any more.
+priv fn Session.give_up_waiting(mut s: Session, now: u64) {
+    let .Some(since) = s.waiting_since else { return }
+    let waited = now.saturating_sub(since)
+    if waited < LOST_AFTER { return }
+    let culprits = if (s.gone & ~s.retired) != 0 { s.disagreeing() } else { s.slowest(waited) }
+    for player in 0..sim.MAX_FIGHTERS {
+        if (culprits & bit(player)) != 0 { s.lose(player, .Lost { player: player.to_u8() }) }
+    }
+}
+
+/// Those who do not agree with us on the last input of a lost player, a bit each.
+priv fn Session.disagreeing(s: Session) -> u8 {
+    let have = s.rollback.have()
+    let bits: u8 = 0
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(peer) {
+            for lost in 0..sim.MAX_FIGHTERS {
+                if (s.gone & ~s.retired & bit(lost)) != 0 && !peer.agrees_on(lost, have[lost]) { bits = bits | bit(player) }
+            }
+        }
+    }
+    bits
+}
+
+/// The bit of the player whose inputs the others miss.
+priv fn Session.slowest(s: Session, waited: u64) -> u8 {
+    let slowest: Option<u64> = .None
+    let least: u32 = std.u32.MAX
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(_) && (slowest is .None || s.least_known(player) < least) {
+            slowest = .Some(player)
+            least = s.least_known(player)
+        }
+    }
+    let .Some(player) = slowest else { return 0 }
+    // If our own inputs are what is missing, the fault may be on our side: leave the others time to decide.
+    if least <= s.least_known(s.seat) || waited >= 2 * LOST_AFTER { bit(player) } else { 0 }
+}
+
+/// Someone may be late only because they wait too, so this looks at what everybody misses.
+priv fn Session.least_known(s: Session, player: u64) -> u32 {
+    let least = s.rollback.histories[player].count
+    for p in 0..sim.MAX_FIGHTERS {
+        if p != player && s.connected(p) is .Some(peer) { least = std.num.min(least, peer.have[player]) }
+    }
+    least
+}
+
+/// The last packets of a lost player may have reached only some of us. Those who have more pass it on, and once
+/// everyone has the same, the match goes on without that player from the same tick everywhere.
+priv fn Session.retire_the_gone(mut s: Session) {
+    let have = s.rollback.have()
+    for player in 0..sim.MAX_FIGHTERS {
+        if (s.gone & ~s.retired & bit(player)) != 0 {
+            let agreed = true
+            for p in 0..sim.MAX_FIGHTERS {
+                if s.connected(p) is .Some(peer) && !peer.agrees_on(player, have[player]) { agreed = false }
+            }
+            if agreed {
+                s.rollback.retire(player)
+                s.retired = s.retired | bit(player)
+            }
+        }
+    }
+}
+
+priv fn Session.send(mut s: Session, now: u64) needs { std.sys.Net } {
+    let have = s.rollback.have()
+    let check = s.rollback.check()
+    for to in 0..sim.MAX_FIGHTERS {
+        if s.connected(to) is .Some(peer) {
+            let play = Play {
+                token: s.token,
+                from: s.seat.to_u8(),
+                stamp: peer.ping.stamp(now),
+                frame: s.rollback.runner.frame,
+                lead: peer.lead,
+                gone: s.gone,
+                have,
+                check,
+            }
+            for about in 0..sim.MAX_FIGHTERS {
+                if about == s.seat || (s.gone & bit(about)) != 0 {
+                    let first = peer.have[about]
+                    play.inputs[about] = s.rollback.pack(about, first).section(about.to_u8(), first)
+                }
+            }
+            s.link.send(.Play(play), peer.address)
+        }
+    }
+}

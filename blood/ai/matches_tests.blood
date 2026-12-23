@@ -1,0 +1,217 @@
+/// Whole matches: levels, endings, self-destructs and repeatability.
+namespace ai
+
+/// Whether the first level wins one match, over every pair of fighters, side and stage.
+priv fn wins(data: sim.GameData, strong: u8, weak: u8, i: u64) -> bool {
+    let cast = data.fighters.len()
+    let first = arena.entry((i / 2 % cast).to_u8(), strong)
+    let other = arena.entry((i / 2 / cast % cast).to_u8(), weak)
+    let stage = (i / 2 / cast / cast % data.stages.len()).to_u8()
+    let second = i % 2 == 1
+    let entries = if second { [other, first] } else { [first, other] }
+    arena.play(data, stage, entries, sim.Rules {}, i + 1000).winner == (if second { 1 } else { 0 })
+}
+
+/// Share of matches won by the first level.
+priv fn win_rate(data: sim.GameData, strong: u8, weak: u8, matches: u64) -> f32 needs { std.tasks.Tasks } {
+    let results = std.tasks.par_map_dynamic(arena.jobs(matches), 1) { i => wins(data, strong, weak, i) }
+    let count: u64 = 0
+    for won in results { if won { count += 1 } }
+    count.to_f32() / matches.to_f32()
+}
+
+/// A free-for-all of 2, 3 or 4 players with mixed levels, fighters and stages.
+priv fn brawl(data: sim.GameData, i: u64) -> arena.Report {
+    let seed = i + 1
+    let rng = sim.Rng.new(seed)
+    let entries: Vec<arena.Entry> = []
+    for _ in 0..2 + i % 3 {
+        let fighter = rng.below(data.fighters.len().to_u32()).to_u8()
+        entries.push(arena.entry(fighter, 1 + rng.below(9).to_u8()))
+    }
+    let stage = rng.below(data.stages.len().to_u32()).to_u8()
+    arena.play(data, stage, entries, sim.Rules { final_smash: i % 4 == 0 }, seed)
+}
+
+/// The fighters of the game. Tests run in the workspace, one folder below the root of the repository.
+priv fn real_game() -> sim.GameData needs { std.sys.Fs } fails { content.Error } { content.load("..")?.game }
+
+/// What is wrong in 90 brawls, empty when nothing is.
+priv fn trouble_in_brawls(data: sim.GameData) -> str needs { std.tasks.Tasks } {
+    let reports = std.tasks.par_map_dynamic(arena.jobs(90), 1) { i => brawl(data, i) }
+    let falls: u32 = 0
+    let own: u32 = 0
+    for r in reports {
+        if !r.finished { return "seed ${r.seed} never ends" }
+        if r.lull >= 45 * 60 { return "nothing happens for ${r.lull / 60} s with seed ${r.seed}" }
+        if r.held >= 8 * 60 { return "held for ${r.held / 60} s with seed ${r.seed}" }
+        if r.jitter >= 6 { return "${r.jitter} dashes back and forth with seed ${r.seed}" }
+        if r.idle >= 8 * 60 { return "stands still for ${r.idle / 60} s with seed ${r.seed}" }
+        falls += r.falls
+        own += r.self_destructs
+    }
+    if falls.to_u64() <= reports.len() * 2 { return "only $falls falls" }
+    if own * 50 > falls { return "$own self-destructs in $falls falls" }
+    ""
+}
+
+// One test per pair of levels, because a test has 30 seconds.
+test "level 3 beats level 1" {
+    provide { std.tasks.PoolTasks } { assert win_rate(arena.game(), 3, 1, 72) >= 0.85 }
+}
+
+test "level 5 beats level 3" {
+    provide { std.tasks.PoolTasks } { assert win_rate(arena.game(), 5, 3, 72) >= 0.75 }
+}
+
+test "level 7 beats level 5" {
+    provide { std.tasks.PoolTasks } { assert win_rate(arena.game(), 7, 5, 72) >= 0.65 }
+}
+
+test "level 9 beats level 6" {
+    provide { std.tasks.PoolTasks } { assert win_rate(arena.game(), 9, 6, 72) >= 0.6 }
+}
+
+test "level 9 beats level 3" {
+    provide { std.tasks.PoolTasks } { assert win_rate(arena.game(), 9, 3, 72) >= 0.95 }
+}
+
+test "level 3 beats level 1 with the real fighters" {
+    provide { std.sys.SystemFs, std.tasks.PoolTasks } { assert win_rate(real_game()?, 3, 1, 48) >= 0.85 }
+}
+
+test "level 5 beats level 3 with the real fighters" {
+    provide { std.sys.SystemFs, std.tasks.PoolTasks } { assert win_rate(real_game()?, 5, 3, 48) >= 0.75 }
+}
+
+test "level 7 beats level 5 with the real fighters" {
+    provide { std.sys.SystemFs, std.tasks.PoolTasks } { assert win_rate(real_game()?, 7, 5, 48) >= 0.65 }
+}
+
+test "level 9 beats level 6 with the real fighters" {
+    provide { std.sys.SystemFs, std.tasks.PoolTasks } { assert win_rate(real_game()?, 9, 6, 48) >= 0.6 }
+}
+
+test "level 9 beats level 3 with the real fighters" {
+    provide { std.sys.SystemFs, std.tasks.PoolTasks } { assert win_rate(real_game()?, 9, 3, 48) >= 0.95 }
+}
+
+test "matches end without anyone stuck or jumping off" {
+    provide { std.tasks.PoolTasks } { assert trouble_in_brawls(arena.game()) == "" }
+}
+
+test "matches end with the real fighters" {
+    provide { std.sys.SystemFs, std.tasks.PoolTasks } { assert trouble_in_brawls(real_game()?) == "" }
+}
+
+test "a seed always plays the same match" {
+    let data = arena.game()
+    let entries = [arena.entry(0, 9), arena.entry(1, 4), arena.entry(2, 6)]
+    let first = arena.play(data, 0, entries, sim.Rules {}, 3)
+    let again = arena.play(data, 0, entries, sim.Rules {}, 3)
+    let other = arena.play(data, 0, entries, sim.Rules {}, 4)
+    assert first.hash == again.hash && first.ticks == again.ticks
+    assert first.hash != other.hash
+}
+
+/// What opponents hold, and what they did less than a reaction delay ago, changes nothing.
+test "opponents are seen late and their fingers never" {
+    let data = arena.game()
+    let honest = Cpu.new(9, 5)
+    let fooled = Cpu.new(9, 5)
+    let blurred = Cpu.new(9, 5)
+    let count: u64 = 0
+    let read_inputs: Option<u32> = .None
+    let saw_present: Option<u32> = .None
+    let _ = arena.play_with(data, 0, [arena.entry(0, 9), arena.entry(1, 7)], sim.Rules {}, 11) { state, _ =>
+        count += 1
+        if state.phase is .Fight && state.tick <= 3000 {
+            let expected = honest.think(data, state, 0)
+            let lie = state
+            lie.fighters[1].input = lie.fighters[0].input
+            if fooled.think(data, lie, 0) != expected && read_inputs.is_none() { read_inputs = .Some(state.tick) }
+
+            // Same memories, but the opponent just vanished from sight.
+            let now = blurred.clone()
+            let _ = blurred.think(data, state, 0)
+            let gone = state
+            let held = state.fighters[0].partner == 1 || state.fighters[1].partner == 0
+            let shots = false
+            for p in state.projectiles { if p.active { shots = true } }
+            if !held && !shots {
+                gone.fighters[1].pos.x += 40.0
+                gone.fighters[1].facing *= -1.0
+                if now.think(data, gone, 0) != expected && saw_present.is_none() { saw_present = .Some(state.tick) }
+            }
+        }
+    }
+    assert read_inputs == .None
+    assert saw_present == .None
+    assert count > 1000
+}
+
+test "a new match or a reset is taken in stride" {
+    let data = arena.game()
+    let cpu = Cpu.new(9, 1)
+    let events = sim.Events {}
+    for seed in 0..3u64 {
+        let state = arena.versus(data, 1, [2, 0], sim.Rules { training: true }, seed)
+        let start = state
+        for tick in 0..900u64 {
+            if tick == 500 { state = start }
+            let input = cpu.think(data, state, 0)
+            sim.step(data, mut state, [input, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
+        }
+        // Even an opponent that only stands there gets hit.
+        assert state.fighters[1].stats.taken > 0.0
+    }
+}
+
+/// Attack pressed during a pummel starts another one, for ever if nobody stops.
+priv fn longest_hold(data: sim.GameData) -> u32 {
+    let events = sim.Events {}
+    let longest: u32 = 0
+    for seed in 0..60u64 {
+        let state = arena.versus(data, 1, [0, 0], sim.Rules { training: true }, seed)
+        state.fighters[0].pos.x = data.stages[1].floors[0].x1
+        state.fighters[0].facing = 1.0
+        state.fighters[0].action = .GrabHold
+        state.fighters[0].partner = 1
+        state.fighters[1].action = .Grabbed
+        state.fighters[1].partner = 0
+        state.fighters[1].hold = 90.0
+        let cpu = Cpu.new(1 + (seed % 9).to_u8(), seed)
+        let held: u32 = 0
+        while state.fighters[1].action is .Grabbed && held < 240 {
+            let input = cpu.think(data, state, 0)
+            sim.step(data, mut state, [input, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
+            held += 1
+        }
+        longest = std.num.max(longest, held)
+    }
+    longest
+}
+
+test "a grab ends with a throw" {
+    provide { std.sys.SystemFs } { assert longest_hold(real_game()?) < 240 }
+}
+
+test "thinking never allocates" {
+    let data = arena.game()
+    let events = sim.Events {}
+    for level in [1u8, 5, 9] {
+        let state = arena.versus(data, 0, [0, 1, 2, 0], sim.Rules {}, 3)
+        let cpus: Vec<Cpu> = []
+        for i in 0..4u64 { cpus.push(Cpu.new(level, i)) }
+        let count: u64 = 0
+        for _ in 0..5000u64 {
+            let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+            let before = std.perf.heap_allocs()
+            for i in 0..4u64 { inputs[i] = cpus[i].think(data, state, i.to_u8()) }
+            count += std.perf.heap_allocs() - before
+            sim.step(data, mut state, inputs, mut events)
+        }
+        assert count == 0
+        assert !(state.phase is .Countdown) && state.fighters[0].stats.taken > 0.0
+    }
+}

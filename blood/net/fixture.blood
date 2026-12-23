@@ -1,0 +1,134 @@
+/// A small roster and stage, so tests and benchmarks do not depend on the content files.
+namespace net.fixture
+
+priv fn capsule(x: f32, y: f32, r: f32) -> sim.Capsule { sim.Capsule { a: sim.vec2(x, y), b: sim.vec2(x + r, y), r } }
+
+priv fn kind_of(slot: sim.Slot) -> sim.MoveKind {
+    match slot {
+        .SmashForward | .SmashUp | .SmashDown => .Smash,
+        .AirNeutral | .AirForward | .AirBack | .AirUp | .AirDown => .Aerial,
+        .SpecialNeutral | .SpecialSide | .SpecialUp | .SpecialDown | .FinalSmash => .Special,
+        .Grab | .DashGrab | .PivotGrab => .Grab,
+        .Pummel => .Pummel,
+        .ThrowForward | .ThrowBack | .ThrowUp | .ThrowDown => .Throw,
+        .GetupAttack => .Getup,
+        .LedgeAttack => .LedgeAttack,
+        _ => .Ground,
+    }
+}
+
+/// Reaches a neighbour, with timings and strength that vary from slot to slot.
+priv fn move_of(i: u64, slot: sim.Slot) -> sim.MoveDef {
+    let kind = kind_of(slot)
+    let first: u16 = if kind == .Throw { 12 } else { 5 }
+    let last: u16 = if kind == .Throw { 12 } else { 9 }
+    let shapes: Vec<sim.Capsule> = []
+    for _ in first..last + 1 { shapes.push(capsule(6.0, 8.0, 7.0)) }
+    let hitbox = sim.HitboxDef {
+        frames: (first, last),
+        shapes,
+        hit: sim.HitDef { damage: 6.0 + i.to_f32() / 3.0, angle: 30 + 2 * i.to_u16(), base: 40.0 },
+        kind: if kind == .Grab { .Grab } else { .Strike },
+    }
+    let events: Vec<sim.MoveEvent> = []
+    if slot is .SpecialNeutral {
+        events.push(sim.MoveEvent { frame: 10, kind: .Projectile { id: 0, offset: sim.vec2(8.0, 8.0), angle: 10.0 } })
+    } else if slot is .SpecialUp {
+        events.push(sim.MoveEvent { frame: 3, kind: .Aim { speed: 3.0, angle: 75.0, spread: 15.0 } })
+    } else if kind == .Throw {
+        events.push(sim.MoveEvent { frame: 12, kind: .Release })
+    }
+    sim.MoveDef {
+        name: slot.name(),
+        kind,
+        total: 28 + i.to_u16() % 12,
+        charge: if kind == .Smash { .Some(3) } else { .None },
+        helpless: slot is .SpecialUp,
+        landing_lag: 10,
+        hitboxes: [hitbox],
+        events,
+    }
+}
+
+priv fn standing() -> sim.Animation {
+    let body: Vec<sim.Capsule> = []
+    for i in 0..12u64 { body.push(capsule(-2.0, 1.0 + i.to_f32(), 2.5)) }
+    sim.Animation { frames: 1, looping: true, parts: body.len(), hurtboxes: body }
+}
+
+priv fn fighter(name: str, weight: f32) -> sim.FighterDef {
+    let moves: Vec<sim.MoveDef> = []
+    for i in 0..sim.Slot.COUNT {
+        let slot: sim.Slot = std.arena.Ordinal.of(i)
+        moves.push(move_of(i, slot))
+    }
+    let animations: Vec<sim.Animation> = []
+    for _ in 0..sim.Anim.COUNT + moves.len() { animations.push(standing()) }
+    let shot = sim.ProjectileDef {
+        hit: sim.HitDef { damage: 5.0, base: 25.0 },
+        radius: 2.5,
+        speed: 1.4,
+        lifetime: 75,
+        on_ground: .Bounce,
+        reflectable: true,
+    }
+    sim.FighterDef {
+        name: name.clone(),
+        attributes: sim.Attributes { weight },
+        moves,
+        projectiles: [shot],
+        animations,
+        mechanic: .Signature { strokes: 3, damage: 1.2, knockback: 1.1 },
+    }
+}
+
+pub fn game() -> sim.GameData {
+    // Small, so that random players meet often and fall at times.
+    let edge: f32 = 60.0
+    let ground = [sim.vec2(-edge, 0.0), sim.vec2(-30.0, -30.0), sim.vec2(30.0, -30.0), sim.vec2(edge, 0.0)]
+    let stage = sim.StageDef {
+        name: "test",
+        floors: [
+            sim.Floor { x0: -edge, x1: edge, y: 0.0, soft: false },
+            sim.Floor { x0: -20.0, x1: 20.0, y: 25.0, soft: true },
+        ],
+        solids: [ground.to_vec()],
+        ledges: [
+            sim.Ledge { corner: sim.vec2(-edge, 0.0), inward: 1.0, floor: 0 },
+            sim.Ledge { corner: sim.vec2(edge, 0.0), inward: -1.0, floor: 0 },
+        ],
+        blast: sim.Bounds { left: -140.0, right: 140.0, top: 110.0, bottom: -80.0 },
+        camera: sim.Bounds { left: -90.0, right: 90.0, top: 80.0, bottom: -50.0 },
+        spawns: [sim.vec2(-30.0, 0.0), sim.vec2(30.0, 0.0), sim.vec2(-10.0, 0.0), sim.vec2(10.0, 0.0)],
+        respawns: [sim.vec2(-20.0, 50.0), sim.vec2(20.0, 50.0), sim.vec2(-7.0, 50.0), sim.vec2(7.0, 50.0)],
+    }
+    sim.GameData { fighters: [fighter("light", 80.0), fighter("heavy", 120.0)], stages: [stage] }
+}
+
+/// A player who holds a direction and some buttons for a few ticks, then changes their mind.
+@derive(Copy)
+pub struct Masher {
+    rng: sim.Rng
+    held: sim.Input = sim.Input {}
+    left: u32 = 0
+    side: i8 = 1
+}
+
+pub fn Masher.new(seed: u64) -> Masher { Masher { rng: sim.Rng.new(seed) } }
+
+priv const AXIS: [i8; 6] = [-120, -70, 0, 0, 70, 120]
+
+pub fn Masher.play(mut m: Masher) -> sim.Input {
+    if m.left == 0 {
+        m.left = 1 + m.rng.below(12)
+        // Back and forth, to stay on the stage for a while.
+        m.side = -m.side
+        let x = AXIS[3 + m.rng.below(3)] * m.side
+        let y = AXIS[m.rng.below(6)]
+        let cx: i8 = if m.rng.chance(10) { AXIS[m.rng.below(6)] } else { 0 }
+        let buttons: u16 = if m.rng.chance(60) { 1u16 << m.rng.below(7).to_u16() } else { 0 }
+        m.held = sim.Input { stick: [x, y], cstick: [cx, 0], buttons }
+    }
+    m.left -= 1
+    m.held
+}

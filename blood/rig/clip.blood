@@ -1,0 +1,423 @@
+/// Motion as data: the curves that the clip files compile to.
+namespace rig
+
+/// How a value travels to a key. Without one, keys are joined by a monotone cubic: smooth through the pose, never
+/// past it.
+@derive(Copy, Eq)
+pub enum Ease {
+    Lin
+    In
+    In2
+    Out
+    Out2
+    Snap
+    Io
+    /// Passes the pose, then comes back to it.
+    Back
+    /// Stays on the previous key until this one.
+    Hold
+}
+
+pub fn Ease.at(e: Ease, u: f32) -> f32 {
+    let v = 1.0 - u
+    match e {
+        .Lin => u,
+        .In => u * u * u,
+        .In2 => u * u,
+        .Out => 1.0 - v * v * v,
+        .Out2 => 1.0 - v * v,
+        .Snap => 1.0 - v * v * v * v * v,
+        .Io => if u < 0.5 { 4.0 * u * u * u } else { 1.0 - (2.0 * v) * (2.0 * v) * (2.0 * v) / 2.0 },
+        .Back => 1.0 - 2.4 * v * v * v + 1.4 * v * v,
+        .Hold => if u >= 1.0 { 1.0 } else { 0.0 },
+    }
+}
+
+/// What the rest of the game needs to know about a clip. Frame 1 is tick 0.
+@derive(Eq)
+pub struct ClipInfo {
+    pub name: str = ""
+    /// Length in frames. A clip that does not loop holds its last frame.
+    pub len: u16 = 0
+    pub looping: bool = false
+    /// Played above the ground.
+    pub air: bool = false
+    /// First and last frame on which the limb covers its target.
+    pub active: Vec<(u16, u16)> = []
+    /// A smash is charged between these frames: it holds the second one, or anywhere from the first one.
+    pub charge: Option<(u16, u16)> = .None
+    /// Suggested hitboxes on the active frames.
+    pub boxes: Vec<HitPoint> = []
+    pub trails: Vec<Trail> = []
+    pub cues: Vec<Cue> = []
+}
+
+/// A point of the rig and a radius in paint units.
+@derive(Eq)
+pub struct HitPoint { pub point: str, pub radius: f32 }
+
+/// A brush stroke left by a point of the rig.
+@derive(Eq)
+pub struct Trail {
+    pub point: str
+    /// Ticks from the start of the clip.
+    pub from: f32
+    pub to: f32
+    /// Half width in paint units.
+    pub width: f32
+    /// Black instead of the fighter's pigment.
+    pub ink: bool
+    /// Dryness when painted, and how fast it dries, per second.
+    pub dry: f32
+    pub rate: f32
+}
+
+/// A named effect: dust, charge, ring...
+@derive(Eq)
+pub struct Cue {
+    pub tick: f32
+    pub name: str
+    pub strength: f32
+}
+
+@derive(Copy)
+struct Knot {
+    t: f32
+    v: f32
+    slope: f32
+    ease: Option<Ease>
+}
+
+struct Track {
+    param: P
+    delay: f32
+    knots: Vec<Knot>
+}
+
+@derive(Copy)
+enum Word {
+    Face(Face)
+    Near(Hand)
+    Far(Hand)
+}
+
+@derive(Copy)
+struct TimedWord {
+    t: f32
+    word: Word
+}
+
+struct Clip {
+    pub info: ClipInfo
+    pub lift: bool
+    /// Clip time of the first frame, and length of the whole cycle.
+    start: f32
+    cycle: f32
+    still: bool
+    tracks: Vec<Track>
+    words: Vec<TimedWord>
+}
+
+/// A number as Rust prints it, without the `.0` of a whole one.
+priv fn shown(x: f32) -> str {
+    let s = "$x"
+    std.text.strip_suffix(s, ".0") catch { std.NotFound { .. } => s.clone() }
+}
+
+priv fn read_word(name: str, value: str) -> Word fails { Bad } {
+    match name {
+        "face" => {
+            if Face.parse(value) is .Some(f) { return Word.Face(f) }
+        },
+        "nh" => {
+            if Hand.parse(value) is .Some(h) { return Word.Near(h) }
+        },
+        "fh" => {
+            if Hand.parse(value) is .Some(h) { return Word.Far(h) }
+        },
+        _ => fail bad("$name: expected a number, found \"$value\""),
+    }
+    fail bad("$name: unknown drawing \"$value\"")
+}
+
+priv fn read_param(name: str) -> P fails { Bad } {
+    if P.parse(name) is .Some(p) { p } else { fail bad("unknown value \"$name\"") }
+}
+
+/// Writes a pose given in full, without any interpolation.
+priv fn apply(values: [Setting], mut pose: Pose) fails { Bad } {
+    for s in values {
+        match s.value {
+            .Number(v) => {
+                let p = read_param(s.name)?
+                pose.set(p, v)
+            },
+            .Word(v) => match read_word(s.name, v)? {
+                .Face(f) => pose.face = f,
+                .Near(h) => pose.near_hand = h,
+                .Far(h) => pose.far_hand = h,
+            },
+        }
+    }
+}
+
+/// Puts a value in a list sorted by name. One that is already there stays, unless `replace`.
+priv fn merge(mut merged: Vec<Setting>, s: Setting, replace: bool) fails { Bad } {
+    let at: u64 = 0
+    while at < merged.len() && merged[at].name < s.name { at += 1 }
+    if at < merged.len() && merged[at].name == s.name {
+        if replace { merged[at] = s.clone() }
+        return
+    }
+    merged.insert(at, s.clone()) catch { std.NotFound { .. } => fail bad("${s.name}: no room for it") }
+}
+
+/// The values of a key, in the order of their names. Those written in the key win over those of the pose it is like.
+priv fn merged_values(key: Key, poses: Map<str, Vec<Setting>>) -> Vec<Setting> fails { Bad } {
+    let merged: Vec<Setting> = []
+    for s in key.values {
+        if s.name != "like" {
+            merge(mut merged, s, true)?
+            continue
+        }
+        let .Word(like) = s.value else { fail bad("like: expected the name of a pose") }
+        let .Some(pose) = poses.get_view(like) else { fail bad("like: no pose named \"$like\"") }
+        for given in pose.view_of() { merge(mut merged, given, false)? }
+    }
+    merged
+}
+
+priv fn echo_of(echo: Option<Echo>, name: str) -> Option<P> fails { Bad } {
+    let .Some(e) = echo else { return .None }
+    let i = e.map.len()
+    while i > 0 {
+        i -= 1
+        if e.map[i].0 == name { return .Some(read_param(e.map[i].1)?) }
+    }
+    .None
+}
+
+pub fn Clip.compile(name: str, spec: ClipSpec, base: Pose, poses: Map<str, Vec<Setting>>, known: [bool; 69], skeleton: Skeleton) -> Clip fails { Bad } {
+    let len = spec.len
+    if !(len >= 1.0 && len <= 6000.0) { fail bad("len: ${shown(len)}") }
+    let numbers: Vec<Vec<Knot>> = Vec.with_capacity(PARAMS.len())
+    for _ in 0..PARAMS.len() { numbers.push([]) }
+    let words: Vec<TimedWord> = []
+    for key in spec.keys {
+        if !(key.t >= 0.0 && key.t <= len) { fail bad("key ${shown(key.t)}: outside of the clip") }
+        compile_key(key, spec, poses, known, skeleton, mut numbers, mut words) catch {
+            Bad { message } => fail bad("key ${shown(key.t)}: $message"),
+        }
+    }
+    words.sort_by { a, b => num.total_order(a.t).cmp(num.total_order(b.t)) }
+    let tracks: Vec<Track> = []
+    for i in 0..numbers.len() {
+        if numbers[i].is_empty() { continue }
+        let p: P = std.arena.Ordinal.of(i)
+        let knots = numbers[i].clone()
+        knots.sort_by { a, b => num.total_order(a.t).cmp(num.total_order(b.t)) }
+        if spec.looping {
+            if knots.len() > 1 { knots = wrapped(knots, len) }
+        } else if knots[0].t > 0.0 {
+            // A value first mentioned mid-clip leaves the base pose at the key before it, not at tick 0.
+            let first = knots[0].t
+            let before: f32 = 0.0
+            for key in spec.keys {
+                if key.t < first { before = before.max(key.t) }
+            }
+            let rest = Knot { t: before, v: base.get(p), slope: 0.0, ease: .None }
+            let later: Vec<Knot> = Vec.with_capacity(knots.len() + 2)
+            if before > 0.0 { later.push(Knot { t: 0.0, ..rest }) }
+            later.push(rest)
+            for k in knots { later.push(k) }
+            knots = move later
+        }
+        smooth(mut knots)
+        tracks.push(Track { param: p, delay: skeleton.delay(p), knots: move knots })
+    }
+    // Frame 1 is already one tick into the motion: an action shows on the very frame it starts.
+    let start: f32 = if spec.looping { 0.0 } else { 1.0 }
+    let clip = Clip {
+        info: ClipInfo { name: name.clone(), looping: spec.looping, air: spec.air },
+        lift: spec.lift,
+        start,
+        cycle: len,
+        still: false,
+        tracks: move tracks,
+        words: move words,
+    }
+    clip.describe(spec, start, len)
+    clip
+}
+
+priv fn compile_key(key: Key, spec: ClipSpec, poses: Map<str, Vec<Setting>>, known: [bool; 69], skeleton: Skeleton, mut numbers: Vec<Vec<Knot>>, mut words: Vec<TimedWord>) fails { Bad } {
+    for s in merged_values(key, poses)? {
+        match s.value {
+            .Word(v) => {
+                let word = read_word(s.name, v)?
+                if word is .Face(f) && !skeleton.has_face(f) { fail bad("face: this skeleton has no \"$v\"") }
+                words.push(TimedWord { t: key.t, word })
+            },
+            .Number(v) => {
+                let p = read_param(s.name)?
+                if !known[p.index()] { fail bad("\"${s.name}\" does not exist on this skeleton") }
+                let knot = Knot { t: key.t, v, slope: 0.0, ease: key.ease }
+                numbers[p.index()].push(knot)
+                if echo_of(spec.echo, s.name)? is .Some(other) {
+                    let shift: f32 = if spec.echo is .Some(e) { e.shift } else { 0.0 }
+                    numbers[other.index()].push(Knot { t: (key.t + shift) % spec.len, ..knot })
+                }
+            },
+        }
+    }
+}
+
+/// The same motion under another name, cut to a range of ticks.
+pub fn Clip.alias(c: Clip, name: str, alias: Alias, spec: ClipSpec) -> Clip fails { Bad } {
+    let clip = c.clone()
+    clip.info.name = name.clone()
+    clip.still = alias.still
+    if alias.range is .Some((from, to)) {
+        if c.info.looping || !(from >= 0.0 && from < to && to <= spec.len) {
+            fail bad("range: ${shown(from)} to ${shown(to)} is not inside \"${alias.clip}\"")
+        }
+        clip.start = from
+        clip.describe(spec, from, to)
+    }
+    clip
+}
+
+/// Fills the metadata for the ticks `from` to `to` of the file.
+pub fn Clip.describe(mut c: Clip, spec: ClipSpec, from: f32, to: f32) {
+    c.info.len = if spec.looping { to.to_u16() } else { (to - from).to_u16() + 1 }
+    c.info.active = []
+    for (a, b) in spec.active {
+        if within(a, b, from, to) { c.info.active.push((frame_of(a, from), frame_of(b, from))) }
+    }
+    c.info.charge = .None
+    if spec.charge is .Some((a, b)) && within(a, b, from, to) {
+        c.info.charge = .Some((frame_of(a, from), frame_of(b, from)))
+    }
+    c.info.boxes = if c.info.active.is_empty() { [] } else { spec.boxes.clone() }
+    c.info.trails = []
+    for t in spec.trail {
+        if !inside(t.from, from, to) { continue }
+        c.info.trails.push(Trail {
+            point: t.pt.clone(),
+            from: t.from - from,
+            to: t.to.min(to) - from,
+            width: t.w,
+            ink: t.ink,
+            dry: t.dry,
+            rate: t.rate,
+        })
+    }
+    c.info.cues = []
+    for cue in spec.fx {
+        let t = cue.tick
+        if inside(t.max(from), from, to) && t >= from.floor() - 1.0 {
+            c.info.cues.push(Cue { tick: t.max(from) - from, name: cue.name.clone(), strength: cue.strength })
+        }
+    }
+}
+
+priv fn frame_of(t: u16, from: f32) -> u16 { (t.to_f32() - from).to_u16() + 1 }
+
+priv fn inside(t: f32, from: f32, to: f32) -> bool { t >= from && t <= to }
+
+priv fn within(a: u16, b: u16, from: f32, to: f32) -> bool { inside(a.to_f32(), from, to) && inside(b.to_f32(), from, to) }
+
+@inline
+priv fn wrap(c: Clip, t: f32) -> f32 { if c.info.looping { t.rem_euclid(c.cycle) } else { t.max(0.0) } }
+
+/// Overlap: parts further from the hips read the clip slightly late, so motion travels through the body.
+pub fn Clip.sample(c: Clip, tick: f32, base: Pose, mut out: Pose) {
+    let clip = out.clip
+    out = base
+    out.clip = clip
+    out.tick = tick
+    let now = c.start + tick
+    for track in c.tracks { out.set(track.param, track.at(wrap(c, now - track.delay))) }
+    now = wrap(c, now)
+    let seen: [bool; 3] = [false; 3]
+    for w in c.words {
+        let kind: u64 = match w.word {
+            .Face(_) => 0,
+            .Near(_) => 1,
+            .Far(_) => 2,
+        }
+        // The first drawing named also covers the ticks before its key.
+        if w.t > now + 1e-6 && seen[kind] { continue }
+        seen[kind] = true
+        match w.word {
+            .Face(f) => out.face = f,
+            .Near(h) => out.near_hand = h,
+            .Far(h) => out.far_hand = h,
+        }
+    }
+    if c.still {
+        out.set(.Mx, 0.0)
+        out.set(.My, 0.0)
+    }
+}
+
+/// Repeats a cycle before and after itself, so its curve has no seam. A key on the last tick that differs from the
+/// first one adds up from one cycle to the next, as a body that keeps turning.
+priv fn wrapped(knots: [Knot], len: f32) -> Vec<Knot> {
+    let first = knots[0]
+    let last = knots[knots.len() - 1]
+    let turn: f32 = if last.t != len { first.v - first.v } else { last.v - first.v }
+    let out: Vec<Knot> = Vec.with_capacity(knots.len() * 3)
+    for cycle in 0..3u64 {
+        let t: f32 = if cycle == 0 { -len } else if cycle == 1 { 0.0 } else { len }
+        let v: f32 = if cycle == 0 { -turn } else if cycle == 1 { 0.0 } else { turn }
+        for k in knots {
+            if k.t < len { out.push(Knot { t: k.t + t, v: k.v + v, ..k }) }
+        }
+    }
+    out
+}
+
+priv fn slope_between(a: Knot, b: Knot) -> f32 { (b.v - a.v) / (b.t - a.t).max(1e-6) }
+
+/// Slopes of a monotone cubic (Fritsch and Carlson).
+priv fn smooth(mut knots: Vec<Knot>) {
+    for i in 1..std.num.max(knots.len(), 2) - 1 {
+        let a = knots[i - 1]
+        let k = knots[i]
+        let b = knots[i + 1]
+        let before = slope_between(a, k)
+        let after = slope_between(k, b)
+        if before * after > 0.0 {
+            let left = k.t - a.t
+            let right = b.t - k.t
+            let w1 = 2.0 * right + left
+            let w2 = right + 2.0 * left
+            knots[i].slope = (w1 + w2) / (w1 / before + w2 / after)
+        }
+    }
+}
+
+pub fn Track.at(track: Track, t: f32) -> f32 {
+    let k = track.knots.view_of()
+    let last = k.len() - 1
+    if t <= k[0].t { return k[0].v }
+    if t >= k[last].t { return k[last].v }
+    let i: u64 = 0
+    let hi = k.len()
+    while i < hi {
+        let middle = (i + hi) / 2
+        if k[middle].t < t { i = middle + 1 } else { hi = middle }
+    }
+    let a = k[i - 1]
+    let b = k[i]
+    let h = b.t - a.t
+    let u = (t - a.t) / h
+    if b.ease is .Some(ease) { return lerp(a.v, b.v, ease.at(u)) }
+    let u2 = u * u
+    let u3 = u * u * u
+    (2.0 * u3 - 3.0 * u2 + 1.0) * a.v
+        + (u3 - 2.0 * u2 + u) * h * a.slope
+        + (3.0 * u2 - 2.0 * u3) * b.v
+        + (u3 - u2) * h * b.slope
+}

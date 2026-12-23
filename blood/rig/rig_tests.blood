@@ -1,0 +1,198 @@
+namespace rig
+
+// The tests run from blood/, next to data/.
+
+priv const FIGHTERS: [str; 3] = ["zibel", "ghanta", "brame"]
+
+priv fn read_test_file(path: str) -> str needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.read_text("../$path") catch { _ => fail bad("cannot read $path") }
+}
+
+/// The main clips of a fighter, without the extra ones.
+priv fn load_main(fighter: str) -> Rig needs { std.sys.Fs } fails { Bad } { Rig.parse(read_test_file("data/clips/$fighter.ron")?)? }
+
+priv fn load_fighter(fighter: str) -> Rig needs { std.sys.Fs } fails { Bad } {
+    let r = load_main(fighter)?
+    r.extend(read_test_file("data/clips/${fighter}_extra.ron")?)?
+    r
+}
+
+priv fn load_atlas() -> draw.Atlas needs { std.sys.Fs } fails { Bad, draw.Bad } { draw.Atlas.parse(read_test_file("assets/atlas.ron")?)? }
+
+priv fn clip_named(r: Rig, name: str) -> ClipId fails { Bad } {
+    if r.clip(name) is .Some(id) { id } else { fail bad("no clip named $name") }
+}
+
+priv fn point_named(r: Rig, pose: Pose, name: str) -> [f32; 2] fails { Bad } {
+    if r.point(pose, name) is .Some(p) { p } else { fail bad("no point named $name") }
+}
+
+// ---------------------------------------------------------------- math
+
+test "trigonometry matches the standard library" {
+    for k in 0..14_400i32 {
+        let a = (k - 7200).to_f32() * 0.317
+        let (s, c) = sin_cos(a)
+        let r = a.to_f64() * RADIANS
+        assert (s.to_f64() - r.sin()).abs() < 1e-7 && (c.to_f64() - r.cos()).abs() < 1e-7
+        let x = c * 37.0
+        let y = s * 37.0
+        let expected = y.to_f64().atan2(x.to_f64()) * DEGREES
+        assert (direction(x, y).to_f64() - expected).abs() < 2e-5
+    }
+    assert direction(0.0, 0.0) == 0.0
+    assert direction(-1.0, 0.0) == 180.0
+    assert direction(0.0, -2.0) == -90.0
+}
+
+test "a limb keeps its bone lengths and stretches past full reach" {
+    let reaches: [f32; 3] = [0.2, 0.6, 0.95]
+    for reach in reaches {
+        let (joint, end) = limb([10.0, -20.0], 33.0, reach, 124.0, 126.0, 1.0)
+        assert (distance([10.0, -20.0], joint) - 124.0).abs() < 0.01
+        assert (distance(joint, end) - 126.0).abs() < 0.01
+    }
+    let (_, end) = limb([0.0, 0.0], 0.0, 1.2, 124.0, 126.0, 1.0)
+    assert (end[0] - 300.0).abs() < 0.01
+}
+
+// ---------------------------------------------------------------- chain
+
+priv fn hung_line(angle: f32) -> [[f32; 2]; 11] {
+    let chain = Chain.new(10, 400.0)
+    chain.snap({ _ => angle })
+    let out: [[f32; 2]; 11] = [[0.0; 2]; 11]
+    chain.build(mut out, [0.0, -100.0], 1.0, 1.0, 0.0)
+    out
+}
+
+test "a chain pushed into the ground lies down at full length" {
+    let angles: [f32; 6] = [20.0, 60.0, 75.0, 105.0, 120.0, 160.0]
+    for angle in angles {
+        let line = hung_line(angle)
+        let length: f32 = 0.0
+        for i in 0..11u64 {
+            assert line[i][1] <= 0.0
+            if i > 0 { length += distance(line[i - 1], line[i]) }
+        }
+        assert length > 360.0
+    }
+}
+
+test "a chain meets the ground without a jump" {
+    for tenth in 0..1800u32 {
+        let a = hung_line(tenth.to_f32() / 10.0)
+        let b = hung_line(tenth.to_f32() / 10.0 + 0.1)
+        for i in 0..11u64 { assert distance(a[i], b[i]) < 8.0 }
+    }
+}
+
+// ---------------------------------------------------------------- pose
+
+/// Two poses that differ everywhere, with the same angle written a turn apart.
+priv fn pair() -> (Pose, Pose) {
+    let from = Pose { face: Face.Hurt, near_hand: Hand.Open, tick: 7.0 }
+    let to = Pose { face: Face.Fierce, near_hand: Hand.Claw, tick: 2.0 }
+    for i in 0..PARAMS.len() {
+        from.values[i] = i.to_f32() * 3.0
+        to.values[i] = 40.0 - i.to_f32()
+    }
+    from.set(.Rot, 350.0)
+    to.set(.Rot, 10.0)
+    (from, to)
+}
+
+test "every value has its own name" {
+    for i in 0..PARAMS.len() {
+        let p: P = std.arena.Ordinal.of(i)
+        assert P.parse(PARAMS[i]) == .Some(p)
+    }
+    assert P.parse("elbow").is_none()
+    assert P.parse("my") == .Some(P.My)
+    assert Face.parse("headShut") == .Some(Face.Shut)
+}
+
+test "turning around cancels a change of facing" {
+    let (from, _) = pair()
+    let turned_pose = from
+    turned_pose.turn_around()
+    let points: [[f32; 2]; 2] = [[0.0, 0.0], [120.0, -300.0]]
+    for p in points {
+        let before = from.place(p)
+        let after = turned_pose.place(p)
+        assert -after[0] == before[0] && after[1] == before[1]
+    }
+}
+
+test "a finished blend changes nothing" {
+    let (from, to) = pair()
+    let pose = to
+    pose.blend(from, 1.0)
+    assert pose == to
+}
+
+test "a starting blend shows the previous body and keeps the rest" {
+    let (from, to) = pair()
+    let pose = to
+    pose.blend(from, 0.0)
+    for i in 0..PARAMS.len() {
+        let p: P = std.arena.Ordinal.of(i)
+        if p == .Mx || p == .My {
+            assert pose.get(p) == to.get(p)
+        } else {
+            let gap = pose.get(p) - from.get(p)
+            if p.is_angle() { gap = near_zero(gap) }
+            assert gap.abs() < 1e-4
+        }
+    }
+    assert pose.face == to.face && pose.near_hand == to.near_hand && pose.clip == to.clip && pose.tick == to.tick
+}
+
+test "angles blend across a full turn by the shortest way" {
+    let (from, to) = pair()
+    let pose = to
+    pose.blend(from, 0.25)
+    assert (pose.get(.Rot) + 5.0).abs() < 1e-4
+}
+
+// ---------------------------------------------------------------- limp
+
+priv fn after(steps: u64, dt: f32, velocity: [f32; 2], slack: f32) -> Pose {
+    let limp = Limp.new()
+    let pose = Pose {}
+    limp.step(mut pose, [0.0, 6000.0], 1.0, dt)
+    pose = Pose {}
+    for _ in 0..steps {
+        pose = Pose {}
+        limp.step(mut pose, velocity, slack, dt)
+    }
+    pose
+}
+
+test "limbs keep falling when the body stops" {
+    let pose = after(8, 1.0 / 240.0, [0.0; 2], 1.0)
+    assert pose.get(.Ly) > 25.0
+    // An arm held forward swings down.
+    assert pose.get(.NA) > 15.0
+}
+
+test "a still body comes to rest in its pose" {
+    let pose = after(960, 1.0 / 240.0, [0.0; 2], 1.0)
+    for limb in LIMBS { assert pose.get(limb.param).abs() < 0.5 }
+}
+
+test "limbs move alike at any frame rate" {
+    let slow = after(6, 1.0 / 60.0, [0.0; 2], 1.0)
+    let fast = after(24, 1.0 / 240.0, [0.0; 2], 1.0)
+    for limb in LIMBS { assert (slow.get(limb.param) - fast.get(limb.param)).abs() < limb.reach * 0.12 }
+}
+
+test "no limb leaves its reach" {
+    let limp = Limp.new()
+    for i in 0..200u64 {
+        let pose = Pose {}
+        let side: f32 = if i % 7 < 3 { 90_000.0 } else { -90_000.0 }
+        limp.step(mut pose, [side, -side], 1.0, 1.0 / 144.0)
+        for limb in LIMBS { assert pose.get(limb.param).abs() <= limb.reach + 1e-3 }
+    }
+}

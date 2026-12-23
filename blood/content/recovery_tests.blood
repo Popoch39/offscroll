@@ -1,0 +1,143 @@
+/// Up specials under the stage: they slide to the ledge, keep their victim, and gain nothing on the way.
+namespace content
+
+/// The underside of a stage carries a recovery outward, up to the ledge, instead of ending it.
+test "a recovery under the stage slides to the ledge" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let corner = content.game.stages[flat(content).to_u64()].ledges[0].corner
+        // Holding outward helps: from deeper under the stage, the rise runs out without it.
+        let starts: [(f32, f32); 5] = [(4.0, 0.0), (4.0, 1.0), (10.0, 0.0), (10.0, 1.0), (20.0, 1.0)]
+        let failed = ""
+        for i in 0..content.game.fighters.len() {
+            let held_from = aims_on(content.game.fighters[i].moves[sim.Slot.SpecialUp.index()])
+            for side in [-1.0f32, 1.0] {
+                for s in starts {
+                    let (under, lean) = s
+                    let duel = Duel.new(content, arena(content, i, i, 0.0, 20.0))
+                    duel.lift(0, sim.vec2(side * (corner.x.abs() - under), -45.0))
+                    duel.state.fighters[0].facing = -side
+                    duel.start(0, id(.SpecialUp))
+                    let caught = false
+                    for _ in 0..60 {
+                        if caught { continue }
+                        let held = duel.state.fighters[0].frame >= held_from
+                        duel.tick(if held { sim.Input.new(sim.vec2(side * lean, 0.0), 0) } else { IDLE }, IDLE)
+                        caught = duel.state.fighters[0].action == .LedgeSnap
+                    }
+                    if !caught {
+                        failed.push("${content.game.fighters[i].name} from $under under side $side, stick $lean\n")
+                    }
+                }
+            }
+        }
+        assert failed == ""
+    }
+}
+
+/// The frame on which a recovery that turns far takes its angle from the stick, 0 for the others. Held before, the stick
+/// would aim it straight out, past the ledge.
+priv fn aims_on(m: sim.MoveDef) -> u16 {
+    for e in m.events {
+        if e.kind is .Aim { spread, .. } { if spread > 20.0 { return e.frame } }
+    }
+    0
+}
+
+/// Whoever is caught in a rise stays in it when the underside turns it into a slide.
+test "a slide under the stage keeps its victim to the last hit" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let corner = content.game.stages[flat(content).to_u64()].ledges[0].corner
+        let slot = id(.SpecialUp)
+        let victims: [(f32, f32); 3] = [(0.0, 0.0), (2.25, 1.5), (2.25, -1.5)]
+        let failed = ""
+        for i in 0..content.game.fighters.len() {
+            let pulls = false
+            let last: u16 = 0
+            for h in content.game.fighters[i].moves[slot.to_u64()].hitboxes {
+                pulls = pulls || (h.hit.angle >= 363 && h.hit.angle <= 368)
+                last = std.num.max(last, h.frames.0)
+            }
+            if !pulls { continue }
+            for side in [-1.0f32, 1.0] {
+                for under in [35.0f32, 20.0] {
+                    for v in victims {
+                        let duel = Duel.new(content, arena(content, i, i, 0.0, 20.0))
+                        let x = side * (corner.x.abs() - under)
+                        duel.lift(0, sim.vec2(x, -45.0))
+                        duel.lift(1, sim.vec2(x + v.0 * side, -45.0 + v.1))
+                        duel.state.fighters[0].facing = side
+                        duel.start(0, slot)
+                        let at: u16 = 0
+                        for _ in 0..90 {
+                            duel.tick(IDLE, IDLE)
+                            if duel.hit() { at = duel.state.fighters[0].frame }
+                        }
+                        // Any frame of the last hitbox will do: the body can slip back into it a frame or two late.
+                        if at < last {
+                            failed.push("${content.game.fighters[i].name} from $under under, side $side: $at\n")
+                        }
+                    }
+                }
+            }
+        }
+        assert failed == ""
+    }
+}
+
+/// Position and speed on every frame, until the ledge.
+priv fn rise(content: Content, fighter: u64, slot: sim.Slot, x: f32, y: f32, facing: f32) -> Vec<(sim.Vec2, sim.Vec2)> {
+    // The other fighter stands out of reach, at the same distance from both sides.
+    let duel = Duel.new(content, arena(content, fighter, fighter, 0.0, if x == 0.0 { 60.0 } else { 0.0 }))
+    duel.lift(0, sim.vec2(x, y))
+    duel.state.fighters[0].facing = facing
+    duel.start(0, id(slot))
+    if slot != .SpecialUp { duel.state.fighters[0].vel.y = 3.0 }
+    let path: Vec<(sim.Vec2, sim.Vec2)> = []
+    for _ in 0..60 {
+        duel.tick(IDLE, IDLE)
+        if duel.state.fighters[0].action == .LedgeSnap { break }
+        path.push((duel.state.fighters[0].pos, duel.state.fighters[0].vel))
+    }
+    path
+}
+
+/// Frames it goes on rising after it first moved up.
+priv fn rising(path: [(sim.Vec2, sim.Vec2)]) -> u64 {
+    let touched = false
+    let still: u64 = 0
+    for p in path {
+        touched = touched || p.1.y > 1.0
+        if touched && p.1.y > 0.0 { still += 1 }
+    }
+    assert touched
+    still
+}
+
+/// Sliding turns the rise outward. It adds no height, treats both sides alike, and is only for recoveries on a slope.
+test "a slide under the stage is fair" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for i in 0..content.game.fighters.len() {
+            let free = rise(content, i, .SpecialUp, -120.0, -45.0, 1.0)
+            for x in [30.0f32, 50.0, 60.0, 70.0, 76.0] {
+                let left = rise(content, i, .SpecialUp, -x, -45.0, 1.0)
+                let right = rise(content, i, .SpecialUp, x, -45.0, -1.0)
+                assert left.len() == right.len()
+                for k in 0..left.len() {
+                    assert left[k].0.sub(right[k].0.faced(-1.0)).length() < 0.001
+                    if k < free.len() {
+                        assert left[k].0.y <= free[k].0.y + 0.001
+                        assert left[k].1.length() <= free[k].1.length() + 0.001
+                    }
+                }
+            }
+            let head = -17.0 - content.game.fighters[i].attributes.height
+            assert rising(rise(content, i, .SpecialUp, 0.0, head - 5.0, 1.0)) < 6
+            let aerial = rise(content, i, .AirNeutral, -40.0, head - 5.0, 1.0)
+            assert rising(aerial) < 6
+            for p in aerial { assert (p.0.x + 40.0).abs() < 2.0 }
+        }
+    }
+}

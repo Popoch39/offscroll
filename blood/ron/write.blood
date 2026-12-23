@@ -1,0 +1,186 @@
+/// Writes values the way `ron::ser::to_string_pretty` does with compact arrays, so both builds of the game can share a
+/// settings file.
+namespace ron
+
+pub fn Value.from_u64(n: u64) -> Value { .Number("$n") }
+pub fn Value.from_i64(n: i64) -> Value { .Number("$n") }
+
+/// The shortest text that reads back as the same number.
+pub fn Value.from_f32(x: f32) -> Value {
+    let t = ""
+    push_f32(mut t, x)
+    .Number(t)
+}
+
+/// Appends `x` as Rust's `{:?}` prints it. Both languages write the shortest digits that read back as `x`. When two of
+/// them are equally near, as 0.2 and 0.3 for a quarter, Blood takes the even one and Rust the one farther from zero.
+pub fn push_f32(mut out: str, x: f32) {
+    let from = out.len()
+    std.text.push_f32_shortest(mut out, x)
+    if x == 0.0 || !x.is_finite() { return }
+    // The last digit that is not a zero, and the power of ten it counts.
+    let end = out.len()
+    let last: u64 = 0
+    let power: i32 = 0
+    let point = end
+    let mark = end
+    for i in from..end {
+        let c = out.byte(i)
+        if c == '.' { point = i }
+        if c == 'e' {
+            mark = i
+            break
+        }
+        if c >= '1' && c <= '9' { last = i }
+    }
+    if point > mark { point = mark }
+    if last < point { power = (point - last).to_i32() - 1 } else { power = -(last - point).to_i32() }
+    if mark < end {
+        let written: i32 = 0
+        let negative = out.byte(mark + 1) == '-'
+        for i in mark + 1..end {
+            if out.byte(i) != '-' { written = written * 10 + (out.byte(i) - '0').to_i32() }
+        }
+        power += if negative { -written } else { written }
+    }
+    // x = odd * 2^two is halfway between two multiples of 10^power when it is an odd multiple of 5 * 10^(power - 1).
+    let bits = x.to_bits()
+    let exponent = ((bits >> 23) & 0xff).to_i32()
+    let odd = if exponent == 0 { bits & 0x7f_ffff } else { (bits & 0x7f_ffff) | 0x80_0000 }
+    let two = if exponent == 0 { -149 } else { exponent - 150 }
+    while (odd & 1) == 0 {
+        odd >>= 1
+        two += 1
+    }
+    if two + 1 != power { return }
+    for _ in 0..power {
+        if odd % 5 != 0 { return }
+        odd /= 5
+    }
+    // Halfway: Blood's digit is even, so the next one is a plain step up when it is the lower of the two.
+    let shown: f64 = std.num.parse_f64(out[from..]) ?? 0.0
+    if shown.abs() >= x.to_f64().abs() { return }
+    let digit = out.byte(last) + 1 - '0'
+    let tail = out[last + 1..].clone()
+    let head = out[..last].clone()
+    out = "$head$digit$tail"
+}
+
+/// `(a, b)`. A `List` is written `[a, b]`, and Rust reads one where it expects the other as an error.
+pub fn Value.tuple(move items: Vec<Value>) -> Value { .Named { name: "", fields: [], items } }
+
+/// `(name: value, ..)`.
+pub fn Value.record(move fields: Vec<Field>) -> Value { .Named { name: "", fields, items: [] } }
+
+/// `Name`.
+pub fn Value.variant(name: str) -> Value { .Named { name: name.clone(), fields: [], items: [] } }
+
+/// `Some(x)`.
+pub fn Value.some(move x: Value) -> Value {
+    let items: Vec<Value> = []
+    items.push(x)
+    .Named { name: "Some", fields: [], items }
+}
+
+pub fn write(v: Value) -> str {
+    let out = ""
+    put(mut out, v, 0)
+    out
+}
+
+priv fn put(mut out: str, v: Value, indent: u64) {
+    match v {
+        .Unit => out.push("()"),
+        .Bool(b) => out.push(if b { "true" } else { "false" }),
+        .Number(t) => out.push(t),
+        .Text(t) => put_text(mut out, t),
+        .List(items) => {
+            out.push("[")
+            put_items(mut out, items, indent)
+            out.push("]")
+        },
+        .Map(entries) => {
+            out.push("{")
+            if !entries.is_empty() { out.push("\n") }
+            for e in entries {
+                put_indent(mut out, indent + 1)
+                put(mut out, e.key, indent + 1)
+                out.push(": ")
+                put(mut out, e.value, indent + 1)
+                out.push(",\n")
+            }
+            if !entries.is_empty() { put_indent(mut out, indent) }
+            out.push("}")
+        },
+        .Named { name, fields, items, .. } => {
+            if !name.is_empty() { put_name(mut out, name) }
+            if !fields.is_empty() {
+                out.push("(\n")
+                for f in fields {
+                    put_indent(mut out, indent + 1)
+                    put_name(mut out, f.name)
+                    out.push(": ")
+                    put(mut out, f.value, indent + 1)
+                    out.push(",\n")
+                }
+                put_indent(mut out, indent)
+                out.push(")")
+            } else if name.is_empty() || !items.is_empty() {
+                out.push("(")
+                put_items(mut out, items, indent)
+                out.push(")")
+            }
+        },
+    }
+}
+
+priv fn put_items(mut out: str, items: [Value], indent: u64) {
+    for i in 0..items.len() {
+        if i > 0 { out.push(", ") }
+        put(mut out, items[i], indent)
+    }
+}
+
+priv fn put_indent(mut out: str, indent: u64) {
+    for _ in 0..indent { out.push("    ") }
+}
+
+/// Names that would read as something else are written `r#name`.
+priv fn put_name(mut out: str, name: str) {
+    let plain = is_first(name.byte(0)) && name != "true" && name != "false" && name != "inf" && name != "NaN"
+    for i in 0..name.len() {
+        if !is_ident(name.byte(i)) { plain = false }
+    }
+    if !plain { out.push("r#") }
+    out.push(name)
+}
+
+/// Escapes what `char::escape_debug` does in ASCII. Other scripts stay readable.
+priv fn put_text(mut out: str, t: str) {
+    out.push("\"")
+    let from: u64 = 0
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if c >= 32 && c != 127 && c != '"' && c != '\'' && c != '\\' { continue }
+        out.push(t[from..i])
+        from = i + 1
+        match c {
+            0 => out.push("\\0"),
+            '\t' => out.push("\\t"),
+            '\n' => out.push("\\n"),
+            '\r' => out.push("\\r"),
+            '"' => out.push("\\\""),
+            '\'' => out.push("\\'"),
+            '\\' => out.push("\\\\"),
+            _ => {
+                let digits = "0123456789abcdef"
+                out.push("\\u{")
+                if c >= 16 { out.push(digits[(c >> 4).to_u64()..(c >> 4).to_u64() + 1]) }
+                out.push(digits[(c & 15).to_u64()..(c & 15).to_u64() + 1])
+                out.push("}")
+            },
+        }
+    }
+    out.push(t[from..])
+    out.push("\"")
+}

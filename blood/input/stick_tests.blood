@@ -1,0 +1,50 @@
+namespace input
+
+priv fn at(degrees: f32, tilt: f32) -> [f32; 2] {
+    let r = num.to_radians(degrees)
+    [num.cosf(r) * tilt, num.sinf(r) * tilt]
+}
+
+priv fn degrees_of(v: [f32; 2]) -> f32 { num.to_degrees(num.atan2f(v[1], v[0])) }
+
+test "the dead zone is round" {
+    let s = StickSettings {}
+    for i in 0..72u64 {
+        let degrees = (i * 5).to_f32()
+        assert s.apply(at(degrees, 0.19)) == [0.0, 0.0]
+        assert length(s.apply(at(degrees, 0.21))) >= FLOOR
+    }
+}
+
+test "tilt grows smoothly up to the outer edge" {
+    for dead_zone in [0.05f32, 0.2f32, 0.6f32] {
+        let s = StickSettings { dead_zone }
+        let last: f32 = 0.0
+        for i in 0..=100u64 {
+            let tilt = s.apply([i.to_f32() / 100.0, 0.0])[0]
+            assert tilt >= last && tilt <= 1.0
+            last = tilt
+        }
+        assert s.apply([0.92, 0.0]) == [1.0, 0.0]
+        // Otherwise a slow walk is out of reach.
+        assert s.apply([dead_zone + 0.01, 0.0])[0] < 0.25
+    }
+}
+
+test "corners past the circle stay on it" {
+    assert length(StickSettings {}.apply([1.0, 1.0])) <= 1.0001
+}
+
+test "a full tilt snaps to the eight notches only" {
+    let s = StickSettings {}
+    for i in 0..8u64 {
+        let notch = (i * 45).to_f32()
+        for off in [-4.0f32, 4.0f32] {
+            let v = s.apply(at(notch + off, 1.0))
+            let n = at(notch, 1.0)
+            assert (v[0] - n[0]).abs() < 0.001 && (v[1] - n[1]).abs() < 0.001
+        }
+    }
+    assert (degrees_of(s.apply(at(22.0, 1.0))) - 22.0).abs() < 0.01
+    assert (degrees_of(s.apply(at(42.0, 0.6))) - 42.0).abs() < 0.01
+}

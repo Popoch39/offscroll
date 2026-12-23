@@ -1,0 +1,445 @@
+/// Packet format. Decoding accepts any bytes and never trusts a length, an index or a number.
+namespace net
+
+/// Changes with the format, so another version of the game is recognised instead of misread.
+priv const MAGIC: u32 = 0x4b4e_4902
+/// Below the size that networks split into fragments.
+const MAX_PACKET: u64 = 1200
+/// The two high bytes of `Input.to_bits` are always zero.
+const INPUT_BYTES: u64 = 6
+/// Inputs per player in one packet.
+const MAX_INPUTS: u64 = 32
+
+/// Why a host turns a player away.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Refusal {
+    Build,
+    Content,
+    Full,
+    Started,
+}
+
+@derive(Copy, Eq)
+struct Setup {
+    stage: u8
+    rules: sim.Rules
+    seed: u64
+    players: [Option<Player>; 4]
+}
+
+/// Sender's clock in microseconds, wrapping. Then the last one that came from the receiver, and how long ago. Together
+/// they give the round trip.
+@derive(Copy, Eq)
+struct Stamp {
+    sent: u32
+    echo: Option<(u32, u32)> = .None
+}
+
+@derive(Copy, Eq)
+enum Packet {
+    /// Guest to host, all along the lobby. `token` is 0 until the host has given it.
+    Join { nonce: u64, token: u64, build: u64, content: u64, player: Player, stamp: Stamp },
+    /// Host to a stranger. Only the owner of an address can answer with the token.
+    Challenge { nonce: u64, token: u64 },
+    Refuse { nonce: u64, reason: Refusal },
+    Seats { nonce: u64, seat: u8, players: [Option<Player>; 4], stamp: Stamp },
+    /// `addresses` as the host sees them. The host's own is not in it.
+    Start { nonce: u64, token: u64, seat: u8, setup: Setup, addresses: [Option<std.sys.SocketAddr>; 4] },
+    /// Between all players before the first tick. `heard` has a bit per player.
+    Meet { token: u64, from: u8, heard: u8 },
+    Play(Play),
+    /// `secret` is the match token, or in the lobby the token or nonce that the receiver knows. `dropped` tells the
+    /// receiver that the match went on without them.
+    Bye { secret: u64, dropped: bool },
+}
+
+/// Sent every tick to every other player.
+@derive(Copy, Eq)
+struct Play {
+    token: u64
+    from: u8
+    stamp: Stamp
+    frame: u32
+    /// How far the sender thinks it runs ahead of the receiver, in ticks.
+    lead: f32 = 0.0
+    /// Bit per player that the sender has lost.
+    gone: u8 = 0
+    /// How many ticks of input the sender has for each player.
+    have: [u32; 4]
+    /// A frame that can no longer change, and the hash of its state.
+    check: (u32, u64) = no_check()
+    /// The sender's inputs, and those of players that are gone.
+    inputs: [Option<Inputs>; 4] = [.None; 4]
+}
+
+/// Inputs of one player, one after the other, in their packed form.
+@derive(Copy, Eq)
+struct Inputs {
+    player: u8
+    first: u32
+    packed: PackedInputs
+}
+
+/// Inputs ready to be put in a packet.
+@derive(Copy)
+struct PackedInputs {
+    bytes: [u8; 192] = [0; 192]
+    len: u64 = 0
+}
+
+impl std.Eq for PackedInputs {
+    fn eq(a: Self, b: Self) -> bool { a.view_of() == b.view_of() }
+}
+
+fn no_check() -> (u32, u64) { (0, 0) }
+
+fn PackedInputs.view_of(p: PackedInputs) -> [u8] { p.bytes[0..p.len * INPUT_BYTES] }
+
+/// Ignores what comes after `MAX_INPUTS`.
+fn PackedInputs.push(mut p: PackedInputs, bits: u64) {
+    if p.len >= MAX_INPUTS { return }
+    for i in 0..INPUT_BYTES { p.bytes[p.len * INPUT_BYTES + i] = (bits >> (i * 8)).to_u8() }
+    p.len += 1
+}
+
+fn PackedInputs.get(p: PackedInputs, index: u64) -> u64 {
+    let bits: u64 = 0
+    for i in 0..INPUT_BYTES { bits = bits | (p.bytes[index * INPUT_BYTES + i].to_u64() << (i * 8)) }
+    bits
+}
+
+/// `None` when there is nothing to send.
+fn PackedInputs.section(p: PackedInputs, player: u8, first: u32) -> Option<Inputs> {
+    if p.len > 0 { .Some(Inputs { player, first, packed: p }) } else { .None }
+}
+
+// ---------------------------------------------------------------- writing
+
+fn Packet.write(p: Packet, mut out: std.bytes.Bytes) {
+    out.clear()
+    out.push_u32_le(MAGIC)
+    match p {
+        .Join { nonce, token, build, content, player, stamp } => {
+            out.push_byte(0)
+            out.push_u64_le(nonce)
+            out.push_u64_le(token)
+            out.push_u64_le(build)
+            out.push_u64_le(content)
+            write_player(mut out, player)
+            write_stamp(mut out, stamp)
+        }
+        .Challenge { nonce, token } => {
+            out.push_byte(1)
+            out.push_u64_le(nonce)
+            out.push_u64_le(token)
+        }
+        .Refuse { nonce, reason } => {
+            out.push_byte(2)
+            out.push_u64_le(nonce)
+            out.push_byte(reason.index().to_u8())
+        }
+        .Seats { nonce, seat, players, stamp } => {
+            out.push_byte(3)
+            out.push_u64_le(nonce)
+            out.push_byte(seat)
+            write_players(mut out, players)
+            write_stamp(mut out, stamp)
+        }
+        .Start { nonce, token, seat, setup, addresses } => {
+            out.push_byte(4)
+            out.push_u64_le(nonce)
+            out.push_u64_le(token)
+            out.push_byte(seat)
+            write_setup(mut out, setup)
+            for address in addresses { write_address(mut out, address) }
+        }
+        .Meet { token, from, heard } => {
+            out.push_byte(5)
+            out.push_u64_le(token)
+            out.push_byte(from)
+            out.push_byte(heard)
+        }
+        .Play(play) => write_play(mut out, play),
+        .Bye { secret, dropped } => {
+            out.push_byte(7)
+            out.push_u64_le(secret)
+            out.push_byte(num.bit(dropped))
+        }
+    }
+    assert out.len() <= MAX_PACKET
+}
+
+priv fn write_play(mut out: std.bytes.Bytes, play: Play) {
+    out.push_byte(6)
+    out.push_u64_le(play.token)
+    out.push_byte(play.from)
+    write_stamp(mut out, play.stamp)
+    out.push_u32_le(play.frame)
+    out.push_u32_le(play.lead.to_bits())
+    out.push_byte(play.gone)
+    for count in play.have { out.push_u32_le(count) }
+    out.push_u32_le(play.check.0)
+    out.push_u64_le(play.check.1)
+    for i in 0..play.inputs.len() {
+        if play.inputs[i] is .Some(inputs) {
+            out.push_byte(inputs.player)
+            out.push_u32_le(inputs.first)
+            out.push_byte(inputs.packed.len.to_u8())
+            out.push_bytes(inputs.packed.view_of())
+        }
+    }
+}
+
+priv fn write_stamp(mut out: std.bytes.Bytes, stamp: Stamp) {
+    out.push_u32_le(stamp.sent)
+    out.push_byte(num.bit(stamp.echo is .Some(_)))
+    let (echo, held) = stamp.echo ?? (0, 0)
+    out.push_u32_le(echo)
+    out.push_u32_le(held)
+}
+
+priv fn write_player(mut out: std.bytes.Bytes, player: Player) {
+    let c = player.controls
+    out.push_byte(player.fighter)
+    out.push_byte(player.palette)
+    out.push_byte(num.bit(c.tap_jump) | (num.bit(c.smash_shortcut) << 1) | (num.bit(player.ready) << 2))
+    out.push_byte(c.cstick.index().to_u8())
+}
+
+priv fn write_players(mut out: std.bytes.Bytes, players: [Option<Player>; 4]) {
+    for player in players {
+        out.push_byte(num.bit(player is .Some(_)))
+        write_player(mut out, player ?? Player {})
+    }
+}
+
+/// A new rule must not be left out, or the players would not play the same match.
+priv fn write_setup(mut out: std.bytes.Bytes, setup: Setup) {
+    let sim.Rules { players: _, stocks, time, launch_rate, final_smash, training: _ } = setup.rules
+    out.push_byte(setup.stage)
+    out.push_byte(stocks)
+    out.push_u16_le(time)
+    out.push_u32_le(launch_rate.to_bits())
+    out.push_byte(num.bit(final_smash))
+    out.push_u64_le(setup.seed)
+    write_players(mut out, setup.players)
+}
+
+priv fn write_address(mut out: std.bytes.Bytes, address: Option<std.sys.SocketAddr>) {
+    let kind: u8 = 0
+    let ip: [u8; 16] = [0; 16]
+    let port: u16 = 0
+    if address is .Some(a) {
+        port = a.port()
+        match a.ip() {
+            // As an IPv6 address: ::ffff:a.b.c.d.
+            .V4(v4) => {
+                kind = 4
+                ip[10] = 255
+                ip[11] = 255
+                let octets = v4.octets()
+                for i in 0..4u64 { ip[12 + i] = octets[i] }
+            }
+            .V6(v6) => {
+                kind = 6
+                ip = v6.octets()
+            }
+        }
+    }
+    out.push_byte(kind)
+    out.push_bytes(ip)
+    out.push_u16_le(port)
+}
+
+// ---------------------------------------------------------------- reading
+
+priv fn read_f32(mut r: std.bytes.Reader) -> Option<f32> {
+    let value = std.f32.from_bits(r.u32_le()?)
+    if value.is_finite() { .Some(value) } else { .None }
+}
+
+priv fn read_bool(mut r: std.bytes.Reader) -> Option<bool> {
+    match r.u8()? {
+        0 => .Some(false),
+        1 => .Some(true),
+        _ => .None,
+    }
+}
+
+priv fn read_seat(mut r: std.bytes.Reader) -> Option<u8> {
+    let seat = r.u8()?
+    if seat < sim.MAX_FIGHTERS { .Some(seat) } else { .None }
+}
+
+priv fn read_stamp(mut r: std.bytes.Reader) -> Option<Stamp> {
+    let sent = r.u32_le()?
+    let echoes = read_bool(mut r)?
+    let echo = r.u32_le()?
+    let held = r.u32_le()?
+    .Some(Stamp { sent, echo: if echoes { .Some((echo, held)) } else { .None } })
+}
+
+priv fn read_player(mut r: std.bytes.Reader) -> Option<Player> {
+    let fighter = r.u8()?
+    let palette = r.u8()?
+    let flags = r.u8()?
+    let cstick: sim.CStick = match r.u8()? {
+        0 => .Smash,
+        1 => .Tilt,
+        2 => .Special,
+        _ => return .None,
+    }
+    let controls = sim.Controls { tap_jump: (flags & 1) != 0, smash_shortcut: (flags & 2) != 0, cstick }
+    .Some(Player { fighter, palette, controls, ready: (flags & 4) != 0 })
+}
+
+priv fn read_players(mut r: std.bytes.Reader) -> Option<[Option<Player>; 4]> {
+    let players: [Option<Player>; 4] = [.None; 4]
+    for i in 0..sim.MAX_FIGHTERS {
+        let taken = read_bool(mut r)?
+        let player = read_player(mut r)?
+        if taken { players[i] = .Some(player) }
+    }
+    .Some(players)
+}
+
+priv fn read_setup(mut r: std.bytes.Reader) -> Option<Setup> {
+    let stage = r.u8()?
+    let stocks = r.u8()?
+    let time = r.u16_le()?
+    let launch_rate = read_f32(mut r)?
+    let final_smash = read_bool(mut r)?
+    let seed = r.u64_le()?
+    let players = read_players(mut r)?
+    let rules = sim.Rules { players: count_players(players).to_u8(), stocks, time, launch_rate, final_smash, training: false }
+    .Some(Setup { stage, rules, seed, players })
+}
+
+fn count_players(players: [Option<Player>; 4]) -> u64 {
+    let count: u64 = 0
+    for player in players {
+        if player is .Some(_) { count += 1 }
+    }
+    count
+}
+
+/// `Some(None)` for no address, `None` for one that nobody can have.
+priv fn read_address(mut r: std.bytes.Reader) -> Option<Option<std.sys.SocketAddr>> {
+    let kind = r.u8()?
+    let bytes = r.take(16)?
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..16u64 { ip[i] = bytes[i] }
+    let port = r.u16_le()?
+    let address: std.sys.SocketAddr = match kind {
+        0 => return .Some(.None),
+        4 => {
+            let mapped = ip[10] == 255 && ip[11] == 255
+            for i in 0..10u64 { mapped = mapped && ip[i] == 0 }
+            if !mapped || ip[12] >> 4 == 14 { return .None }
+            .V4 { ip: std.sys.Ipv4Addr.from_octets([ip[12], ip[13], ip[14], ip[15]]), port }
+        }
+        6 => {
+            if ip[0] == 255 { return .None }
+            .V6 { ip: std.sys.Ipv6Addr.from_octets(ip), port }
+        }
+        _ => return .None,
+    }
+    let unspecified = address.ip() == .V4(std.sys.Ipv4Addr.UNSPECIFIED) || address.ip() == .V6(std.sys.Ipv6Addr.UNSPECIFIED)
+    if port == 0 || unspecified { .None } else { .Some(.Some(address)) }
+}
+
+priv fn read_inputs(mut r: std.bytes.Reader) -> Option<Inputs> {
+    let player = read_seat(mut r)?
+    let first = r.u32_le()?
+    let count = r.u8()?.to_u64()
+    if count == 0 || count > MAX_INPUTS { return .None }
+    let bytes = r.take(count * INPUT_BYTES)?
+    let packed = PackedInputs { len: count }
+    for i in 0..bytes.len() { packed.bytes[i] = bytes[i] }
+    .Some(Inputs { player, first, packed })
+}
+
+priv fn read_play(mut r: std.bytes.Reader) -> Option<Play> {
+    let token = r.u64_le()?
+    let from = read_seat(mut r)?
+    let stamp = read_stamp(mut r)?
+    let frame = r.u32_le()?
+    let lead = read_f32(mut r)?
+    let gone = r.u8()?
+    let have: [u32; 4] = [0; 4]
+    for i in 0..sim.MAX_FIGHTERS { have[i] = r.u32_le()? }
+    let check = (r.u32_le()?, r.u64_le()?)
+    let play = Play { token, from, stamp, frame, lead, gone, have, check }
+    for i in 0..sim.MAX_FIGHTERS {
+        if !r.is_empty() { play.inputs[i] = .Some(read_inputs(mut r)?) }
+    }
+    .Some(play)
+}
+
+/// `None` for anything that is not exactly one packet of this version.
+fn read(bytes: [u8]) -> Option<Packet> {
+    let r = std.bytes.Reader.new(bytes)
+    if r.u32_le()? != MAGIC { return .None }
+    let packet = read_body(mut r)?
+    if r.is_empty() { .Some(packet) } else { .None }
+}
+
+priv fn read_body(mut r: std.bytes.Reader) -> Option<Packet> {
+    match r.u8()? {
+        0 => {
+            let nonce = r.u64_le()?
+            let token = r.u64_le()?
+            let build = r.u64_le()?
+            let content = r.u64_le()?
+            let player = read_player(mut r)?
+            let stamp = read_stamp(mut r)?
+            .Some(.Join { nonce, token, build, content, player, stamp })
+        }
+        1 => {
+            let nonce = r.u64_le()?
+            let token = r.u64_le()?
+            .Some(.Challenge { nonce, token })
+        }
+        2 => {
+            let nonce = r.u64_le()?
+            let reason: Refusal = match r.u8()? {
+                0 => .Build,
+                1 => .Content,
+                2 => .Full,
+                3 => .Started,
+                _ => return .None,
+            }
+            .Some(.Refuse { nonce, reason })
+        }
+        3 => {
+            let nonce = r.u64_le()?
+            let seat = read_seat(mut r)?
+            let players = read_players(mut r)?
+            let stamp = read_stamp(mut r)?
+            .Some(.Seats { nonce, seat, players, stamp })
+        }
+        4 => {
+            let nonce = r.u64_le()?
+            let token = r.u64_le()?
+            let seat = read_seat(mut r)?
+            let setup = read_setup(mut r)?
+            let addresses: [Option<std.sys.SocketAddr>; 4] = [.None; 4]
+            for i in 0..sim.MAX_FIGHTERS { addresses[i] = read_address(mut r)? }
+            .Some(.Start { nonce, token, seat, setup, addresses })
+        }
+        5 => {
+            let token = r.u64_le()?
+            let from = read_seat(mut r)?
+            let heard = r.u8()?
+            .Some(.Meet { token, from, heard })
+        }
+        6 => .Some(.Play(read_play(mut r)?)),
+        7 => {
+            let secret = r.u64_le()?
+            let dropped = read_bool(mut r)?
+            .Some(.Bye { secret, dropped })
+        }
+        _ => .None,
+    }
+}

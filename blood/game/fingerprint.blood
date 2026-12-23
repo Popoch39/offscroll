@@ -1,0 +1,849 @@
+/// Identifies the frame data a replay or an online match depends on.
+///
+/// The Rust game hashes the text that `{:?}` prints, one `write_str` at a time. This prints the same text in the same
+/// pieces, so a replay recorded by either game can be played by the other. A field added to `sim` goes here too.
+namespace game
+
+priv struct DebugText { hash: sim.Digester = sim.Digester {} }
+
+pub fn fingerprint(data: sim.GameData) -> u64 {
+    let t = DebugText {}
+    t.game_data(data)
+    t.hash.finish()
+}
+
+/// One piece of text, as little-endian words. The last one is filled with zeros.
+priv fn DebugText.put(mut t: DebugText, piece: str) {
+    let at: u64 = 0
+    while at < piece.len {
+        let word: u64 = 0
+        for i in 0..std.num.min(piece.len - at, 8) { word = word | (piece.byte(at + i).to_u64() << (i * 8)) }
+        t.hash.write(word)
+        at += 8
+    }
+}
+
+priv fn DebugText.begin(mut t: DebugText, name: str, field: str) {
+    t.put(name)
+    t.put(" { ")
+    t.put(field)
+    t.put(": ")
+}
+
+priv fn DebugText.next(mut t: DebugText, field: str) {
+    t.put(", ")
+    t.put(field)
+    t.put(": ")
+}
+
+priv fn DebugText.flag(mut t: DebugText, b: bool) { t.put(if b { "true" } else { "false" }) }
+
+priv fn DebugText.whole(mut t: DebugText, n: u64) { t.put("${n}") }
+
+priv fn DebugText.span(mut t: DebugText, x: (u16, u16)) {
+    t.put("(")
+    t.whole(x.0.to_u64())
+    t.put(", ")
+    t.whole(x.1.to_u64())
+    t.put(")")
+}
+
+/// Names hold nothing to escape.
+priv fn DebugText.quoted(mut t: DebugText, s: str) {
+    t.put("\"")
+    t.put(s)
+    t.put("\"")
+}
+
+/// Rust hands over the sign, then the digits, the point and the zeros that fill the gap between them apart.
+priv fn DebugText.float(mut t: DebugText, x: f32) {
+    let text = ""
+    ron.push_f32(mut text, x.abs())
+    if x.to_bits() >> 31 != 0 { t.put("-") }
+    let mark = text.find("e") ?? text.len
+    let point = text.find(".") ?? mark
+    if mark < text.len {
+        // d.ddde-n
+        t.put(text[..std.num.min(point, 1)])
+        if point < mark {
+            t.put(".")
+            t.put(text[point + 1..mark])
+        }
+        let negative = text.byte(mark + 1) == 45
+        t.put(if negative { "e-" } else { "e" })
+        t.put(text[if negative { mark + 2 } else { mark + 1 }..])
+        return
+    }
+    let whole = text[..point].clone()
+    let fraction = text[point + 1..].clone()
+    if whole == "0" {
+        t.put("0.")
+        let zeros: u64 = 0
+        while zeros < fraction.len && fraction.byte(zeros) == 48 { zeros += 1 }
+        t.put(fraction[..zeros])
+        t.put(fraction[zeros..])
+    } else if fraction == "0" {
+        let digits = whole.len
+        while digits > 0 && whole.byte(digits - 1) == 48 { digits -= 1 }
+        t.put(whole[..digits])
+        t.put(whole[digits..])
+        t.put(".")
+        t.put("0")
+    } else {
+        t.put(whole)
+        t.put(".")
+        t.put(fraction)
+    }
+}
+
+priv fn DebugText.game_data(mut t: DebugText, x: sim.GameData) {
+    t.begin("GameData", "fighters")
+    t.put("[")
+    for a in 0..x.fighters.len() {
+        if a > 0 { t.put(", ") }
+        t.fighter_def(x.fighters[a])
+    }
+    t.put("]")
+    t.next("stages")
+    t.put("[")
+    for a in 0..x.stages.len() {
+        if a > 0 { t.put(", ") }
+        t.stage_def(x.stages[a])
+    }
+    t.put("]")
+    t.put(" }")
+}
+
+priv fn DebugText.fighter_def(mut t: DebugText, x: sim.FighterDef) {
+    t.begin("FighterDef", "name")
+    t.quoted(x.name)
+    t.next("attributes")
+    t.attributes(x.attributes)
+    t.next("moves")
+    t.put("[")
+    for a in 0..x.moves.len() {
+        if a > 0 { t.put(", ") }
+        t.move_def(x.moves[a])
+    }
+    t.put("]")
+    t.next("projectiles")
+    t.put("[")
+    for a in 0..x.projectiles.len() {
+        if a > 0 { t.put(", ") }
+        t.projectile_def(x.projectiles[a])
+    }
+    t.put("]")
+    t.next("animations")
+    t.put("[")
+    for a in 0..x.animations.len() {
+        if a > 0 { t.put(", ") }
+        t.animation(x.animations[a])
+    }
+    t.put("]")
+    t.next("mechanic")
+    t.mechanic(x.mechanic)
+    t.put(" }")
+}
+
+priv fn DebugText.attributes(mut t: DebugText, x: sim.Attributes) {
+    t.begin("Attributes", "weight")
+    t.float(x.weight)
+    t.next("walk_speed")
+    t.float(x.walk_speed)
+    t.next("walk_accel")
+    t.float(x.walk_accel)
+    t.next("dash_speed")
+    t.float(x.dash_speed)
+    t.next("dash_frames")
+    t.whole(x.dash_frames.to_u64())
+    t.next("run_speed")
+    t.float(x.run_speed)
+    t.next("run_accel")
+    t.float(x.run_accel)
+    t.next("traction")
+    t.float(x.traction)
+    t.next("air_speed")
+    t.float(x.air_speed)
+    t.next("air_accel_base")
+    t.float(x.air_accel_base)
+    t.next("air_accel_add")
+    t.float(x.air_accel_add)
+    t.next("air_friction")
+    t.float(x.air_friction)
+    t.next("gravity")
+    t.float(x.gravity)
+    t.next("fall_speed")
+    t.float(x.fall_speed)
+    t.next("fast_fall_speed")
+    t.float(x.fast_fall_speed)
+    t.next("full_hop")
+    t.float(x.full_hop)
+    t.next("short_hop")
+    t.float(x.short_hop)
+    t.next("air_jump")
+    t.float(x.air_jump)
+    t.next("air_jumps")
+    t.whole(x.air_jumps.to_u64())
+    t.next("hard_landing")
+    t.whole(x.hard_landing.to_u64())
+    t.next("shield_radius")
+    t.float(x.shield_radius)
+    t.next("launch_gravity")
+    t.float(x.launch_gravity)
+    t.next("half_width")
+    t.float(x.half_width)
+    t.next("height")
+    t.float(x.height)
+    t.next("ledge_reach")
+    t.vec2(x.ledge_reach)
+    t.next("ledge_hang")
+    t.vec2(x.ledge_hang)
+    t.next("hold")
+    t.vec2(x.hold)
+    t.next("wall_jump")
+    t.flag(x.wall_jump)
+    t.next("dodge")
+    t.dodge_def(x.dodge)
+    t.put(" }")
+}
+
+priv fn DebugText.dodge_frames(mut t: DebugText, x: sim.DodgeFrames) {
+    t.begin("DodgeFrames", "intangible")
+    t.span(x.intangible)
+    t.next("total")
+    t.whole(x.total.to_u64())
+    t.put(" }")
+}
+
+priv fn DebugText.dodge_def(mut t: DebugText, x: sim.DodgeDef) {
+    t.begin("DodgeDef", "spot")
+    t.dodge_frames(x.spot)
+    t.next("roll_forward")
+    t.dodge_frames(x.roll_forward)
+    t.next("roll_back")
+    t.dodge_frames(x.roll_back)
+    t.next("roll_distance")
+    t.float(x.roll_distance)
+    t.next("air")
+    t.dodge_frames(x.air)
+    t.next("air_directional")
+    t.span(x.air_directional)
+    t.next("air_directional_total")
+    t.put("[")
+    for a in 0..x.air_directional_total.len {
+        if a > 0 { t.put(", ") }
+        t.whole(x.air_directional_total[a].to_u64())
+    }
+    t.put("]")
+    t.put(" }")
+}
+
+priv fn DebugText.animation(mut t: DebugText, x: sim.Animation) {
+    t.begin("Animation", "frames")
+    t.whole(x.frames.to_u64())
+    t.next("looping")
+    t.flag(x.looping)
+    t.next("parts")
+    t.whole(x.parts)
+    t.next("hurtboxes")
+    t.put("[")
+    for a in 0..x.hurtboxes.len() {
+        if a > 0 { t.put(", ") }
+        t.capsule(x.hurtboxes[a])
+    }
+    t.put("]")
+    t.put(" }")
+}
+
+priv fn DebugText.move_def(mut t: DebugText, x: sim.MoveDef) {
+    t.begin("MoveDef", "name")
+    t.quoted(x.name)
+    t.next("kind")
+    t.put(move_kind_name(x.kind))
+    t.next("total")
+    t.whole(x.total.to_u64())
+    t.next("hitboxes")
+    t.put("[")
+    for a in 0..x.hitboxes.len() {
+        if a > 0 { t.put(", ") }
+        t.hitbox_def(x.hitboxes[a])
+    }
+    t.put("]")
+    t.next("events")
+    t.put("[")
+    for a in 0..x.events.len() {
+        if a > 0 { t.put(", ") }
+        t.move_event(x.events[a])
+    }
+    t.put("]")
+    t.next("landing_lag")
+    t.whole(x.landing_lag.to_u64())
+    t.next("autocancel")
+    t.span(x.autocancel)
+    t.next("charge")
+    if x.charge is .Some(some) {
+        t.put("Some")
+        t.put("(")
+        t.whole(some.to_u64())
+        t.put(")")
+    } else {
+        t.put("None")
+    }
+    t.next("follow_up")
+    if x.follow_up is .Some(some) {
+        t.put("Some")
+        t.put("(")
+        t.follow_up(some)
+        t.put(")")
+    } else {
+        t.put("None")
+    }
+    t.next("landing")
+    t.put(landing_name(x.landing))
+    t.next("helpless")
+    t.flag(x.helpless)
+    t.next("ledge_from")
+    t.whole(x.ledge_from.to_u64())
+    t.next("carry")
+    t.put("[")
+    for a in 0..x.carry.len() {
+        if a > 0 { t.put(", ") }
+        t.carry(x.carry[a])
+    }
+    t.put("]")
+    t.next("choice")
+    if x.choice is .Some(some) {
+        t.put("Some")
+        t.put("(")
+        t.throw_choice(some)
+        t.put(")")
+    } else {
+        t.put("None")
+    }
+    t.next("once_per_air")
+    t.flag(x.once_per_air)
+    t.next("on_ground")
+    if x.on_ground is .Some(some) {
+        t.put("Some")
+        t.put("(")
+        t.whole(some.to_u64())
+        t.put(")")
+    } else {
+        t.put("None")
+    }
+    t.next("aim_down")
+    if x.aim_down is .Some(some) {
+        t.put("Some")
+        t.put("(")
+        t.aim_down(some)
+        t.put(")")
+    } else {
+        t.put("None")
+    }
+    t.put(" }")
+}
+
+priv fn DebugText.aim_down(mut t: DebugText, x: sim.AimDown) {
+    t.begin("AimDown", "next")
+    t.whole(x.next.to_u64())
+    t.next("until")
+    t.whole(x.until.to_u64())
+    t.put(" }")
+}
+
+priv fn DebugText.carry(mut t: DebugText, x: sim.Carry) {
+    t.begin("Carry", "at")
+    t.vec2(x.at)
+    t.next("middle")
+    t.float(x.middle)
+    t.next("grip")
+    t.put(grip_name(x.grip))
+    t.next("turn")
+    t.float(x.turn)
+    t.put(" }")
+}
+
+priv fn DebugText.throw_choice(mut t: DebugText, x: sim.ThrowChoice) {
+    t.begin("ThrowChoice", "window")
+    t.span(x.window)
+    t.next("back")
+    t.throw_entry(x.back)
+    t.next("up")
+    t.throw_entry(x.up)
+    t.next("down")
+    t.throw_entry(x.down)
+    t.put(" }")
+}
+
+priv fn DebugText.throw_entry(mut t: DebugText, x: sim.ThrowEntry) {
+    t.begin("ThrowEntry", "next")
+    t.whole(x.next.to_u64())
+    t.next("from")
+    t.whole(x.from.to_u64())
+    t.put(" }")
+}
+
+priv fn DebugText.follow_up(mut t: DebugText, x: sim.FollowUp) {
+    t.begin("FollowUp", "next")
+    t.whole(x.next.to_u64())
+    t.next("window")
+    t.span(x.window)
+    t.next("trigger")
+    t.put(trigger_name(x.trigger))
+    t.put(" }")
+}
+
+priv fn DebugText.move_event(mut t: DebugText, x: sim.MoveEvent) {
+    t.begin("MoveEvent", "frame")
+    t.whole(x.frame.to_u64())
+    t.next("when")
+    t.put(when_name(x.when))
+    t.next("kind")
+    t.event_kind(x.kind)
+    t.put(" }")
+}
+
+priv fn DebugText.hitbox_def(mut t: DebugText, x: sim.HitboxDef) {
+    t.begin("HitboxDef", "id")
+    t.whole(x.id.to_u64())
+    t.next("group")
+    t.whole(x.group.to_u64())
+    t.next("frames")
+    t.span(x.frames)
+    t.next("when")
+    t.put(when_name(x.when))
+    t.next("rehit")
+    t.whole(x.rehit.to_u64())
+    t.next("shapes")
+    t.put("[")
+    for a in 0..x.shapes.len() {
+        if a > 0 { t.put(", ") }
+        t.capsule(x.shapes[a])
+    }
+    t.put("]")
+    t.next("hit")
+    t.hit_def(x.hit)
+    t.next("kind")
+    t.put(hit_kind_name(x.kind))
+    t.put(" }")
+}
+
+priv fn DebugText.hit_def(mut t: DebugText, x: sim.HitDef) {
+    t.begin("HitDef", "damage")
+    t.float(x.damage)
+    t.next("angle")
+    t.whole(x.angle.to_u64())
+    t.next("growth")
+    t.float(x.growth)
+    t.next("base")
+    t.float(x.base)
+    t.next("set")
+    t.float(x.set)
+    t.next("hitlag")
+    t.float(x.hitlag)
+    t.next("sdi")
+    t.float(x.sdi)
+    t.next("shield_damage")
+    t.float(x.shield_damage)
+    t.next("shieldstun")
+    t.float(x.shieldstun)
+    t.next("hitstun")
+    t.float(x.hitstun)
+    t.next("trip")
+    t.whole(x.trip.to_u64())
+    t.next("effect")
+    t.put(effect_name(x.effect))
+    t.next("clank")
+    t.put(clank_name(x.clank))
+    t.next("direction")
+    t.put(direction_name(x.direction))
+    t.next("target")
+    t.put(target_name(x.target))
+    t.next("weight_independent")
+    t.flag(x.weight_independent)
+    t.next("indirect")
+    t.flag(x.indirect)
+    t.put(" }")
+}
+
+priv fn DebugText.projectile_def(mut t: DebugText, x: sim.ProjectileDef) {
+    t.begin("ProjectileDef", "hit")
+    t.hit_def(x.hit)
+    t.next("radius")
+    t.float(x.radius)
+    t.next("length")
+    t.float(x.length)
+    t.next("speed")
+    t.float(x.speed)
+    t.next("gravity")
+    t.float(x.gravity)
+    t.next("friction")
+    t.float(x.friction)
+    t.next("lifetime")
+    t.whole(x.lifetime.to_u64())
+    t.next("delay")
+    t.whole(x.delay.to_u64())
+    t.next("growth")
+    t.float(x.growth)
+    t.next("on_ground")
+    t.put(on_ground_name(x.on_ground))
+    t.next("pierces")
+    t.flag(x.pierces)
+    t.next("rehit")
+    t.whole(x.rehit.to_u64())
+    t.next("reflectable")
+    t.flag(x.reflectable)
+    t.next("max_active")
+    t.whole(x.max_active.to_u64())
+    t.next("look")
+    t.whole(x.look.to_u64())
+    t.put(" }")
+}
+
+priv fn DebugText.stage_def(mut t: DebugText, x: sim.StageDef) {
+    t.begin("StageDef", "name")
+    t.quoted(x.name)
+    t.next("floors")
+    t.put("[")
+    for a in 0..x.floors.len() {
+        if a > 0 { t.put(", ") }
+        t.floor(x.floors[a])
+    }
+    t.put("]")
+    t.next("solids")
+    t.put("[")
+    for a in 0..x.solids.len() {
+        if a > 0 { t.put(", ") }
+        t.put("[")
+        for b in 0..x.solids[a].len() {
+            if b > 0 { t.put(", ") }
+            t.vec2(x.solids[a][b])
+        }
+        t.put("]")
+    }
+    t.put("]")
+    t.next("ledges")
+    t.put("[")
+    for a in 0..x.ledges.len() {
+        if a > 0 { t.put(", ") }
+        t.ledge(x.ledges[a])
+    }
+    t.put("]")
+    t.next("blast")
+    t.bounds(x.blast)
+    t.next("camera")
+    t.bounds(x.camera)
+    t.next("spawns")
+    t.put("[")
+    for a in 0..x.spawns.len() {
+        if a > 0 { t.put(", ") }
+        t.vec2(x.spawns[a])
+    }
+    t.put("]")
+    t.next("respawns")
+    t.put("[")
+    for a in 0..x.respawns.len() {
+        if a > 0 { t.put(", ") }
+        t.vec2(x.respawns[a])
+    }
+    t.put("]")
+    t.put(" }")
+}
+
+priv fn DebugText.floor(mut t: DebugText, x: sim.Floor) {
+    t.begin("Floor", "x0")
+    t.float(x.x0)
+    t.next("x1")
+    t.float(x.x1)
+    t.next("y")
+    t.float(x.y)
+    t.next("soft")
+    t.flag(x.soft)
+    t.put(" }")
+}
+
+priv fn DebugText.ledge(mut t: DebugText, x: sim.Ledge) {
+    t.begin("Ledge", "corner")
+    t.vec2(x.corner)
+    t.next("inward")
+    t.float(x.inward)
+    t.next("floor")
+    t.whole(x.floor.to_u64())
+    t.put(" }")
+}
+
+priv fn DebugText.bounds(mut t: DebugText, x: sim.Bounds) {
+    t.begin("Bounds", "left")
+    t.float(x.left)
+    t.next("right")
+    t.float(x.right)
+    t.next("top")
+    t.float(x.top)
+    t.next("bottom")
+    t.float(x.bottom)
+    t.put(" }")
+}
+
+priv fn DebugText.vec2(mut t: DebugText, x: sim.Vec2) {
+    t.begin("Vec2", "x")
+    t.float(x.x)
+    t.next("y")
+    t.float(x.y)
+    t.put(" }")
+}
+
+priv fn DebugText.capsule(mut t: DebugText, x: sim.Capsule) {
+    t.begin("Capsule", "a")
+    t.vec2(x.a)
+    t.next("b")
+    t.vec2(x.b)
+    t.next("r")
+    t.float(x.r)
+    t.put(" }")
+}
+
+priv fn move_kind_name(x: sim.MoveKind) -> str {
+    match x {
+        .Ground => "Ground",
+        .Smash => "Smash",
+        .Aerial => "Aerial",
+        .Special => "Special",
+        .Grab => "Grab",
+        .Pummel => "Pummel",
+        .Throw => "Throw",
+        .Getup => "Getup",
+        .LedgeAttack => "LedgeAttack",
+    }
+}
+
+priv fn grip_name(x: sim.Grip) -> str {
+    match x {
+        .Upright => "Upright",
+        .Carried => "Carried",
+        .Crushed => "Crushed",
+    }
+}
+
+priv fn trigger_name(x: sim.Trigger) -> str {
+    match x {
+        .Attack => "Attack",
+        .Special => "Special",
+        .Hit => "Hit",
+        .Always => "Always",
+        .Land => "Land",
+    }
+}
+
+priv fn landing_name(x: sim.Landing) -> str {
+    match x {
+        .Lag => "Lag",
+        .Continue => "Continue",
+    }
+}
+
+priv fn when_name(x: sim.When) -> str {
+    match x {
+        .Any => "Any",
+        .Ground => "Ground",
+        .Air => "Air",
+    }
+}
+
+priv fn DebugText.event_kind(mut t: DebugText, x: sim.EventKind) {
+    match x {
+        .Velocity { x, y } => {
+            t.begin("Velocity", "x")
+            if x is .Some(some) {
+                t.put("Some")
+                t.put("(")
+                t.float(some)
+                t.put(")")
+            } else {
+                t.put("None")
+            }
+            t.next("y")
+            if y is .Some(some) {
+                t.put("Some")
+                t.put("(")
+                t.float(some)
+                t.put(")")
+            } else {
+                t.put("None")
+            }
+            t.put(" }")
+        },
+        .Aim { speed, angle, spread } => {
+            t.begin("Aim", "speed")
+            t.float(speed)
+            t.next("angle")
+            t.float(angle)
+            t.next("spread")
+            t.float(spread)
+            t.put(" }")
+        },
+        .Air { gravity, drift } => {
+            t.begin("Air", "gravity")
+            t.float(gravity)
+            t.next("drift")
+            t.float(drift)
+            t.put(" }")
+        },
+        .Traction(v) => {
+            t.put("Traction")
+            t.put("(")
+            t.float(v)
+            t.put(")")
+        },
+        .Intangible(v) => {
+            t.put("Intangible")
+            t.put("(")
+            t.whole(v.to_u64())
+            t.put(")")
+        },
+        .Armor { frames, armor } => {
+            t.begin("Armor", "frames")
+            t.whole(frames.to_u64())
+            t.next("armor")
+            t.armor(armor)
+            t.put(" }")
+        },
+        .Reflect { frames, damage, speed, lifetime } => {
+            t.begin("Reflect", "frames")
+            t.whole(frames.to_u64())
+            t.next("damage")
+            t.float(damage)
+            t.next("speed")
+            t.float(speed)
+            t.next("lifetime")
+            t.float(lifetime)
+            t.put(" }")
+        },
+        .Counter { frames, multiplier, min, max, next } => {
+            t.begin("Counter", "frames")
+            t.whole(frames.to_u64())
+            t.next("multiplier")
+            t.float(multiplier)
+            t.next("min")
+            t.float(min)
+            t.next("max")
+            t.float(max)
+            t.next("next")
+            t.whole(next.to_u64())
+            t.put(" }")
+        },
+        .Projectile { id, offset, angle } => {
+            t.begin("Projectile", "id")
+            t.whole(id.to_u64())
+            t.next("offset")
+            t.vec2(offset)
+            t.next("angle")
+            t.float(angle)
+            t.put(" }")
+        },
+        .Flip => t.put("Flip"),
+        .Release => t.put("Release"),
+        .Blow(v) => {
+            t.put("Blow")
+            t.put("(")
+            t.whole(v.to_u64())
+            t.put(")")
+        },
+        .Cue(v) => {
+            t.put("Cue")
+            t.put("(")
+            t.whole(v.to_u64())
+            t.put(")")
+        },
+    }
+}
+
+priv fn DebugText.armor(mut t: DebugText, x: sim.Armor) {
+    match x {
+        .None => t.put("None"),
+        .Super => t.put("Super"),
+        .Damage(v) => {
+            t.put("Damage")
+            t.put("(")
+            t.float(v)
+            t.put(")")
+        },
+        .Knockback(v) => {
+            t.put("Knockback")
+            t.put("(")
+            t.float(v)
+            t.put(")")
+        },
+    }
+}
+
+priv fn hit_kind_name(x: sim.HitKind) -> str {
+    match x {
+        .Strike => "Strike",
+        .Grab => "Grab",
+        .Wind => "Wind",
+    }
+}
+
+priv fn effect_name(x: sim.Effect) -> str {
+    match x {
+        .Normal => "Normal",
+        .Slash => "Slash",
+        .Electric => "Electric",
+        .Toll => "Toll",
+    }
+}
+
+priv fn clank_name(x: sim.Clank) -> str {
+    match x {
+        .Normal => "Normal",
+        .Transcendent => "Transcendent",
+        .Trample => "Trample",
+    }
+}
+
+priv fn direction_name(x: sim.Direction) -> str {
+    match x {
+        .Away => "Away",
+        .Forward => "Forward",
+        .Backward => "Backward",
+        .Toward => "Toward",
+    }
+}
+
+priv fn target_name(x: sim.Target) -> str {
+    match x {
+        .Any => "Any",
+        .Grounded => "Grounded",
+        .Airborne => "Airborne",
+    }
+}
+
+priv fn on_ground_name(x: sim.OnGround) -> str {
+    match x {
+        .Vanish => "Vanish",
+        .Stick => "Stick",
+        .Slide => "Slide",
+        .Bounce => "Bounce",
+        .Pass => "Pass",
+    }
+}
+
+priv fn DebugText.mechanic(mut t: DebugText, x: sim.Mechanic) {
+    match x {
+        .None => t.put("None"),
+        .Signature { strokes, damage, knockback } => {
+            t.begin("Signature", "strokes")
+            t.whole(strokes.to_u64())
+            t.next("damage")
+            t.float(damage)
+            t.next("knockback")
+            t.float(knockback)
+            t.put(" }")
+        },
+        .Echo { projectile } => {
+            t.begin("Echo", "projectile")
+            t.whole(projectile.to_u64())
+            t.put(" }")
+        },
+    }
+}

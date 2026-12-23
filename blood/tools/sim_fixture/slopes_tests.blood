@@ -1,0 +1,178 @@
+/// Recoveries carried along the sloped underside of a stage, and what must not change with it.
+namespace sim_fixture
+
+/// The underside of the real stages: a hull, flat in the middle.
+pub fn underside() -> Vec<sim.Vec2> {
+    [
+        sim.vec2(-80.0, 0.0),
+        sim.vec2(-78.0, -3.0),
+        sim.vec2(-55.0, -11.0),
+        sim.vec2(-12.0, -17.0),
+        sim.vec2(12.0, -17.0),
+        sim.vec2(55.0, -11.0),
+        sim.vec2(78.0, -3.0),
+        sim.vec2(80.0, 0.0),
+    ]
+}
+
+priv fn hull() -> Game {
+    let g = Game.new()
+    g.data.stages[0].solids = [underside()]
+    g.stand(1, 0.0, 47.2, 1.0)
+    g
+}
+
+priv enum Flight {
+    /// A recovery with the stick held this much toward the outside.
+    Recovery(f32),
+    /// A body launched at this speed.
+    Launched(sim.Vec2),
+}
+
+priv fn take_off(flight: Flight, x: f32, side: f32) -> Game {
+    let g = hull()
+    match flight {
+        .Recovery(lean) => {
+            g.float(0, x, -40.0, -side)
+            g.held[0] = sim.Input.new(sim.vec2(lean * side, 0.0), 0)
+            g.start_move(0, .SpecialUp)
+        },
+        .Launched(speed) => launch(mut g, sim.vec2(x, -36.0), speed.faced(side)),
+    }
+    g
+}
+
+/// The same flight on both sides of the stage, down to the last bit.
+priv fn on_both_sides(flight: Flight) {
+    for step in 0..180u64 {
+        let from = step.to_f32() / 2.0
+        let left = take_off(flight, -from, -1.0)
+        let right = take_off(flight, from, 1.0)
+        for _ in 0..50 {
+            left.step()
+            right.step()
+            let a = left.f(0)
+            let b = right.f(0)
+            assert a.pos.faced(-1.0) == b.pos
+            assert a.vel.faced(-1.0) == b.vel
+            assert a.launch.faced(-1.0) == b.launch
+            assert (a.action, a.hitlag) == (b.action, b.hitlag)
+        }
+    }
+}
+
+test "both sides of an underside are the same to the last bit" {
+    for lean in [-1.0f32, 0.0, 1.0] { on_both_sides(.Recovery(lean)) }
+    for (across, up) in [(0.0f32, 3.0f32), (1.5, 2.5), (-1.5, 2.5), (-3.0, 0.5)] {
+        on_both_sides(.Launched(sim.vec2(across, up)))
+    }
+}
+
+priv fn launch(mut g: Game, at: sim.Vec2, speed: sim.Vec2) {
+    g.float(0, at.x, at.y, 1.0)
+    g.state.fighters[0].start_late(sim.Action.Hitstun, 60)
+    g.state.fighters[0].launch = speed
+    g.state.fighters[0].launch_speed = speed.length()
+    g.state.fighters[0].tumble = true
+}
+
+test "a launched body bounces off a slope" {
+    // As off the flat part in the middle.
+    for x in [0.0f32, 30.0, 50.0, 65.0] {
+        let g = hull()
+        launch(mut g, sim.vec2(x, -40.0), sim.vec2(0.0, 3.0))
+        let _ = g.until("the underside", { now => now.saw({ e => (e is .Bounced { fighter: 0, .. }) }) })
+        assert g.f(0).launch.y < 0.0 && g.f(0).hitlag > 0
+    }
+}
+
+/// The path of a slide, how often it struck and what followed it.
+priv struct Slide {
+    path: Vec<sim.Vec2>
+    struck: u64
+    end: sim.Action
+}
+
+/// The same recovery alone, or through a fighter that it hits again and again.
+priv fn follow(hits: bool) -> Slide {
+    let g = hull()
+    let hitbox: sim.HitboxDef = g.data.fighters[0].moves[sim.Slot.AirDown.index()].hitboxes[0].clone()
+    hitbox.frames = sim.span(5, 28)
+    hitbox.rehit = 4
+    hitbox.shapes = [sim.Capsule.circle(sim.vec2(0.0, 7.0), 30.0)]
+    g.data.fighters[0].moves[sim.Slot.SpecialUp.index()].hitboxes = [hitbox]
+    g.float(0, 45.0, -40.0, 1.0)
+    g.start_move(0, .SpecialUp)
+    let path: Vec<sim.Vec2> = []
+    let struck: u64 = 0
+    while g.f(0).action == .Move {
+        if hits {
+            let at = g.f(0).pos.add(sim.vec2(12.0, -4.0))
+            g.float(1, at.x, at.y, -1.0)
+        }
+        g.step()
+        if g.saw({ e => e is .Hit { attacker: 0, .. } }) { struck += 1 }
+        if !g.f(0).frozen { path.push(g.f(0).pos) }
+    }
+    Slide { path, struck, end: g.f(0).action }
+}
+
+test "a slide that hits several times goes on after each freeze" {
+    let alone = follow(false)
+    let through = follow(true)
+    assert alone.struck == 0 && through.struck >= 3
+    assert through.path == alone.path
+    assert through.end == alone.end
+}
+
+test "an autolink follows the slide and not the speed it had in mind" {
+    for side in [-1.0f32, 1.0] {
+        let g = hull()
+        let hitbox: sim.HitboxDef = g.data.fighters[0].moves[sim.Slot.AirDown.index()].hitboxes[0].clone()
+        hitbox.frames = sim.span(12, 12)
+        hitbox.shapes = [sim.Capsule.circle(sim.vec2(0.0, 7.5), 30.0)]
+        g.data.fighters[0].moves[sim.Slot.SpecialUp.index()].hitboxes = [hitbox]
+        g.float(0, 30.0 * side, -38.0, side)
+        g.start_move(0, sim.Slot.SpecialUp)
+        g.run(10)
+        // Body on body, so nothing pulls toward the center of the hitbox.
+        let from = g.f(0).pos
+        g.float(1, from.x, from.y, -side)
+        let _ = g.until_hit()
+        let slid = g.f(0).pos.sub(g.f(0).last_pos)
+        assert slid.x * side > slid.y && slid.y > 0.0
+        close(g.f(1).launch.x / g.f(1).launch.length(), slid.x / slid.length(), 0.1)
+    }
+}
+
+/// Heights reached tick by tick by recoveries in a row, and the way covered.
+priv fn rise(x: f32, times: u64) -> (Vec<f32>, f32) {
+    let g = hull()
+    // Nothing to grab: only the slide counts.
+    g.data.stages[0].ledges.clear()
+    g.data.fighters[0].moves[sim.Slot.SpecialUp.index()].once_per_air = false
+    g.float(0, x, -40.0, 1.0)
+    let heights: Vec<f32> = []
+    let covered: f32 = 0.0
+    for _ in 0..times {
+        g.start_move(0, .SpecialUp)
+        for _ in 0..12 {
+            let before = g.f(0).pos
+            g.step()
+            heights.push(g.f(0).pos.y)
+            covered += g.f(0).pos.sub(before).length()
+        }
+    }
+    (heights, covered)
+}
+
+test "a slide gains nothing over a free rise however often it is repeated" {
+    let (free, distance) = rise(-150.0, 4)
+    for x in 0..80u64 {
+        let (slid, covered) = rise(x.to_f32(), 4)
+        // The tip of the stage pushes a body aside on its way past.
+        assert covered < distance * 1.01
+        assert slid.len() == free.len()
+        for i in 0..free.len() { assert slid[i] <= free[i] + 0.001 }
+    }
+}

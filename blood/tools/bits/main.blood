@@ -1,0 +1,19 @@
+/// Prints one hash per function over a sweep of inputs, compared with the same sweep in Rust.
+namespace tool_bits
+
+priv fn mix(h: u64, x: f32) -> u64 { (h ^ x.to_bits().to_u64()).wrapping_mul(0x0000_0100_0000_01b3) }
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let s: u64 = 0xcbf2_9ce4_8422_2325
+    let c = s
+    let a = s
+    let e = s
+    for i in 0..400000u64 {
+        let x = (i.to_f32() - 200000.0) * 0.00037
+        s = mix(s, num.sinf(x))
+        c = mix(c, num.cosf(x))
+        a = mix(a, num.atan2f(x, 3.7 - x * 0.31))
+        e = mix(e, num.expf(x * 0.9))
+    }
+    std.sys.Stdio.write_out("$s $c $a $e\n")?
+}

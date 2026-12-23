@@ -1,0 +1,301 @@
+namespace net
+
+/// The host first, then its guests in the order they came.
+priv linear struct Hall {
+    lobbies: Vec<Lobby>
+    data: sim.GameData
+    now: u64 = 0
+}
+
+priv const SHORT: u64 = 500 * MILLI
+
+priv fn Hall.new() -> Hall needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error } {
+    let data = net.fixture.game()
+    let host = Lobby.host(0, Identity.new("test", 1, data), ready(0))?
+    let lobbies = Vec.new_linear<Lobby>()
+    lobbies.push_linear(move host)
+    Hall { lobbies, data }
+}
+
+priv fn Hall.close(move h: Hall) needs { std.sys.Net, Names } {
+    let Hall { lobbies, .. } = move h
+    close_all(move lobbies)
+}
+
+priv fn Hall.join(mut h: Hall, build: str, content: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+    let address = "127.0.0.1:${h.lobbies[0].port() ?? 0}"
+    let guest = Lobby.join(address, Identity.new(build, content, h.data), ready(1))?
+    h.lobbies.push_linear(move guest)
+}
+
+priv fn Hall.remove(mut h: Hall, i: u64) needs { std.sys.Net, Names } {
+    let gone = h.lobbies.remove(i) catch { NotFound => return }
+    (move gone).close()
+}
+
+/// Runs for a while, and returns the first error of each lobby.
+priv fn Hall.run(mut h: Hall, time: u64) -> Vec<Option<Error>> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } {
+    let errors: Vec<Option<Error>> = []
+    for _ in 0..h.lobbies.len_linear() { errors.push(.None) }
+    let end = h.now + time
+    while h.now < end {
+        h.now += TICK
+        for i in 0..h.lobbies.len_linear() {
+            if errors[i] is .None { errors[i] = poll_error(mut h.lobbies[i], h.now, h.data) }
+        }
+    }
+    errors
+}
+
+priv fn poll_error(mut lobby: Lobby, now: u64, data: sim.GameData) -> Option<Error> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } {
+    let session = lobby.poll_at(now, data) catch { e => return .Some(e) }
+    if move session is .Some(s) { (move s).leave() }
+    .None
+}
+
+priv fn Hall.seated(h: Hall) -> u64 { count_players(h.lobbies[0].players()) }
+
+test "a guest must run the same game" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let hall = Hall.new()?
+        defer (move hall).close()
+        hall.join("older", 1)?
+        hall.join("test", 2)?
+        let errors = hall.run(SHORT)
+        assert errors[0] is .None
+        assert errors[1] == .Some(.Refused(.Build))
+        assert errors[2] == .Some(.Refused(.Content))
+        assert hall.seated() == 1
+    }
+}
+
+test "a full lobby refuses guests" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let hall = Hall.new()?
+        defer (move hall).close()
+        for _ in 0..3u32 { hall.join("test", 1)? }
+        for error in hall.run(SHORT) { assert error is .None }
+        assert hall.seated() == 4
+        hall.join("test", 1)?
+        assert hall.run(SHORT)[4] == .Some(.Refused(.Full))
+    }
+}
+
+test "a started lobby refuses guests" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let hall = Hall.new()?
+        defer (move hall).close()
+        hall.join("test", 1)?
+        let _ = hall.run(SHORT)
+        hall.lobbies[0].start_at(hall.now, 0, endless())?
+        hall.join("test", 1)?
+        hall.remove(1)
+        assert hall.run(SHORT)[1] == .Some(.Refused(.Started))
+    }
+}
+
+test "choices and departures reach everyone" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let hall = Hall.new()?
+        defer (move hall).close()
+        hall.join("test", 1)?
+        hall.join("test", 1)?
+        let _ = hall.run(SHORT)
+        let choice = Player { palette: 7, ready: false, ..ready(0) }
+        hall.lobbies[2].choose(choice)
+        let _ = hall.run(SHORT)
+        let seat = hall.lobbies[2].seat() ?? 9
+        for i in 0..3u64 { assert hall.lobbies[i].players()[seat] == .Some(choice) }
+        assert hall.lobbies[1].ping() is .Some(_) && hall.lobbies[0].ping() is .Some(_)
+        let started = try hall.lobbies[0].start_at(hall.now, 0, endless())
+        assert started is .Err(.CannotStart)
+
+        hall.remove(1)
+        let _ = hall.run(SHORT)
+        assert hall.seated() == 2
+        assert hall.lobbies[1].seat() == .Some(1)
+
+        hall.remove(0)
+        assert hall.run(SHORT)[0] == .Some(.HostLost)
+    }
+}
+
+/// The next packet that arrives here.
+priv fn hear(mut link: Link) -> Option<Packet> needs { std.sys.Net } {
+    if link.receive() is .Some(_) { read(link.inbox.view_of()) } else { .None }
+}
+
+/// Choices that no game offers.
+priv fn impossible() -> [Player; 3] {
+    [Player { fighter: 2, ..ready(0) }, Player { fighter: 255, ..ready(0) }, Player { palette: PALETTES, ..ready(0) }]
+}
+
+/// What a hostile host says, and whether the guest believes it.
+@derive(Copy)
+priv struct Lie {
+    seat: u8
+    players: [Option<Player>; 4]
+    believed: bool = false
+}
+
+test "a host cannot seat players who cannot exist" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let data = net.fixture.game()
+        let us: Option<Player> = .Some(ready(1))
+        let host: Option<Player> = .Some(ready(0))
+        let lies: Vec<Lie> = [
+            Lie { seat: 1, players: [host, us, .None, .None], believed: true },
+            Lie { seat: 3, players: [host, host, host, us], believed: true },
+            Lie { seat: 0, players: [host, us, .None, .None] },
+            Lie { seat: 2, players: [host, us, .None, .None] },
+            Lie { seat: 1, players: [host, .None, .None, .None] },
+            Lie { seat: 1, players: [.None, us, .None, .None] },
+            Lie { seat: 1, players: [.None; 4] },
+            Lie { seat: 3, players: [host, us, .None, us] },
+        ]
+        for bad in impossible() {
+            lies.push(Lie { seat: 1, players: [.Some(bad), us, .None, .None] })
+            lies.push(Lie { seat: 1, players: [host, us, .Some(bad), .None] })
+        }
+        for lie in lies {
+            let link = Link.bind(localhost(0))?
+            defer (move link).close()
+            let guest = Lobby.join("127.0.0.1:${port_of(link)}", Identity.new("test", 1, data), ready(1))?
+            defer (move guest).close()
+            assert poll_error(mut guest, TICK, data) is .None
+            let nonce: u64 = 0
+            if hear(mut link) is .Some(.Join { nonce: n, .. }) { nonce = n }
+            assert nonce != 0
+            link.send(.Seats { nonce, seat: lie.seat, players: lie.players, stamp: Stamp { sent: 0 } }, localhost(guest.port() ?? 0))
+            let answer = poll_error(mut guest, TICK * 2, data)
+            if lie.believed {
+                assert answer is .None
+                assert guest.seat() == .Some(lie.seat) && guest.players() == lie.players
+            } else {
+                assert answer == .Some(.BadSetup)
+                assert guest.seat() is .None && count_players(guest.players()) == 0
+            }
+        }
+    }
+}
+
+test "a guest cannot choose what does not exist" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let data = net.fixture.game()
+        let identity = Identity.new("test", 1, data)
+        let host = Lobby.host(0, identity, ready(0))?
+        defer (move host).close()
+        let to = localhost(host.port() ?? 0)
+        let link = Link.bind(localhost(0))?
+        defer (move link).close()
+        link.send(join_as(identity, 0, ready(1)), to)
+        assert poll_error(mut host, TICK, data) is .None
+        let token: u64 = 0
+        if hear(mut link) is .Some(.Challenge { token: t, .. }) { token = t }
+        assert token != 0
+
+        // At the door, then once seated.
+        let nobody: Option<Player> = .None
+        for seated in [nobody, .Some(ready(1))] {
+            if seated is .Some(player) { link.send(join_as(identity, token, player), to) }
+            for bad in impossible() {
+                link.send(join_as(identity, token, bad), to)
+                assert poll_error(mut host, TICK * 2, data) is .None
+                assert host.players() == [.Some(ready(0)), seated, .None, .None]
+            }
+        }
+    }
+}
+
+priv fn join_as(identity: Identity, token: u64, player: Player) -> Packet {
+    .Join { nonce: 9, token, build: identity.build, content: identity.content, player, stamp: Stamp { sent: 0 } }
+}
+
+test "rules that cannot be played do not start" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let hall = Hall.new()?
+        defer (move hall).close()
+        // Alone.
+        let alone = try hall.lobbies[0].start(0, endless())
+        assert alone is .Err(.CannotStart)
+        hall.join("test", 1)?
+        let _ = hall.run(SHORT)
+        let nan = std.f32.from_bits(0x7fc0_0000)
+        for (stage, rules) in [
+            (9u8, endless()),
+            (0, sim.Rules { stocks: 0, ..endless() }),
+            (0, sim.Rules { launch_rate: nan, ..endless() }),
+            (0, sim.Rules { launch_rate: 0.0, ..endless() }),
+        ] {
+            let started = try hall.lobbies[0].start(stage, rules)
+            assert started is .Err(.CannotStart)
+        }
+        hall.lobbies[0].start_at(hall.now, 0, endless())?
+    }
+}
+
+test "a silent host is given up on" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let silent = Link.bind(localhost(0))?
+        defer (move silent).close()
+        let hall = Hall.new()?
+        defer (move hall).close()
+        let guest = Lobby.join("127.0.0.1:${port_of(silent)}", Identity.new("test", 1, hall.data), ready(0))?
+        hall.lobbies.push_linear(move guest)
+        assert hall.lobbies[1].stage() == .Connecting
+        assert hall.run(9000 * MILLI)[1] == .Some(.NoAnswer)
+    }
+}
+
+test "addresses are checked" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let identity = Identity.new("test", 1, net.fixture.game())
+        for bad in ["", " ", "a b", "host:", "host:0", "host:99999", "1.2.3.4:0", "http://host", ":7000"] {
+            let result = join_error(bad, identity)
+            assert result == .Some(.BadAddress(bad.clone()))
+        }
+        assert parse_ip("1.2.3.4") == .Some(std.sys.SocketAddr.parse("1.2.3.4:7475")?)
+        assert parse_ip("::1") == .Some(std.sys.SocketAddr.parse("[::1]:7475")?)
+        assert split_port("some.host") == .Some(("some.host", DEFAULT_PORT))
+        assert split_port("some.host:7000") == .Some(("some.host", 7000))
+    }
+}
+
+priv fn join_error(address: str, identity: Identity) -> Option<Error> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } {
+    let lobby = Lobby.join(address, identity, ready(0)) catch { e => return .Some(e) }
+    (move lobby).close()
+    .None
+}
+
+test "names are looked up without waiting" {
+    provide { std.sys.Host, ResolverSys, Names.Live } {
+        let data = net.fixture.game()
+        let identity = Identity.new("test", 1, data)
+        let host = Lobby.host(0, identity, ready(0))?
+        defer (move host).close()
+        let guest = Lobby.join("localhost:${host.port() ?? 0}", identity, ready(1))?
+        defer (move guest).close()
+        assert guest.stage() == .Connecting && guest.port() is .None
+        let start = std.sys.Clock.now()
+        while guest.stage() != .Open {
+            // Otherwise localhost was not found.
+            assert std.sys.Clock.now() - start < 5000 * MILLI
+            assert poll_error(mut host, std.sys.Clock.now() - host.epoch, data) is .None
+            assert poll_error(mut guest, std.sys.Clock.now() - guest.epoch, data) is .None
+            std.sys.Clock.sleep(std.time.Duration { ns: 2_000_000 })
+        }
+    }
+}
+
+test "a name that nobody has is no answer" {
+    provide { std.sys.Host, ResolverSys, Names.Live } {
+        // Malformed, so the machine answers by itself and nothing goes out on the network.
+        let lookup = Names.start("a..b")?
+        let start = std.sys.Clock.now()
+        while Names.poll(lookup) is .Waiting && std.sys.Clock.now() - start < 5000 * MILLI {
+            std.sys.Clock.sleep(std.time.Duration { ns: 2_000_000 })
+        }
+        assert Names.poll(lookup) is .Unknown
+        Names.stop(lookup)
+    }
+}

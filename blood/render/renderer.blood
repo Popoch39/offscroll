@@ -1,0 +1,325 @@
+namespace render
+
+priv const PAPER: [f32; 3] = [0.941, 0.91, 0.839]
+priv const NIGHT: [f32; 3] = [0.055, 0.05, 0.062]
+
+/// Room for the longest message of wgpu that is worth showing.
+priv const MESSAGE_ROOM: u64 = 4096
+
+/// Owns the GPU device and everything needed to paint a `draw.DrawList`.
+pub struct Renderer {
+    priv adapter: u64
+    priv device: u64
+    priv queue: u64
+    priv target_format: u32
+    priv pixels: [u32; 2]
+    priv ink: u64
+    priv sheet: u64
+    priv art: Art
+    priv globals: u64
+    priv vertices: u64
+    priv indices: u64
+    priv quads: u64
+    priv timer: Timer
+    priv frame: u64
+    /// The last two submitted frames, oldest first.
+    priv submitted: [Option<u64>; 2]
+    /// What went wrong on the device since it was created. wgpu reports it from any call, on any thread.
+    priv faults: u64
+    /// State of the buffer a capture reads, on the C side as in [[Timer]].
+    priv captured: u64
+    /// Longest side a texture may have on this device.
+    priv largest: u32
+}
+
+/// Name of the graphics card and of the API that drives it.
+pub struct AdapterInfo { pub name: str, pub backend: str }
+
+/// Compiles every pipeline and draws once with each brush, so nothing is left to prepare during a match.
+/// Without a surface, the renderer only works offscreen.
+pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error } {
+    let error: Vec<u8> = Vec.filled(MESSAGE_ROOM, 0u8)
+    let length: u64 = 0
+    let window = if surface is .Some(s) { s.handle } else { 0 }
+    let adapter = Gpu.adapter(instance.handle, window, HIGH_PERFORMANCE, mut error, mut length)
+    if adapter == 0 { fail Error.NoDevice(std.text.from_utf8_lossy(error[0..length])) }
+    let target_format = if surface is .Some(s) { formats(offered_formats(s, adapter))?.1 } else { render.format.RGBA8_UNORM }
+
+    let features: Vec<u32> = []
+    if Gpu.adapter_has(adapter, TIMESTAMP_QUERY) != 0 { features.push(TIMESTAMP_QUERY) }
+    let sizes = Sizes {}
+    Gpu.adapter_sizes(adapter, mut sizes)
+    let faults = Gpu.faults()
+    let device = Gpu.device(adapter, c"game", features, sizes, faults, mut error, mut length)
+    if device == 0 {
+        Gpu.release_adapter(adapter)
+        fail Error.NoDevice(std.text.from_utf8_lossy(error[0..length]))
+    }
+    let queue = Gpu.queue(device)
+    Gpu.device_sizes(device, mut sizes)
+    let w = atlas.size()[0]
+    let h = atlas.size()[1]
+    let pages = atlas.pages().len()
+    if std.num.max(w, h) > sizes.side_2d || pages > sizes.layers.to_u64() {
+        Gpu.release_queue(queue)
+        Gpu.release_device(device)
+        Gpu.release_adapter(adapter)
+        fail Error.Image("this GPU cannot hold $pages atlas pages of ${w}x$h")
+    }
+
+    let globals = Gpu.buffer(device, c"globals", std.mem.size_of<Globals>(), BUFFER_UNIFORM | BUFFER_COPY_DST, 0)
+    let layout = bindings_layout(device)
+    let art = Art.new(device, queue, layout, globals, atlas)
+    let (ink, sheet) = pipelines(device, layout, target_format)
+    Gpu.release_layout(layout)
+    let (vertices, indices) = quad_buffers(device, draw.DrawList.FIRST_QUADS)
+    let renderer = Renderer {
+        adapter,
+        device,
+        queue,
+        target_format,
+        pixels: [0, 0],
+        ink,
+        sheet,
+        art: move art,
+        globals,
+        vertices,
+        indices,
+        quads: draw.DrawList.FIRST_QUADS,
+        timer: Timer.new(device, queue),
+        frame: 0,
+        submitted: [.None, .None],
+        faults,
+        captured: Gpu.slots(1),
+        largest: sizes.side_2d,
+    }
+    warm_up(mut renderer) catch {
+        e => {
+            renderer.destroy()
+            fail e
+        },
+    }
+    renderer.resize(size)
+    renderer
+}
+
+/// Waits for the GPU, then gives everything back. Destroy the [[Screen]] first.
+pub fn Renderer.destroy(move r: Renderer) needs { Gpu } {
+    r.wait()
+    r.timer.destroy()
+    r.art.destroy()
+    Gpu.release_buffer(r.globals)
+    Gpu.release_buffer(r.vertices)
+    Gpu.release_buffer(r.indices)
+    Gpu.release_pipeline(r.ink)
+    Gpu.release_pipeline(r.sheet)
+    Gpu.release_queue(r.queue)
+    Gpu.release_device(r.device)
+    Gpu.release_adapter(r.adapter)
+}
+
+priv fn warm_up(mut r: Renderer) needs { Gpu } fails { Error } {
+    r.resize([64, 64])
+    let target = Target.new(r, render.texture_use.RENDER_ATTACHMENT | render.texture_use.COPY_SRC)
+    let list = draw.DrawList.new()
+    for i in 0..2u64 {
+        list.begin(draw.View { zoom: 1.0, size: [64.0, 64.0] })
+        list.negative = i.to_f32()
+        list.screen(.Mist, [-1.0, 1.0], 1.0, 0.0)
+        list.shape(.Bloom, [0.0; 2], [500.0; 2], 0.0, [0.7, 0.5, 1.0])
+        list.shape(.Drop, [0.0; 2], [500.0; 2], 0.0, [0.5, 0.0, 0.0])
+        for mode in [draw.Mode.Smoke, draw.Mode.Splat, draw.Mode.Shock] {
+            list.shape(mode, [0.0; 2], [500.0; 2], 0.0, [0.5, 0.5, 1.0])
+        }
+        list.stroke([wide_row(-900.0), wide_row(900.0)], 1.0, 1.0)
+        list.circle([0.0; 2], 400.0, [1.0; 4])
+        r.render(list, target.view)
+    }
+    target.destroy()
+    r.wait()
+    r.check()?
+}
+
+priv fn wide_row(x: f32) -> draw.StrokeRow { draw.StrokeRow { at: [x, 0.0], half_width: 400.0, dryness: 0.1, length: x } }
+
+/// Format of the views `render` draws to, one of `render.format.*`.
+pub fn Renderer.format(r: Renderer) -> u32 { r.target_format }
+
+pub fn Renderer.adapter(r: Renderer) -> AdapterInfo needs { Gpu } {
+    let name: Vec<u8> = Vec.filled(256, 0u8)
+    let backend: u32 = 0
+    let length = Gpu.adapter_info(r.adapter, mut name, mut backend)
+    let api = match backend {
+        4 => "Dx12",
+        5 => "Metal",
+        6 => "Vulkan",
+        7 | 8 => "Gl",
+        _ => "Noop",
+    }
+    AdapterInfo { name: std.text.from_utf8_lossy(name[0..length]), backend: api.clone() }
+}
+
+/// Size of the target in pixels. Zero is fine: a minimised window draws nothing.
+pub fn Renderer.resize(mut r: Renderer, size: [u32; 2]) {
+    r.pixels = [std.num.min(size[0], r.largest), std.num.min(size[1], r.largest)]
+}
+
+pub fn Renderer.size(r: Renderer) -> [u32; 2] { r.pixels }
+
+/// Reports a lost device, or the first command the GPU refused since the last call.
+pub fn Renderer.check(r: Renderer) needs { Gpu } fails { Error } {
+    if Gpu.is_lost(r.faults) != 0 { fail Error.DeviceLost }
+    let message: [u8; 4096] = [0; 4096]
+    let length = Gpu.take_fault(r.faults, mut message)
+    if length > 0 { fail Error.Gpu(std.text.from_utf8_lossy(message[0..length])) }
+}
+
+/// Blocks until the GPU has finished everything it was given.
+pub fn Renderer.wait(r: Renderer) needs { Gpu } {
+    // A failed wait means a lost device, which `check` reports.
+    let _ = Gpu.poll(r.device, 1, .None)
+}
+
+/// Nanoseconds the GPU spent on the most recent finished frame, when it can measure them.
+pub fn Renderer.gpu_time(mut r: Renderer) -> Option<u64> needs { Gpu } {
+    r.timer.newest()
+}
+
+/// Paints a frame. The target is a view of `size` pixels, in `format`.
+pub fn Renderer.render(mut r: Renderer, list: draw.DrawList, target: u64) needs { Gpu } {
+    if r.pixels[0] == 0 || r.pixels[1] == 0 || Gpu.is_lost(r.faults) != 0 { return }
+    let vertices = list.vertices()
+    reserve(mut r, vertices.len() / 4)
+    if !vertices.is_empty() {
+        Gpu.write_vertices(r.queue, r.vertices, 0, vertices, vertices.len() * std.mem.size_of<draw.Vertex>())
+    }
+    Gpu.write_globals(r.queue, r.globals, 0, globals_for(r, list), std.mem.size_of<Globals>())
+
+    // The pass clears to bare paper already, which makes a leading sheet of paper redundant.
+    let first: u32 = if !vertices.is_empty() && vertices[0].tag[0].to_u64() == draw.Mode.Paper.index() { 1 } else { 0 }
+    let count = (vertices.len() / 4).to_u32()
+    let _ = r.timer.newest()
+    let slot = r.timer.free_slot()
+    let queries = if slot.is_some() { r.timer.queries } else { 0 }
+    let encoder = Gpu.encoder(r.device, .None)
+    let bare = bare_paper(list.negative)
+    let pass = Gpu.begin_pass(encoder, c"frame", target, bare[0], bare[1], bare[2], 1.0, queries, (slot ?? 0).to_u32() * 2)
+    Gpu.set_bind_group(pass, 0, r.art.bindings, 0, .None)
+    if first < count {
+        Gpu.set_pipeline(pass, r.ink)
+        Gpu.set_vertices(pass, 0, r.vertices, 0, WHOLE)
+        Gpu.set_indices(pass, r.indices, UINT32_INDICES, 0, WHOLE)
+        Gpu.draw_indexed(pass, (count - first) * 6, 1, first * 6, 0, 0)
+    }
+    Gpu.set_pipeline(pass, r.sheet)
+    Gpu.draw(pass, 3, 1, 0, 0)
+    Gpu.end_pass(pass)
+    Gpu.release_pass(pass)
+    r.frame += 1
+    if slot is .Some(s) { r.timer.resolve(encoder, s, r.frame) }
+    let index = Gpu.submit(r.queue, encoder)
+    if slot is .Some(s) { r.timer.read_back(s) }
+    r.submitted = [r.submitted[1], .Some(index)]
+}
+
+/// Blocks while the GPU is more than one frame behind. Frames piling up there are as many frames of input lag.
+pub fn Renderer.catch_up(mut r: Renderer) needs { Gpu } {
+    if r.submitted[0] is .Some(index) {
+        r.submitted[0] = .None
+        let one: [u64; 1] = [index]
+        // A failed wait means a lost device, which `check` reports.
+        let _ = Gpu.poll(r.device, 1, .Some(one))
+    }
+}
+
+/// Paints a frame offscreen and reads it back.
+pub fn Renderer.capture(mut r: Renderer, list: draw.DrawList) -> Image needs { Gpu } fails { Error } {
+    let w = r.pixels[0]
+    let h = r.pixels[1]
+    if w == 0 || h == 0 { return Image { size: r.pixels, rgba: [] } }
+    let target = Target.new(r, render.texture_use.RENDER_ATTACHMENT | render.texture_use.COPY_SRC)
+    r.render(list, target.view)
+    let row = w * 4
+    // Rows of a copy start every 256 bytes.
+    let padded = (row + 255) / 256 * 256
+    let size = padded.to_u64() * h.to_u64()
+    let buffer = Gpu.buffer(r.device, c"capture", size, BUFFER_MAP_READ | BUFFER_COPY_DST, 0)
+    let encoder = Gpu.encoder(r.device, .None)
+    Gpu.copy_texture(encoder, target.texture, buffer, padded, w, h)
+    let _ = Gpu.submit(r.queue, encoder)
+    Gpu.map_read(buffer, size, r.captured, 0, READY, FAILED)
+    r.wait()
+    let rgba = read_rows(buffer, row.to_u64(), padded.to_u64(), h.to_u64())
+    Gpu.release_buffer(buffer)
+    target.destroy()
+    r.check()?
+    let .Some(rgba) = move rgba else { fail Error.Gpu("the captured frame cannot be read") }
+    if r.target_format == render.format.BGRA8_UNORM {
+        for i in 0..rgba.len() / 4 { rgba.swap(i * 4, i * 4 + 2) }
+    }
+    Image { size: r.pixels, rgba: move rgba }
+}
+
+priv fn read_rows(buffer: u64, row: u64, padded: u64, rows: u64) -> Option<Vec<u8>> needs { Gpu } {
+    let out: Vec<u8> = Vec.filled(row * rows, 0u8)
+    for y in 0..rows {
+        if !Gpu.read_mapped(buffer, y * padded, mut out[y * row..(y + 1) * row]) { return .None }
+    }
+    .Some(move out)
+}
+
+priv fn reserve(mut r: Renderer, quads: u64) needs { Gpu } {
+    if quads <= r.quads { return }
+    r.quads = next_power_of_two(quads)
+    Gpu.release_buffer(r.vertices)
+    Gpu.release_buffer(r.indices)
+    let (vertices, indices) = quad_buffers(r.device, r.quads)
+    r.vertices = vertices
+    r.indices = indices
+}
+
+priv fn next_power_of_two(n: u64) -> u64 {
+    let p: u64 = 1
+    while p < n { p *= 2 }
+    p
+}
+
+priv fn globals_for(r: Renderer, list: draw.DrawList) -> Globals {
+    let v = list.view()
+    let scale = v.scale()
+    let x = 2.0 * scale / v.size[0].max(1.0)
+    let y = -2.0 * scale / v.size[1].max(1.0)
+    let pigments: [[f32; 4]; 8] = [[0.0; 4]; 8]
+    for i in 0..8u64 {
+        let p = list.pigments[i]
+        pigments[i] = [p[0], p[1], p[2], 0.0]
+    }
+    Globals {
+        view: [x, y, -v.center[0] * x, -v.center[1] * y],
+        size: [r.pixels[0].to_f32(), r.pixels[1].to_f32()],
+        negative: list.negative.clamp(0.0, 1.0),
+        time: v.time,
+        pigments,
+    }
+}
+
+priv fn bare_paper(negative: f32) -> [f64; 3] {
+    let n = negative.clamp(0.0, 1.0)
+    let out: [f64; 3] = [0.0; 3]
+    for i in 0..3u64 { out[i] = (PAPER[i] + (NIGHT[i] - PAPER[i]) * n).to_f64() }
+    out
+}
+
+/// A texture to draw on without a window, as large as the renderer's size.
+pub struct Target { pub texture: u64, pub view: u64 }
+
+/// `usage` combines `render.texture_use.*`.
+pub fn Target.new(r: Renderer, usage: u64) -> Target needs { Gpu } {
+    let texture = Gpu.texture(r.device, c"offscreen", r.pixels[0], r.pixels[1], 1, 1, r.target_format, usage)
+    Target { texture, view: whole_view(texture) }
+}
+
+pub fn Target.destroy(move t: Target) needs { Gpu } {
+    Gpu.release_view(t.view)
+    Gpu.release_texture(t.texture)
+}

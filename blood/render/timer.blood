@@ -1,0 +1,103 @@
+namespace render
+
+/// Frames whose timing can be in flight at once. A frame that finds no free slot goes unmeasured.
+priv const SLOTS: u64 = 4
+
+priv const FREE: u32 = 0
+priv const WAITING: u32 = 1
+priv const READY: u32 = 2
+priv const FAILED: u32 = 3
+
+/// Bytes of the two timestamps of a frame.
+priv const PAIR: u64 = 16
+/// Distance between two resolved pairs, which WebGPU wants aligned.
+priv const STRIDE: u64 = 256
+
+/// Measures how long the GPU works on each frame, without ever waiting for it.
+pub struct Timer {
+    /// 0 when the GPU cannot measure. Blood has no way to change what an `Option` holds, so this is the flag.
+    queries: u64 = 0
+    resolved: u64 = 0
+    buffers: [u64; 4] = [0; 4]
+    /// State of each slot, on the C side because wgpu writes it from any thread.
+    states: u64 = 0
+    frames: [u64; 4] = [0; 4]
+    nanoseconds_per_tick: f64 = 0.0
+    latest: Option<u64> = .None
+}
+
+pub fn Timer.new(device: u64, queue: u64) -> Timer needs { Gpu } {
+    if Gpu.device_has(device, TIMESTAMP_QUERY) == 0 { return Timer {} }
+    let buffers: [u64; 4] = [0; 4]
+    for i in 0..SLOTS {
+        buffers[i] = Gpu.buffer(device, c"frame time readback", PAIR, BUFFER_MAP_READ | BUFFER_COPY_DST, 0)
+    }
+    Timer {
+        queries: Gpu.timestamps(device, c"frame times", SLOTS.to_u32() * 2),
+        resolved: Gpu.buffer(device, c"frame times", STRIDE * SLOTS, BUFFER_QUERY_RESOLVE | BUFFER_COPY_SRC, 0),
+        buffers,
+        states: Gpu.slots(SLOTS),
+        nanoseconds_per_tick: Gpu.timestamp_period(queue).to_f64(),
+    }
+}
+
+pub fn Timer.destroy(move t: Timer) needs { Gpu } {
+    if t.queries == 0 { return }
+    for i in 0..SLOTS { Gpu.release_buffer(t.buffers[i]) }
+    Gpu.release_buffer(t.resolved)
+    Gpu.release_timestamps(t.queries)
+}
+
+pub fn Timer.free_slot(t: Timer) -> Option<u64> needs { Gpu } {
+    if t.queries == 0 { return .None }
+    for i in 0..SLOTS { if Gpu.slot(t.states, i) == FREE { return .Some(i) } }
+    .None
+}
+
+/// Call after the pass, before the submit.
+pub fn Timer.resolve(mut t: Timer, encoder: u64, slot: u64, frame: u64) needs { Gpu } {
+    let offset = STRIDE * slot
+    Gpu.resolve(encoder, t.queries, slot.to_u32() * 2, 2, t.resolved, offset)
+    Gpu.copy_buffer(encoder, t.resolved, offset, t.buffers[slot], 0, PAIR)
+    t.frames[slot] = frame
+}
+
+/// Call after the submit: the C API cannot ask for the mapping before it.
+pub fn Timer.read_back(t: Timer, slot: u64) needs { Gpu } {
+    Gpu.set_slot(t.states, slot, WAITING)
+    Gpu.map_read(t.buffers[slot], PAIR, t.states, slot, READY, FAILED)
+}
+
+/// Nanoseconds of the most recent frame the GPU has finished.
+pub fn Timer.newest(mut t: Timer) -> Option<u64> needs { Gpu } {
+    while oldest_finished(t) is .Some(slot) {
+        if Gpu.slot(t.states, slot) == READY {
+            let pair: [u8; 16] = [0; 16]
+            if Gpu.read_mapped(t.buffers[slot], 0, mut pair) {
+                let ticks = std.u64.saturating_sub(word(pair, 8), word(pair, 0))
+                t.latest = .Some((ticks.to_f64() * t.nanoseconds_per_tick).to_u64())
+            }
+            Gpu.unmap(t.buffers[slot])
+        }
+        Gpu.set_slot(t.states, slot, FREE)
+    }
+    t.latest
+}
+
+priv fn oldest_finished(t: Timer) -> Option<u64> needs { Gpu } {
+    let found: Option<u64> = .None
+    if t.queries == 0 { return .None }
+    for i in 0..SLOTS {
+        if Gpu.slot(t.states, i) < READY { continue }
+        if found is .Some(best) && t.frames[best] <= t.frames[i] { continue }
+        found = .Some(i)
+    }
+    found
+}
+
+/// Eight little-endian bytes.
+priv fn word(bytes: [u8], at: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..8u64 { out = out | (bytes[at + i].to_u64() << (i * 8)) }
+    out
+}

@@ -1,0 +1,132 @@
+/// Samples the rig on every frame of a move, and finds which clip tick each frame shows.
+namespace content
+
+priv fn to_sim(p: [f32; 2]) -> sim.Vec2 { sim.vec2(p[0] / rig.PAINT_PER_UNIT, -p[1] / rig.PAINT_PER_UNIT) }
+
+/// One frame of a move, with the loose parts where the player sees them.
+priv struct Shown { pose: rig.Pose, puppet: rig.Puppet }
+
+struct Baker {
+    body: view rig.Rig
+    atlas: view draw.Atlas
+    report: view Report
+    pose: rig.Pose = rig.Pose {}
+    /// The move being built, frame by frame.
+    shown: Vec<Shown> = []
+    capsules: Vec<rig.Hurtbox> = []
+}
+
+fn Baker.clip(b: Baker, name: str, field: str) -> rig.ClipId fails { Error } {
+    if b.body.clip(name) is .Some(id) { return id }
+    fail error(b.report, field, "no clip named ${quoted(name)}")
+}
+
+fn Baker.animation(mut b: Baker, clip: rig.ClipId, timeline: Timeline, frames: u16, looping: bool) -> sim.Animation {
+    let hurtboxes: Vec<sim.Capsule> = []
+    let parts: u64 = 0
+    for i in 0..frames {
+        b.body.sample(clip, timeline.tick(i.to_f32() + 1.0), mut b.pose)
+        b.capsules.clear()
+        b.body.hurtboxes(b.pose, mut b.capsules)
+        parts = b.capsules.len()
+        for c in b.capsules {
+            hurtboxes.push(sim.Capsule { a: to_sim(c.a), b: to_sim(c.b), r: c.r / rig.PAINT_PER_UNIT })
+        }
+    }
+    sim.Animation { frames, looping, parts, hurtboxes }
+}
+
+/// Plays a move once, for `point`.
+fn Baker.play(mut b: Baker, clip: rig.ClipId, timeline: Timeline, frames: u16) {
+    let ground: Option<f32> = if b.body.clip_info(clip).air { .None } else { .Some(0.0) }
+    let motion = rig.Motion { position: [0.0, 0.0], facing: 1.0, ground }
+    let puppet = rig.Puppet.new(b.body, b.atlas)
+    b.shown.clear()
+    for i in 0..frames {
+        b.body.sample(clip, timeline.tick(i.to_f32() + 1.0), mut b.pose)
+        puppet.step(b.body, b.pose, motion, 1.0 / sim.TICKS_PER_SECOND.to_f32())
+        b.shown.push(Shown { pose: b.pose, puppet: puppet.clone() })
+    }
+}
+
+/// Position of a rig point on one frame of the move, in game units from the feet.
+fn Baker.point(b: Baker, frame: u16, name: str, field: str) -> sim.Vec2 fails { Error } {
+    let at = frame.to_u64() - 1
+    if b.shown[at].puppet.point(b.body, b.shown[at].pose, name) is .Some(p) { return to_sim(p) }
+    fail error(b.report, field, "no rig point named ${quoted(name)}")
+}
+
+// ---------------------------------------------------------------- timing
+
+/// Frames on which something comes out: hitboxes, or failing that the first projectile, throw or stance.
+priv fn windows(m: MoveFile) -> Vec<(u16, u16)> {
+    let frames: Vec<(u16, u16)> = []
+    for h in m.hits { frames.push(h.frames) }
+    if m.throw is .Some(t) { frames.push((t.release, t.release)) }
+    if frames.is_empty() {
+        for i in 0..m.events.len() {
+            if !frames.is_empty() || m.events[i].1.nested { continue }
+            let frame = m.events[i].0
+            match m.events[i].1.kind {
+                .Projectile { .. } => frames.push((frame, frame)),
+                .Counter { frames: held, .. } | .Reflect { frames: held, .. } => frames.push((frame, frame + held - 1)),
+                _ => (),
+            }
+        }
+    }
+    frames.sort()
+    let merged: Vec<(u16, u16)> = []
+    for w in frames {
+        let n = merged.len()
+        if n > 0 {
+            let last = merged[n - 1]
+            if w.0 <= last.1 + 1 {
+                merged[n - 1] = (last.0, std.num.max(last.1, w.1))
+                continue
+            }
+        }
+        merged.push(w)
+    }
+    merged
+}
+
+/// Frame 1 of a clip is tick 0.
+priv fn tick_of(clip_frame: u16) -> f32 { clip_frame.to_f32() - 1.0 }
+
+/// Plays the clip at whatever speed makes its active frames fall on the move's.
+priv fn move_timeline(m: MoveFile, info: rig.ClipInfo, report: Report) -> Timeline fails { Error } {
+    let pairs: Vec<(f32, f32)> = [(1.0, 0.0), (m.total.to_f32(), tick_of(info.len))]
+    for s in m.sync { pairs.push((s.0.to_f32(), s.1)) }
+    let ours = windows(m)
+    if m.sync.is_empty() && !ours.is_empty() && !info.active.is_empty() {
+        if info.active.len() == 1 {
+            // One long window in the clip covers a whole series of hits.
+            ours = [(ours[0].0, ours[ours.len() - 1].1)]
+        }
+        let same = ours.len() == info.active.len()
+        let message = "${ours.len()} active windows, but clip ${quoted(m.clip)} has ${info.active.len()}"
+        check(report, same, m.field("hits"), message)?
+        for i in 0..ours.len() {
+            let (first, last) = ours[i]
+            let (from, to) = info.active[i]
+            pairs.push((first.to_f32(), tick_of(from)))
+            pairs.push(((last + 1).to_f32(), tick_of(to + 1)))
+        }
+    }
+    if m.charge is .Some(frame) {
+        let first = first_hit(m)
+        check(report, frame >= 1 && frame < first, m.field("charge"), "must come before the first hit")?
+        if info.charge is .Some(held) { pairs.push((frame.to_f32(), tick_of(held.1))) }
+    }
+    Timeline.through(move pairs) catch {
+        TimelineError { message } => fail error(report, m.field("clip"), "cannot follow ${quoted(m.clip)}: $message"),
+    }
+}
+
+/// First active frame, 0 without a hit.
+priv fn first_hit(m: MoveFile) -> u16 {
+    if m.hits.is_empty() { return 0 }
+    let first = m.hits[0].frames.0
+    for h in m.hits { first = std.num.min(first, h.frames.0) }
+    first
+}

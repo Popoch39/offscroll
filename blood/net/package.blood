@@ -1,0 +1,6 @@
+Package {
+    name: "net"
+    deps: [Dep { name: "sim" }, Dep { name: "num" }]
+    // For `names.blood`: the system's resolver, without waiting for it.
+    ffi: Ffi { symbols: ["calloc", "free", "memcpy", "getaddrinfo_a", "gai_error", "gai_cancel", "freeaddrinfo"] }
+}

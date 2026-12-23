@@ -1,0 +1,244 @@
+/// What the player physically holds, fed by window events and read once per tick.
+namespace input
+
+/// On and off state of one button, read once per tick, without losing a press that starts and ends between two reads.
+///
+/// Each read moves a button by at most one change. A quick tap is held for one tick, and a quick release then press
+/// shows one released tick, otherwise the simulation would see a button that never came up.
+@derive(Copy)
+pub struct Latch {
+    pub shown: bool = false
+    pub before: bool = false
+    /// Changes not shown yet.
+    pub pending: u8 = 0
+    /// When it last went down, to rank two held buttons.
+    pub order: u32 = 0
+}
+
+priv fn is_down(l: Latch) -> bool { l.shown != (l.pending % 2 == 1) }
+
+/// `presses` counts the presses of the whole device.
+priv fn set_latch(mut l: Latch, mut presses: u32, down: bool) {
+    // Also drops the repeats that keyboards send while a key is held.
+    if down == is_down(l) { return }
+    // Nobody presses twice in one tick: a third change is a bouncing contact, and would only add lag.
+    l.pending = if l.pending == 2 { 1 } else { l.pending + 1 }
+    if down {
+        presses = presses.wrapping_add(1)
+        l.order = presses
+    }
+}
+
+priv fn tick_latches(mut latches: [Latch]) {
+    for l in mut latches {
+        l.before = l.shown
+        if l.pending > 0 {
+            l.shown = !l.shown
+            l.pending -= 1
+        }
+    }
+}
+
+priv fn went_down(l: Latch) -> bool { l.shown && !l.before }
+
+priv fn release_latches(mut latches: [Latch]) {
+    for l in mut latches {
+        l.shown = false
+        l.pending = 0
+    }
+}
+
+/// Which names and default bindings a controller gets.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum PadStyle {
+    Xbox,
+    PlayStation,
+    Switch,
+}
+
+/// Buttons by position, not by the letter printed on them: `South` is A on Xbox, Cross on PlayStation, B on Switch.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum PadButton {
+    South, East, West, North, LeftShoulder, RightShoulder, LeftTrigger, RightTrigger, LeftStick, RightStick,
+    DpadUp, DpadDown, DpadLeft, DpadRight, Start, Back, LeftPaddle1, LeftPaddle2, RightPaddle1, RightPaddle2,
+    Misc, Touchpad,
+}
+
+pub const PadButton.COUNT: u64 = 22
+
+/// Names in the settings file, by ordinal.
+priv const PAD_NAMES: [str; 22] = [
+    "South", "East", "West", "North", "LeftShoulder", "RightShoulder", "LeftTrigger", "RightTrigger",
+    "LeftStick", "RightStick", "DpadUp", "DpadDown", "DpadLeft", "DpadRight", "Start", "Back", "LeftPaddle1",
+    "LeftPaddle2", "RightPaddle1", "RightPaddle2", "Misc", "Touchpad",
+]
+
+priv const XBOX_LABELS: [str; 22] = [
+    "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "LS", "RS", "D-pad up", "D-pad down", "D-pad left",
+    "D-pad right", "Menu", "View", "P3", "P4", "P1", "P2", "Share", "Touchpad",
+]
+
+priv const PLAYSTATION_LABELS: [str; 22] = [
+    "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3", "D-pad up", "D-pad down",
+    "D-pad left", "D-pad right", "Options", "Create", "Left paddle", "Left paddle 2", "Right paddle",
+    "Right paddle 2", "Mute", "Touchpad",
+]
+
+priv const SWITCH_LABELS: [str; 22] = [
+    "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "Left stick", "Right stick", "D-pad up", "D-pad down",
+    "D-pad left", "D-pad right", "+", "-", "GL", "Left paddle 2", "GR", "Right paddle 2", "Capture",
+    "Touchpad",
+]
+
+/// The button with this ordinal, for loops over all of them.
+pub fn PadButton.at(i: u64) -> PadButton { std.arena.Ordinal.of(i) }
+
+pub fn PadButton.name(b: PadButton) -> str { PAD_NAMES[b.index()] }
+
+pub fn PadButton.from_name(name: str) -> Option<PadButton> {
+    for i in 0..PadButton.COUNT { if PAD_NAMES[i] == name { return .Some(PadButton.at(i)) } }
+    .None
+}
+
+/// The name printed on the controller.
+pub fn PadButton.label(b: PadButton, style: PadStyle) -> str {
+    match style {
+        .Xbox => XBOX_LABELS[b.index()],
+        .PlayStation => PLAYSTATION_LABELS[b.index()],
+        .Switch => SWITCH_LABELS[b.index()],
+    }
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum PadAxis {
+    LeftX,
+    LeftY,
+    RightX,
+    RightY,
+    LeftTrigger,
+    RightTrigger,
+}
+
+/// Analog triggers count as buttons. Two thresholds, so a finger resting on the edge does not flutter.
+priv const TRIGGER_ON: f32 = 0.35
+priv const TRIGGER_OFF: f32 = 0.25
+
+/// Past this tilt a flicked stick counts as a press, like the C-stick in the simulation.
+priv const FLICK: f32 = 0.5
+
+@derive(Copy)
+pub struct Stick {
+    pub now: [f32; 2] = [0.0, 0.0]
+    /// Farthest position since the last tick.
+    pub peak: [f32; 2] = [0.0, 0.0]
+    pub shown: [f32; 2] = [0.0, 0.0]
+    /// Like `shown`, but a flick that came back between two ticks still shows.
+    pub flicked: [f32; 2] = [0.0, 0.0]
+}
+
+priv fn set_stick(mut s: Stick, axis: u64, value: f32) {
+    s.now[axis] = value
+    if length(s.now) > length(s.peak) { s.peak = s.now }
+}
+
+priv fn tick_stick(mut s: Stick) {
+    let missed = length(s.peak) >= FLICK && length(s.now) < FLICK && length(s.flicked) < FLICK
+    s.flicked = if missed { s.peak } else { s.now }
+    s.shown = s.now
+    s.peak = s.now
+}
+
+/// One controller.
+pub struct PadState {
+    pub buttons: [Latch; 22] = [Latch {}; 22]
+    pub presses: u32 = 0
+    pub left_stick: Stick = Stick {}
+    pub right_stick: Stick = Stick {}
+}
+
+pub fn PadState.set_button(mut p: PadState, button: PadButton, down: bool) {
+    set_latch(mut p.buttons[button.index()], mut p.presses, down)
+}
+
+/// `raw` as drivers report it: Y grows downward, triggers go from 0 to 32767.
+pub fn PadState.set_axis(mut p: PadState, axis: PadAxis, raw: i16) {
+    let value = (raw.to_f32() / 32767.0).max(-1.0)
+    match axis {
+        .LeftX => set_stick(mut p.left_stick, 0, value),
+        .LeftY => set_stick(mut p.left_stick, 1, -value),
+        .RightX => set_stick(mut p.right_stick, 0, value),
+        .RightY => set_stick(mut p.right_stick, 1, -value),
+        .LeftTrigger => set_trigger(mut p, PadButton.LeftTrigger, value),
+        .RightTrigger => set_trigger(mut p, PadButton.RightTrigger, value),
+    }
+}
+
+priv fn set_trigger(mut p: PadState, button: PadButton, value: f32) {
+    let threshold = if is_down(p.buttons[button.index()]) { TRIGGER_OFF } else { TRIGGER_ON }
+    p.set_button(button, value >= threshold)
+}
+
+/// Call once per tick, after the events and before any read.
+pub fn PadState.tick(mut p: PadState) {
+    tick_latches(mut p.buttons)
+    tick_stick(mut p.left_stick)
+    tick_stick(mut p.right_stick)
+}
+
+/// When the controller is unplugged or the window loses focus.
+pub fn PadState.release_all(mut p: PadState) {
+    release_latches(mut p.buttons)
+    p.left_stick = Stick {}
+    p.right_stick = Stick {}
+}
+
+pub fn PadState.holds(p: PadState, button: PadButton) -> bool { p.buttons[button.index()].shown }
+
+/// The button that went down on this tick, for the remapping screen.
+pub fn PadState.just_pressed(p: PadState) -> Option<PadButton> {
+    for i in 0..PadButton.COUNT { if went_down(p.buttons[i]) { return .Some(PadButton.at(i)) } }
+    .None
+}
+
+priv fn pad_order(p: PadState, button: PadButton) -> u32 { p.buttons[button.index()].order }
+
+/// Left stick, unfiltered, Y up.
+pub fn PadState.left(p: PadState) -> [f32; 2] { p.left_stick.shown }
+
+/// Right stick, unfiltered, Y up.
+pub fn PadState.right(p: PadState) -> [f32; 2] { p.right_stick.shown }
+
+priv fn left_flick(p: PadState) -> [f32; 2] { p.left_stick.flicked }
+
+priv fn right_flick(p: PadState) -> [f32; 2] { p.right_stick.flicked }
+
+/// The keyboard. One is enough for every player on it.
+pub struct KeyState {
+    /// By usage code.
+    pub keys: [Latch; 231] = [Latch {}; 231]
+    pub presses: u32 = 0
+}
+
+pub fn KeyState.set(mut s: KeyState, key: Key, down: bool) {
+    set_latch(mut s.keys[key.code().to_u64()], mut s.presses, down)
+}
+
+/// Call once per tick, after the events and before any read.
+pub fn KeyState.tick(mut s: KeyState) { tick_latches(mut s.keys) }
+
+/// When the window loses focus: the releases go to another window.
+pub fn KeyState.release_all(mut s: KeyState) { release_latches(mut s.keys) }
+
+pub fn KeyState.holds(s: KeyState, key: Key) -> bool { s.keys[key.code().to_u64()].shown }
+
+/// The key that went down on this tick, for the remapping screen.
+pub fn KeyState.just_pressed(s: KeyState) -> Option<Key> {
+    for i in 0..Key.COUNT {
+        let key = Key.at(i)
+        if went_down(s.keys[key.code().to_u64()]) { return .Some(key) }
+    }
+    .None
+}
+
+priv fn key_order(s: KeyState, key: Key) -> u32 { s.keys[key.code().to_u64()].order }

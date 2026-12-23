@@ -1,0 +1,96 @@
+/// GPU time and upload time of real match frames at 2560x1440, comparable even on a busy machine.
+///
+/// blood run --release tool_gpu_cost.main -- [showings]
+namespace tool_gpu_cost
+
+const SIZE: [u32; 2] = [2560, 1440]
+const TICKS: u64 = 3600
+/// One frame out of this many is kept.
+const EVERY: u64 = 12
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
+    let args = std.os.args()
+    // Each frame is drawn this many times and keeps its best time, which leaves out what other programs do.
+    let showings: u64 = 12
+    if args.len() > 0 {
+        showings = std.num.parse_u64(args[0]) catch {
+            _ => {
+                std.sys.Stdio.eprintln("usage: gpu_cost [showings]")
+                return 2
+            },
+        }
+    }
+    provide { render.Gpu, std.tasks.PoolTasks } { run(showings)? }
+    0
+}
+
+priv fn run(
+    showings: u64,
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { content.Error, render.Error, std.sys.IoError } {
+    let data = content.load("..")?
+    let pages = render.AtlasImage.load(data.atlas, "../assets")?
+    let instance = render.Instance.from_env()
+    let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    let target = render.Target.new(renderer, render.texture_use.RENDER_ATTACHMENT)
+    for stage in 0..data.stages.len() {
+        let film = film_of(data, stage)
+        let gpu: Vec<u64> = Vec.from_fn(film.len()) { _ => std.u64.MAX }
+        let submit: Vec<u64> = Vec.from_fn(film.len()) { _ => std.u64.MAX }
+        for _ in 0..showings {
+            for i in 0..film.len() {
+                let start = std.perf.now_ns()
+                renderer.render(film[i], target.view)
+                submit[i] = std.num.min(submit[i], std.perf.now_ns() - start)
+                renderer.wait()
+                let .Some(time) = renderer.gpu_time() else { fail render.Error.Gpu("this GPU has no timestamp queries") }
+                gpu[i] = std.num.min(gpu[i], time)
+            }
+        }
+        renderer.check()?
+        let total: u64 = 0
+        let most: u64 = 0
+        for list in film {
+            total += list.quads()
+            most = std.num.max(most, list.quads())
+        }
+        let average = total / film.len()
+        std.sys.Stdio.write_out("${data.stages[stage].title}: ${film.len()} frames, $average quads on average, $most at most\n")?
+        std.sys.Stdio.write_out(summary("gpu    ", mut gpu))?
+        std.sys.Stdio.write_out(summary("submit ", mut submit))?
+    }
+    target.destroy()
+    renderer.destroy()
+    instance.destroy()
+}
+
+/// One frame out of [[EVERY]] of a match between four computers.
+priv fn film_of(data: content.Content, stage: u64) -> Vec<draw.DrawList> {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..4u8 { entrants[i.to_u64()] = .Some(sim.Entrant { fighter: i % 2 }) }
+    let rules = sim.Rules { stocks: 99, final_smash: true }
+    let state = sim.new_match(data.game, sim.MatchSetup { stage: stage.to_u8(), rules, entrants, seed: 5 })
+    let players = [ai.Cpu.new(9, 1), ai.Cpu.new(9, 2), ai.Cpu.new(9, 3), ai.Cpu.new(9, 4)]
+    let looks = [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}]
+    let shown = view.View.new(data, state, looks)
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    let film: Vec<draw.DrawList> = []
+    for tick in 0..TICKS {
+        let held = [sim.Input {}; 4]
+        for i in 0..4 { held[i] = players[i].think(data.game, state, i.to_u8()) }
+        events.clear()
+        sim.step(data.game, mut state, held, mut events)
+        shown.tick(data, state, events.as_slice())
+        shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay {}, mut list)
+        if tick % EVERY == 0 { film.push(list.clone()) }
+    }
+    film
+}
+
+priv fn summary(name: str, mut times: Vec<u64>) -> str {
+    times.sort()
+    "  $name median ${at_share(times, 50)} us, 99% ${at_share(times, 99)} us, worst ${at_share(times, 100)} us\n"
+}
+
+/// Microseconds under which this many hundredths of the sorted times are.
+priv fn at_share(sorted: Vec<u64>, hundredths: u64) -> u64 { (sorted[(sorted.len() - 1) * hundredths / 100] + 500) / 1000 }

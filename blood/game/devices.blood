@@ -1,0 +1,334 @@
+/// Keyboard and controllers: hot plug, who holds what, and menu presses. The states and bindings come from `input`.
+namespace game
+
+/// What a player holds.
+@derive(Copy, Eq)
+pub enum Source {
+    Keys(input.KeyboardSeat),
+    /// Number given by the system when the controller was plugged in. Never reused.
+    Pad(u32),
+}
+
+/// Whether both cannot be used by two different players: the whole keyboard contains its halves.
+pub fn Source.overlaps(a: Source, b: Source) -> bool {
+    let whole = Source.Keys(.Alone)
+    if a is .Keys(_) && b is .Keys(_) { return a == b || a == whole || b == whole }
+    a == b
+}
+
+pub struct Pad {
+    pub id: u32
+    pub name: str
+    pub style: input.PadStyle
+    pub state: input.PadState
+}
+
+/// Room for every cursor: whole keyboard, its two halves, and more controllers than players.
+priv const CURSORS: u64 = 16
+
+/// A vibration to pass on to a controller.
+@derive(Copy)
+pub struct Rumble { pub pad: u32, pub motor: u16, pub milliseconds: u32 }
+
+/// What the window asked for since the last frame.
+@derive(Copy)
+pub struct Asked {
+    pub quit: bool = false
+    pub focus_lost: bool = false
+    pub fullscreen: bool = false
+    /// The window went full screen or came back, whoever did it.
+    pub resized: bool = false
+}
+
+/// An open controller, which sends events and shakes.
+pub struct OpenPad { pub id: u32, pub pad: platform.Gamepad }
+
+pub struct Devices {
+    pub asked: Asked = Asked {}
+    pub opened: Vec<OpenPad> = []
+    pub keys: input.KeyState = input.KeyState {}
+    pub pads: Vec<Pad> = []
+    pub layout: input.Layout = input.Layout.Qwerty
+    pub cursors: Vec<Cursor> = []
+    /// Menu presses of every device together.
+    pub all: input.MenuSet = input.MenuSet {}
+    /// A half keyboard is in use, so the letter keys belong to two players.
+    pub halves: bool = false
+    pub last: Option<Source> = .None
+    /// Text typed since the last time someone took it. Only grows while the window accepts text.
+    pub typed: str = ""
+    /// Asked for since the last frame.
+    pub rumbles: Vec<Rumble> = []
+    pub usual: Usual = Usual.new()
+}
+
+/// Bindings of the devices whose player has not changed them, built once: reading a device must not allocate.
+pub struct Usual {
+    pub pads: Vec<input.Bindings>
+    pub keys: Vec<input.Bindings>
+}
+
+pub fn Usual.new() -> Usual {
+    Usual {
+        pads: [input.Bindings.pad(.Xbox), input.Bindings.pad(.PlayStation), input.Bindings.pad(.Switch)],
+        keys: [input.Bindings.keyboard(.Alone), input.Bindings.keyboard(.Left), input.Bindings.keyboard(.Right)],
+    }
+}
+
+pub struct Cursor {
+    pub source: Source
+    pub navigator: input.Navigator = input.Navigator {}
+    pub fired: input.MenuSet = input.MenuSet {}
+    pub leftover: Leftover = Leftover {}
+}
+
+/// Longer than any flick the simulation knows.
+pub const SETTLE: u8 = sim.SMASH_FLICK_X + 1
+/// A tilt that walks, and flicks nothing.
+priv const GENTLE: i8 = 36
+
+/// What a menu was closed with and is still held. The match must not take it for a press.
+@derive(Copy)
+pub struct Leftover {
+    pub buttons: u16 = 0
+    pub cstick: [i8; 2] = [0, 0]
+    pub stick: [i8; 2] = [0, 0]
+    pub ticks: u8 = 0
+}
+
+/// Whether the stick still points where it did.
+priv fn same_side(a: [i8; 2], b: [i8; 2]) -> bool {
+    a[0].to_i32() * b[0].to_i32() + a[1].to_i32() * b[1].to_i32() > 0
+}
+
+/// `before` is the last input of the match: what was already held then goes on.
+pub fn Leftover.new(now: sim.Input, before: sim.Input) -> Leftover {
+    Leftover {
+        buttons: now.buttons & ~before.buttons,
+        cstick: if same_side(now.cstick, before.cstick) { [0, 0] } else { now.cstick },
+        stick: if same_side(now.stick, before.stick) { [0, 0] } else { now.stick },
+        ticks: SETTLE,
+    }
+}
+
+priv fn gentle(v: i8) -> i8 { if v > GENTLE { GENTLE } else if v < -GENTLE { -GENTLE } else { v } }
+
+/// Hides buttons and the C-stick until they are let go. The stick works at once, without a dash or a jump.
+pub fn Leftover.hide(mut l: Leftover, input: sim.Input) -> sim.Input {
+    let shown = input
+    l.buttons = l.buttons & input.buttons
+    shown.buttons = input.buttons & ~l.buttons
+    if same_side(l.cstick, input.cstick) { shown.cstick = [0, 0] } else { l.cstick = [0, 0] }
+    if l.ticks > 0 && same_side(l.stick, input.stick) {
+        l.ticks -= 1
+        shown.stick = [gentle(input.stick[0]), gentle(input.stick[1])]
+    } else {
+        l.ticks = 0
+    }
+    shown
+}
+
+pub fn Devices.new(layout: input.Layout) -> Devices {
+    let d = Devices { layout, cursors: Vec.with_capacity(CURSORS), rumbles: Vec.with_capacity(CURSORS) }
+    d.cursors.push(Cursor { source: .Keys(.Alone) })
+    d.cursors.push(Cursor { source: .Keys(.Left) })
+    d.cursors.push(Cursor { source: .Keys(.Right) })
+    d
+}
+
+/// A key by its scancode.
+pub fn Devices.key(mut d: Devices, code: u32, down: bool) {
+    if input.Key.from_scancode(code) is .Some(key) { d.keys.set(key, down) }
+}
+
+pub fn Devices.button(mut d: Devices, id: u32, button: input.PadButton, down: bool) {
+    if d.pad_at(id) is .Some(i) { d.pads[i].state.set_button(button, down) }
+}
+
+pub fn Devices.axis(mut d: Devices, id: u32, axis: input.PadAxis, value: i16) {
+    if d.pad_at(id) is .Some(i) { d.pads[i].state.set_axis(axis, value) }
+}
+
+pub fn Devices.plug(mut d: Devices, id: u32, name: str, style: input.PadStyle) {
+    d.pads.push(Pad { id, name: name.clone(), style, state: input.PadState {} })
+    d.cursors.push(Cursor { source: .Pad(id) })
+}
+
+pub fn Devices.unplug(mut d: Devices, id: u32) {
+    d.pads.retain { p => p.id != id }
+    d.cursors.retain { c => c.source != Source.Pad(id) }
+    if d.last == .Some(Source.Pad(id)) { d.last = .None }
+}
+
+/// Position of a controller in `pads`.
+pub fn Devices.pad_at(d: Devices, id: u32) -> Option<u64> {
+    for i in 0..d.pads.len() { if d.pads[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn Devices.is_connected(d: Devices, source: Source) -> bool {
+    match source {
+        .Keys(_) => true,
+        .Pad(id) => d.pad_at(id).is_some(),
+    }
+}
+
+/// Brand of a controller, the most common one when it is gone.
+pub fn Devices.style(d: Devices, id: u32) -> input.PadStyle {
+    if d.pad_at(id) is .Some(i) { d.pads[i].style } else { .Xbox }
+}
+
+/// When the window loses focus: the releases go to another window.
+pub fn Devices.release_all(mut d: Devices) {
+    d.keys.release_all()
+    for i in 0..d.pads.len() { d.pads[i].state.release_all() }
+}
+
+/// Call once per simulation tick during a match, once per frame in menus, after the events.
+pub fn Devices.tick(mut d: Devices, dt: f32) {
+    d.keys.tick()
+    for i in 0..d.pads.len() { d.pads[i].state.tick() }
+    d.all = input.MenuSet {}
+    for i in 0..d.cursors.len() {
+        let source = d.cursors[i].source
+        let held = d.held(source)
+        let fired = d.cursors[i].navigator.update(held, dt)
+        d.cursors[i].fired = fired
+        if !fired.is_empty() { d.last = .Some(source) }
+        // The halves repeat what the whole keyboard already says.
+        if !is_half(source) { d.all = d.all.union(fired) }
+    }
+}
+
+priv fn Devices.held(d: Devices, source: Source) -> input.MenuSet {
+    match source {
+        .Keys(seat) => {
+            if seat == input.KeyboardSeat.Alone { return input.MenuSet.from_keys(d.keys) }
+            if !d.halves { return input.MenuSet {} }
+            input.MenuSet.from_player(d.usual.keys[seat.index()], input.PadState {}, d.keys)
+        },
+        .Pad(id) => {
+            if d.pad_at(id) is .Some(i) {
+                input.MenuSet.from_pad(d.pads[i].state, d.pads[i].style)
+            } else {
+                input.MenuSet {}
+            }
+        },
+    }
+}
+
+/// Gives the keyboard to one or two players.
+pub fn Devices.split_keyboard(mut d: Devices, split: bool) {
+    if d.halves == split { return }
+    d.halves = split
+    // The key that did it is still down, and now belongs to another cursor: it must not act twice.
+    for i in 0..d.cursors.len() {
+        let source = d.cursors[i].source
+        if is_half(source) { d.cursors[i].navigator = input.Navigator.holding(d.held(source)) }
+    }
+}
+
+/// Menu presses of any device.
+pub fn Devices.menu(d: Devices) -> input.MenuSet { d.all }
+
+/// Which device the on-screen prompts should describe. The whole keyboard for both halves: most pages know only
+/// that one.
+pub fn Devices.last_used(d: Devices) -> Source {
+    let last = d.last_pressed()
+    if last is .Pad(_) { last } else { .Keys(.Alone) }
+}
+
+/// The same for a page where each half has its own cursor.
+pub fn Devices.last_pressed(d: Devices) -> Source { d.last ?? Source.Keys(.Alone) }
+
+/// What the player does on this tick of the match.
+pub fn Devices.read(mut d: Devices, source: Source, profile: Profile) -> sim.Input {
+    let read = d.raw(source, profile)
+    for i in 0..d.cursors.len() {
+        if d.cursors[i].source == source { return d.cursors[i].leftover.hide(read) }
+    }
+    read
+}
+
+/// Call when a match takes over from a menu, with the last input it got from this player.
+pub fn Devices.leave_menu(mut d: Devices, source: Source, profile: Profile, before: sim.Input) {
+    let leftover = Leftover.new(d.raw(source, profile), before)
+    for i in 0..d.cursors.len() { if d.cursors[i].source == source { d.cursors[i].leftover = leftover } }
+}
+
+priv fn own_keys(p: Profile, seat: input.KeyboardSeat) -> Option<view input.Bindings> from { p } {
+    match seat {
+        .Alone => if p.keys_alone is .Some(b) { .Some(b) } else { .None },
+        .Left => if p.keys_left is .Some(b) { .Some(b) } else { .None },
+        .Right => if p.keys_right is .Some(b) { .Some(b) } else { .None },
+    }
+}
+
+priv fn Devices.raw(d: Devices, source: Source, profile: Profile) -> sim.Input {
+    match source {
+        .Keys(seat) => {
+            if own_keys(profile, seat) is .Some(own) { return own.read(input.PadState {}, d.keys) }
+            d.usual.keys[seat.index()].read(input.PadState {}, d.keys)
+        },
+        .Pad(id) => {
+            let .Some(i) = d.pad_at(id) else { return sim.Input {} }
+            if profile.pad is .Some(own) { return own.read(d.pads[i].state, input.KeyState {}) }
+            d.usual.pads[d.pads[i].style.index()].read(d.pads[i].state, input.KeyState {})
+        },
+    }
+}
+
+/// Options of the simulation that come with the bindings: tap jump, C-stick.
+pub fn Devices.controls(d: Devices, source: Source, profile: Profile) -> sim.Controls {
+    match source {
+        .Keys(seat) => {
+            if own_keys(profile, seat) is .Some(own) { own.controls } else { d.usual.keys[seat.index()].controls }
+        },
+        .Pad(id) => if profile.pad is .Some(own) { own.controls } else { d.usual.pads[d.style(id).index()].controls },
+    }
+}
+
+pub fn Devices.rumble(mut d: Devices, source: Source, strength: f32, milliseconds: u32) {
+    if source is .Pad(id) {
+        d.rumbles.push(Rumble { pad: id, motor: (strength.clamp(0.0, 1.0) * 65535.0).to_u16(), milliseconds })
+    }
+}
+
+/// Name of the button of this device that does this in menus, for the prompts at the bottom of the screen.
+pub fn prompt(d: Devices, source: Source, menu: input.Menu) -> str {
+    match source {
+        .Pad(id) => {
+            let style = d.style(id)
+            let swapped = style == input.PadStyle.Switch
+            let button: input.PadButton = match menu {
+                .Confirm => if swapped { .East } else { .South },
+                .Cancel => if swapped { .South } else { .East },
+                .Previous => .LeftShoulder,
+                .Next => .RightShoulder,
+                .Start | .Pause => .Start,
+                _ => return "Stick",
+            }
+            button.label(style)
+        },
+        .Keys(seat) => {
+            let direction = menu is .Up | .Down | .Left | .Right
+            if seat == input.KeyboardSeat.Alone {
+                return match menu {
+                    .Confirm | .Start => "Enter",
+                    .Cancel | .Pause => "Esc",
+                    .Previous => input.Key.Q.label(d.layout),
+                    .Next => input.Key.E.label(d.layout),
+                    _ => "Arrows",
+                }
+            }
+            if direction {
+                if seat == input.KeyboardSeat.Right { return "Arrows" }
+                return if d.layout == input.Layout.Azerty { "ZQSD" } else { "WASD" }
+            }
+            if d.usual.keys[seat.index()].keys.get_view(menu.action()) is .Some(keys) {
+                if !keys.is_empty() { return keys[0].label(d.layout) }
+            }
+            "-"
+        },
+    }
+}

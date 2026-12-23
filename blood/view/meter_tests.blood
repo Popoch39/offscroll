@@ -1,0 +1,83 @@
+namespace view
+
+fn metered() -> sim.GameData {
+    let mv = sim.MoveDef { total: 25, hitboxes: [striking((5, 6)), striking((7, 8))] }
+    sim.GameData { fighters: [sim.FighterDef { moves: [mv] }] }
+}
+
+fn striking(frames: (u16, u16)) -> sim.HitboxDef { sim.HitboxDef { frames } }
+
+fn facing_off(attacker: (sim.Action, u16), victim: (sim.Action, u16)) -> sim.MatchState {
+    let s = sim.MatchState {}
+    s.fighters[0].action = attacker.0
+    s.fighters[0].frame = attacker.1
+    s.fighters[0].mv = 0
+    s.fighters[1].action = victim.0
+    s.fighters[1].frame = victim.1
+    s.fighters[1].mv = 0
+    s
+}
+
+fn cells_of(meter: Meter, fighter: u64, cell: Cell) -> u64 {
+    let count: u64 = 0
+    for c in meter.strip(fighter) { if c.0 == cell { count += 1 } }
+    count
+}
+
+test "splits a move into startup, active and recovery" {
+    let data = metered()
+    let meter = Meter.new()
+    for frame in 1u16..=25 { meter.tick(data, facing_off((.Move, frame), (.Idle, 1)), []) }
+    assert cells_of(meter, 0, .Startup) == 4
+    assert cells_of(meter, 0, .Active) == 4
+    assert cells_of(meter, 0, .Recovery) == 17
+    let m = meter.moves[0]
+    assert (m.hits_on, m.active, m.recovery, m.total) == (5, 4, 17, 25)
+    assert cells_of(meter, 1, .Free) == meter.strip(1).len()
+}
+
+test "a throw is active from its first blow to its release" {
+    let data = metered()
+    // The hitboxes of a throw have no frames of their own: its events strike with them.
+    data.fighters[0].moves[0] = sim.MoveDef {
+        total: 40,
+        hitboxes: [striking((0, 0)), striking((0, 0))],
+        events: [
+            sim.MoveEvent { frame: 3, when: .Any, kind: .Cue(0) },
+            sim.MoveEvent { frame: 10, when: .Any, kind: .Blow(1) },
+            sim.MoveEvent { frame: 24, when: .Any, kind: .Release },
+        ],
+    }
+    let meter = Meter.new()
+    for frame in 1u16..=40 {
+        let victim: sim.Action = if frame < 24 { .Grabbed } else { .Hitstun }
+        meter.tick(data, facing_off((.Move, frame), (victim, frame)), [])
+    }
+    assert cells_of(meter, 0, .Startup) == 9
+    assert cells_of(meter, 0, .Active) == 15
+    assert cells_of(meter, 0, .Recovery) == 16
+    assert cells_of(meter, 1, .Held) == 23
+    assert cells_of(meter, 1, .Hitstun) == 17
+    let m = meter.moves[0]
+    assert (m.hits_on, m.active, m.recovery, m.total) == (10, 15, 16, 40)
+}
+
+test "measures the advantage after a hit" {
+    let data = metered()
+    let blocked = [sim.Event.Shielded { attacker: 0, victim: 1, at: sim.vec2(0.0, 0.0), damage: 7.0 }]
+    let meter = Meter.new()
+    meter.tick(data, facing_off((.Move, 5), (.ShieldStun, 1)), blocked)
+    for i in 0u16..30 {
+        let attacker: (sim.Action, u16) = if i < 20 { (.Move, 6 + i) } else { (.Idle, 1) }
+        let victim: (sim.Action, u16) = if i < 7 { (.ShieldStun, 2 + i) } else { (.Shield, 1) }
+        meter.tick(data, facing_off(attacker, victim), [])
+    }
+    assert meter.advantage == .Some((0, -13))
+}
+
+test "a long exchange scrolls" {
+    let data = metered()
+    let meter = Meter.new()
+    for frame in 1u16..=500 { meter.tick(data, facing_off((.Hitstun, frame), (.Idle, 1)), []) }
+    assert meter.strip(0).len() == CELLS
+}

@@ -1,0 +1,200 @@
+/// The mantle of Brame: a sheet of cloth hung from its top row. It moves in the fighter's own frame, which slides under
+/// it.
+namespace rig
+
+priv const FOLDS: u64 = 6
+priv const ROWS: u64 = 13
+priv const POINTS: u64 = 78
+priv const LENGTH: f32 = 570.0
+/// `LENGTH` over the 12 gaps between the rows.
+priv const ROW: f32 = 47.5
+/// Width of the mantle at the collar and at the hem.
+priv const COLLAR: f32 = 84.0
+priv const HEM: f32 = 270.0
+priv const GRAVITY: f32 = 7200.0
+/// How far under the soles the hem may drag.
+priv const DRAG: f32 = 5.0
+
+@derive(Copy)
+struct Mantle {
+    at: [[f32; 2]; 78] = [[0.0; 2]; 78]
+    /// The same one substep earlier: for the speed of each point, then for drawing.
+    last: [[f32; 2]; 78] = [[0.0; 2]; 78]
+    shown: [[f32; 2]; 78] = [[0.0; 2]; 78]
+}
+
+/// Something round that pushes the cloth.
+@derive(Copy)
+struct Bulk {
+    at: [f32; 2]
+    radius: f32
+}
+
+/// What moves the mantle during one substep.
+@derive(Copy)
+struct Weather {
+    h: f32
+    /// How far the fighter moved.
+    shift: [f32; 2]
+    floor: f32
+    wind: [f32; 2]
+    gust: f32
+    clocks: [Clock; 2]
+    /// Hips and knees: they push the cloth behind him.
+    bodies: [Bulk; 3]
+}
+
+priv fn mantle_width(row: u64) -> f32 { lerp(COLLAR, HEM, row.to_f32() / (ROWS - 1).to_f32()) }
+
+/// Where the top row is sewn on the chest, from the back (0) to the front (1).
+priv fn pin(chest: Frame, across: f32) -> [f32; 2] { chest.at(lerp(-44.0, 2.0, across), lerp(-66.0, 4.0, across)) }
+
+pub fn Mantle.hang(mut m: Mantle, chest: Frame, floor: f32) {
+    for i in 0..POINTS {
+        let across = (i % FOLDS).to_f32() / (FOLDS - 1).to_f32()
+        let row = (i / FOLDS).to_f32()
+        let top = pin(chest, across)
+        m.at[i] = [top[0] - row * ROW * 0.22 * (1.0 - across), (top[1] + row * ROW).min(floor)]
+    }
+    m.last = m.at
+    m.shown = m.at
+}
+
+pub fn Mantle.step(mut m: Mantle, chest: Frame, w: Weather) {
+    let h = w.h
+    // The body moves under the cloth. A cut in the animation carries it along instead of stretching it.
+    let top = pin(chest, 0.0)
+    let gap: [f32; 2] = [top[0] - (m.at[0][0] - w.shift[0]), top[1] - (m.at[0][1] - w.shift[1])]
+    let carry: [f32; 2] = if hypot(gap[0], gap[1]) > 260.0 { gap } else { [0.0; 2] }
+    for i in 0..POINTS {
+        for c in 0..2u64 {
+            m.at[i][c] = m.at[i][c] - w.shift[c] + carry[c]
+            m.last[i][c] = m.last[i][c] - w.shift[c] + carry[c]
+        }
+    }
+    m.shown = m.at
+    let slow = num.expf(-h * 4.4)
+    let fall = num.expf(-h * 14.0)
+    let fastest = 5200.0 * h
+    for i in 0..POINTS {
+        let fold = i % FOLDS
+        let row = i / FOLDS
+        let across = fold.to_f32() / (FOLDS - 1).to_f32()
+        if row == 0 {
+            m.at[i] = pin(chest, across)
+            m.last[i] = m.at[i]
+            continue
+        }
+        let f = fold.to_f32()
+        let r = row.to_f32()
+        let down = r / (ROWS - 1).to_f32()
+        let at = m.at[i]
+        let last = m.last[i]
+        let v: [f32; 2] = [(at[0] - last[0]) * slow, (at[1] - last[1]) * slow]
+        let speed = hypot(v[0], v[1])
+        if speed > fastest { v = [v[0] * fastest / speed, v[1] * fastest / speed] }
+        let gust = w.clocks[0].wave(f * 0.9 - r * 0.55) * 0.6 + w.clocks[1].wave(f * 1.7 - r * 0.8) * 0.4
+        // Air caught underneath: it is thrown up less than it falls.
+        if v[1] < 0.0 { v[1] *= fall }
+        // A mantle belongs behind him.
+        v[0] -= (at[0] - m.at[fold][0]).max(0.0) * 70.0 * h * h
+        // Each fold has its own fall, so the heavy cloth fans out at rest.
+        let flare = GRAVITY * 0.3 * (1.0 - 0.8 * across)
+        let push_x = w.wind[0] * (0.3 + down) - flare + gust * w.gust * down
+        let push_y = GRAVITY + w.wind[1] * down + gust * w.gust * 0.25 * down
+        m.last[i] = at
+        m.at[i] = [at[0] + v[0] + push_x * h * h, at[1] + v[1] + push_y * h * h]
+    }
+    // Stiffness is a force, so weight always wins over it and a thrown mantle falls back down.
+    for i in 2 * FOLDS..POINTS { stiffen(mut m, i - 2 * FOLDS, i, ROW * 1.9, h) }
+    for i in FOLDS..POINTS {
+        if (i + 1) % FOLDS != 0 { stiffen(mut m, i, i + 1, mantle_width(i / FOLDS) / (FOLDS - 1).to_f32() * 0.8, h) }
+    }
+    for pass in 0..9u64 {
+        // Ropes, not rods: a fold can close up towards us, otherwise the sheet stands on its collar like a tent.
+        for i in FOLDS..POINTS { tie(mut m, i - FOLDS, i, ROW, 1.0, if i < 2 * FOLDS { 1.0 } else { 0.5 }) }
+        for i in FOLDS..POINTS {
+            if (i + 1) % FOLDS != 0 { tie(mut m, i, i + 1, mantle_width(i / FOLDS) / (FOLDS - 1).to_f32() * 1.25, 0.6, 0.5) }
+        }
+        for i in FOLDS..POINTS {
+            if m.at[i][1] > w.floor {
+                m.at[i][1] = w.floor
+                m.last[i][0] = lerp(m.last[i][0], m.at[i][0], 0.16)
+            }
+        }
+        if pass > 5 { keep_behind(mut m, w.bodies) }
+    }
+}
+
+priv fn keep_behind(mut m: Mantle, bodies: [Bulk; 3]) {
+    for body in bodies {
+        let x = body.at[0]
+        let radius = body.radius
+        for i in FOLDS..POINTS {
+            let weight = 1.0 - (i % FOLDS).to_f32() / (FOLDS - 1).to_f32()
+            let up = m.at[i][1] - body.at[1]
+            if weight < 0.5 || up.abs() >= radius { continue }
+            let edge = x - (radius * radius - up * up).sqrt()
+            let at = m.at[i][0]
+            if at > edge && at < x + radius {
+                let push = (edge - at).max(-30.0) * 0.3 * weight
+                m.at[i][0] += push
+                m.last[i][0] += push * 0.92
+            }
+        }
+    }
+}
+
+priv fn stiffen(mut m: Mantle, a: u64, b: u64, rest: f32, h: f32) {
+    let from = m.at[a]
+    let to = m.at[b]
+    let x = to[0] - from[0]
+    let y = to[1] - from[1]
+    let length = hypot(x, y).max(1e-4)
+    if length >= rest { return }
+    let push = 1300.0 * (1.0 - length / rest) * h * h / length
+    m.at[b] = [to[0] + x * push, to[1] + y * push]
+    if a >= FOLDS { m.at[a] = [from[0] - x * push, from[1] - y * push] }
+}
+
+/// Brings two points back within a length of each other. `share` is what the second one does of it.
+priv fn tie(mut m: Mantle, a: u64, b: u64, length: f32, strength: f32, share: f32) {
+    let from = m.at[a]
+    let to = m.at[b]
+    let x = to[0] - from[0]
+    let y = to[1] - from[1]
+    let now = hypot(x, y)
+    if now <= length { return }
+    let pull = (now - length) / now * strength
+    m.at[b] = [to[0] - x * pull * share, to[1] - y * pull * share]
+    m.at[a] = [from[0] + x * pull * (1.0 - share), from[1] + y * pull * (1.0 - share)]
+}
+
+/// Point of the sheet across and down it, smooth from row to row.
+pub fn Mantle.point(m: Mantle, across: f32, down: f32, blend: f32) -> [f32; 2] {
+    let x = across.clamp(0.0, 1.0) * (FOLDS - 1).to_f32()
+    let fold = std.num.min(x.to_u64(), FOLDS - 2)
+    let y = down.clamp(0.0, 1.0) * (ROWS - 1).to_f32()
+    let row = std.num.min(y.to_u64(), ROWS - 2)
+    let t = y - row.to_f32()
+    let t2 = t * t
+    let t3 = t * t * t
+    let weights: [f32; 4] = [
+        0.5 * (2.0 * t2 - t - t3),
+        0.5 * (2.0 - 5.0 * t2 + 3.0 * t3),
+        0.5 * (t + 4.0 * t2 - 3.0 * t3),
+        0.5 * (t3 - t2),
+    ]
+    let rows: [u64; 4] = [row.saturating_sub(1), row, row + 1, std.num.min(row + 2, ROWS - 1)]
+    mix(column(m, rows, weights, fold, blend), column(m, rows, weights, fold + 1, blend), x - fold.to_f32())
+}
+
+priv fn column(m: Mantle, rows: [u64; 4], weights: [f32; 4], fold: u64, blend: f32) -> [f32; 2] {
+    let sum: [f32; 2] = [0.0; 2]
+    for k in 0..4u64 {
+        let i = rows[k] * FOLDS + fold
+        let p = mix(m.shown[i], m.at[i], blend)
+        sum = [sum[0] + p[0] * weights[k], sum[1] + p[1] * weights[k]]
+    }
+    sum
+}

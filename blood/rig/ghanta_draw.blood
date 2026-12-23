@@ -1,0 +1,212 @@
+/// How Ghanta is painted.
+namespace rig
+
+@derive(Copy)
+struct GhantaParts {
+    torso: Option<draw.PartId>
+    upper_arm: Option<draw.PartId>
+    forearm: Option<draw.PartId>
+    thigh: Option<draw.PartId>
+    shin: Option<draw.PartId>
+    hoof: Option<draw.PartId>
+    fist: Option<draw.PartId>
+    open: Option<draw.PartId>
+    straws: [Option<draw.PartId>; 8]
+    rope: Option<draw.PartId>
+    collar: Option<draw.PartId>
+    sash: Option<draw.PartId>
+    cord: Option<draw.PartId>
+    skirt: Option<draw.PartId>
+    tail: Option<draw.PartId>
+    /// A paper strip and a wooden tally.
+    charms: [Option<draw.PartId>; 2]
+    strand: Option<draw.PartId>
+    bead: Option<draw.PartId>
+    bell: Option<draw.PartId>
+    faces: [Option<draw.PartId>; 11]
+}
+
+pub fn GhantaParts.new(atlas: draw.Atlas) -> GhantaParts {
+    let straws: [Option<draw.PartId>; 8] = [.None; 8]
+    for i in 0..8u64 { straws[i] = atlas.part("g.straw${i / 2}${i % 2}") }
+    GhantaParts {
+        torso: atlas.part("g.torso"),
+        upper_arm: atlas.part("g.upperArm"),
+        forearm: atlas.part("g.forearm"),
+        thigh: atlas.part("g.thigh"),
+        shin: atlas.part("g.shin"),
+        hoof: atlas.part("g.hoof"),
+        fist: atlas.part("g.fist"),
+        open: atlas.part("g.open"),
+        straws,
+        rope: atlas.part("g.rope"),
+        collar: atlas.part("g.collar"),
+        sash: atlas.part("g.sash"),
+        cord: atlas.part("g.cord"),
+        skirt: atlas.part("g.skirt"),
+        tail: atlas.part("g.tail"),
+        charms: [atlas.part("g.charm"), atlas.part("g.tally")],
+        strand: atlas.part("g.strand"),
+        bead: atlas.part("g.bead"),
+        bell: atlas.part("g.bell"),
+        faces: painted_faces(atlas, "g."),
+    }
+}
+
+/// A length of rope through points. The part is long enough for the longest throw.
+priv fn lash(p: GhantaParts, atlas: draw.Atlas, points: [[f32; 2]], width: f32, mut list: draw.DrawList) {
+    let line: [[f32; 2]; 32] = [[0.0; 2]; 32]
+    let n = through(mut line, points, 6)
+    let length: f32 = 0.0
+    for i in 1..n { length += distance(line[i - 1], line[i]) }
+    rope(mut list, atlas, p.rope, line[0..n], [4.0, 4.0 + (length / width).min(890.0)], width)
+}
+
+/// A rigid piece of a limb, from its upper joint to the lower one. It stretches with a smear.
+priv fn ghanta_bone(atlas: draw.Atlas, part: Option<draw.PartId>, from: [f32; 2], to: [f32; 2], length: f32, mut list: draw.DrawList) {
+    stretched(mut list, atlas, part, from, angle_between(from, to), [distance(from, to) / length, 1.0])
+}
+
+priv fn draw_ghanta_arm(p: GhantaParts, atlas: draw.Atlas, arm: [[f32; 2]; 3], mut list: draw.DrawList) {
+    ghanta_bone(atlas, p.upper_arm, arm[0], arm[1], GHANTA_ARM, mut list)
+    ghanta_bone(atlas, p.forearm, arm[1], arm[2], GHANTA_ARM, mut list)
+}
+
+priv fn draw_ghanta_hand(p: GhantaParts, atlas: draw.Atlas, arm: [[f32; 2]; 3], angle: f32, hand: Hand, mut list: draw.DrawList) {
+    let part = if hand == .Open { p.open } else { p.fist }
+    sprite(mut list, atlas, part, polar(arm[2], angle_between(arm[1], arm[2]), 14.0), angle, 1.0)
+}
+
+priv fn draw_ghanta_leg(p: GhantaParts, atlas: draw.Atlas, leg: [[f32; 2]; 3], angle: f32, mut list: draw.DrawList) {
+    ghanta_bone(atlas, p.thigh, leg[0], leg[1], GHANTA_THIGH, mut list)
+    ghanta_bone(atlas, p.shin, leg[1], leg[2], GHANTA_SHIN, mut list)
+    sprite(mut list, atlas, p.hoof, leg[2], angle, 1.0)
+}
+
+priv fn draw_bell(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, q: Pose, j: GhantaJoints, k: f32, mut list: draw.DrawList) {
+    let (at, angle) = swung_bell(s, q, j, k)
+    let hum: f32 = if s.ringing > 0.01 { s.hum.wave(0.0) * 0.035 * s.ringing } else { 0.0 }
+    if q.get(.Bo) == 0.0 || q.get(.Bp) < 0.5 {
+        let gap = distance(j.fist, at)
+        let slack = (150.0 - gap).max(0.0) * 0.35 + ((q.get(.Rl) - gap).max(0.0) * 0.5).min(60.0)
+        let crown = polar(at, angle + 180.0, 14.0)
+        let points: [[f32; 2]; 3] = [j.fist, add(mix(j.fist, crown, 0.5), [0.0, slack]), crown]
+        lash(p, atlas, points, 0.95, mut list)
+    }
+    // The near hand closes over the rope.
+    if q.get(.Bo) == 0.0 { draw_ghanta_hand(p, atlas, j.near_arm, j.near_hand_angle, q.near_hand, mut list) }
+    stretched(mut list, atlas, p.bell, at, angle, [1.0 + hum * 0.4, 1.0 - hum])
+}
+
+priv fn draw_straws(p: GhantaParts, atlas: draw.Atlas, straws: [Straw], j: GhantaJoints, k: f32, floor: f32, mut list: draw.DrawList) {
+    for s in straws {
+        let root = j.body.at(s.root[0], s.root[1])
+        let upper = lerp(s.upper[2], s.upper[0], k)
+        let lower = lerp(s.lower[2], s.lower[0], k)
+        let middle = laid(root, polar(root, upper, s.length * 0.45), floor)
+        let end = laid(middle, polar(middle, (upper + lower) / 2.0 + (lower - upper) * 0.7, s.length * 0.55), floor)
+        let line: [[f32; 2]; 5] = [[0.0; 2]; 5]
+        for i in 0..5u64 {
+            let t = i.to_f32() / 4.0
+            line[i] = mix(mix(root, middle, t), mix(middle, end, t), t)
+        }
+        let width = s.width
+        ribbon(mut list, atlas, p.straws[s.look], line, [0.0, 300.0]) { _ => width }
+    }
+}
+
+priv const SASH: [[f32; 2]; 4] = [[74.0, -184.0], [46.0, -60.0], [50.0, 80.0], [76.0, 206.0]]
+
+/// Belt to hem. The hem follows the knees and swings late.
+priv fn draw_skirt(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, j: GhantaJoints, k: f32, mut list: draw.DrawList) {
+    // Worked out as if she stood upright, then turned over with her: the hem stays on the side of the hooves.
+    let hip = j.body.at(0.0, 0.0)
+    let near = turned(hip, j.near_leg[1], -j.turn)
+    let far = turned(hip, j.far_leg[1], -j.turn)
+    let (back, front) = if near[0] < far[0] { (near, far) } else { (far, near) }
+    let sweep = lerp(s.hem[2], s.hem[0], k)
+    let hem: [[f32; 2]; 2] = [[back[0] - 104.0 + sweep, back[1] + 38.0], [front[0] + 74.0 + sweep * 0.7, front[1] + 30.0]]
+    let belt: [[f32; 2]; 2] = [
+        turned(hip, j.body.at(54.0, -186.0), -j.turn),
+        turned(hip, j.body.at(68.0, 216.0), -j.turn),
+    ]
+    let low = hem[0][1].max(hem[1][1]) + 10.0
+    let (_, lean) = sin_cos(j.body_angle - j.turn)
+    patch(mut list, atlas, p.skirt, [8, 5], [-14.0, -10.0, 414.0, 262.0]) { u, v =>
+        let x = ((u * 428.0 - 14.0) / 400.0).clamp(-0.03, 1.03)
+        let y = (v * 272.0 - 10.0) / 250.0
+        let middle = 4.0 * x * (1.0 - x)
+        let top = mix(belt[0], belt[1], x)
+        let bottom = mix(hem[0], hem[1], x)
+        bottom[1] = lerp(bottom[1], low, middle * 0.7)
+        top[0] -= lean * middle * 14.0
+        let bow = wave(y.clamp(0.0, 1.0) * std.f32.PI)
+        let out = (x - 0.5) * 34.0 * bow
+        let cloth: [f32; 2] = [lerp(top[0], bottom[0], y) + out - sweep * 0.22 * bow, lerp(top[1], bottom[1], y)]
+        turned(hip, cloth, j.turn)
+    }
+    let around: [[f32; 2]; 4] = SASH
+    for i in 0..4u64 { around[i] = j.body.at(SASH[i][0], SASH[i][1]) }
+    let line: [[f32; 2]; 24] = [[0.0; 2]; 24]
+    let n = through(mut line, around, 6)
+    ribbon(mut list, atlas, p.sash, line[0..n], [0.0, 430.0]) { _ => 1.0 }
+    let knot = j.body.at(54.0, 110.0)
+    for i in 0..2u64 {
+        let end: [[f32; 2]; 5] = [[0.0; 2]; 5]
+        s.knot[i].build(mut end, [knot[0] + i.to_f32() * 9.0, knot[1]], k, 1.0, s.floor)
+        ribbon(mut list, atlas, p.cord, end, [0.0, if i == 0 { 150.0 } else { 128.0 }]) { _ => 1.0 }
+    }
+    sprite(mut list, atlas, p.bead, knot, 0.0, 1.15)
+}
+
+priv const COLLAR_LINE: [[f32; 2]; 6] = [
+    [330.0, -192.0], [374.0, -150.0], [388.0, -68.0], [376.0, 16.0], [344.0, 104.0], [300.0, 160.0],
+]
+
+pub fn GhantaParts.draw(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, q: Pose, j: GhantaJoints, k: f32, mut list: draw.DrawList) {
+    let line: [[f32; 2]; 32] = [[0.0; 2]; 32]
+    s.tail.build(mut line, j.tail, k, 1.0, s.floor)
+    ribbon(mut list, atlas, p.tail, line[0..10], [0.0, 326.0]) { _ => 1.0 }
+    let bell_behind = q.get(.Bo) != 0.0
+    if bell_behind { draw_bell(p, s, atlas, q, j, k, mut list) }
+    list.far = 0.8
+    draw_ghanta_arm(p, atlas, j.far_arm, mut list)
+    draw_ghanta_hand(p, atlas, j.far_arm, j.far_hand_angle, q.far_hand, mut list)
+    draw_ghanta_leg(p, atlas, j.far_leg, j.far_foot_angle, mut list)
+    list.far = 0.0
+    let trunk: [[f32; 2]; 3] = [j.body.at(-60.0, 0.0), j.body.at(120.0, -6.0), j.body.at(400.0, 0.0)]
+    let n = through(mut line, trunk, 5)
+    ribbon(mut list, atlas, p.torso, line[0..n], [-60.0, 400.0]) { _ => 1.0 }
+    draw_ghanta_leg(p, atlas, j.near_leg, j.near_foot_angle, mut list)
+    draw_skirt(p, s, atlas, j, k, mut list)
+    draw_straws(p, atlas, s.straws[0..STRAWS_UNDER], j, k, s.floor, mut list)
+    draw_ghanta_arm(p, atlas, j.near_arm, mut list)
+    if bell_behind { draw_ghanta_hand(p, atlas, j.near_arm, j.near_hand_angle, q.near_hand, mut list) }
+    draw_straws(p, atlas, s.straws[STRAWS_UNDER..STRAWS], j, k, s.floor, mut list)
+
+    let neck: [[f32; 2]; 6] = COLLAR_LINE
+    for i in 0..6u64 { neck[i] = j.body.at(COLLAR_LINE[i][0], COLLAR_LINE[i][1]) }
+    n = through(mut line, neck, 5)
+    ribbon(mut list, atlas, p.collar, line[0..n], [0.0, 400.0]) { _ => 1.0 }
+    let (_, lean) = sin_cos(j.body_angle)
+    for i in 0..7u64 {
+        let t = i.to_f32() / 6.0
+        let on = mix(j.body.at(366.0, 62.0), j.body.at(262.0, 196.0), t)
+        let hang = wave(t * std.f32.PI)
+        sprite(mut list, atlas, p.bead, [on[0] + lean * 8.0 + hang * 23.0, on[1] + hang * 46.0], 0.0, 0.85 + 0.25 * hang)
+    }
+    let head = Frame.new(j.head, j.head_angle)
+    for strand in 0..6u64 {
+        let i = strand.to_f32()
+        s.beard[strand].build(mut line, head.at(44.0 + i * 19.0, 40.0 - i * 1.5), k, 1.0, s.floor)
+        ribbon(mut list, atlas, p.strand, line[0..4], [0.0, 110.0]) { _ => 1.1 }
+    }
+    sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.0)
+    let horn = Frame.scaled(head.at(-32.4, -58.3), j.head_angle - 24.0, 1.08)
+    for charm in 0..2u64 {
+        let i = charm.to_f32()
+        s.charms[charm].build(mut line, horn.at(-154.0 - i * 26.0, -42.0 - i * 32.0), k, 1.0, s.floor)
+        ribbon(mut list, atlas, p.charms[charm], line[0..5], [0.0, 155.0]) { _ => 0.95 }
+    }
+    if !bell_behind { draw_bell(p, s, atlas, q, j, k, mut list) }
+}

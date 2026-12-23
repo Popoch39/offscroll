@@ -1,0 +1,5 @@
+Package {
+    name: "tool_sounds"
+    entry: "tool_sounds.main"
+    deps: [Dep { name: "audio" }, Dep { name: "sim" }]
+}

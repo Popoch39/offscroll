@@ -1,0 +1,14 @@
+Package {
+    name: "render"
+    deps: [Dep { name: "draw" }, Dep { name: "image", source: .Blood }, Dep { name: "num" }]
+    ffi: .Some { value: Ffi {
+        symbols: ["gpu_*", "wgpu*"]
+        linux: Link {
+            c_sources: ["shim_gpu.c"]
+            include_dirs: ["vendor/wgpu/include"]
+            c_flags: ["-std=c23"]
+            libs: ["wgpu_native", "m"]
+            lib_dirs: ["vendor/wgpu/lib"]
+        }
+    } }
+}

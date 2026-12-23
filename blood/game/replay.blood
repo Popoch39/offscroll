@@ -1,0 +1,231 @@
+/// Recorded matches: the setup and every input. The simulation does the rest, and hashes prove it did.
+///
+/// Layout, little endian: magic, version, content fingerprint, setup, then one record per tick holding only the
+/// players whose input changed, then a state hash per second and a final one, then the changes of controls.
+namespace game
+
+/// "INKR".
+priv const MAGIC: u32 = 0x524b_4e49
+priv const VERSION: u16 = 2
+/// Without the changes of controls.
+priv const VERSION_1: u16 = 1
+priv const CHECK_EVERY: u64 = 60
+/// Two hours. Longer matches keep playing but stop being recorded.
+priv const MAX_TICKS: u64 = 432_000
+
+@derive(Eq)
+pub enum ReplayError {
+    NotAReplay,
+    Version(u16),
+    /// Recorded with other fighters, stages or frame data.
+    OtherContent,
+    Damaged(str),
+}
+
+pub fn ReplayError.message(e: ReplayError) -> str {
+    match e {
+        .NotAReplay => "this file is not a replay",
+        .Version(v) => "replay format ${v} is not supported by this version of the game",
+        .OtherContent => "recorded with different fighter or stage data",
+        .Damaged(what) => "the file is damaged (${what})",
+    }
+}
+
+/// Another device took a fighter over, with its own options.
+@derive(Copy, Eq)
+pub struct Handover {
+    /// Ticks played before it.
+    pub tick: u32
+    pub player: u8
+    pub controls: sim.Controls
+}
+
+pub struct Replay {
+    pub fingerprint: u64
+    pub setup: sim.MatchSetup
+    pub palettes: [u8; 4]
+    pub inputs: Vec<[sim.Input; 4]>
+    /// State hash after every `CHECK_EVERY` ticks.
+    pub checks: Vec<u64>
+    pub final_hash: u64 = 0
+    pub handovers: Vec<Handover>
+}
+
+pub fn Replay.new(fingerprint: u64, setup: sim.MatchSetup, palettes: [u8; 4]) -> Replay {
+    // A full match fits without growing during play: 10 minutes.
+    let ticks: u64 = 10 * 60 * 60
+    Replay {
+        fingerprint,
+        setup,
+        palettes,
+        inputs: Vec.with_capacity(ticks),
+        checks: Vec.with_capacity(ticks / CHECK_EVERY),
+        // More than anyone unplugs in a match.
+        handovers: Vec.with_capacity(16),
+    }
+}
+
+/// Records the inputs of a tick and the state it led to.
+pub fn Replay.record(mut r: Replay, inputs: [sim.Input; 4], after: sim.MatchState) {
+    if r.inputs.len() >= MAX_TICKS { return }
+    r.inputs.push(inputs)
+    if r.inputs.len() % CHECK_EVERY == 0 { r.checks.push(after.hash()) }
+}
+
+/// Records new controls, which count from the next tick recorded.
+pub fn Replay.hand_over(mut r: Replay, player: u8, controls: sim.Controls) {
+    if r.inputs.len() < MAX_TICKS {
+        r.handovers.push(Handover { tick: r.inputs.len().to_u32(), player, controls })
+    }
+}
+
+pub fn Replay.finish(mut r: Replay, last: sim.MatchState) { r.final_hash = last.hash() }
+
+/// Whether the state after `tick` ticks matches the recording. Ticks without a hash always match.
+pub fn Replay.agrees(r: Replay, tick: u64, state: sim.MatchState) -> bool {
+    if tick == r.inputs.len() { return state.hash() == r.final_hash }
+    if tick == 0 || tick % CHECK_EVERY != 0 { return true }
+    let i = tick / CHECK_EVERY - 1
+    i >= r.checks.len() || r.checks[i] == state.hash()
+}
+
+priv fn byte_of(b: bool) -> u8 { if b { 1 } else { 0 } }
+
+pub fn Replay.to_bytes(r: Replay) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(64 + r.inputs.len() * 4)
+    out.push_u32_le(MAGIC)
+    out.push_u16_le(VERSION)
+    out.push_u64_le(r.fingerprint)
+    let rules = r.setup.rules
+    out.push_u64_le(r.setup.seed)
+    out.push(r.setup.stage)
+    out.push(rules.players)
+    out.push(rules.stocks)
+    out.push_u16_le(rules.time)
+    out.push_u32_le(rules.launch_rate.to_bits())
+    out.push(byte_of(rules.final_smash))
+    out.push(byte_of(rules.training))
+    for i in 0..4u64 {
+        let entrant = r.setup.entrants[i]
+        let e = entrant ?? sim.Entrant { fighter: 0, controls: sim.Controls {} }
+        out.push(byte_of(entrant.is_some()) | control_flags(e.controls))
+        out.push(e.fighter)
+        out.push(e.controls.cstick.index().to_u8())
+        out.push(r.palettes[i])
+    }
+    out.push_u32_le(r.inputs.len().to_u32())
+    let held = [sim.Input {}; 4]
+    for inputs in r.inputs {
+        let changed: u8 = 0
+        for i in 0..4u64 { if inputs[i] != held[i] { changed = changed | (1u8 << i.to_u8()) } }
+        out.push(changed)
+        for i in 0..4u64 {
+            if (changed >> i.to_u8()) & 1 == 0 { continue }
+            let bits = inputs[i].to_bits()
+            for k in 0..6u64 { out.push((bits >> (k * 8)).to_u8()) }
+        }
+        held = inputs
+    }
+    out.push_u32_le(r.checks.len().to_u32())
+    for hash in r.checks { out.push_u64_le(hash) }
+    out.push_u64_le(r.final_hash)
+    out.push_u32_le(r.handovers.len().to_u32())
+    for h in r.handovers {
+        out.push_u32_le(h.tick)
+        out.push(h.player)
+        out.push(control_flags(h.controls))
+        out.push(h.controls.cstick.index().to_u8())
+    }
+    out
+}
+
+/// Reads a file and checks that it can be played with `data`.
+pub fn Replay.from_bytes(bytes: [u8], data: sim.GameData, fingerprint: u64) -> Replay fails { ReplayError } {
+    let at: u64 = 0
+    if bytes.len < 4 || take(bytes, mut at, 4, "header")? != MAGIC.to_u64() { fail ReplayError.NotAReplay }
+    let version = take(bytes, mut at, 2, "version")?.to_u16()
+    if version != VERSION_1 && version != VERSION { fail ReplayError.Version(version) }
+    if take(bytes, mut at, 8, "fingerprint")? != fingerprint { fail ReplayError.OtherContent }
+    let seed = take(bytes, mut at, 8, "seed")?
+    let stage = take(bytes, mut at, 1, "rules")?.to_u8()
+    let players = take(bytes, mut at, 1, "rules")?.to_u8()
+    let stocks = take(bytes, mut at, 1, "rules")?.to_u8()
+    let time = take(bytes, mut at, 2, "rules")?.to_u16()
+    let launch_rate = std.f32.from_bits(take(bytes, mut at, 4, "rules")?.to_u32())
+    let final_smash = take(bytes, mut at, 1, "rules")? != 0
+    let training = take(bytes, mut at, 1, "rules")? != 0
+    if stage.to_u64() >= data.stages.len() { fail ReplayError.Damaged("stage") }
+    if !(launch_rate >= 0.1 && launch_rate <= 10.0) { fail ReplayError.Damaged("rules") }
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    let palettes: [u8; 4] = [0; 4]
+    for i in 0..4u64 {
+        let flags = take(bytes, mut at, 1, "fighters")?.to_u8()
+        let fighter = take(bytes, mut at, 1, "fighters")?.to_u8()
+        let cstick = take(bytes, mut at, 1, "fighters")?.to_u8()
+        palettes[i] = take(bytes, mut at, 1, "fighters")?.to_u8()
+        if flags & 1 == 0 { continue }
+        if fighter.to_u64() >= data.fighters.len() || (i > 0 && entrants[i - 1].is_none()) {
+            fail ReplayError.Damaged("fighters")
+        }
+        entrants[i] = .Some(sim.Entrant { fighter, controls: controls_from(flags, cstick)? })
+    }
+    if entrants[0].is_none() { fail ReplayError.Damaged("fighters") }
+    let ticks = take(bytes, mut at, 4, "length")?
+    if ticks > MAX_TICKS || ticks > bytes.len - at { fail ReplayError.Damaged("length") }
+    let inputs: Vec<[sim.Input; 4]> = Vec.with_capacity(ticks)
+    let held = [sim.Input {}; 4]
+    for _ in 0..ticks {
+        let changed = take(bytes, mut at, 1, "inputs")?
+        for i in 0..4u64 {
+            if (changed >> i.to_u8()) & 1 != 0 { held[i] = sim.Input.from_bits(take(bytes, mut at, 6, "inputs")?) }
+        }
+        inputs.push(held)
+    }
+    let count = take(bytes, mut at, 4, "hashes")?
+    if count != ticks / CHECK_EVERY { fail ReplayError.Damaged("hashes") }
+    let checks: Vec<u64> = Vec.with_capacity(count)
+    for _ in 0..count { checks.push(take(bytes, mut at, 8, "hashes")?) }
+    let final_hash = take(bytes, mut at, 8, "hashes")?
+    let changes = if version == VERSION_1 { 0 } else { take(bytes, mut at, 4, "controls")? }
+    let handovers: Vec<Handover> = []
+    for _ in 0..changes {
+        let tick = take(bytes, mut at, 4, "controls")?.to_u32()
+        let player = take(bytes, mut at, 1, "controls")?.to_u8()
+        let flags = take(bytes, mut at, 1, "controls")?.to_u8()
+        let cstick = take(bytes, mut at, 1, "controls")?.to_u8()
+        if player >= 4 || entrants[player].is_none() { fail ReplayError.Damaged("controls") }
+        handovers.push(Handover { tick, player, controls: controls_from(flags, cstick)? })
+    }
+    let rules = sim.Rules { players, stocks, time, launch_rate, final_smash, training }
+    Replay {
+        fingerprint,
+        setup: sim.MatchSetup { stage, rules, entrants, seed },
+        palettes,
+        inputs,
+        checks,
+        final_hash,
+        handovers,
+    }
+}
+
+/// Bit 0 is left to the caller.
+priv fn control_flags(c: sim.Controls) -> u8 { (byte_of(c.tap_jump) << 1) | (byte_of(c.smash_shortcut) << 2) }
+
+priv fn controls_from(flags: u8, cstick: u8) -> sim.Controls fails { ReplayError } {
+    let stick = match cstick {
+        0 => sim.CStick.Smash,
+        1 => sim.CStick.Tilt,
+        2 => sim.CStick.Special,
+        _ => fail ReplayError.Damaged("controls"),
+    }
+    sim.Controls { tap_jump: flags & 2 != 0, smash_shortcut: flags & 4 != 0, cstick: stick }
+}
+
+/// The next `count` bytes as a number, 8 at most.
+priv fn take(bytes: [u8], mut at: u64, count: u64, what: str) -> u64 fails { ReplayError } {
+    if bytes.len - at < count { fail ReplayError.Damaged(what.clone()) }
+    let word: u64 = 0
+    for i in 0..count { word = word | (bytes[at + i].to_u64() << (i * 8)) }
+    at += count
+    word
+}

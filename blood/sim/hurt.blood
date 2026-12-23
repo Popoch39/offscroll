@@ -1,0 +1,169 @@
+/// Being launched: hitstun, knockdowns, getting up, techs and bounces.
+namespace sim
+
+priv fn in_hitstun(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
+    if ended {
+        f.consecutive_hits = 0
+        if f.tumble && !f.grounded() {
+            f.start(.Tumble, 0)
+            let _ = in_air(mut f, mut ctx, def, mut events)
+        } else {
+            if f.grounded() {
+                f.vel.x = f.launch.x
+                f.clear_launch()
+            }
+            become_free(mut f, mut ctx, def, mut events)
+        }
+        return
+    }
+    if f.grounded() || !f.tumble { return }
+    let speed = f.launch.length()
+    if f.frame > EARLY_AIR_DODGE.0 && speed < EARLY_AIR_DODGE.1 && !f.air_dodged && f.input.wants(.Shield) {
+        f.input.consume(.Shield)
+        air_dodge(mut f, mut ctx, def, mut events)
+    } else if f.frame > EARLY_AERIAL.0 && speed < EARLY_AERIAL.1 && f.input.wants(.Attack) {
+        let stick = f.input.peek(.Attack).stick
+        f.input.consume(.Attack)
+        aerial(mut f, ctx, def, mut events, stick)
+    }
+}
+
+/// Picks a getup option, after a knockdown or a trip.
+priv fn lying(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
+    let stick = f.input.stick
+    let tripped = f.action is .Trip
+    if f.input.wants(.Attack) {
+        f.input.consume(.Attack)
+        f.jab_locks = 0
+        use_slot(mut f, ctx, def, mut events, .GetupAttack)
+        if tripped && f.action is .Move {
+            f.length = TRIP_ATTACK.1
+            f.power = TRIP_ATTACK_POWER
+        }
+    } else if stick.x.abs() >= DODGE_STICK {
+        f.roll_direction = num.signum(stick.x)
+        get_up(mut f, .GetupRoll, if tripped { TRIP_ROLL } else { GETUP_ROLL })
+    } else if ended || stick.y >= DODGE_STICK || f.input.wants(.Shield) || f.input.wants(.Jump) {
+        f.input.consume(.Shield)
+        f.input.consume(.Jump)
+        get_up(mut f, .GetupStand, if tripped { TRIP_STAND } else { GETUP_STAND })
+    }
+    // What follows a trip is not over until the fighter stands.
+    f.tripped = tripped && f.action != .Trip
+}
+
+/// `frames` holds the intangible frames, then the length.
+priv fn get_up(mut f: Fighter, action: Action, frames: (u16, u16)) {
+    f.jab_locks = 0
+    f.start(action, frames.1)
+    set_intangible(mut f, frames.0)
+}
+
+/// Touching the ground while launched or tumbling.
+priv fn knocked_down(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, floor: u8, impact: f32) {
+    let can_tech = !f.untechable && f.launch.length() <= TECH_MAX_SPEED_FLOOR &&
+        (f.tech_window > 0 || f.input.holds(button.SHIELD))
+    if can_tech {
+        tech_floor(mut f, ctx, def, mut events, floor)
+        return
+    }
+    let bounces = f.action is .Hitstun && f.launch.y <= -BOUNCE_SPEED_FLOOR
+    events.push(.Bounced { fighter: ctx.id(), at: f.pos, speed: impact })
+    if bounces {
+        f.launch = vec2(f.launch.x, -f.launch.y).scale(BOUNCE_KEEP_FLOOR)
+        f.launch_decay = launch_decay(f.launch)
+        f.vel = Vec2.ZERO
+        shorten_hitstun(mut f)
+        f.meteor = false
+        f.vertical = false
+        f.pos.y += 0.01
+        freeze(mut f, impact)
+        return
+    }
+    f.touch_ground(floor, def)
+    let slide = (f.vel.x + f.launch.x) * KNOCKDOWN_SLIDE
+    f.clear_launch()
+    f.vel = vec2(slide, 0.0)
+    f.start_late(.Bounce, KNOCKDOWN_BOUNCE)
+}
+
+priv fn tech_floor(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, floor: u8) {
+    let dodged = f.action is .AirDodge
+    f.touch_ground(floor, def)
+    f.clear_launch()
+    f.vel = Vec2.ZERO
+    f.tech_window = 0
+    f.input.consume(.Shield)
+    f.input.consume(.Dash)
+    let stick = f.input.stick
+    if stick.x.abs() >= DODGE_STICK {
+        f.roll_direction = num.signum(stick.x)
+        f.start_late(.TechRoll, TECH_ROLL)
+    } else {
+        f.start_late(.TechPlace, TECH_IN_PLACE)
+    }
+    if dodged {
+        end_dodge(mut f, f.length)
+        f.intangible = 0
+    }
+    // One more than the reference: the window opens now and is counted down before the first frame.
+    set_intangible(mut f, TECH_INTANGIBLE + 1)
+    events.push(.Teched { fighter: ctx.id(), at: f.pos })
+}
+
+priv fn shorten_hitstun(mut f: Fighter) {
+    let left = num.sat_sub_u16(f.length, f.frame)
+    f.length = f.frame + (left.to_f32() * BOUNCE_HITSTUN).floor().to_u16()
+}
+
+/// Short freeze when a launched body hits a surface.
+priv fn freeze(mut f: Fighter, speed: f32) {
+    f.hitlag = (IMPACT_FREEZE + speed * IMPACT_FREEZE_PER_SPEED).min(IMPACT_FREEZE_MAX).to_u16()
+    f.hitlag_total = f.hitlag
+}
+
+/// Hitting a wall or a ceiling while launched. Techs need hitstun, bounces only tumble.
+priv fn slammed(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, contact: Contact) {
+    let speed = f.launch.length()
+    let techs = launched(f) && f.tumble && !f.untechable && f.tech_window > 0 && speed < TECH_MAX_SPEED_WALL
+    if contact.wall is .Some(away) && f.launch.x * away < 0.0 {
+        if techs {
+            f.clear_launch()
+            f.vel = Vec2.ZERO
+            f.facing = away
+            f.tech_window = 0
+            f.input.consume(.Shield)
+            f.start_late(.TechWall, TECH_WALL_FRAMES)
+            set_intangible(mut f, TECH_INTANGIBLE + 1)
+            events.push(.Teched { fighter: ctx.id(), at: f.pos })
+        } else if f.tumble && f.launch.x.abs() >= BOUNCE_SPEED_WALL {
+            f.launch = vec2(-f.launch.x, f.launch.y).scale(BOUNCE_KEEP_WALL)
+            bounced(mut f, ctx, mut events, speed)
+        } else {
+            f.launch.x = 0.0
+        }
+    } else if contact.ceiling && f.launch.y > 0.0 {
+        if techs {
+            f.clear_launch()
+            f.vel = Vec2.ZERO
+            f.tech_window = 0
+            f.input.consume(.Shield)
+            f.start_late(.TechCeiling, TECH_CEILING.1)
+            set_intangible(mut f, TECH_CEILING.0 + 1)
+            events.push(.Teched { fighter: ctx.id(), at: f.pos })
+        } else if f.tumble && f.launch.y >= BOUNCE_SPEED_WALL {
+            f.launch = vec2(f.launch.x, -f.launch.y).scale(BOUNCE_KEEP_WALL)
+            f.vel.y = 0.0
+            shift(mut f, ctx, def, vec2(f.input.stick.x * CEILING_SHIFT, 0.0))
+            bounced(mut f, ctx, mut events, speed)
+        } else {
+            f.launch.y = 0.0
+        }
+    }
+}
+
+priv fn bounced(mut f: Fighter, ctx: Ctx, mut events: Events, speed: f32) {
+    if launched(f) { shorten_hitstun(mut f) }
+    freeze(mut f, speed)
+    events.push(.Bounced { fighter: ctx.id(), at: f.pos, speed })
+}

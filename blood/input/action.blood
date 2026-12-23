@@ -1,0 +1,99 @@
+/// What a button or a key can be bound to, and which ones are.
+namespace input
+
+/// Everything a button or a key can be bound to.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Action {
+    Attack,
+    Special,
+    Jump,
+    /// Pressed together with `Jump`, always a short hop.
+    JumpAlt,
+    Shield,
+    Grab,
+    Taunt,
+    Up,
+    Down,
+    Left,
+    Right,
+    CUp,
+    CDown,
+    CLeft,
+    CRight,
+    /// Softens the directions: walk instead of dash, tilt instead of smash.
+    Modifier,
+}
+
+pub const Action.COUNT: u64 = 16
+
+/// Names in the settings file, by ordinal.
+priv const ACTION_NAMES: [str; 16] = [
+    "Attack", "Special", "Jump", "JumpAlt", "Shield", "Grab", "Taunt", "Up", "Down", "Left", "Right", "CUp",
+    "CDown", "CLeft", "CRight", "Modifier",
+]
+
+/// The action with this ordinal, for loops over all of them.
+pub fn Action.at(i: u64) -> Action { std.arena.Ordinal.of(i) }
+
+pub fn Action.name(a: Action) -> str { ACTION_NAMES[a.index()] }
+
+pub fn Action.from_name(name: str) -> Option<Action> {
+    for i in 0..Action.COUNT { if ACTION_NAMES[i] == name { return .Some(Action.at(i)) } }
+    .None
+}
+
+/// The buttons or keys of one action.
+@derive(Eq)
+pub struct Bound<T> {
+    pub action: Action
+    pub sources: Vec<T>
+}
+
+/// Buttons or keys by action, always in the order of `Action`.
+@derive(Eq)
+pub struct SourceMap<T> {
+    pub entries: Vec<Bound<T>> = []
+}
+
+/// Position of the action, or where it belongs.
+priv fn place_of<T>(m: SourceMap<T>, action: Action) -> (u64, bool) {
+    for i in 0..m.entries.len() {
+        let other = m.entries[i].action.index()
+        if other >= action.index() { return (i, other == action.index()) }
+    }
+    (m.entries.len(), false)
+}
+
+pub fn SourceMap.is_empty<T>(m: SourceMap<T>) -> bool { m.entries.is_empty() }
+
+pub fn SourceMap.contains<T>(m: SourceMap<T>, action: Action) -> bool { place_of(m, action).1 }
+
+pub fn SourceMap.get_view<T>(m: SourceMap<T>, action: Action) -> Option<view Vec<T>> from { m } {
+    let (i, found) = place_of(m, action)
+    if found { .Some(m.entries[i].sources) } else { .None }
+}
+
+/// Replaces what the action had.
+pub fn SourceMap.insert<T>(mut m: SourceMap<T>, action: Action, move sources: Vec<T>) {
+    m.remove(action)
+    m.entries.push(Bound { action, sources })
+    m.entries.sort_by { a, b => a.action.index().cmp(b.action.index()) }
+}
+
+pub fn SourceMap.remove<T>(mut m: SourceMap<T>, action: Action) {
+    m.entries.retain { bound => bound.action != action }
+}
+
+/// Adds one button or key, after those the action already has.
+pub fn SourceMap.add<T>(mut m: SourceMap<T>, action: Action, move source: T) {
+    if !m.contains(action) { m.insert(action, []) }
+    let (i, _) = place_of(m, action)
+    m.entries[i].sources.push(source)
+}
+
+/// Whether any action has this button or key.
+pub fn SourceMap.uses<T: std.Eq>(m: SourceMap<T>, source: T) -> bool {
+    for bound in m.entries { for s in bound.sources { if s == source { return true } } }
+    false
+}

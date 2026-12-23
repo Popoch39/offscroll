@@ -1,0 +1,569 @@
+namespace sim_fixture
+
+/// Ticks spent in the air by a jump whose button is held for `hold` ticks.
+priv fn airtime(hold: u64, fast_fall: bool) -> u64 {
+    let g = Game.new()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.held[0] = JUMP
+    g.run(hold)
+    g.held[0] = NEUTRAL
+    while g.f(0).grounded() {
+        g.step()
+    }
+    let ticks: u64 = 1
+    loop {
+        if fast_fall && g.f(0).vel.y <= 0.0 {
+            g.held[0] = DOWN
+        }
+        g.step()
+        if g.f(0).grounded() {
+            return ticks
+        }
+        ticks += 1
+    }
+}
+
+test "nobody acts before the countdown ends" {
+    let g = Game.new()
+    assert g.f(0).action == sim.Action.Idle
+    g.held[0] = JUMP
+    g.step()
+    assert (g.state.phase, g.f(0).action) == (sim.Phase.Fight, sim.Action.JumpSquat)
+    assert g.saw({ e => e == sim.Event.Countdown(0) })
+}
+
+test "a jump leaves the ground after three frames" {
+    let g = Game.new()
+    g.held[0] = JUMP
+    for frame in 1..4u16 {
+        g.step()
+        assert (g.f(0).action, g.f(0).frame, g.f(0).pos.y) == (sim.Action.JumpSquat, frame, 0.0)
+    }
+    g.step()
+    assert g.f(0).action == sim.Action.Air
+    assert g.f(0).pos.y > 0.0 && !g.f(0).grounded()
+}
+
+test "air times match the reference middleweight" {
+    // Mario in `docs/mechanics.md`: short hop, full hop, and both with a fast fall.
+    assert airtime(1, false) == 40
+    assert airtime(4, false) == 56
+    assert airtime(1, true) == 28
+    assert airtime(4, true) == 39
+}
+
+test "jump heights match the attributes" {
+    for (hold, height) in [(1u64, 17.54f32), (4, 36.33)] {
+        let g = Game.new()
+        g.held[0] = JUMP
+        g.run(hold)
+        g.held[0] = NEUTRAL
+        let top: f32 = 0.0
+        for _ in 0..70 {
+            g.step()
+            top = top.max(g.f(0).pos.y)
+        }
+        close(top, height, 0.1)
+    }
+}
+
+test "a full hop does most of its climb in four frames" {
+    let g = Game.new()
+    g.held[0] = JUMP
+    g.run(3 + 4)
+    close(g.f(0).pos.y, 0.55 * 36.33, 0.001)
+}
+
+test "two jump buttons make a single short hop" {
+    let g = Game.new()
+    g.held[0] = JUMP
+    g.step()
+    g.held[0] = press(sim.button.JUMP | sim.button.JUMP_ALT)
+    g.run(4)
+    assert g.f(0).short_hop && g.f(0).jumps_left == 1
+    assert g.f(0).action == sim.Action.Air
+}
+
+test "the midair jump works once" {
+    let g = Game.new()
+    g.float(0, 0.0, 20.0, 1.0)
+    g.state.fighters[0].jumps_left = 1
+    g.tap(0, JUMP)
+    assert (g.f(0).action, g.f(0).jumps_left) == (sim.Action.AirJump, 0)
+    let start: f32 = 20.0
+    let top: f32 = 0.0
+    for _ in 0..40 {
+        g.step()
+        top = top.max(g.f(0).pos.y)
+    }
+    close(top - start, 36.33, 0.1)
+    let serial = g.f(0).action_serial
+    g.tap(0, JUMP)
+    assert g.f(0).action_serial == serial
+    let _ = g.until("landing", { now => now.f(0).grounded() })
+    assert g.f(0).jumps_left == 1
+}
+
+/// The animation of a midair jump on the frame on which it leaves, and where it goes.
+priv fn jump_midair(facing: f32, stick: i8) -> (u64, f32, f32) {
+    let g = Game.new()
+    g.float(0, 0.0, 60.0, facing)
+    g.state.fighters[0].jumps_left = 1
+    g.held[0] = tilt(stick, 0)
+    g.tap(0, with(tilt(stick, 0), JUMP))
+    assert (g.f(0).action, g.f(0).frame, g.f(0).facing) == (sim.Action.AirJump, 1, facing)
+    let shown = sim.pose(g.f(0), g.data.fighters[0]).anim
+    g.run(10)
+    (shown, g.f(0).pos.x.abs(), g.f(0).pos.y)
+}
+
+test "a midair jump made backward is a backflip" {
+    for (facing, toward) in [(1.0f32, 120i8), (-1.0, -120)] {
+        let back = jump_midair(facing, -toward)
+        let forward = jump_midair(facing, toward)
+        assert back.0 == sim.Anim.AirJumpBack.index()
+        assert (forward.0, jump_midair(facing, 0).0) == (sim.Anim.AirJump.index(), sim.Anim.AirJump.index())
+        // Only the picture changes.
+        assert (back.1, back.2) == (forward.1, forward.2)
+    }
+}
+
+test "a jump forward after a backflip is not one" {
+    let g = Game.new()
+    g.float(0, 0.0, 170.0, 1.0)
+    g.state.fighters[0].jumps_left = 2
+    g.tap(0, with(LEFT, JUMP))
+    g.run(5)
+    g.tap(0, with(RIGHT, JUMP))
+    assert sim.pose(g.f(0), g.data.fighters[0]).anim == sim.Anim.AirJump.index()
+}
+
+test "a special during the rise of a full hop keeps a normal height" {
+    let g = Game.new()
+    g.held[0] = JUMP
+    g.run(4)
+    g.held[0] = SPECIAL
+    let top: f32 = 0.0
+    for _ in 0..60 {
+        g.step()
+        top = top.max(g.f(0).pos.y)
+    }
+    assert top < 37.0
+}
+
+test "fast fall needs a tap while falling" {
+    let g = Game.new()
+    g.float(0, 0.0, 40.0, 1.0)
+    g.state.fighters[0].vel.y = 1.0
+    g.held[0] = DOWN
+    g.step()
+    assert !g.f(0).fast_fall
+    g.run(20)
+    assert !g.f(0).fast_fall
+    g.held[0] = NEUTRAL
+    g.step()
+    g.held[0] = DOWN
+    g.step()
+    assert g.f(0).fast_fall
+    assert g.f(0).vel.y == -2.4
+}
+
+test "falling stops at the fall speed" {
+    let g = Game.new()
+    g.float(0, 100.0, 100.0, 1.0)
+    g.run(17)
+    close(g.f(0).vel.y, -17.0 * 0.087, 0.0001)
+    g.run(10)
+    assert g.f(0).vel.y == -1.5
+}
+
+test "air drift and friction follow the attributes" {
+    let g = Game.new()
+    g.float(0, 0.0, 120.0, 1.0)
+    g.held[0] = RIGHT
+    g.step()
+    close(g.f(0).vel.x, 0.08, 0.00001)
+    g.run(30)
+    close(g.f(0).vel.x, 1.208, 0.00001)
+    g.held[0] = NEUTRAL
+    g.step()
+    close(g.f(0).vel.x, 1.208 - 0.015, 0.00001)
+}
+
+test "soft and hard landings" {
+    for (height, lag) in [(2.0f32, 1u16), (60.0, 3)] {
+        let g = Game.new()
+        g.float(0, 70.0, height, 1.0)
+        let _ = g.until("landing", { now => now.f(0).grounded() })
+        assert (g.f(0).action, g.f(0).length) == (sim.Action.Land, lag)
+        g.held[0] = SHIELD
+        // The fighter acts on frame lag + 1.
+        assert g.until_action(0, sim.Action.Shield) == lag.to_u64() + 1
+    }
+}
+
+test "a dash starts at full speed then becomes a run" {
+    let g = Game.new()
+    g.stand(0, -60.0, 0.0, 1.0)
+    g.held[0] = RIGHT
+    for frame in 1..11u16 {
+        g.step()
+        assert (g.f(0).action, g.f(0).frame, g.f(0).vel.x) == (sim.Action.Dash, frame, 1.936)
+    }
+    g.step()
+    assert g.f(0).action == sim.Action.Run
+    g.run(10)
+    close(g.f(0).vel.x, 1.76, 0.0001)
+    g.held[0] = NEUTRAL
+    g.step()
+    assert (g.f(0).action, g.f(0).length) == (sim.Action.RunStop, 19)
+    g.run(19)
+    assert g.f(0).action == sim.Action.Idle
+}
+
+test "a released dash ends standing" {
+    let g = Game.new()
+    g.tap(0, RIGHT)
+    g.run(10)
+    assert g.f(0).action == sim.Action.Idle
+}
+
+test "dash dance reverses freely on the first five frames" {
+    for shown in 1..9 {
+        let g = Game.new()
+        g.held[0] = RIGHT
+        g.run(shown)
+        g.held[0] = LEFT
+        g.step()
+        let f = g.state.fighters[0]
+        if shown <= 5 {
+            // Two frames longer when reversing.
+            assert (f.action, f.facing, f.frame, f.length) == (sim.Action.Dash, -1.0, 1, 12)
+        } else {
+            assert (f.facing, f.frame) == (1.0, shown.to_u16() + 1)
+            let _ = g.until("the reversal", { now => now.f(0).facing < 0.0 })
+            assert (g.f(0).action, g.f(0).frame) == (sim.Action.Dash, 1)
+        }
+    }
+}
+
+test "a run turnaround leads back to a run" {
+    let g = Game.new()
+    g.held[0] = RIGHT
+    g.run(20)
+    g.held[0] = LEFT
+    g.step()
+    assert (g.f(0).action, g.f(0).facing) == (sim.Action.RunTurn, -1.0)
+    let ticks = g.until("the end of the turn", { now => now.f(0).action != sim.Action.RunTurn })
+    assert (ticks, g.f(0).action) == (20, sim.Action.Run)
+}
+
+test "a run turnaround cancels into attacks but not shield" {
+    let g = Game.new()
+    g.held[0] = RIGHT
+    g.run(20)
+    g.held[0] = LEFT
+    g.run(6)
+    g.held[0] = with(LEFT, SHIELD)
+    g.run(2)
+    assert g.f(0).action == sim.Action.RunTurn
+    g.held[0] = with(LEFT, ATTACK)
+    g.step()
+    assert (g.f(0).action, g.f(0).mv) == (sim.Action.Move, sim.Slot.TiltForward.index().to_u8())
+}
+
+test "walking follows the stick" {
+    let g = Game.new()
+    for x in [30i8, 45, 60] {
+        g.tap(0, tilt(x, 0))
+    }
+    g.held[0] = tilt(60, 0)
+    g.run(20)
+    assert g.f(0).action == sim.Action.Walk
+    close(g.f(0).vel.x, 1.155 * 0.5, 0.0001)
+}
+
+test "no shield during a dash or a skid" {
+    let g = Game.new()
+    g.held[0] = RIGHT
+    g.step()
+    g.held[0] = with(RIGHT, SHIELD)
+    g.run(9)
+    assert g.f(0).action == sim.Action.Dash
+    g.step()
+    assert g.f(0).action == sim.Action.Shield
+}
+
+test "a tap down drops through a platform" {
+    let g = Game.new()
+    g.stand(0, 40.0, 24.1, 1.0)
+    g.held[0] = DOWN
+    g.step()
+    assert g.f(0).action == sim.Action.PlatformDrop
+    close(g.f(0).pos.y, 23.6, 0.0001)
+    g.step()
+    close(g.f(0).pos.y, 23.1, 0.0001)
+    g.step()
+    assert g.f(0).action == sim.Action.Air
+    assert !g.f(0).fast_fall
+    let _ = g.until("the main floor", { now => now.f(0).grounded() })
+    assert g.f(0).floor == 0
+}
+
+test "a tap down drops even when the stick is seen on its way" {
+    // Between the crouch and the drop thresholds on one tick, then on two.
+    let ways: Vec<Vec<i8>> = [[-80], [-80, -82], [-40, -80]]
+    for way in ways {
+        let g = Game.new()
+        g.stand(0, 40.0, 24.1, 1.0)
+        for y in way {
+            g.tap(0, tilt(0, y))
+        }
+        g.held[0] = DOWN
+        g.step()
+        assert g.f(0).action == sim.Action.PlatformDrop
+    }
+    // A tap that has already become a crouch drops nobody.
+    let g = Game.new()
+    g.stand(0, 40.0, 24.1, 1.0)
+    g.held[0] = RIGHT
+    g.state.fighters[0].start_late(sim.Action.Run, 0)
+    g.step()
+    g.held[0] = DOWN
+    g.run(10)
+    assert (g.f(0).action, g.f(0).floor) == (sim.Action.Crouch, 2)
+}
+
+test "a slow push down crouches instead" {
+    let g = Game.new()
+    g.stand(0, 40.0, 24.1, 1.0)
+    for y in [-30i8, -40, -50, -60, -70, -75, -78] {
+        g.tap(0, tilt(0, y))
+    }
+    g.held[0] = DOWN
+    g.run(5)
+    assert (g.f(0).action, g.f(0).floor) == (sim.Action.Crouch, 2)
+}
+
+test "holding down falls through platforms but not the main floor" {
+    for (held, floor) in [(NEUTRAL, 2u8), (DOWN, 0)] {
+        let g = Game.new()
+        g.float(0, 40.0, 40.0, 1.0)
+        g.held[0] = held
+        let _ = g.until("landing", { now => now.f(0).grounded() })
+        assert g.f(0).floor == floor
+    }
+}
+
+test "running off an edge falls and a walk stops" {
+    let g = Game.new()
+    g.stand(0, 70.0, 0.0, 1.0)
+    g.held[0] = RIGHT
+    let _ = g.until_action(0, sim.Action.Air)
+    assert g.f(0).jumps_left == 1
+
+    let g = Game.new()
+    g.stand(0, 78.0, 0.0, 1.0)
+    for x in [30i8, 40, 50] {
+        g.tap(0, tilt(x, 0))
+    }
+    g.held[0] = tilt(60, 0)
+    g.run(60)
+    assert (g.f(0).pos.x, g.f(0).grounded()) == (80.0, true)
+}
+
+/// Speed toward this side in a jump made at a run from this place.
+priv fn speed_of_jump(x: f32, y: f32, side: f32) -> f32 {
+    let g = Game.new()
+    g.stand(0, x, y, side)
+    g.state.fighters[0].vel.x = 2.0 * side
+    g.state.fighters[0].start_late(.Run, 0)
+    g.held[0] = with(if side > 0.0 { RIGHT } else { LEFT }, JUMP)
+    let _ = g.until_action(0, .Air)
+    g.f(0).vel.x * side
+}
+
+test "a jump started near an edge keeps its speed" {
+    // The main floor, then a soft platform, on both sides.
+    for (edge, y) in [(80.0f32, 0.0f32), (17.3, 47.2)] {
+        let far = speed_of_jump(0.0, y, 1.0)
+        for side in [1.0f32, -1.0] {
+            for before in 0..30u64 {
+                let speed = speed_of_jump((edge - before.to_f32() / 4.0) * side, y, side)
+                assert speed == far
+            }
+        }
+    }
+}
+
+test "a press is buffered for nine frames" {
+    for (early, expected) in [(9u64, sim.Action.JumpSquat), (10, sim.Action.Idle)] {
+        let g = Game.new()
+        g.run(1)
+        g.state.fighters[0].start_late(sim.Action.Land, 20)
+        // Free on frame 21: the press happens `early` frames before.
+        g.run(20 - early)
+        g.tap(0, JUMP)
+        g.run(early)
+        assert g.f(0).action == expected
+    }
+}
+
+test "a held button runs however early it was pressed" {
+    let g = Game.new()
+    g.run(1)
+    g.state.fighters[0].start_late(sim.Action.Land, 40)
+    g.held[0] = JUMP
+    g.run(41)
+    assert g.f(0).action == sim.Action.JumpSquat
+}
+
+/// Jump, then up and attack `gap` frames later, both let go before `lag` more frames have passed.
+priv fn buffer_jump_then_up_attack(mut g: Game, gap: u64, lag: u64) {
+    if gap == 0 {
+        g.tap(0, with(UP, with(JUMP, ATTACK)))
+    } else {
+        g.tap(0, JUMP)
+        g.run(gap - 1)
+        g.tap(0, with(UP, ATTACK))
+    }
+    g.run(lag)
+}
+
+test "a jump and an aerial buffered in an aerial both come out" {
+    for tap_jump in [true, false] {
+        for gap in 0..7u64 {
+            let g = Game.new()
+            g.state.fighters[0].controls.tap_jump = tap_jump
+            g.float(0, 0.0, 170.0, 1.0)
+            g.state.fighters[0].jumps_left = 1
+            g.start_move(0, sim.Slot.AirNeutral)
+            let total = g.f(0).length.to_u64()
+            // The attack is pressed three frames before the move ends.
+            g.run(total - 3 - gap)
+            buffer_jump_then_up_attack(mut g, gap, 3)
+            assert (g.f(0).action, g.f(0).jumps_left) == (sim.Action.AirJump, 0)
+            g.step()
+            assert (g.f(0).action, g.f(0).mv) == (sim.Action.Move, sim.Slot.AirUp.index().to_u8())
+        }
+    }
+}
+
+test "an aerial buffered without a jump left still comes out" {
+    let g = Game.new()
+    g.float(0, 0.0, 170.0, 1.0)
+    g.state.fighters[0].jumps_left = 0
+    g.start_move(0, sim.Slot.AirNeutral)
+    g.run(g.f(0).length.to_u64() - 5)
+    buffer_jump_then_up_attack(mut g, 2, 3)
+    assert (g.f(0).action, g.f(0).mv, g.f(0).frame) == (sim.Action.Move, sim.Slot.AirUp.index().to_u8(), 1)
+}
+
+test "up and attack buffered with tap jump keep the air jump" {
+    let g = Game.new()
+    g.float(0, 0.0, 170.0, 1.0)
+    g.state.fighters[0].jumps_left = 1
+    g.start_move(0, sim.Slot.AirNeutral)
+    g.run(g.f(0).length.to_u64() - 4)
+    g.tap(0, UP)
+    g.tap(0, with(UP, ATTACK))
+    g.run(3)
+    assert (g.f(0).action, g.f(0).mv, g.f(0).jumps_left) == (sim.Action.Move, sim.Slot.AirUp.index().to_u8(), 1)
+}
+
+test "a jump and an attack buffered in landing lag are a short hop aerial" {
+    for (gap, early) in [(0u64, 9u64), (0, 5), (3, 5), (6, 1), (9, 0)] {
+        let g = Game.new()
+        g.run(1)
+        g.state.fighters[0].start_late(sim.Action.Land, 20)
+        g.run(20 - early - gap)
+        if gap == 0 {
+            g.tap(0, with(JUMP, ATTACK))
+        } else {
+            g.tap(0, JUMP)
+            g.run(gap - 1)
+            g.tap(0, ATTACK)
+        }
+        g.run(early)
+        assert g.f(0).action == sim.Action.JumpSquat
+        g.run(3)
+        assert (g.f(0).action, g.f(0).mv) == (sim.Action.Move, sim.Slot.AirNeutral.index().to_u8())
+        assert g.f(0).short_hop
+    }
+}
+
+/// As when nothing is buffered: up smash while the jump would still be crouching, up aerial after that.
+test "a flicked up attack buffered after a jump is an aerial once the jump would have left" {
+    for (gap, slot) in [(3u64, sim.Slot.SmashUp), (4, sim.Slot.AirUp)] {
+        let g = Game.new()
+        g.run(1)
+        g.state.fighters[0].start_late(sim.Action.Land, 20)
+        g.run(20 - 2 - gap)
+        buffer_jump_then_up_attack(mut g, gap, 2)
+        let _ = g.until("an attack", { now => now.f(0).action == sim.Action.Move })
+        assert g.f(0).mv == slot.index().to_u8()
+    }
+}
+
+test "an attack buffered well before a jump comes first" {
+    let g = Game.new()
+    g.run(1)
+    g.state.fighters[0].start_late(sim.Action.Land, 20)
+    g.run(14)
+    g.tap(0, ATTACK)
+    g.run(3)
+    g.tap(0, JUMP)
+    g.run(2)
+    assert (g.f(0).action, g.f(0).mv) == (sim.Action.Move, sim.Slot.Jab.index().to_u8())
+}
+
+test "a wall jump leaps after five frames" {
+    let g = Game.new()
+    // Against the left wall of the stage, below the reach of the ledge.
+    g.float(0, -83.6, -40.0, 1.0)
+    g.held[0] = LEFT
+    g.step()
+    assert (g.f(0).action, g.f(0).facing) == (sim.Action.WallJump, -1.0)
+    g.held[0] = NEUTRAL
+    g.run(4)
+    assert (g.f(0).frame, g.f(0).vel) == (5, sim.Vec2.ZERO)
+    g.step()
+    assert g.saw({ e => (e is .WallJumped { fighter: 0, .. }) })
+    close(g.f(0).vel.x, -1.3 + 0.015, 0.02)
+    close(g.f(0).vel.y, 2.3 - 0.087, 0.0001)
+    assert g.f(0).jumps_left == 1
+}
+
+test "a footstool jumps off a head" {
+    let g = Game.new()
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.float(0, 0.0, 16.0, 1.0)
+    g.state.fighters[0].jumps_left = 1
+    g.tap(0, JUMP)
+    assert g.saw({ e => (e is .Footstooled { fighter: 0, victim: 1, .. }) })
+    assert (g.f(1).action, g.f(1).length, g.f(1).percent) == (sim.Action.Hitstun, 20, 0.0)
+    assert g.f(0).jumps_left == 1
+    assert g.f(0).vel.y > 1.5
+
+    let g = Game.new()
+    g.float(1, 0.0, 60.0, -1.0)
+    g.float(0, 0.0, 76.0, 1.0)
+    g.tap(0, JUMP)
+    assert g.f(1).action == sim.Action.Tumble
+}
+
+test "fighters meeting on the same spot go back where they came from whatever their slot" {
+    for left in 0..2 {
+        let g = Game.new()
+        let right = 1 - left
+        g.stand(left, 0.0, 0.0, 1.0)
+        g.stand(right, 0.0, 0.0, 1.0)
+        // Rolls and dodges go through each other, and can end like this.
+        for (i, from) in [(left, -3.0f32), (right, 3.0)] {
+            g.state.fighters[i].last_pos.x = from
+        }
+        let stage = g.data.stages[0].clone()
+        sim.push_apart(g.data, stage, mut g.state)
+        assert (g.f(left).pos.x, g.f(right).pos.x) == (-0.45, 0.45)
+    }
+}

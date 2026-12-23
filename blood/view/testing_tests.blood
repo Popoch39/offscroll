@@ -1,0 +1,37 @@
+/// What the tests that play a match share.
+namespace view
+
+/// The two sizes of window most tests look through.
+const SIZE: [f32; 2] = [2560.0, 1440.0]
+const SMALL: [f32; 2] = [1280.0, 720.0]
+
+fn load_game() -> content.Content needs { std.sys.Fs } fails { content.Error } { content.load("..")? }
+
+fn new_match_of(data: content.Content, stage: u8, fighters: [u8], rules: sim.Rules) -> sim.MatchState {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..fighters.len() { entrants[i] = .Some(sim.Entrant { fighter: fighters[i] }) }
+    sim.new_match(data.game, sim.MatchSetup { stage, rules, entrants, seed: 3 })
+}
+
+fn plain_looks() -> [PlayerLook; 4] { [PlayerLook {}, PlayerLook {}, PlayerLook {}, PlayerLook {}] }
+
+fn training() -> sim.Rules { sim.Rules { training: true } }
+
+/// Steps the match while only the first player holds something.
+fn tick_with(data: content.Content, mut state: sim.MatchState, held: sim.Input, mut events: sim.Events) {
+    let idle = sim.Input {}
+    events.clear()
+    sim.step(data.game, mut state, [held, idle, idle, idle], mut events)
+}
+
+fn show(mut view: View, data: content.Content, state: sim.MatchState, events: [sim.Event]) {
+    view.tick(data, state, events)
+    view.advance(data, 1.0, 1.0 / 60.0, SIZE)
+}
+
+/// The lowest point of a body, in paint units below its feet.
+fn lowest_point(body: Vec<rig.Hurtbox>) -> f32 {
+    let low = std.f32.MIN
+    for h in body { low = low.max(h.a[1].max(h.b[1]) + h.r) }
+    low
+}

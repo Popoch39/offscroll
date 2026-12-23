@@ -1,0 +1,254 @@
+/// Sounds that depend on what a fighter is doing and not on an event.
+namespace audio
+
+/// D, F, A: the first strokes of a signature climb the notes of the countdown.
+const CLIMB: [f32; 3] = [1.0, 1.1892, 1.4983]
+/// Chance of a cry with a swing, by its class.
+const CRY_ODDS: [f32; 3] = [22.0, 45.0, 75.0]
+
+priv fn follow(mut c: Control, data: sim.GameData, state: sim.MatchState, i: u64) {
+    let id = i.to_u8()
+    let kit = kit_of(data, state, id)
+    let action = state.fighters[i].action
+    let frame = state.fighters[i].frame
+    if kit.step is .Some(steps) { follow_steps(mut c, data, state, i, steps) }
+    c.watch[i].serial = state.fighters[i].action_serial
+    follow_strokes(mut c, data, state, i)
+    c.watch[i].taunting = action == .Taunt
+    if action is .Taunt | .Dizzy {
+        let run = find_run(mut c, state, i, false)
+        if frame >= 1 && frame <= 1 + REACH && c.watch[i].runs[run].done == 0 {
+            c.watch[i].runs[run].done = 1
+            say(mut c, data, state, id, if action == .Taunt { Line.Taunt } else { Line.Daze }, 1.0, 0.0)
+        }
+    }
+    let place: Option<MovePlace> = .None
+    if action == .Move { place = move_at(data, state, id, state.fighters[i].mv) }
+    let pan = side_of(data, state, state.fighters[i].pos)
+
+    // A correction can move a charge back before its start: it is still to come.
+    let ahead = false
+    if place is .Some(p) && data.fighters[p.def].moves[p.mv].charge is .Some(start) { ahead = frame < start }
+    let charging = state.fighters[i].charging || c.watch[i].charging && ahead
+    let before = c.watch[i].charging
+    c.watch[i].charging = charging
+    if before && !charging {
+        // Released, or hit out of it: the swell must stop either way.
+        let again = false
+        if place.is_some() {
+            let run = find_run(mut c, state, i, false)
+            again = c.watch[i].runs[run].released
+            c.watch[i].runs[run].released = true
+        }
+        if !again {
+            let gain: f32 = if place.is_some() { 1.0 } else { 0.0 }
+            emit(mut c, kit.release, Shape { gain, pitch: body_size(data, state, id), pan, choke: id + 1 })
+        }
+    }
+
+    let .Some(p) = place else { return }
+    // Even on a held frame, or the move would be taken for another one after a long charge.
+    let run = find_run(mut c, state, i, false)
+    let done = c.watch[i].runs[run].done
+    if state.fighters[i].charging || state.fighters[i].hitlag > 0 || frame <= done { return }
+    let first = std.num.max(done + 1, num.sat_sub_u16(frame, REACH))
+    c.watch[i].runs[run].done = frame
+    for at in first..frame + 1 { reach(mut c, data, state, i, data.fighters[p.def].moves[p.mv], at) }
+}
+
+/// The sounds due on a frame of a move, which is the current one unless it was found late.
+priv fn reach(mut c: Control, data: sim.GameData, state: sim.MatchState, i: u64, mv: sim.MoveDef, frame: u16) {
+    let id = i.to_u8()
+    let kit = kit_of(data, state, id)
+    let now = state.fighters[i].frame
+    let grounded = state.fighters[i].grounded()
+    let hit_mask = state.fighters[i].hit_mask
+    let pan = side_of(data, state, state.fighters[i].pos)
+    let behind = now - frame
+    // What announces a blow is worse than silence once the blow has landed.
+    for k in 0..kit.beat_count {
+        let beat = kit.beats[k]
+        if beat.slot.index() != state.fighters[i].attack.to_u64() { continue }
+        let .Some(due) = moment_of(mv, grounded, beat.when) else { continue }
+        if due != frame { continue }
+        if beat.when is .Opens(group) && landed(hit_mask, behind, group) { continue }
+        emit(mut c, beat.sound, Shape { pan })
+    }
+    let .Some(swing) = swing_at(mv, grounded, frame) else { return }
+    if now > swing.start { return }
+    for h in mv.hitboxes {
+        if h.when.allows(grounded) && h.frames.0 == swing.start && landed(hit_mask, behind, h.group) { return }
+    }
+    let sound = Sound.Gust
+    let tone: f32 = 1.0
+    if swing.kind != .Wind {
+        let (chosen, own_tone) = if swing.armed { kit.weapon[swing.class] } else { kit.limbs[swing.class] }
+        sound = chosen
+        tone = own_tone
+    }
+    let pitch = swing.pitch * tone * body_size(data, state, id)
+    emit(mut c, sound, Shape { gain: swing.gain, pitch, pan, delay: late_by(behind) })
+    if swing.kind != .Strike || mv.kind is .Special | .Throw | .Pummel { return }
+    // One cry per move at most, and not for every small one: it is what makes the big ones count.
+    let run = find_run(mut c, state, i, false)
+    if c.watch[i].runs[run].cried { return }
+    c.watch[i].runs[run].cried = true
+    let odds = (CRY_ODDS[swing.class] * crowd(state)).to_u32()
+    if mv.kind == .Smash || roll(mut c, odds) {
+        say(mut c, data, state, id, if swing.class == 2 { Line.Shout } else { Line.Effort }, 1.0, 0.0)
+    }
+}
+
+priv fn landed(hit_mask: [u8; 8], behind: u16, group: u8) -> bool { behind > 0 && hit_mask[(group & 7).to_u64()] != 0 }
+
+/// Projectiles that swell until they strike.
+priv fn follow_waiting_shots(mut c: Control, data: sim.GameData, state: sim.MatchState) {
+    for k in 0..state.projectiles.len() {
+        let age = state.projectiles[k].age
+        if !state.projectiles[k].active || age < 1 || age > 1 + REACH { continue }
+        let source = state.projectiles[k].source.to_u64()
+        if source >= data.fighters.len() { continue }
+        let .Some((rank, sound)) = kit(data.fighters[source].name).waiting else { continue }
+        let owner = state.projectiles[k].owner.to_u64()
+        if rank != state.projectiles[k].def || owner >= sim.MAX_FIGHTERS { continue }
+        let born = origin_of(state.tick, age)
+        let last = c.watch[owner].waiting
+        c.watch[owner].waiting = .Some(born)
+        if last is .Some(last) && ticks_apart(last, born) <= REACH.to_u32() { continue }
+        // It swells until the strike, so it starts where it should be by now.
+        let pan = side_of(data, state, state.projectiles[k].pos)
+        emit(mut c, sound, Shape { pan, delay: late_by(age - 1) })
+    }
+}
+
+/// Feet, from the turn of the walk or run animation.
+priv fn follow_steps(mut c: Control, data: sim.GameData, state: sim.MatchState, i: u64, steps: Steps) {
+    let walking = state.fighters[i].action == .Walk
+    if !walking && state.fighters[i].action != .Run { return }
+    let frame = state.fighters[i].frame
+    let anim = if walking { sim.Anim.Walk } else { sim.Anim.Run }
+    let contact = if walking { steps.walk } else { steps.run }
+    let turn = if walking { state.fighters[i].stride } else { frame.to_f32() }
+    let gain: f32 = if walking { 0.75 } else { 1.0 }
+    let half: f32 = 0.0
+    if def_index(data, state, i.to_u8()) is .Some(d) && anim.index() < data.fighters[d].animations.len() {
+        half = data.fighters[d].animations[anim.index()].frames.to_f32() * 0.5
+    }
+    // Nothing announces a walk or a run, and one can follow another closely.
+    let fresh = frame <= 1 && state.fighters[i].action_serial != c.watch[i].serial
+    let run = find_run(mut c, state, i, fresh)
+    if half < 1.0 || state.fighters[i].hitlag > 0 || turn < contact { return }
+    let count = ((turn - contact) / half).to_u16() + 1
+    if count <= c.watch[i].runs[run].done { return }
+    c.watch[i].runs[run].done = count
+    if is_new(mut c, state.tick, 0xfd00_0000 | i.to_u32() << 16) {
+        let pan = side_of(data, state, state.fighters[i].pos)
+        emit(mut c, steps.sound, Shape { gain: gain * crowd(state), pan })
+    }
+}
+
+/// Strokes of a signature painted on this fighter, each a note above the last.
+priv fn follow_strokes(mut c: Control, data: sim.GameData, state: sim.MatchState, i: u64) {
+    let count = state.fighters[i].stroke_count()
+    let by = state.fighters[i].strokes_by
+    let before = c.watch[i].strokes
+    c.watch[i].strokes = count
+    let .Some((stroke, sealed)) = kit_of(data, state, by).strokes else { return }
+    let .Some(d) = def_index(data, state, by) else { return }
+    let .Signature { strokes: needed, .. } = data.fighters[d].mechanic else { return }
+    let last = c.watch[i].painted
+    let recent = last.by == by && ticks_apart(last.tick, state.tick) <= REACH.to_u32()
+    if recent && count >= last.first && count <= last.last {
+        if count == last.last { c.watch[i].painted.tick = state.tick }
+        return
+    }
+    if count == 0 { return }
+    c.watch[i].painted = Painted { by, first: 1, last: count, tick: state.tick }
+    if count <= before || count > needed { return }
+    let shape = Shape { pan: side_of(data, state, state.fighters[i].pos), delay: 0.07 }
+    if count == needed {
+        emit(mut c, sealed, Shape { duck: 0.15, ..shape })
+    } else {
+        emit(mut c, stroke, Shape { pitch: CLIMB[std.num.min(count.to_u64() - 1, 2)], ..shape })
+    }
+}
+
+/// The frame a beat falls on. Only the hitboxes that a move has where its user is count: on the ground or in the air.
+priv fn moment_of(mv: sim.MoveDef, grounded: bool, when: When) -> Option<u16> {
+    let best: Option<u16> = .None
+    for h in mv.hitboxes {
+        if !h.when.allows(grounded) { continue }
+        match when {
+            .Opens(group) => {
+                if h.group == group { best = .Some(std.num.min(best.unwrap_or(h.frames.0), h.frames.0)) }
+            }
+            .Closes(group) => {
+                if h.group == group { best = .Some(std.num.max(best.unwrap_or(0), h.frames.1 + 1)) }
+            }
+        }
+    }
+    best
+}
+
+/// A limb or a weapon on its way.
+@derive(Copy)
+priv struct Swing {
+    /// First active frame.
+    start: u16
+    /// Light, medium or heavy.
+    class: u64
+    gain: f32
+    pitch: f32
+    /// Made with the weapon.
+    armed: bool
+    kind: sim.HitKind
+}
+
+/// The whoosh to start on this frame, so that it is loudest when the hitbox comes out.
+priv fn swing_at(mv: sim.MoveDef, grounded: bool, frame: u16) -> Option<Swing> {
+    for first in mv.hitboxes {
+        let start = first.frames.0
+        if !first.when.allows(grounded) || start < frame { continue }
+        let under_way = false
+        let armed = false
+        let damage: f32 = 0.0
+        for h in mv.hitboxes {
+            if !h.when.allows(grounded) { continue }
+            // Part of a swing that is already under way.
+            if h.frames.0 < start && h.frames.1 + 4 >= start { under_way = true }
+            if h.frames.0 != start { continue }
+            damage = damage.max(h.hit.damage)
+            if h.hit.effect != .Normal { armed = true }
+        }
+        if under_way { continue }
+        let class: u64 = 0
+        let lead: u16 = 3
+        let gain: f32 = 0.8
+        let pitch: f32 = 1.0
+        match first.kind {
+            .Grab => { pitch = 0.8 }
+            .Wind => {
+                class = 2
+                lead = 8
+            }
+            .Strike => {
+                if damage >= 12.0 {
+                    class = 2
+                    lead = 7
+                    gain = 0.9 + 0.02 * (damage - 12.0)
+                } else if damage >= 6.0 || mv.kind == .Smash {
+                    class = 1
+                    lead = 5
+                    gain = 0.8 + 0.04 * (damage - 6.0).max(0.0)
+                } else {
+                    gain = 0.75 + 0.05 * damage
+                    pitch = 1.1 - 0.02 * damage
+                }
+            }
+        }
+        if frame == std.num.max(num.sat_sub_u16(start, lead), 1) {
+            return .Some(Swing { start, class, gain: gain.min(1.2), pitch, armed, kind: first.kind })
+        }
+    }
+    .None
+}

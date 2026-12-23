@@ -1,0 +1,141 @@
+/// The training partner.
+namespace ai
+
+priv struct Lesson {
+    data: sim.GameData
+    state: sim.MatchState
+    dummy: Dummy
+    events: sim.Events = sim.Events {}
+}
+
+/// The teacher stands next to the dummy with a jab that launches at `angle`.
+priv fn lesson(drill: Drill, percent: f32, angle: u16) -> Lesson {
+    let data = arena.game()
+    data.fighters[0].moves[0].hitboxes[0].hit =
+        sim.HitDef { damage: 8.0, angle, growth: 90.0, base: 40.0, direction: sim.Direction.Forward }
+    let state = arena.versus(data, 1, [0, 0], sim.Rules { training: true }, 1)
+    state.fighters[0].pos.x = -5.0
+    state.fighters[1].pos.x = 5.0
+    state.fighters[1].percent = percent
+    Lesson { data, state, dummy: Dummy.new(drill, 9) }
+}
+
+priv fn advance(mut l: Lesson, teacher: sim.Input) -> sim.Action {
+    let input = l.dummy.think(l.data, l.state, 1)
+    sim.step(l.data, mut l.state, [teacher, input, sim.Input {}, sim.Input {}], mut l.events)
+    l.state.fighters[1].action
+}
+
+priv fn run(mut l: Lesson, ticks: u64) -> Vec<sim.Action> {
+    let seen: Vec<sim.Action> = []
+    for _ in 0..ticks { seen.push(advance(mut l, sim.Input {})) }
+    seen
+}
+
+priv fn punch(mut l: Lesson) { let _ = advance(mut l, sim.Input { buttons: sim.button.ATTACK }) }
+
+/// Actions of the dummy that holds a stance.
+priv fn seen_in(stance: Stance, ticks: u64) -> Vec<sim.Action> {
+    let l = lesson(Drill { stance }, 0.0, 45)
+    run(mut l, ticks)
+}
+
+test "holds its stance" {
+    for a in seen_in(.Stand, 300) { assert a == .Idle }
+    let crouch = seen_in(.Crouch, 300)
+    for i in 2..300u64 { assert crouch[i] == .Crouch }
+    let jumps = seen_in(.Jump, 300)
+    assert jumps.contains(sim.Action.JumpSquat) && jumps.contains(sim.Action.Land)
+    assert !jumps.contains(sim.Action.AirJump)
+    // Long enough to break a shield that is never lowered.
+    let shield = seen_in(.Shield, 1500)
+    assert !shield.contains(sim.Action.BreakLaunch)
+    let up: u64 = 0
+    for a in shield { if a == .Shield { up += 1 } }
+    assert up > 500
+}
+
+priv fn end_of_launch(influence: Influence) -> f32 {
+    let l = lesson(Drill { influence }, 60.0, 55)
+    punch(mut l)
+    let _ = run(mut l, 60)
+    l.state.fighters[1].pos.x
+}
+
+test "influence bends the launch" {
+    let straight = end_of_launch(.None)
+    // The teacher is on the left.
+    assert end_of_launch(.In) < straight - 3.0
+    assert end_of_launch(.Away) > straight + 3.0
+}
+
+/// Launched low, it meets the ground before hitstun ends.
+priv fn landing(tech: Tech) -> (Vec<sim.Action>, f32) {
+    let l = lesson(Drill { tech }, 60.0, 25)
+    punch(mut l)
+    let actions = run(mut l, 200)
+    (actions, l.state.fighters[1].pos.x)
+}
+
+test "techs as told" {
+    let (missed, _) = landing(.Miss)
+    assert missed.contains(sim.Action.Bounce) && missed.contains(sim.Action.GetupStand)
+    assert missed[missed.len() - 1] == .Idle
+    let (placed, still) = landing(.InPlace)
+    assert placed.contains(sim.Action.TechPlace)
+    let (back, near) = landing(.RollIn)
+    let (away, far) = landing(.RollAway)
+    assert back.contains(sim.Action.TechRoll) && away.contains(sim.Action.TechRoll)
+    assert near < still && still < far
+}
+
+/// From a high launch the dummy tumbles after hitstun, and still has to tech.
+test "techs out of a tumble" {
+    let l = lesson(Drill { tech: Tech.InPlace }, 60.0, 80)
+    punch(mut l)
+    let actions = run(mut l, 300)
+    assert actions.contains(sim.Action.Tumble)
+    assert actions.contains(sim.Action.TechPlace)
+}
+
+test "random choices change between hits" {
+    let l = lesson(Drill { tech: Tech.Random }, 60.0, 25)
+    let seen: Vec<sim.Action> = []
+    for _ in 0..24u64 {
+        for i in 0..sim.MAX_FIGHTERS {
+            // The two empty slots do not move.
+            if i < 2 { l.state.fighters[i].pos = sim.vec2(if i == 0 { -5.0 } else { 5.0 }, 0.0) }
+            if i < 2 { l.state.fighters[i].percent = 60.0 }
+            if i < 2 { l.state.fighters[i].stale = [sim.StaleMove {}; 9] }
+        }
+        punch(mut l)
+        for a in run(mut l, 260) { seen.push(a) }
+    }
+    for action in [sim.Action.Bounce, sim.Action.TechPlace, sim.Action.TechRoll] { assert seen.contains(action) }
+}
+
+priv fn after_punch(air_dodge: bool, percent: f32) -> Vec<sim.Action> {
+    let l = lesson(Drill { air_dodge }, percent, 80)
+    punch(mut l)
+    run(mut l, 200)
+}
+
+test "air dodges as soon as hitstun ends" {
+    // A light hit that only pops it up, then a launch into tumble.
+    for percent in [0.0f32, 60.0] {
+        let still = after_punch(false, percent)
+        let dodging = after_punch(true, percent)
+        assert !still.contains(sim.Action.AirDodge)
+        let free: u64 = 0
+        for i in 0..still.len() { if still[i] == .Hitstun { free = i + 1 } }
+        assert free > 0
+        assert still[free] is .Air | .Tumble
+        assert dodging[free - 1] == .Hitstun
+        assert dodging[free] == .AirDodge
+        // Once per hit: it falls and lands on its own afterwards.
+        let dodges: u64 = 0
+        for i in 1..dodging.len() { if dodging[i] == .AirDodge && dodging[i - 1] != .AirDodge { dodges += 1 } }
+        assert dodges == 1
+        assert dodging[dodging.len() - 1] == .Idle
+    }
+}

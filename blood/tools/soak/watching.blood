@@ -1,0 +1,227 @@
+/// Modes that look at every tick: what moves bring, how each level looks, and the story of one match.
+namespace tool_soak
+
+/// Names of `sim.Action`, in order.
+priv const ACTIONS: [str; 55] = [
+    "Out", "Idle", "Walk", "Dash", "Run", "RunStop", "RunTurn", "Turn", "Crouch", "JumpSquat", "Land", "Air",
+    "AirJump", "PlatformDrop", "WallJump", "Helpless", "Move", "GrabHold", "Rebound", "Shield", "ShieldStun",
+    "ShieldDrop", "SpotDodge", "RollForward", "RollBack", "AirDodge", "Hitstun", "Tumble", "Bounce", "Lying",
+    "JabLock", "GetupStand", "GetupRoll", "TechPlace", "TechRoll", "TechWall", "TechCeiling", "Trip", "Grabbed",
+    "GrabRelease", "BreakLaunch", "BreakStand", "Dizzy", "LedgeSnap", "LedgeHang", "LedgeGetup", "LedgeRoll",
+    "LedgeJump", "LedgeTrumped", "Dead", "StarKo", "ScreenKo", "RespawnDescent", "RespawnWait", "Taunt",
+]
+
+/// Uses, hits, damage and stocks taken by one move.
+@derive(Copy)
+priv struct Tally { n: [f32; 4] = [0.0; 4] }
+
+priv struct Outcome {
+    won: bool
+    moves: Vec<Tally>
+}
+
+priv fn blank(def: sim.FighterDef) -> Vec<Tally> {
+    let moves: Vec<Tally> = []
+    for _ in 0..def.moves.len() { moves.push(Tally {}) }
+    moves
+}
+
+/// Match `i` of fighter `a` against `b`, with what each move of `a` did.
+priv fn duel(data: sim.GameData, a: u64, b: u64, level: u8, i: u64) -> Outcome {
+    let second = i % 2 == 1
+    let mine = ai.arena.entry(a.to_u8(), level)
+    let theirs = ai.arena.entry(b.to_u8(), level)
+    let entries = if second { [theirs, mine] } else { [mine, theirs] }
+    let stage = (i / 2 % data.stages.len()).to_u8()
+    let own = blank(data.fighters[a])
+    let me: u64 = if second { 1 } else { 0 }
+    let serial: u32 = 0
+    let percent: f32 = 0.0
+    let stocks: u8 = 3
+    let last: u64 = 0
+    let report = ai.arena.play_with(data, stage, entries, sim.Rules {}, i + 1) { state, _ =>
+        let f: view sim.Fighter = state.fighters[me]
+        let other: view sim.Fighter = state.fighters[1 - me]
+        let mv = f.mv.to_u64()
+        if f.action_serial.to_u32() != serial && mv < own.len() { own[mv].n[0] += 1.0 }
+        serial = f.action_serial.to_u32()
+        if other.percent > percent && mv < own.len() {
+            last = mv
+            own[last].n[1] += 1.0
+            own[last].n[2] += other.percent - percent
+        }
+        if other.stocks < stocks { own[last].n[3] += 1.0 }
+        percent = other.percent
+        stocks = other.stocks
+    }
+    Outcome { won: report.winner.to_u64() == me, moves: move own }
+}
+
+/// Win rates between fighters played equally well, then how often each move is used, lands and takes a stock.
+fn matchups(data: sim.GameData, matches: u64, level: u8)
+    needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let cast = data.fighters.len()
+    let totals: Vec<Vec<Tally>> = []
+    say("win rate of the row against the column, $matches matches each at level $level")?
+    for a in 0..cast {
+        let line = ""
+        let total = blank(data.fighters[a])
+        for b in 0..cast {
+            if b == a { continue }
+            let results = std.tasks.par_map_dynamic(ai.arena.jobs(matches), 1) { i => duel(data, a, b, level, i) }
+            let wins: u64 = 0
+            for r in results {
+                if r.won { wins += 1 }
+                for m in 0..total.len() { for k in 0..4u64 { total[m].n[k] += r.moves[m].n[k] } }
+            }
+            line.push("  ${data.fighters[b].name} ${100 * wins / matches}%")
+        }
+        totals.push(move total)
+        say("  ${left(data.fighters[a].name, 8)}$line")?
+    }
+    let played = (matches * (cast - 1)).to_f32()
+    for a in 0..cast {
+        let def: view sim.FighterDef = data.fighters[a]
+        say("${def.name}, per match:      uses  hits  damage  stocks")?
+        for m in 0..def.moves.len() {
+            let n = totals[a][m].n
+            let uses = right(fixed((n[0] / played).to_f64(), 2), 6)
+            let hits = right(fixed((n[1] / played).to_f64(), 2), 6)
+            let damage = right(fixed((n[2] / played).to_f64(), 1), 8)
+            let stocks = right(fixed((n[3] / played).to_f64(), 2), 8)
+            say("  ${left(def.moves[m].name, 20)}$uses$hits$damage$stocks")?
+        }
+    }
+}
+
+/// What both fighters of a match did, in ticks except where told.
+@derive(Copy)
+priv struct Habits {
+    ticks: u32 = 0
+    /// Counts.
+    dashes: u32 = 0
+    about_turns: u32 = 0
+    attacks: u32 = 0
+    still: u32 = 0
+    walking: u32 = 0
+    running: u32 = 0
+    shielding: u32 = 0
+    near: u32 = 0
+}
+
+@derive(Copy)
+priv struct LastDash {
+    serial: u32 = 0
+    tick: u32 = 0
+    facing: f32 = 0.0
+}
+
+priv fn observe(data: sim.GameData, level: u8, i: u64) -> (Habits, ai.arena.Report) {
+    let cast = data.fighters.len()
+    let entries = [ai.arena.entry((i % cast).to_u8(), level), ai.arena.entry((i / cast % cast).to_u8(), level)]
+    let stage = (i / cast / cast % data.stages.len()).to_u8()
+    let n = Habits {}
+    let last: [LastDash; 2] = [LastDash {}; 2]
+    let moves: [u32; 2] = [0; 2]
+    let report = ai.arena.play_with(data, stage, entries, sim.Rules {}, i + 1) { state, _ =>
+        if state.phase is .Fight {
+            let apart = state.fighters[0].pos.sub(state.fighters[1].pos)
+            for k in 0..2u64 {
+                let f: view sim.Fighter = state.fighters[k]
+                let serial = f.action_serial.to_u32()
+                n.ticks += 1
+                if f.action is .Dash && serial != last[k].serial {
+                    n.dashes += 1
+                    if state.tick - last[k].tick < 40 && f.facing != last[k].facing { n.about_turns += 1 }
+                    last[k] = LastDash { serial, tick: state.tick, facing: f.facing }
+                }
+                if f.action is .Move && serial != moves[k] {
+                    moves[k] = serial
+                    n.attacks += 1
+                }
+                if f.action is .Idle | .Crouch { n.still += 1 }
+                if f.action is .Walk { n.walking += 1 }
+                if f.action is .Dash | .Run | .RunStop { n.running += 1 }
+                if f.action is .Shield | .ShieldStun { n.shielding += 1 }
+                if apart.x.abs() < 25.0 && apart.y.abs() < 20.0 { n.near += 1 }
+            }
+        }
+    }
+    (n, report)
+}
+
+/// How restless each level looks in mirror matches.
+fn manners(data: sim.GameData, matches: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    say("per fighter: attacks and dashes per second, about-turns among them, then shares of the time")?
+    for level in 1..10u8 {
+        let results = std.tasks.par_map_dynamic(ai.arena.jobs(matches), 1) { i => observe(data, level, i) }
+        let t = Habits {}
+        let hits: u32 = 0
+        let blocks: u32 = 0
+        let parries: u32 = 0
+        let grabs: u32 = 0
+        for (n, r) in results {
+            t.ticks += n.ticks
+            t.dashes += n.dashes
+            t.about_turns += n.about_turns
+            t.attacks += n.attacks
+            t.still += n.still
+            t.walking += n.walking
+            t.running += n.running
+            t.shielding += n.shielding
+            t.near += n.near
+            hits += r.hits
+            blocks += r.blocks
+            parries += r.parries
+            grabs += r.grabs
+        }
+        let rates = "${rate(t, t.attacks)} attacks, ${rate(t, t.dashes)} dashes, ${rate(t, t.about_turns)} about-turns"
+        let calm = "still ${share(t, t.still, 0)}%, walk ${share(t, t.walking, 0)}%, run ${share(t, t.running, 0)}%"
+        let close = "shield ${share(t, t.shielding, 1)}%, near ${share(t, t.near, 0)}%"
+        say("  L$level: $rates, $calm, $close")?
+        let blocked = 100 * blocks / std.num.max(hits + blocks + parries, 1u32)
+        say("      $hits hits, $blocks blocked ($blocked%), $parries parried, $grabs grabs in $matches matches")?
+    }
+}
+
+/// Times per second.
+priv fn rate(t: Habits, count: u32) -> str { fixed((60.0 * count.to_f32() / t.ticks.to_f32()).to_f64(), 2) }
+
+priv fn share(t: Habits, count: u32, digits: u64) -> str {
+    fixed((100.0 * (count.to_f32()) / t.ticks.to_f32()).to_f64(), digits)
+}
+
+/// One line each time a fighter starts something.
+fn trace(data: sim.GameData, stage: u8, seed: u64, entries: Vec<ai.arena.Entry>)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let before: [Option<u32>; 4] = [.None; 4]
+    let out = ""
+    let _ = ai.arena.play_with(data, stage, entries, sim.Rules {}, seed) { state, inputs =>
+        for i in 0..entries.len() {
+            let f: view sim.Fighter = state.fighters[i]
+            let serial: Option<u32> = .Some(f.action_serial.to_u32())
+            if before[i] == serial { continue }
+            before[i] = serial
+            let def: view sim.FighterDef = data.fighters[f.def.to_u64()]
+            let mv = if f.mv.to_u64() < def.moves.len() { def.moves[f.mv.to_u64()].name.clone() } else { "" }
+            let at = "${fixed(f.pos.x.to_f64(), 0)},${fixed(f.pos.y.to_f64(), 0)}"
+            let input = inputs[i]
+            out.push("${right("${state.tick}", 6)} ${left("", i * 40)}P$i ${ACTIONS[f.action.index()]} $mv at $at ")
+            out.push("facing ${fixed(f.facing.to_f64(), 0)} ${fixed(f.percent.to_f64(), 0)}% ")
+            out.push("stick [${input.stick[0]}, ${input.stick[1]}] buttons ${hex(input.buttons)}\n")
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn hex(n: u16) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    let started = false
+    for i in 0..4u64 {
+        let d = (n.to_u64() >> (12 - 4 * i)) & 15
+        started = started || d > 0 || i == 3
+        if started { out.push(digits[d..d + 1]) }
+    }
+    out
+}

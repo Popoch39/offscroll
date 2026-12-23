@@ -1,0 +1,21 @@
+/// Transcendental functions of the synthesis, in one place. Rust calls the C library of the platform here, and
+/// Blood its own `std`: the last bit can differ.
+namespace audio
+
+@inline
+priv fn sinf(x: f32) -> f32 { x.sin() }
+
+@inline
+priv fn cosf(x: f32) -> f32 { x.cos() }
+
+@inline
+priv fn tanf(x: f32) -> f32 { x.tan() }
+
+@inline
+priv fn expf(x: f32) -> f32 { x.exp() }
+
+@inline
+priv fn tanhf(x: f32) -> f32 { x.tanh() }
+
+@inline
+priv fn powf(x: f32, y: f32) -> f32 { x.pow(y) }

@@ -1,0 +1,253 @@
+/// Brame's specials and the edges of his sword: what each of them is for, and what beats it.
+namespace content
+
+/// Damage and launch speed of the first hit of a move on a victim that stands `gap` away.
+priv fn blow(content: Content, victim: u64, slot: sim.Slot, gap: f32) -> Option<(f32, f32)> {
+    let duel = Duel.new(content, arena(content, fighter_named(content, "Brame"), victim, 0.0, gap))
+    duel.start(0, id(slot))
+    for _ in 0..60 {
+        duel.tick(IDLE, IDLE)
+        if duel.hit() { return .Some((duel.state.fighters[1].percent, duel.state.fighters[1].launch_speed)) }
+    }
+    .None
+}
+
+/// The first hit from as far as the move reaches, between two whole gaps.
+priv fn farthest_blow(content: Content, victim: u64, slot: sim.Slot, nearest: u64) -> Option<(f32, f32)> {
+    let gap: u64 = 39
+    while gap >= nearest {
+        let b = blow(content, victim, slot, gap.to_f32())
+        if b.is_some() { return b }
+        gap -= 1
+    }
+    .None
+}
+
+/// The mended part of the blade, next to the guard, is the strong one: he has to step in.
+test "smashes hit harder close than at the tip" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        for victim in 0..content.game.fighters.len() {
+            let .Some((near, far)) = reach(content, me, victim, id(.SmashForward)) else { fail bad("it never reaches") }
+            let .Some(close) = blow(content, victim, .SmashForward, near.max(10.0)) else { fail bad("misses up close") }
+            let .Some(tip) = blow(content, victim, .SmashForward, far - 0.5) else { fail bad("misses at the tip") }
+            assert close.0 > tip.0 * 1.15 && close.1 > tip.1
+        }
+    }
+}
+
+/// One rising cut: it lifts whoever is next to the guard, and only pokes at the tip.
+test "the jab is a single cut that lifts up close" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        let jab: view sim.MoveDef = content.game.fighters[me].moves[sim.Slot.Jab.index()]
+        assert jab.follow_up.is_none()
+        assert jab.total == 22
+        for h in jab.hitboxes { assert h.frames.0 == 5 && h.frames.1 == 7 }
+        for victim in 0..content.game.fighters.len() {
+            let .Some(close) = blow(content, victim, .Jab, 8.0) else { fail bad("misses up close") }
+            let .Some(tip) = farthest_blow(content, victim, .Jab, 10) else { fail bad("misses at the tip") }
+            assert close.0 > tip.0 * 1.4 && close.1 > tip.1
+        }
+    }
+}
+
+test "the bellow is stronger next to his mouth" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for victim in 0..content.game.fighters.len() {
+            let .Some(close) = blow(content, victim, .SpecialNeutral, 10.0) else { fail bad("misses up close") }
+            let .Some(far) = farthest_blow(content, victim, .SpecialNeutral, 15) else { fail bad("misses from afar") }
+            assert close.0 > far.0 + 3.0 && close.1 > far.1
+        }
+    }
+}
+
+/// Whether he still roars after the first blow, `None` if it misses.
+priv fn roars_through(content: Content, me: u64, foe: u64, slot: sim.Slot) -> Option<bool> {
+    let hits_on: u16 = 0xffff
+    for h in content.game.fighters[foe].moves[slot.index()].hitboxes { hits_on = std.num.min(hits_on, h.frames.0) }
+    let (near, far) = reach(content, foe, me, id(slot)) ?? (0.0, 0.0)
+    let duel = Duel.new(content, arena(content, me, foe, 0.0, (near + far) * 0.5))
+    duel.state.fighters[1].facing = -1.0
+    // His armour is up from frame 5 to frame 15: the blow lands before the roar.
+    let mine = num.sat_sub_u16(hits_on, 13)
+    let theirs = num.sat_sub_u16(13, hits_on)
+    for tick in 0..45u16 {
+        if tick == mine { duel.start(0, id(.SpecialNeutral)) }
+        if tick == theirs { duel.start(1, id(slot)) }
+        duel.tick(IDLE, IDLE)
+        if duel.state.fighters[0].percent > 0.0 { return .Some(duel.state.fighters[0].action == .Move) }
+    }
+    .None
+}
+
+/// A jab does not stop the Bellow. A smash does.
+test "the bellow shrugs off light hits only" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        for foe in 0..content.game.fighters.len() {
+            assert roars_through(content, me, foe, .Jab) == .Some(true)
+            assert roars_through(content, me, foe, .SmashForward) == .Some(false)
+        }
+    }
+}
+
+/// Antlers that catch someone throw them up, within reach of an aerial.
+test "rut tosses whoever it catches" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        let follow = move_named(content, me, "Tossed")
+        for victim in 0..content.game.fighters.len() {
+            for gap in [10.0f32, 25.0, 40.0] {
+                let duel = Duel.new(content, arena(content, me, victim, -30.0, gap))
+                duel.tick(press(.SpecialSide), IDLE)
+                let tossed = false
+                let highest: f32 = 0.0
+                for _ in 0..70 {
+                    duel.tick(IDLE, IDLE)
+                    let mv = duel.state.fighters[0].mv.to_u64()
+                    tossed = tossed || (duel.state.fighters[0].action == .Move && mv == follow)
+                    highest = highest.max(duel.state.fighters[1].pos.y)
+                }
+                assert tossed
+                assert highest > 15.0
+            }
+        }
+    }
+}
+
+/// Blocked, the charge leaves him open.
+test "rut on a shield can be punished" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        let shield = hold(sim.button.SHIELD)
+        for victim in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, me, victim, -30.0, 25.0))
+            duel.tick(press(.SpecialSide), shield)
+            let blocked = false
+            let free: Option<sim.Action> = .None
+            for _ in 0..90 {
+                duel.tick(IDLE, shield)
+                let guard = duel.state.fighters[1].action
+                blocked = blocked || guard == .ShieldStun
+                if blocked && guard == .Shield && free.is_none() { free = .Some(duel.state.fighters[0].action) }
+            }
+            assert free == .Some(.Move)
+        }
+    }
+}
+
+/// The sword drags them down with it, and the roots throw them back up.
+test "the oak falls from the air and strikes again on the floor" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        let roots = move_named(content, me, "Roots")
+        let duel = Duel.new(content, arena(content, me, 0, 0.0, 6.0))
+        duel.lift(0, sim.vec2(0.0, 45.0))
+        duel.tick(press(.SpecialDown), IDLE)
+        let landed = false
+        let hits: u64 = 0
+        for _ in 0..70 {
+            duel.tick(IDLE, IDLE)
+            landed = landed || (duel.state.fighters[0].mv.to_u64() == roots && duel.state.fighters[0].grounded())
+            if duel.hit() { hits += 1 }
+        }
+        assert landed && hits >= 1
+        assert duel.state.fighters[1].percent >= 8.0
+    }
+}
+
+priv fn spikes(content: Content, me: u64, victim: u64, below: f32, aside: f32) -> bool {
+    let duel = Duel.new(content, arena(content, me, victim, 0.0, aside))
+    duel.lift(0, sim.vec2(0.0, 60.0))
+    duel.lift(1, sim.vec2(aside, 60.0 - below))
+    duel.start(0, id(.AirDown))
+    for _ in 0..30 {
+        duel.tick(IDLE, IDLE)
+        if duel.hit() && duel.state.fighters[1].launch.y < -1.0 { return true }
+    }
+    false
+}
+
+/// Down air spikes with the point of the sword.
+test "scythe spikes on its first active frames" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        for victim in 0..content.game.fighters.len() {
+            // From a victim level with him to one just within reach under his feet.
+            let spiked = false
+            for i in 0..200u64 {
+                spiked = spiked || spikes(content, me, victim, (i / 5).to_f32(), (i % 5).to_f32() * 3.0 - 6.0)
+            }
+            assert spiked
+        }
+    }
+}
+
+/// Back air hits behind him and leaves him looking at what he hit.
+test "second glance turns him around" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = Duel.new(content, arena(content, fighter_named(content, "Brame"), 0, 0.0, 60.0))
+        duel.lift(0, sim.vec2(0.0, 60.0))
+        let before = duel.state.fighters[0].facing
+        duel.start(0, id(.AirBack))
+        duel.wait(12)
+        assert duel.state.fighters[0].facing == -before
+    }
+}
+
+/// The names of the moves that hit, when special is pressed, then again 34 ticks later.
+priv fn double_special(content: Content, victim: u64, slot: sim.Slot, gap: f32) -> str {
+    let me = fighter_named(content, "Brame")
+    let duel = Duel.new(content, arena(content, me, victim, 0.0, gap))
+    let names = ""
+    duel.tick(press(slot), IDLE)
+    for tick in 0..80 {
+        duel.tick(if tick >= 34 && tick < 37 { hold(sim.button.SPECIAL) } else { IDLE }, IDLE)
+        if duel.hit() { names.push("${content.game.fighters[me].moves[duel.state.fighters[0].mv.to_u64()].name};") }
+    }
+    names
+}
+
+/// Pressing special again is worth it: the second blow follows the first.
+test "special again follows up" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for victim in 0..content.game.fighters.len() {
+            for gap in [10.5f32, 20.25] {
+                let names = double_special(content, victim, .SpecialNeutral, gap)
+                assert names.ends_with(";The Answer;")
+                assert names.split(";").len() == 3
+            }
+            for gap in [6.0f32, 12.0] {
+                let names = double_special(content, victim, .SpecialDown, gap)
+                assert names.ends_with(";Uprooted;")
+                assert names.split(";").len() == 3
+            }
+        }
+    }
+}
+
+/// The scoop at his feet brings whoever stands in front of him into the blade, up to the last hit.
+test "crown catches whoever stands in front" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for victim in 0..content.game.fighters.len() {
+            for gap in [4.5f32, 7.5, 9.75] {
+                let duel = Duel.new(content, arena(content, fighter_named(content, "Brame"), victim, 0.0, gap))
+                duel.start(0, id(.SmashUp))
+                duel.wait(60)
+                assert duel.state.fighters[1].percent > 15.0
+            }
+        }
+    }
+}

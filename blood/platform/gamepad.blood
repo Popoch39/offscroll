@@ -1,0 +1,36 @@
+namespace platform
+
+/// An open controller. It sends events until it is closed.
+pub struct Gamepad { priv handle: u64 }
+
+/// `id` comes from [[Event.PadAdded]].
+pub fn Gamepad.open(id: u32) -> Gamepad needs { Sdl } fails { Failed } {
+    let handle = Sdl.open_pad(id)
+    if handle == 0 { fail failed() }
+    Gamepad { handle }
+}
+
+/// Also for a controller that was unplugged.
+pub fn Gamepad.close(move g: Gamepad) needs { Sdl } { Sdl.close_pad(g.handle) }
+
+pub fn Gamepad.name(g: Gamepad) -> str needs { Sdl } {
+    if Sdl.pad_name(g.handle) is .Some(name) { return name.to_str() catch { _ => "Controller" } }
+    "Controller"
+}
+
+/// Whose labels its buttons carry.
+pub fn Gamepad.style(g: Gamepad) -> input.PadStyle needs { Sdl } { style_of(Sdl.pad_type(g.handle)) }
+
+/// From an SDL_GamepadType: the PlayStation 3 to 5, then the Switch Pro Controller and the Joy-Con, alone and paired.
+priv fn style_of(kind: u32) -> input.PadStyle {
+    match kind {
+        4 | 5 | 6 => .PlayStation,
+        7 | 8 | 9 | 10 => .Switch,
+        _ => .Xbox,
+    }
+}
+
+/// Shakes both motors as hard, for a while. A controller without motors ignores it.
+pub fn Gamepad.rumble(g: Gamepad, motor: u16, milliseconds: u32) needs { Sdl } {
+    let _ = Sdl.rumble(g.handle, motor, motor, milliseconds)
+}

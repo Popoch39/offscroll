@@ -1,0 +1,389 @@
+/// How the marks move and fade, and the building blocks they are thrown with.
+namespace view
+
+pub fn Effects.new() -> Effects {
+    let style = TrailStyle { width: 0.0, tint: Tint {}, core: .None, dry: 0.0, rate: 1.0 }
+    Effects {
+        time: 0.0,
+        drops: Pool.new(640),
+        motes: Pool.new(768),
+        smokes: Pool.new(160),
+        splats: Pool.new(20),
+        shocks: Pool.new(32),
+        glints: Pool.new(12),
+        stains: Pool.new(192),
+        spikes: Pool.new(224),
+        blooms: Pool.new(16),
+        rings: Pool.new(40),
+        puffs: Pool.new(96),
+        flashes: Pool.new(12),
+        slashes: Pool.new(32),
+        slips: Pool.new(8),
+        trails: Vec.from_fn(TRAILS) { _ => Trail {
+            rows: Vec.with_capacity<TrailRow>(TRAIL_ROWS),
+            style,
+            seed: 0.0,
+            live: false,
+            ended: std.f32.MIN,
+            serial: 0,
+        } },
+        serial: 0,
+        dice: Dice.new(77),
+    }
+}
+
+pub fn Effects.clear(mut fx: Effects) {
+    fx.drops.clear()
+    fx.motes.clear()
+    fx.smokes.clear()
+    fx.splats.clear()
+    fx.shocks.clear()
+    fx.glints.clear()
+    fx.stains.clear()
+    fx.spikes.clear()
+    fx.blooms.clear()
+    fx.rings.clear()
+    fx.puffs.clear()
+    fx.flashes.clear()
+    fx.slashes.clear()
+    fx.slips.clear()
+    for t in mut fx.trails {
+        t.rows.clear()
+        t.live = false
+    }
+}
+
+pub fn Effects.step(mut fx: Effects, floors: [sim.Floor], lowest: f32, dt: f32) {
+    fx.time += dt
+    let time = fx.time
+    fx.step_drops(floors, lowest, dt)
+    fx.motes.keep { p => p.step(time, dt) }
+    fx.smokes.keep { p => p.step(time, dt) }
+    fx.splats.keep { p => older(mut p.age, p.life, dt) }
+    fx.shocks.keep { p => older(mut p.age, p.life, dt) }
+    fx.glints.keep { p => older(mut p.age, p.life, dt) }
+    fx.stains.keep { p => older(mut p.age, p.life, dt) }
+    fx.spikes.keep { p => older(mut p.age, p.life, dt) }
+    fx.blooms.keep { p => older(mut p.age, p.life, dt) }
+    // A new wash dilutes the older ones under it, or they would pile up behind the fight.
+    for i in 0..fx.blooms.items.len() {
+        let p = fx.blooms.items[i]
+        let above: f32 = 0.0
+        for q in fx.blooms.items {
+            if q.age < p.age && length(sub(q.at, p.at)) < (q.radius + p.radius) * 0.6 { above += 1.0 }
+        }
+        fx.blooms.items[i].density *= (-3.5 * above * dt).exp()
+    }
+    fx.rings.keep { p => older(mut p.age, p.life, dt) }
+    fx.flashes.keep { p => older(mut p.age, p.life, dt) }
+    fx.slashes.keep { p => older(mut p.age, p.life, dt) }
+    fx.slips.keep { p =>
+        p.age += dt
+        if p.cut is .Some(since) {
+            p.cut = .Some(since + dt)
+            since + dt < 1.5
+        } else {
+            // The dash was interrupted.
+            p.age < 1.2
+        }
+    }
+    fx.puffs.keep { p =>
+        let drag = (-6.0 * dt).exp()
+        p.velocity = [p.velocity[0] * drag, p.velocity[1] * drag]
+        p.at = [p.at[0] + p.velocity[0] * dt, p.at[1] + p.velocity[1] * dt]
+        older(mut p.age, p.life, dt)
+    }
+    for t in mut fx.trails {
+        if !t.live && !t.rows.is_empty() && fx.time - t.ended > DRYING {
+            t.rows.clear()
+        }
+    }
+}
+
+// ------------------------------------------------------------ trails
+
+pub fn Effects.start_trail(mut fx: Effects, style: TrailStyle) -> TrailId {
+    let slot: u64 = 0
+    for i in 1..fx.trails.len() {
+        if fx.trails[i].rank() < fx.trails[slot].rank() { slot = i }
+    }
+    fx.serial = fx.serial.wrapping_add(1)
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.trails[slot].start(style, seed, fx.serial)
+    TrailId { slot: slot.to_u8(), serial: fx.serial }
+}
+
+/// The trail with the lowest rank gives its place to a new one.
+priv fn Trail.rank(t: Trail) -> f32 {
+    if t.rows.is_empty() && !t.live { std.f32.MIN } else { t.ended }
+}
+
+priv fn Trail.start(mut t: Trail, style: TrailStyle, seed: f32, serial: u32) {
+    t.rows.clear()
+    t.style = style
+    t.seed = seed
+    t.live = true
+    t.ended = std.f32.MAX
+    t.serial = serial
+}
+
+pub fn Effects.extend_trail(mut fx: Effects, id: TrailId, at: [f32; 2]) {
+    fx.trails[id.slot.to_u64()].extend(id.serial, TrailRow { at, time: fx.time })
+}
+
+priv fn Trail.extend(mut t: Trail, serial: u32, row: TrailRow) {
+    if t.serial != serial || !t.live { return }
+    let count = t.rows.len()
+    // A frozen brush does not pile up rows on one spot.
+    if count > 0 && length(sub(t.rows[count - 1].at, row.at)) < 3.0 { return }
+    if count == TRAIL_ROWS {
+        // Every other row goes.
+        let kept: u64 = 0
+        while kept * 2 < count {
+            t.rows[kept] = t.rows[kept * 2]
+            kept += 1
+        }
+        t.rows.truncate(kept)
+    }
+    t.rows.push(row)
+}
+
+pub fn Effects.end_trail(mut fx: Effects, id: TrailId) {
+    let slot = id.slot.to_u64()
+    if fx.trails[slot].serial == id.serial && fx.trails[slot].live {
+        fx.trails[slot].live = false
+        fx.trails[slot].ended = fx.time
+    }
+}
+
+// ------------------------------------------------------------ building blocks
+
+pub fn Effects.spray(mut fx: Effects, at: [f32; 2], angle: f32, spray: Spray) {
+    fx.spray_in(at, angle, spray, Timing {})
+}
+
+fn Effects.spray_in(mut fx: Effects, at: [f32; 2], angle: f32, spray: Spray, timing: Timing) {
+    let Timing { beat, delay } = timing
+    let Spray { count, speed, spread, radius, tint, slot } = spray
+    for _ in 0..count {
+        let direction = angle + fx.dice.spread() * spread
+        let v = speed * (0.25 + fx.dice.unit().pow(1.6) * 1.1)
+        let size = radius * (0.25 + 1.1 * cubed(fx.dice.unit()))
+        let tint = tint.unwrap_or(Tint { slot, ink: fx.dice.unit() < 0.4 })
+        fx.drops.push(Drop { at, velocity: polar(direction, v), radius: size, tint, beat, age: -delay })
+    }
+}
+
+/// Flecks light enough to drift long after the drops have fallen.
+fn Effects.motes(mut fx: Effects, at: [f32; 2], angle: f32, cloud: Cloud, timing: Timing) {
+    let Timing { beat, delay } = timing
+    let Cloud { count, speed, spread, radius, life, slot } = cloud
+    for _ in 0..count {
+        let velocity = polar(angle + fx.dice.spread() * spread, speed * fx.dice.range(0.15, 1.0))
+        let radius = radius * (0.5 + 1.3 * fx.dice.unit() * fx.dice.unit())
+        let tint = Tint { slot, ink: fx.dice.unit() < 0.35 }
+        let life = life * fx.dice.range(0.4, 1.0)
+        fx.motes.push(Mote { at, velocity, radius, tint, pull: .None, beat, age: -delay, life })
+    }
+}
+
+/// Flecks from all around that rush to a point.
+pub fn Effects.gather(mut fx: Effects, at: [f32; 2], reach: f32, count: u64, slot: u8) {
+    for _ in 0..count {
+        let angle = fx.dice.range(0.0, 360.0)
+        fx.motes.push(Mote {
+            at: add(at, polar(angle, reach * fx.dice.range(0.6, 1.0))),
+            // Sideways, so that they spiral in.
+            velocity: polar(angle + 90.0, reach * 3.0),
+            radius: fx.dice.range(3.0, 8.0),
+            tint: Tint { slot, ink: fx.dice.unit() < 0.3 },
+            pull: .Some(at),
+            beat: Beat {},
+            age: 0.0,
+            life: fx.dice.range(0.18, 0.34),
+        })
+    }
+}
+
+fn Effects.smoke(mut fx: Effects, at: [f32; 2], angle: f32, billow: Billow, delay: f32) {
+    let Billow { radius, speed, stretch, density, life, tint } = billow
+    let (from, to) = radius
+    let size = fx.dice.range(0.75, 1.2)
+    fx.smokes.push(Smoke {
+        at,
+        velocity: polar(angle, speed),
+        radius: (from * size, to * size),
+        stretch,
+        // Round billows can face anywhere, the long ones follow their way.
+        angle: if stretch > 1.0 { angle } else { fx.dice.range(0.0, 360.0) },
+        spin: fx.dice.spread() * 130.0,
+        density,
+        tint,
+        seed: fx.dice.range(0.0, 9.0),
+        beat: Beat {},
+        age: -delay,
+        life: life * fx.dice.range(0.8, 1.2),
+    })
+}
+
+fn Effects.splat(mut fx: Effects, at: [f32; 2], half: [f32; 2], angle: f32, life: f32, tint: Tint) {
+    let seed = fx.dice.range(0.0, 9.0)
+    fx.splats.push(Splat { at, half, angle, tint, seed, age: 0.0, life })
+}
+
+fn Effects.shock(mut fx: Effects, at: [f32; 2], angle: f32, front: Front) {
+    let Front { radius, thickness, squash, life, delay, tint, layer } = front
+    let seed = fx.dice.range(0.0, 9.0)
+    fx.shocks.push(Shock { at, radius, thickness, angle, squash, tint, layer, seed, age: -delay, life })
+}
+
+fn Effects.shine(mut fx: Effects, at: [f32; 2], half: [f32; 2], angle: f32, life: f32, slot: u8) {
+    fx.glints.push(Glint { at, half, angle, slot, age: 0.0, life })
+}
+
+/// The wave a body sends along the floor, or through the air it kicks away.
+fn Effects.ripple(mut fx: Effects, at: [f32; 2], reach: f32, life: f32, tint: Tint) {
+    for (share, delay, layer) in [(1.0f32, 0.0f32, Layer.Behind), (0.62, 0.05, Layer.Front)] {
+        let front =
+            Front { radius: (reach * 0.2, reach * share), thickness: 0.22, squash: 0.13, life, delay, tint, layer }
+        fx.shock(at, 90.0, front)
+    }
+}
+
+pub fn Effects.bloom(mut fx: Effects, at: [f32; 2], radius: f32, density: f32, life: f32, tint: Tint) {
+    let seed = fx.dice.range(0.0, 9.0)
+    fx.blooms.push(Bloom { at, radius, density, tint, seed, age: 0.0, life })
+}
+
+pub fn Effects.ring(mut fx: Effects, at: [f32; 2], span: (f32, f32), width: f32, life: f32, tint: Tint) {
+    let (from, to) = span
+    fx.oval(at, Hoop { radius: (from, to), width, life, tint, angle: 0.0, squash: 1.0, layer: Layer.Behind })
+}
+
+pub fn Effects.oval(mut fx: Effects, at: [f32; 2], hoop: Hoop) {
+    let Hoop { radius, width, life, tint, angle, squash, layer } = hoop
+    let (from, to) = radius
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.rings.push(Ring { at, from, to, width, angle, squash, tint, layer, seed, age: 0.0, life })
+}
+
+pub fn Effects.slash(mut fx: Effects, from: [f32; 2], to: [f32; 2], width: f32, life: f32, tint: Tint, jag: f32) {
+    let bow = fx.dice.range(-0.06, 0.06) * length(sub(to, from))
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.slashes.push(Slash { from, to, bow, jag, flick: false, width, tint, seed, age: 0.0, life })
+}
+
+/// A slash that ends in a point.
+fn Effects.cut(mut fx: Effects, from: [f32; 2], to: [f32; 2], width: f32, life: f32, tint: Tint) {
+    let bow = fx.dice.range(0.05, 0.11) * length(sub(to, from))
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.slashes.push(Slash { from, to, bow, jag: 0.0, flick: true, width, tint, seed, age: 0.0, life })
+}
+
+fn Effects.flash(mut fx: Effects, at: [f32; 2], scale: f32, life: f32) {
+    let angle = fx.dice.range(0.0, 360.0)
+    fx.flashes.push(Flash { at, scale, angle, age: 0.0, life })
+}
+
+/// Spikes all around a point, longer toward `angle`.
+fn Effects.spikes_around(mut fx: Effects, at: [f32; 2], angle: f32, burst: Burst) {
+    let Burst { count, radius, power, slot, hold } = burst
+    for i in 0..count {
+        let a = angle + (i.to_f32() + (fx.dice.unit() - 0.5) * 0.8) / count.to_f32() * 360.0
+        let toward = (0.5 + 0.5 * num.to_radians(a - angle).cos()).pow(1.6)
+        let reach = radius * (0.35 + 0.7 * fx.dice.unit()) * (0.45 + 1.05 * toward)
+        let width = 0.5 + 1.3 * squared(fx.dice.unit()) + toward * 0.5 + power * 0.3
+        let (age, life) = (-fx.dice.unit() * 0.025, hold + fx.dice.range(0.16, 0.34))
+        let (kind, tint) = (fx.dice.pick(4).to_u8(), Tint { slot, ink: i % 5 <= 2 })
+        let inner = radius * 0.17
+        // Light hits are small enough to paint over the fighters. Strong ones stay behind, but for a few thin marks.
+        let front = power < 0.3 || i % 6 == 0
+        let (layer, width) = if front { (Layer.Front, width * 0.8) } else { (Layer.Behind, width) }
+        fx.spikes.push(Spike { at, angle: a, inner, reach, width, tint, kind, layer, age, life })
+    }
+}
+
+fn Effects.step_drops(mut fx: Effects, floors: [sim.Floor], lowest: f32, dt: f32) {
+    let kept: u64 = 0
+    for i in 0..fx.drops.items.len() {
+        let p = fx.drops.items[i]
+        if fx.step_drop(mut p, floors, lowest, dt) {
+            fx.drops.items[kept] = p
+            kept += 1
+        }
+    }
+    fx.drops.keep_first(kept)
+}
+
+/// False once the drop is gone.
+fn Effects.step_drop(mut fx: Effects, mut p: Drop, floors: [sim.Floor], lowest: f32, dt: f32) -> bool {
+    let before = p.at
+    let dt = p.beat.step(dt)
+    p.age += dt
+    if p.age < 0.0 {
+        return true
+    }
+    p.velocity[1] += GRAVITY * dt
+    let drag = (-1.5 * dt).exp()
+    p.velocity = [p.velocity[0] * drag, p.velocity[1] * drag]
+    p.at = [before[0] + p.velocity[0] * dt, before[1] + p.velocity[1] * dt]
+    // A big fast drop tears, and leaves flecks behind.
+    let speed = length(p.velocity)
+    if p.radius > 7.0 && speed > 700.0 && fx.dice.unit() < 1.0 - (-34.0 * dt).exp() {
+        fx.motes.push(Mote {
+            at: p.at,
+            velocity: add([p.velocity[0] * 0.3, p.velocity[1] * 0.3], polar(fx.dice.range(0.0, 360.0), 90.0)),
+            radius: p.radius * fx.dice.range(0.2, 0.45),
+            tint: p.tint,
+            pull: .None,
+            beat: Beat {},
+            age: 0.0,
+            life: fx.dice.range(0.3, 0.8),
+        })
+    }
+    if crossed(floors, before, p.at) is .Some(floor) {
+        // What is left of it hops off the floor.
+        let hops: u64 = if p.radius > 8.0 { 3 } else { 0 }
+        for _ in 0..hops {
+            fx.motes.push(Mote {
+                at: [p.at[0], floor - 4.0],
+                velocity: [
+                    p.velocity[0] * 0.25 + fx.dice.spread() * 420.0,
+                    -fx.dice.range(0.15, 0.4) * p.velocity[1].min(2600.0),
+                ],
+                radius: p.radius * fx.dice.range(0.2, 0.4),
+                tint: p.tint,
+                pull: .None,
+                beat: Beat {},
+                age: 0.0,
+                life: fx.dice.range(0.2, 0.45),
+            })
+        }
+        let stretch = 2.0 + (p.velocity[0].abs() * 0.0012).min(4.0)
+        fx.stains.push(Stain {
+            at: [p.at[0], floor + fx.dice.range(4.0, 14.0)],
+            half: [p.radius * stretch, p.radius * 0.5],
+            tint: p.tint,
+            age: 0.0,
+            life: 3.2,
+        })
+        return false
+    }
+    p.at[1] < lowest && p.age < 3.0
+}
+
+fn older(mut age: f32, life: f32, dt: f32) -> bool {
+    age += dt
+    age < life
+}
+
+/// Height in paint space of the floor crossed on the way down, if any.
+fn crossed(floors: [sim.Floor], from: [f32; 2], to: [f32; 2]) -> Option<f32> {
+    if to[1] <= from[1] { return .None }
+    for f in floors {
+        let y = -f.y * rig.PAINT_PER_UNIT
+        let (x0, x1) = (f.x0 * rig.PAINT_PER_UNIT, f.x1 * rig.PAINT_PER_UNIT)
+        if from[1] <= y && to[1] > y && to[0] >= x0 && to[0] <= x1 { return .Some(y) }
+    }
+    .None
+}

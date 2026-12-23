@@ -1,0 +1,47 @@
+namespace draw
+
+/// A 2D affine map: `x' = a x + c y + e`, `y' = b x + d y + f`, stored as `[a, b, c, d, e, f]`.
+@derive(Copy, Eq)
+pub struct Transform {
+    pub m: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+}
+
+pub const Transform.IDENTITY: Transform = Transform { m: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] }
+
+/// Scales, then rotates (degrees, clockwise on screen), then moves to `at`.
+/// A negative horizontal scale mirrors a fighter to face left.
+pub fn Transform.new(at: [f32; 2], angle: f32, scale: [f32; 2]) -> Transform {
+    let radians = num.to_radians(angle)
+    let s = num.sinf(radians)
+    let c = num.cosf(radians)
+    Transform { m: [c * scale[0], s * scale[0], -s * scale[1], c * scale[1], at[0], at[1]] }
+}
+
+/// The map that applies `inner` first, then `t`.
+pub fn Transform.then_inner(t: Transform, inner: Transform) -> Transform {
+    let m = t.m
+    let i = inner.m
+    let at = t.apply([i[4], i[5]])
+    Transform {
+        m: [
+            m[0] * i[0] + m[2] * i[1],
+            m[1] * i[0] + m[3] * i[1],
+            m[0] * i[2] + m[2] * i[3],
+            m[1] * i[2] + m[3] * i[3],
+            at[0],
+            at[1],
+        ]
+    }
+}
+
+@inline
+pub fn Transform.apply(t: Transform, p: [f32; 2]) -> [f32; 2] {
+    [t.m[0] * p[0] + t.m[2] * p[1] + t.m[4], t.m[1] * p[0] + t.m[3] * p[1] + t.m[5]]
+}
+
+/// Length of the image of a unit vector along X and along Y.
+@inline
+pub fn Transform.axis_scales(t: Transform) -> [f32; 2] {
+    let m = t.m
+    [(m[0] * m[0] + m[1] * m[1]).sqrt(), (m[2] * m[2] + m[3] * m[3]).sqrt()]
+}

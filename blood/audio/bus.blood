@@ -1,0 +1,198 @@
+/// Processing shared by all voices: reverb, limiter and gains that glide.
+namespace audio
+
+/// Keeps feedback loops out of the denormal range, where arithmetic is up to a hundred times slower.
+/// About -360 dB, so it is never heard.
+const FLOOR: f32 = 1e-18
+
+/// A gain that moves to its target without a step.
+@derive(Copy)
+pub struct Glide {
+    pub now: f32
+    pub target: f32
+    speed: f32
+}
+
+pub fn Glide.new(value: f32, seconds: f32, rate: f32) -> Glide {
+    Glide { now: value, target: value, speed: 1.0 - expf(-1.0 / (seconds * rate)) }
+}
+
+@inline
+pub fn Glide.next(mut g: Glide) -> f32 {
+    let gap = g.target - g.now
+    if gap.abs() < 0.00001 { g.now = g.target } else { g.now += gap * g.speed }
+    g.now
+}
+
+/// How far the music steps back after a big hit: down in a few milliseconds, back up slowly.
+@derive(Copy)
+pub struct Duck {
+    depth: f32
+    release: f32
+    smooth: Glide
+}
+
+pub fn Duck.new(rate: f32) -> Duck {
+    Duck { depth: 0.0, release: expf(-1.0 / (0.4 * rate)), smooth: Glide.new(1.0, 0.006, rate) }
+}
+
+pub fn Duck.push(mut d: Duck, depth: f32) { d.depth = d.depth.max(depth.clamp(0.0, 0.9)) }
+
+@inline
+pub fn Duck.next(mut d: Duck) -> f32 {
+    d.depth = if d.depth > 0.0001 { d.depth * d.release } else { 0.0 }
+    d.smooth.target = 1.0 - d.depth
+    d.smooth.next()
+}
+
+priv struct Delay {
+    line: Vec<f32>
+    at: u64
+}
+
+priv fn delay_new(samples: u64) -> Delay { Delay { line: Vec.filled(std.num.max(samples, 1), 0.0), at: 0 } }
+
+/// Oldest sample. Call `delay_write` right after.
+@inline
+priv fn delay_read(d: Delay) -> f32 { d.line[d.at] }
+
+@inline
+priv fn delay_write(mut d: Delay, x: f32) {
+    d.line[d.at] = x
+    d.at += 1
+    if d.at == d.line.len() { d.at = 0 }
+}
+
+const LINES: u64 = 8
+/// Lengths in milliseconds with no common period, so no pitch stands out.
+const LENGTHS: [f32; 8] = [23.3, 28.9, 32.1, 37.7, 41.3, 46.9, 53.3, 59.9]
+const DIFFUSERS: [f32; 3] = [5.1, 7.9, 11.3]
+
+/// A wooden temple hall: a feedback delay network behind a short pre-delay.
+pub struct Hall {
+    wait: Delay
+    diffusers: Vec<Delay>
+    lines: Vec<Delay>
+    gains: [f32; 8]
+    damp: [f32; 8]
+    damping: f32
+    low: f32
+    low_cut: f32
+}
+
+pub fn Hall.new(rate: f32) -> Hall {
+    let decay: f32 = 1.7
+    let diffusers: Vec<Delay> = []
+    let lines: Vec<Delay> = []
+    let gains: [f32; 8] = [0.0; 8]
+    for ms in DIFFUSERS { diffusers.push(delay_new((ms * 0.001 * rate).round().to_u64())) }
+    for i in 0..LINES {
+        lines.push(delay_new((LENGTHS[i] * 0.001 * rate).round().to_u64()))
+        gains[i] = powf(10.0, -3.0 * LENGTHS[i] * 0.001 / decay)
+    }
+    Hall {
+        wait: delay_new((11.0 * 0.001 * rate).round().to_u64()),
+        diffusers: move diffusers,
+        lines: move lines,
+        gains,
+        damp: [0.0; 8],
+        damping: 1.0 - expf(-TAU * 9000.0 / rate),
+        low: 0.0,
+        low_cut: 1.0 - expf(-TAU * 170.0 / rate),
+    }
+}
+
+@inline
+pub fn Hall.next(mut h: Hall, input: f32) -> [f32; 2] {
+    let x = delay_read(h.wait)
+    delay_write(mut h.wait, input + FLOOR)
+    h.low += (x - h.low) * h.low_cut
+    x -= h.low
+    for d in mut h.diffusers {
+        let old = delay_read(d)
+        let v = x - old * 0.6 + FLOOR
+        delay_write(mut d, v)
+        x = old + v * 0.6
+    }
+
+    let out: [f32; 8] = [0.0; 8]
+    let sum: f32 = 0.0
+    for i in 0..LINES {
+        h.damp[i] += (delay_read(h.lines[i]) - h.damp[i]) * h.damping
+        out[i] = h.damp[i] * h.gains[i]
+        sum += out[i]
+    }
+    // Householder reflection: every line feeds every other one and no energy is created.
+    sum *= 2.0 / LINES.to_f32()
+    for i in 0..LINES {
+        let sign: f32 = if i % 2 == 0 { 0.35 } else { -0.35 }
+        delay_write(mut h.lines[i], out[i] - sum + x * sign + FLOOR)
+    }
+    [out[0] - out[2] + out[4] - out[6], out[1] - out[3] + out[5] - out[7]]
+}
+
+/// Holds peaks under the ceiling. The gain comes down before the peak arrives, which costs 1.5 ms of delay.
+pub struct Limiter {
+    waiting: Vec<[f32; 2]>
+    gains: Vec<f32>
+    sum: f64
+    at: u64
+    gain: f32
+    release: f32
+    /// Last inputs of each side, newest last.
+    recent: [[f32; 6]; 2]
+}
+
+const THRESHOLD: f32 = 0.68
+/// No sample ever leaves the mixer above this. The room left is for the peaks that a converter draws between samples.
+pub const CEILING: f32 = 0.79
+
+pub fn Limiter.new(rate: f32) -> Limiter {
+    let len = (0.0015 * rate).ceil().to_u64()
+    let silent: [f32; 2] = [0.0; 2]
+    Limiter {
+        waiting: Vec.filled(len, silent),
+        gains: Vec.filled(len, 1.0),
+        sum: len.to_f64(),
+        at: 0,
+        gain: 1.0,
+        release: 1.0 - expf(-1.0 / (0.12 * rate)),
+        recent: [[0.0; 6]; 2],
+    }
+}
+
+@inline
+pub fn Limiter.next(mut l: Limiter, input: [f32; 2]) -> [f32; 2] {
+    let peak: f32 = 0.0
+    for side in 0..2u64 {
+        for i in 0..5u64 { l.recent[side][i] = l.recent[side][i + 1] }
+        l.recent[side][5] = input[side]
+        peak = peak.max(input[side].abs()).max(between(l.recent[side]).abs())
+    }
+    let wanted = if peak > THRESHOLD { THRESHOLD / peak } else { 1.0 }
+    l.gain = wanted.min(l.gain + (1.0 - l.gain) * l.release)
+    // The average over the delay turns the step into a ramp that ends when the peak comes out.
+    l.sum += l.gain.to_f64() - l.gains[l.at].to_f64()
+    l.gains[l.at] = l.gain
+    let gain = (l.sum / l.gains.len().to_f64()).to_f32()
+    let out = l.waiting[l.at]
+    l.waiting[l.at] = input
+    l.at += 1
+    if l.at == l.gains.len() { l.at = 0 }
+    [soften(out[0] * gain), soften(out[1] * gain)]
+}
+
+/// The curve halfway between the two middle samples. A converter draws it, so it can clip where no sample does.
+@inline
+priv fn between(r: [f32; 6]) -> f32 {
+    (150.0 * (r[2] + r[3]) - 25.0 * (r[1] + r[4]) + 3.0 * (r[0] + r[5])) / 256.0
+}
+
+/// Bends what is left above the threshold towards the ceiling.
+@inline
+priv fn soften(x: f32) -> f32 {
+    let over = x.abs() - THRESHOLD
+    if over <= 0.0 { return x }
+    let room = CEILING - THRESHOLD
+    (THRESHOLD + room * over / (over + room)).copysign(x)
+}

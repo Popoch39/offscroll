@@ -1,0 +1,456 @@
+/// How each struct of the files is read: every field that serde would ask for, and no other.
+namespace content
+
+/// Vectors are written `(x, y)`.
+impl Read for sim.Vec2 {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let (x, y): (f32, f32) = Read.read(v)?
+        sim.vec2(x, y)
+    }
+}
+
+impl Read for AnimationNames {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let list: Vec<(str, str)> = []
+        for e in v.as_map()? {
+            let name: str = Read.read(e.key) catch { b => fail b.at(e.line) }
+            let clip: str = Read.read(e.value) catch { b => fail b.at(e.line) }
+            // The last one wins, as in a map.
+            list.retain { x => x.0 != name }
+            list.push((name, clip))
+        }
+        list.sort_by { a, b => a.0.cmp(b.0) }
+        AnimationNames { list }
+    }
+}
+
+/// Exactly five totals, see `sim.DodgeDef`.
+priv fn five(v: ron.Value) -> [u16; 5] fails { ron.Bad } {
+    let items = v.array_of(5)?
+    let out: [u16; 5] = [0; 5]
+    for i in 0..5u64 { out[i] = Read.read(items[i])? }
+    out
+}
+
+impl Read for Roster {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("Roster", ["fighters", "stages"], ["fighters", "stages"])?
+        Roster {
+            fighters: need(v, "fighters")?,
+            stages: need(v, "stages")?,
+        }
+    }
+}
+
+impl Read for FighterFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "FighterFile",
+            [
+                "name", "title", "portrait", "clips", "attributes", "mechanic", "animations", "palettes",
+                "projectiles", "moves",
+            ],
+            ["name", "title", "portrait", "clips", "attributes", "mechanic", "palettes", "moves"],
+        )?
+        FighterFile {
+            name: need(v, "name")?,
+            title: need(v, "title")?,
+            portrait: need(v, "portrait")?,
+            clips: need(v, "clips")?,
+            attributes: need(v, "attributes")?,
+            mechanic: need(v, "mechanic")?,
+            animations: opt(v, "animations", AnimationNames { list: [] })?,
+            palettes: need(v, "palettes")?,
+            projectiles: opt(v, "projectiles", [])?,
+            moves: need(v, "moves")?,
+        }
+    }
+}
+
+impl Read for PortraitFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("PortraitFile", ["part", "at", "angle", "scale"], ["part", "at", "angle", "scale"])?
+        PortraitFile {
+            part: need(v, "part")?,
+            at: need(v, "at")?,
+            angle: need(v, "angle")?,
+            scale: need(v, "scale")?,
+        }
+    }
+}
+
+impl Read for PaletteFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("PaletteFile", ["name", "pigment"], ["name", "pigment"])?
+        PaletteFile {
+            name: need(v, "name")?,
+            pigment: need(v, "pigment")?,
+        }
+    }
+}
+
+impl Read for sim.Attributes {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "AttributesFile",
+            [
+                "weight", "walk_speed", "walk_accel", "dash_speed", "dash_frames", "run_speed", "run_accel",
+                "traction", "air_speed", "air_accel_base", "air_accel_add", "air_friction", "gravity", "fall_speed",
+                "fast_fall_speed", "full_hop", "short_hop", "air_jump", "air_jumps", "hard_landing", "shield_radius",
+                "launch_gravity", "half_width", "height", "ledge_reach", "ledge_hang", "hold", "wall_jump", "dodge",
+            ],
+            [
+                "weight", "walk_speed", "walk_accel", "dash_speed", "dash_frames", "run_speed", "run_accel",
+                "traction", "air_speed", "air_accel_base", "air_accel_add", "air_friction", "gravity", "fall_speed",
+                "fast_fall_speed", "full_hop", "short_hop", "air_jump", "air_jumps", "hard_landing", "shield_radius",
+                "launch_gravity", "half_width", "height", "ledge_reach", "ledge_hang", "hold", "wall_jump", "dodge",
+            ],
+        )?
+        sim.Attributes {
+            weight: need(v, "weight")?,
+            walk_speed: need(v, "walk_speed")?,
+            walk_accel: need(v, "walk_accel")?,
+            dash_speed: need(v, "dash_speed")?,
+            dash_frames: need(v, "dash_frames")?,
+            run_speed: need(v, "run_speed")?,
+            run_accel: need(v, "run_accel")?,
+            traction: need(v, "traction")?,
+            air_speed: need(v, "air_speed")?,
+            air_accel_base: need(v, "air_accel_base")?,
+            air_accel_add: need(v, "air_accel_add")?,
+            air_friction: need(v, "air_friction")?,
+            gravity: need(v, "gravity")?,
+            fall_speed: need(v, "fall_speed")?,
+            fast_fall_speed: need(v, "fast_fall_speed")?,
+            full_hop: need(v, "full_hop")?,
+            short_hop: need(v, "short_hop")?,
+            air_jump: need(v, "air_jump")?,
+            air_jumps: need(v, "air_jumps")?,
+            hard_landing: need(v, "hard_landing")?,
+            shield_radius: need(v, "shield_radius")?,
+            launch_gravity: need(v, "launch_gravity")?,
+            half_width: need(v, "half_width")?,
+            height: need(v, "height")?,
+            ledge_reach: need(v, "ledge_reach")?,
+            ledge_hang: need(v, "ledge_hang")?,
+            hold: need(v, "hold")?,
+            wall_jump: need(v, "wall_jump")?,
+            dodge: need(v, "dodge")?,
+        }
+    }
+}
+
+impl Read for sim.DodgeFrames {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("DodgeFramesFile", ["intangible", "total"], ["intangible", "total"])?
+        sim.DodgeFrames {
+            intangible: need(v, "intangible")?,
+            total: need(v, "total")?,
+        }
+    }
+}
+
+impl Read for sim.DodgeDef {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "DodgeFile",
+            [
+                "spot", "roll_forward", "roll_back", "roll_distance", "air", "air_directional",
+                "air_directional_total",
+            ],
+            [
+                "spot", "roll_forward", "roll_back", "roll_distance", "air", "air_directional",
+                "air_directional_total",
+            ],
+        )?
+        let totals = five(v.need("air_directional_total")?) catch { e => fail e.at(v.line_of("air_directional_total")) }
+        sim.DodgeDef {
+            spot: need(v, "spot")?,
+            roll_forward: need(v, "roll_forward")?,
+            roll_back: need(v, "roll_back")?,
+            roll_distance: need(v, "roll_distance")?,
+            air: need(v, "air")?,
+            air_directional: need(v, "air_directional")?,
+            air_directional_total: totals,
+        }
+    }
+}
+
+impl Read for MoveFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "MoveFile",
+            [
+                "id", "name", "clip", "kind", "total", "sync", "hits", "events", "landing_lag", "autocancel",
+                "charge", "follow_up", "landing", "helpless", "ledge_from", "once_per_air", "on_ground",
+                "aim_down", "throw",
+            ],
+            ["id", "name", "clip", "total"],
+        )?
+        MoveFile {
+            id: need(v, "id")?,
+            name: need(v, "name")?,
+            clip: need(v, "clip")?,
+            kind: opt(v, "kind", .None)?,
+            total: need(v, "total")?,
+            sync: opt(v, "sync", [])?,
+            hits: opt(v, "hits", [])?,
+            events: opt(v, "events", [])?,
+            landing_lag: opt(v, "landing_lag", 0)?,
+            autocancel: opt(v, "autocancel", .None)?,
+            charge: opt(v, "charge", .None)?,
+            follow_up: opt(v, "follow_up", .None)?,
+            landing: opt(v, "landing", .Lag)?,
+            helpless: opt(v, "helpless", false)?,
+            ledge_from: opt(v, "ledge_from", 0)?,
+            once_per_air: opt(v, "once_per_air", false)?,
+            on_ground: opt(v, "on_ground", .None)?,
+            aim_down: opt(v, "aim_down", .None)?,
+            throw: opt(v, "throw", .None)?,
+        }
+    }
+}
+
+impl Read for ThrowFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("ThrowFile", ["release", "holds", "blows", "choice", "hit"], ["release", "holds", "hit"])?
+        ThrowFile {
+            release: need(v, "release")?,
+            holds: need(v, "holds")?,
+            blows: opt(v, "blows", [])?,
+            choice: opt(v, "choice", .None)?,
+            hit: need(v, "hit")?,
+        }
+    }
+}
+
+impl Read for ThrowChoiceFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("ThrowChoiceFile", ["window", "back", "up", "down"], ["window", "back", "up", "down"])?
+        ThrowChoiceFile {
+            window: need(v, "window")?,
+            back: need(v, "back")?,
+            up: need(v, "up")?,
+            down: need(v, "down")?,
+        }
+    }
+}
+
+impl Read for HoldFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("HoldFile", ["by", "offset", "grip", "turn", "ease"], [])?
+        HoldFile {
+            by: opt(v, "by", .None)?,
+            offset: opt(v, "offset", sim.Vec2.ZERO)?,
+            grip: opt(v, "grip", .Upright)?,
+            turn: opt(v, "turn", 0.0)?,
+            ease: opt(v, "ease", .Lin)?,
+        }
+    }
+}
+
+impl Read for BlowFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("BlowFile", ["damage", "hitlag", "effect"], ["damage"])?
+        BlowFile {
+            damage: need(v, "damage")?,
+            hitlag: opt(v, "hitlag", 1.0)?,
+            effect: opt(v, "effect", .Normal)?,
+        }
+    }
+}
+
+impl Read for HitboxFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "HitboxFile",
+            ["frames", "when", "point", "to", "offset", "reach", "radius", "id", "group", "rehit", "kind", "hit"],
+            ["frames", "point", "radius"],
+        )?
+        HitboxFile {
+            frames: need(v, "frames")?,
+            when: opt(v, "when", .Any)?,
+            point: need(v, "point")?,
+            to: opt(v, "to", .None)?,
+            offset: opt(v, "offset", sim.Vec2.ZERO)?,
+            reach: opt(v, "reach", sim.Vec2.ZERO)?,
+            radius: need(v, "radius")?,
+            id: opt(v, "id", .None)?,
+            group: opt(v, "group", 0)?,
+            rehit: opt(v, "rehit", 0)?,
+            kind: opt(v, "kind", .Strike)?,
+            hit: opt(v, "hit", sim.HitDef {})?,
+        }
+    }
+}
+
+impl Read for sim.HitDef {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "HitFile",
+            [
+                "damage", "angle", "growth", "base", "set", "hitlag", "sdi", "shield_damage", "shieldstun",
+                "hitstun", "trip", "effect", "clank", "direction", "target", "weight_independent", "indirect",
+            ],
+            [],
+        )?
+        let d = sim.HitDef {}
+        sim.HitDef {
+            damage: opt(v, "damage", d.damage)?,
+            angle: opt(v, "angle", d.angle)?,
+            growth: opt(v, "growth", d.growth)?,
+            base: opt(v, "base", d.base)?,
+            set: opt(v, "set", d.set)?,
+            hitlag: opt(v, "hitlag", d.hitlag)?,
+            sdi: opt(v, "sdi", d.sdi)?,
+            shield_damage: opt(v, "shield_damage", d.shield_damage)?,
+            shieldstun: opt(v, "shieldstun", d.shieldstun)?,
+            hitstun: opt(v, "hitstun", d.hitstun)?,
+            trip: opt(v, "trip", d.trip)?,
+            effect: opt(v, "effect", d.effect)?,
+            clank: opt(v, "clank", d.clank)?,
+            direction: opt(v, "direction", d.direction)?,
+            target: opt(v, "target", d.target)?,
+            weight_independent: opt(v, "weight_independent", d.weight_independent)?,
+            indirect: opt(v, "indirect", d.indirect)?,
+        }
+    }
+}
+
+impl Read for FollowUpFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("FollowUpFile", ["next", "window", "trigger"], ["next", "window", "trigger"])?
+        FollowUpFile {
+            next: need(v, "next")?,
+            window: need(v, "window")?,
+            trigger: need(v, "trigger")?,
+        }
+    }
+}
+
+impl Read for ProjectileFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "ProjectileFile",
+            [
+                "name", "look", "hit", "radius", "length", "speed", "gravity", "friction", "lifetime", "delay",
+                "growth", "on_ground", "pierces", "rehit", "reflectable", "max_active",
+            ],
+            ["name", "look", "hit", "radius", "speed", "lifetime", "on_ground", "reflectable"],
+        )?
+        let look: ProjectileLook = need(v, "look")?
+        let def = sim.ProjectileDef {
+            hit: need(v, "hit")?,
+            radius: need(v, "radius")?,
+            length: opt(v, "length", 0.0)?,
+            speed: need(v, "speed")?,
+            gravity: opt(v, "gravity", 0.0)?,
+            friction: opt(v, "friction", 0.0)?,
+            lifetime: need(v, "lifetime")?,
+            delay: opt(v, "delay", 0)?,
+            growth: opt(v, "growth", 0.0)?,
+            on_ground: need(v, "on_ground")?,
+            pierces: opt(v, "pierces", false)?,
+            rehit: opt(v, "rehit", 0)?,
+            reflectable: need(v, "reflectable")?,
+            max_active: opt(v, "max_active", 0)?,
+            look: look.index().to_u8(),
+        }
+        ProjectileFile { name: need(v, "name")?, def }
+    }
+}
+
+// ---------------------------------------------------------------- stages
+
+priv struct StageFile {
+    name: str
+    floors: Vec<sim.Floor>
+    solids: Vec<Vec<sim.Vec2>>
+    ledges: Vec<sim.Ledge>
+    blast: sim.Bounds
+    camera: sim.Bounds
+    spawns: Vec<sim.Vec2>
+    respawns: Vec<sim.Vec2>
+    sprites: Vec<SpriteFile>
+}
+
+priv struct SpriteFile {
+    part: str
+    at: (f32, f32)
+    angle: f32
+    scale: (f32, f32)
+    /// (follow, zoom), see `Depth`.
+    depth: Option<(f32, f32)>
+    /// (alpha, shape), see `Mist`.
+    mist: Option<(f32, (f32, f32, f32, f32))>
+}
+
+impl Read for StageFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "StageFile",
+            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites"],
+            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites"],
+        )?
+        StageFile {
+            name: need(v, "name")?,
+            floors: need(v, "floors")?,
+            solids: need(v, "solids")?,
+            ledges: need(v, "ledges")?,
+            blast: need(v, "blast")?,
+            camera: need(v, "camera")?,
+            spawns: need(v, "spawns")?,
+            respawns: need(v, "respawns")?,
+            sprites: need(v, "sprites")?,
+        }
+    }
+}
+
+impl Read for sim.Floor {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("FloorFile", ["x0", "x1", "y", "soft"], ["x0", "x1", "y", "soft"])?
+        sim.Floor {
+            x0: need(v, "x0")?,
+            x1: need(v, "x1")?,
+            y: need(v, "y")?,
+            soft: need(v, "soft")?,
+        }
+    }
+}
+
+impl Read for sim.Ledge {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("LedgeFile", ["corner", "inward", "floor"], ["corner", "inward", "floor"])?
+        sim.Ledge {
+            corner: need(v, "corner")?,
+            inward: need(v, "inward")?,
+            floor: need(v, "floor")?,
+        }
+    }
+}
+
+impl Read for sim.Bounds {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("BoundsFile", ["left", "right", "top", "bottom"], ["left", "right", "top", "bottom"])?
+        sim.Bounds {
+            left: need(v, "left")?,
+            right: need(v, "right")?,
+            top: need(v, "top")?,
+            bottom: need(v, "bottom")?,
+        }
+    }
+}
+
+impl Read for SpriteFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("SpriteFile", ["part", "at", "angle", "scale", "depth", "mist"], ["part", "at", "scale"])?
+        SpriteFile {
+            part: need(v, "part")?,
+            at: need(v, "at")?,
+            angle: opt(v, "angle", 0.0)?,
+            scale: need(v, "scale")?,
+            depth: opt(v, "depth", .None)?,
+            mist: opt(v, "mist", .None)?,
+        }
+    }
+}

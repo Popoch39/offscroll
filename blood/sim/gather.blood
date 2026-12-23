@@ -1,0 +1,273 @@
+/// Finds every hit of a tick, before any of them is applied.
+namespace sim
+
+priv fn target_matches(target: Target, victim: Fighter) -> bool {
+    match target {
+        .Any => true,
+        .Grounded => victim.grounded(),
+        .Airborne => !victim.grounded(),
+    }
+}
+
+priv fn gather_fighter_hits(data: GameData, mut state: MatchState, clashes: Clashes, mut hits: Hits) {
+    for a in 0..MAX_FIGHTERS {
+        if state.fighters[a].action != .Move { continue }
+        let .Some(mv) = move_of(data, state.fighters[a]) else { continue }
+        let pummels = mv.kind == .Pummel
+        for v in 0..MAX_FIGHTERS {
+            // A throw hits the held fighter when it lets go, and a pummel hits nobody else.
+            let held_by_me = state.fighters[a].partner == v.to_u8()
+            let spared = (held_by_me && mv.kind == .Throw) || (pummels && !held_by_me)
+            if v == a || spared || (clashes.fighters[a] & mask_of(v)) != 0 { continue }
+            if !state.fighters[v].is_present() { continue }
+            let .Some(touch) = best_touch(data, mv, state.fighters[a], state.fighters[v], v) else { continue }
+            let hit = fighter_hit(data, mv, state.fighters[a], state.fighters[v], a, v, touch)
+            if hits.push(hit) {
+                let group = (mv.hitboxes[touch.index].group & 7).to_u64()
+                state.fighters[a].hit_mask[group] = state.fighters[a].hit_mask[group] | mask_of(v)
+            }
+        }
+    }
+}
+
+/// A hitbox that has reached a victim.
+@derive(Copy)
+priv struct Touch {
+    index: u64
+    outcome: Outcome
+    at: Vec2
+    center: Vec2
+}
+
+/// The hitbox with the lowest id among those of `attacker` that reach `victim`.
+priv fn best_touch(data: GameData, mv: MoveDef, attacker: Fighter, victim: Fighter, v: u64) -> Option<Touch> {
+    let best: Option<Touch> = .None
+    for active in active_hitboxes(data, attacker) {
+        let h: view HitboxDef = mv.hitboxes[active.index]
+        if h.kind == .Grab || (attacker.hit_mask[(h.group & 7).to_u64()] & mask_of(v)) != 0 { continue }
+        if best is .Some(b) { if mv.hitboxes[b.index].id <= h.id { continue } }
+        // A pummel cannot miss.
+        let touched: Option<(Outcome, Vec2)> = if mv.kind == .Pummel {
+            .Some((Outcome.Strike, active.shape.contact(Capsule.circle(center_of(data, victim), 0.0))))
+        } else {
+            outcome(data, victim, h.hit, active.shape, active.swept)
+        }
+        let .Some(found) = touched else { continue }
+        let result = found.0
+        if h.kind == .Wind {
+            if result is .Invincible { continue }
+            result = .Wind
+        }
+        best = .Some(Touch { index: active.index, outcome: result, at: found.1, center: active.shape.center() })
+    }
+    best
+}
+
+priv fn fighter_hit(
+    data: GameData,
+    mv: MoveDef,
+    attacker: Fighter,
+    victim: Fighter,
+    a: u64,
+    v: u64,
+    touch: Touch,
+) -> Hit {
+    let source: view HitDef = mv.hitboxes[touch.index].hit
+    let def = mv.hitboxes[touch.index].hit
+    let direction: f32 = match source.direction {
+        .Forward => attacker.facing,
+        .Backward => -attacker.facing,
+        .Away | .Toward => {
+            let side = sign(victim.pos.x - attacker.pos.x)
+            let away = if side == 0.0 { attacker.facing } else { side }
+            if source.direction is .Toward { -away } else { away }
+        }
+    }
+    if source.angle == 362 {
+        let (angle, side) = aimed(center_of(data, victim).sub(touch.center))
+        def.angle = angle
+        direction = side
+    } else if source.angle >= 363 && source.angle <= 368 {
+        direction = autolink(mut def, attacker, touch.center, center_of(data, victim))
+    }
+    Hit {
+        source: .Fighter(a.to_u8()),
+        owner: a.to_u8(),
+        victim: v.to_u8(),
+        def,
+        at: touch.at,
+        mv: attacker.mv,
+        attack: attacker.attack,
+        class: match mv.kind {
+            .Smash => ShieldClass.Smash,
+            .Aerial => ShieldClass.Aerial,
+            _ => ShieldClass.Normal,
+        },
+        heavy: mv.kind is .Smash | .Special,
+        base_damage: base_damage(attacker, source),
+        stale: attacker.staleness,
+        owner_percent: attacker.percent,
+        first: !attacker.counted,
+        knockback_scale: attacker.power_knockback,
+        short_hop: attacker.short_hop_attack,
+        signed: false,
+        direction,
+        outcome: touch.outcome,
+        holder: held_by(victim),
+    }
+}
+
+/// The fighter who holds this one, `NONE` for nobody.
+priv fn held_by(f: Fighter) -> u8 { if f.action is .Grabbed { f.partner } else { NONE } }
+
+/// Angle and speed that carry the victim along with a moving multi-hit. Returns the side it goes to.
+priv fn autolink(mut hit: HitDef, attacker: Fighter, center: Vec2, victim: Vec2) -> f32 {
+    // What it covered on this tick: along an underside, the speed still points up.
+    let moved = attacker.pos.sub(attacker.last_pos)
+    let pull = center.sub(victim).scale(AUTOLINK_PULL).add(moved.scale(AUTOLINK_FOLLOW))
+    let (angle, direction) = aimed(pull)
+    hit.angle = angle
+    hit.set = 0.0
+    hit.growth = 0.0
+    hit.base = (pull.length() / LAUNCH_SPEED).clamp(AUTOLINK_KNOCKBACK.0, AUTOLINK_KNOCKBACK.1)
+    direction
+}
+
+priv fn center_of(data: GameData, f: Fighter) -> Vec2 {
+    f.pos.add(vec2(0.0, data.fighters[f.def.to_u64()].attributes.height * 0.5))
+}
+
+/// Launch angle and side that follow a vector. Straight up when it is too short to have a direction.
+priv fn aimed(v: Vec2) -> (u16, f32) {
+    let side: f32 = if v.x < 0.0 { -1.0 } else { 1.0 }
+    let angle: u16 = if v.length() > 0.001 { angle_of(v.faced(side)).round().to_u16() % 360 } else { 90 }
+    (angle, side)
+}
+
+/// What a hitbox touches first on a victim: shield, counter, then body.
+priv fn outcome(data: GameData, victim: Fighter, hit: HitDef, shape: Capsule, swept: Capsule) -> Option<(Outcome, Vec2)> {
+    if victim.action.is_respawning() || victim.is_untouchable() { return .None }
+    if victim.action != .ShieldDrop || can_parry(victim) {
+        if shield_shape(data, victim) is .Some(shield) {
+            if touch(shape, swept, shield) is .Some(at) { return .Some((Outcome.Shield, at)) }
+        }
+    }
+    if !target_matches(hit.target, victim) { return .None }
+    for body in hurtboxes(data, victim) {
+        if touch(shape, swept, body) is .Some(at) {
+            let result: Outcome = if victim.invincible > 0 {
+                .Invincible
+            } else if victim.counter_left > 0 && hit.damage > 0.0 {
+                .Counter
+            } else {
+                .Strike
+            }
+            return .Some((result, at))
+        }
+    }
+    .None
+}
+
+/// Closest to where the shot comes from first, so a shot that cannot pierce stops on the right body.
+priv fn nearest_first(data: GameData, state: MatchState, from: Vec2) -> [u64; 4] {
+    let victims: [u64; 4] = [0, 1, 2, 3]
+    let distance: [i32; 4] = [0; 4]
+    for v in 0..4u64 { distance[v] = num.total_order(center_of(data, state.fighters[v]).sub(from).length_squared()) }
+    let late_first = odd(state.tick)
+    for i in 1..4u64 {
+        let v = victims[i]
+        let at = i
+        while at > 0 {
+            let other = victims[at - 1]
+            let tie = if late_first { v > other } else { v < other }
+            if distance[v] > distance[other] || (distance[v] == distance[other] && !tie) { break }
+            victims[at] = other
+            at -= 1
+        }
+        victims[at] = v
+    }
+    victims
+}
+
+priv fn gather_projectile_hits(
+    data: GameData,
+    stage: StageDef,
+    mut state: MatchState,
+    clashes: Clashes,
+    mut hits: Hits,
+    mut events: Events,
+) {
+    for p in 0..MAX_PROJECTILES {
+        if !state.projectiles[p].active { continue }
+        let .Some(def) = definition(data, state.projectiles[p]) else { continue }
+        if state.projectiles[p].age <= def.delay { continue }
+        gather_shot_hits(data, stage, def, mut state, p, clashes.projectiles[p], mut hits, mut events)
+    }
+}
+
+priv fn gather_shot_hits(
+    data: GameData,
+    stage: StageDef,
+    def: ProjectileDef,
+    mut state: MatchState,
+    p: u64,
+    clashed: u8,
+    mut hits: Hits,
+    mut events: Events,
+) {
+    let shot = state.projectiles[p]
+    let body = shape(def, shot)
+    let swept = Capsule { a: shot.last_pos, b: shot.pos, r: body.r }
+    let o = shot.owner.to_u64()
+    for v in nearest_first(data, state, shot.last_pos) {
+        let spared = ((shot.hit_mask | clashed) & mask_of(v)) != 0
+        if v == o || spared || !state.fighters[v].is_present() { continue }
+        let .Some(found) = outcome(data, state.fighters[v], def.hit, body, swept) else { continue }
+        // Being drawn in must not save anyone from a launch that KOs.
+        if def.hit.direction == .Toward &&
+            leaves(stage, state.fighters[v], data.fighters[state.fighters[v].def.to_u64()]) { continue }
+        let stale = stale_of(state.fighters[o], shot.mv)
+        let reflectable = def.reflectable && def.hit.damage * shot.power * stale <= REFLECT_MAX_DAMAGE
+        if state.fighters[v].reflect_left > 0 && found.0 != .Shield && reflectable {
+            reflect(data, mut state, p, v, mut events)
+            return
+        }
+        let along = sign(shot.vel.x)
+        let away = sign(state.fighters[v].pos.x - shot.pos.x)
+        let toward = sign(state.fighters[o].pos.x - state.fighters[v].pos.x)
+        let direction = if def.hit.direction == .Toward {
+            if toward != 0.0 { toward } else { -state.fighters[o].facing }
+        } else if def.hit.direction == .Away && away != 0.0 {
+            away
+        } else if def.hit.direction == .Backward {
+            -shot.facing
+        } else if along != 0.0 {
+            along
+        } else {
+            shot.facing
+        }
+        let hit = Hit {
+            source: .Projectile(p.to_u8()),
+            owner: shot.owner,
+            victim: v.to_u8(),
+            def: def.hit,
+            at: found.1,
+            mv: shot.mv,
+            attack: shot.attack,
+            class: .Projectile,
+            heavy: true,
+            base_damage: def.hit.damage * shot.power,
+            stale,
+            owner_percent: state.fighters[o].percent,
+            first: !shot.counted,
+            knockback_scale: 1.0,
+            short_hop: false,
+            signed: false,
+            direction,
+            outcome: found.0,
+            holder: held_by(state.fighters[v]),
+        }
+        if hits.push(hit) { state.projectiles[p].hit_mask = state.projectiles[p].hit_mask | mask_of(v) }
+        if !def.pierces { return }
+    }
+}

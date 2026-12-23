@@ -1,0 +1,235 @@
+/// The match itself: input history, GGRS, and the simulation under its orders.
+namespace net
+
+/// Ticks between two hashes compared by the players.
+priv const CHECK_EVERY: u32 = 30
+priv const CHECKS: u32 = 8
+priv const HISTORY: u32 = 256
+/// Inputs further ahead than this are not honest: players stop after `MAX_ROLLBACK` ticks without news.
+priv const FAR_AHEAD: u32 = 64
+
+/// One player's inputs, without a gap from the first tick.
+@derive(Copy)
+struct History {
+    ring: [u64; 256] = [0; 256]
+    count: u32 = 0
+}
+
+/// `None` for the future, and for inputs too old to be kept.
+fn History.get(h: History, frame: u32) -> Option<u64> {
+    if frame < h.count && h.count - frame <= HISTORY { .Some(h.ring[frame % HISTORY]) } else { .None }
+}
+
+fn History.push(mut h: History, input: u64) {
+    h.ring[h.count % HISTORY] = input
+    h.count += 1
+}
+
+/// Runs GGRS requests on a match state.
+struct Runner {
+    state: sim.MatchState
+    /// Ticks simulated to reach `state`.
+    frame: u32 = 0
+    /// Ticks already given to the caller.
+    shown: u32 = 0
+    /// What the latest ticks were simulated with, corrections included.
+    used: [[sim.Input; 4]; 256] = [[sim.Input {}; 4]; 256]
+    /// Ticks simulated when the match ended.
+    over: Option<u32> = .None
+    checks: [(u32, u64); 8] = [no_check(); 8]
+    /// GGRS sync tests compare every saved state.
+    hash_all: bool = false
+    ledger: Ledger = Ledger {}
+    events: sim.Events = sim.Events {}
+    out: sim.Events = sim.Events {}
+}
+
+/// Returns how many ticks were simulated again.
+fn Runner.fulfil(
+    mut r: Runner,
+    data: sim.GameData,
+    requests: [GgrsRequest],
+    mut cells: SavedStates,
+    on_tick: (sim.MatchState, sim.Events) -> (),
+) -> u32 fails { Error } {
+    let again: u32 = 0
+    for i in 0..requests.len() {
+        match requests[i] {
+            .SaveGameState { cell, frame } => {
+                let check = r.frame % CHECK_EVERY == 0
+                let hash: Option<u64> = if check || r.hash_all { .Some(r.state.hash()) } else { .None }
+                if check { r.checks[(r.frame / CHECK_EVERY) % CHECKS] = (r.frame, hash ?? 0) }
+                cells.save(cell, frame, r.state, hash)
+            }
+            .LoadGameState { cell, frame } => {
+                if cells.states[cell].data is .Some(saved) { r.state = saved } else {
+                    fail Error.Internal("no state saved for tick $frame")
+                }
+                r.frame = frame.to_u32()
+                r.ledger.rewind(r.frame)
+            }
+            .AdvanceFrame { inputs, .. } => {
+                let all: [sim.Input; 4] = [sim.Input {}; 4]
+                for p in 0..sim.MAX_FIGHTERS { all[p] = sim.Input.from_bits(inputs[p]) }
+                sim.step(data, mut r.state, all, mut r.events)
+                r.used[r.frame % HISTORY] = all
+                r.frame += 1
+                r.over = if r.state.phase == .Over { .Some(std.num.min(r.over ?? r.frame, r.frame)) } else { .None }
+                if r.frame > r.shown {
+                    r.shown = r.frame
+                    r.ledger.show(r.frame, r.events, mut r.out)
+                    on_tick(r.state, r.out)
+                } else {
+                    r.ledger.correct(r.frame, r.events)
+                    again += 1
+                }
+            }
+        }
+    }
+    again
+}
+
+fn Runner.check(r: Runner, frame: u32) -> Option<u64> {
+    let (at, hash) = r.checks[(frame / CHECK_EVERY) % CHECKS]
+    if at == frame && frame > 0 { .Some(hash) } else { .None }
+}
+
+struct Rollback {
+    session: P2PSession
+    runner: Runner
+    me: u64
+    players: u64
+    histories: [History; 4] = [History {}; 4]
+    /// Inputs of each player that GGRS has.
+    delivered: [u32; 4] = [0; 4]
+    /// Asked to go on without this player.
+    leaving: [bool; 4] = [false; 4]
+    left: [bool; 4] = [false; 4]
+    /// Up to here, the match can no longer change.
+    settled: u32 = 0
+    /// Settled ticks already given to the caller.
+    told: u32 = 0
+}
+
+priv fn start_ggrs(players: u64, me: u64, delay: u32) -> P2PSession needs { std.sys.Clock, std.sys.Random } fails { GgrsError } {
+    let builder = SessionBuilder {}
+        .with_num_players(players)?
+        .with_max_prediction_window(MAX_ROLLBACK.to_u64())
+        .with_input_delay(delay.to_u64())
+    for player in 0..players {
+        builder = builder.add_player(if player == me { .Local } else { .Remote(player.to_u8()) }, player)?
+    }
+    let session = builder.start_p2p_session()?
+    // The mailbox answers at once, so this is five or six polls. The players have really met in the lobby.
+    for _ in 0..32u32 { session.poll_remote_clients() }
+    session
+}
+
+/// `delay` ticks pass before a local input takes effect.
+fn Rollback.new(state: sim.MatchState, me: u64, delay: u32) -> Rollback needs { std.sys.Clock, std.sys.Random } fails { Error } {
+    let players = state.players()
+    let session = start_ggrs(players, me, delay) catch { e => fail Error.Internal("$e") }
+    if session.state != .Running { fail Error.Internal("GGRS did not start") }
+    let rollback = Rollback { session, runner: Runner { state }, me, players }
+    // Nothing can be pressed before the first input arrives.
+    rollback.histories[me].count = delay
+    rollback
+}
+
+/// Ticks of input known for each player.
+fn Rollback.have(r: Rollback) -> [u32; 4] {
+    [r.histories[0].count, r.histories[1].count, r.histories[2].count, r.histories[3].count]
+}
+
+/// The inputs of a player from tick `first`, as many as fit in a packet.
+fn Rollback.pack(r: Rollback, player: u64, first: u32) -> PackedInputs {
+    let packed = PackedInputs {}
+    let frame = first
+    while packed.len < MAX_INPUTS {
+        let .Some(input) = r.histories[player].get(frame) else { return packed }
+        packed.push(input)
+        frame += 1
+    }
+    packed
+}
+
+/// Takes what extends the player's history, and ignores the rest.
+fn Rollback.receive(mut r: Rollback, player: u64, first: u32, inputs: PackedInputs) {
+    if player >= r.players || player == r.me || r.leaving[player] { return }
+    let limit = r.runner.frame + FAR_AHEAD
+    for i in 0..inputs.len {
+        let next = r.histories[player].count
+        if next < limit && first.to_u64() + i == next { r.histories[player].push(inputs.get(i)) }
+    }
+}
+
+/// From now on this player stands still. Everyone left must have the same inputs for them.
+fn Rollback.retire(mut r: Rollback, player: u64) { r.leaving[player] = true }
+
+/// Simulates one more tick, correcting the past if needed. `None` if another player is too far behind. In that case
+/// `local` is not used.
+fn Rollback.advance(
+    mut r: Rollback,
+    data: sim.GameData,
+    local: u64,
+    on_tick: (sim.MatchState, sim.Events) -> (),
+) -> Option<u32> needs { std.sys.Clock } fails { Error } {
+    for player in 0..r.players {
+        if player != r.me && !r.left[player] {
+            r.session.socket.acknowledge(player.to_u8())
+            let first = r.delivered[player]
+            let before = if first > 0 { r.histories[player].get(first - 1) ?? 0 } else { 0 }
+            r.session.socket.inputs(player.to_u8(), r.players, first, before, r.histories[player])
+            r.delivered[player] = r.histories[player].count
+        }
+    }
+    r.session.poll_remote_clients()
+
+    let frame = r.runner.frame
+    let done = false
+    for player in 0..r.players {
+        // GGRS cannot correct the tick it is about to simulate: wait for the next one.
+        if !done && r.leaving[player] && !r.left[player] && r.histories[player].count != frame {
+            r.session.disconnect_player(player) catch { e => fail Error.Internal("$e") }
+            r.left[player] = true
+            // One per call: GGRS only remembers the last tick to correct from. If the match still has to wait after
+            // this, it goes on once whoever has the shortest history is retired too, and theirs is the earliest.
+            done = true
+        }
+    }
+
+    let confirmed = r.session.confirmed_frame()
+    if frame.saturating_sub(std.num.max(confirmed, 0).to_u32()) >= MAX_ROLLBACK { return .None }
+    r.session.add_local_input(r.me, local) catch { e => fail Error.Internal("$e") }
+    r.session.advance_frame() catch { e => fail Error.Internal("$e") }
+    r.histories[r.me].push(local)
+    let again = r.runner.fulfil(data, r.session.requests.view_of(), mut r.session.sync_layer.saved_states, on_tick)?
+    r.settled = std.num.max(r.settled, std.num.min(frame, (confirmed + 1).to_u32()))
+    .Some(again)
+}
+
+/// The tick that ended the match, once it is certain.
+fn Rollback.end(r: Rollback) -> Option<u32> {
+    if r.runner.over is .Some(end) && end <= r.settled { .Some(end) } else { .None }
+}
+
+/// Gives the inputs of each settled tick once, up to the end of the match.
+fn Rollback.tell_settled(mut r: Rollback, each: (u32, [sim.Input; 4]) -> ()) {
+    let last = r.end() ?? r.settled
+    let kept = r.runner.frame.saturating_sub(HISTORY)
+    for tick in std.num.max(r.told, kept)..last { each(tick, r.runner.used[tick % HISTORY]) }
+    r.told = last
+}
+
+/// The latest settled tick to compare with the other players.
+fn Rollback.check(r: Rollback) -> (u32, u64) {
+    let frame = r.settled - r.settled % CHECK_EVERY
+    if r.runner.check(frame) is .Some(hash) { (frame, hash) } else { (0, 0) }
+}
+
+/// False if another player's hash proves that the matches differ.
+fn Rollback.agrees(r: Rollback, check: (u32, u64)) -> bool {
+    let (frame, hash) = check
+    if frame > r.settled { return true }
+    if r.runner.check(frame) is .Some(mine) { mine == hash } else { true }
+}

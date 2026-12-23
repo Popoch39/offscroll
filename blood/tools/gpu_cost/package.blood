@@ -1,0 +1,12 @@
+Package {
+    name: "tool_gpu_cost"
+    entry: "tool_gpu_cost.main"
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "draw" }
+        Dep { name: "content" }
+        Dep { name: "ai" }
+        Dep { name: "view" }
+        Dep { name: "render", allow_ffi: true }
+    ]
+}

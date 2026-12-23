@@ -1,0 +1,32 @@
+/// State hashing, used to prove that two simulations are identical.
+namespace sim
+
+/// 64-bit hash over raw bit patterns. Two states share a digest only if every field is bit-identical.
+@derive(Copy)
+pub struct Digester { pub state: u64 = 0xcbf2_9ce4_8422_2325 }
+
+pub fn Digester.write(mut h: Digester, word: u64) {
+    h.state = (h.state ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29)
+}
+
+pub fn Digester.finish(h: Digester) -> u64 {
+    let x = (h.state ^ (h.state >> 32)).wrapping_mul(0xd6e8_feb8_6659_fd93)
+    x ^ (x >> 32)
+}
+
+pub fn Digester.flag(mut h: Digester, b: bool) { h.write(if b { 1 } else { 0 }) }
+pub fn Digester.float(mut h: Digester, x: f32) { h.write(x.to_bits().to_u64()) }
+
+pub fn Digester.vec(mut h: Digester, v: Vec2) {
+    h.float(v.x)
+    h.float(v.y)
+}
+
+/// Sixteen bytes, hashed as two little-endian words.
+pub fn Digester.bytes16(mut h: Digester, b: [u8; 16]) {
+    for half in 0..2u64 {
+        let word: u64 = 0
+        for i in 0..8u64 { word = word | (b[half * 8 + i].to_u64() << (i * 8)) }
+        h.write(word)
+    }
+}

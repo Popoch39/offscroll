@@ -1,0 +1,293 @@
+/// Presents a match: interpolation, camera, effects, damage plates and the training overlay.
+///
+/// `View` copies the match state after each tick and draws any moment between the last two. It never writes to
+/// the state it is given, and allocates nothing once it is built.
+namespace view
+
+/// Longest time one frame advances the effects by, in seconds.
+const LONGEST_FRAME: f32 = 0.1
+
+/// How a player appears, beyond the fighter itself.
+@derive(Eq)
+pub struct PlayerLook {
+    /// Index into the fighter's palettes.
+    pub palette: u8 = 0
+    /// Written over the fighter: "P1", "CPU 5".
+    pub tag: str = ""
+}
+
+@derive(Copy, Eq)
+pub struct Options {
+    /// Strength of the screen shake: 1 as designed, 0 for none.
+    pub shake: f32 = 1.0
+    /// Turns the picture to its negative on a hit that will KO. Off for players sensitive to flashes.
+    pub flash: bool = true
+}
+
+/// One match on screen.
+pub struct View {
+    pub options: Options
+    parts: Parts
+    brush: Brush
+    effects: Effects
+    camera: Camera
+    hud: Hud
+    label: Label
+    meter: Meter
+    combos: Combos
+    traces: Traces
+    actors: [Actor; 4]
+    /// New hitboxes still to be marked.
+    strikes: Vec<Strike>
+    watched: [Watched; 4]
+    /// Where a fighter is drawn to measure it.
+    scratch: draw.DrawList
+    falls: [Option<Fall>; 4]
+    tags: [str; 4]
+    pigments: [[f32; 3]; 8]
+    before: sim.MatchState
+    now: sim.MatchState
+    /// What the last frame showed.
+    seen: draw.View
+    time: f32
+    /// Seconds left in negative.
+    negative: f32
+}
+
+priv fn actor_of(content: content.Content, state: sim.MatchState, i: u64) -> Actor {
+    let f = state.fighters[i]
+    Actor.new(i.to_u8(), content.fighters[f.def.to_u64()], content.atlas, f)
+}
+
+/// Built while the match loads. `looks` follows the order of the fighters.
+pub fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerLook; 4]) -> View {
+    let pigments = pigment.set()
+    pigments[SCENERY.to_u64()] = pigment.CINNABAR
+    for i in 0..HEATED.len { pigments[HEAT.to_u64() + i] = HEATED[i] }
+    for i in 0..sim.MAX_FIGHTERS {
+        let def = state.fighters[i].def.to_u64()
+        let palette = looks[i].palette.to_u64()
+        if palette < content.fighters[def].palettes.len() { pigments[i] = content.fighters[def].palettes[palette].pigment }
+    }
+    View {
+        options: Options {},
+        parts: Parts.find(content.atlas),
+        brush: Brush.new(),
+        effects: Effects.new(),
+        camera: Camera.new(content.game.stages[state.stage.to_u64()].camera),
+        hud: Hud.new(content, state),
+        label: Label.new(),
+        meter: Meter.new(),
+        combos: Combos {},
+        traces: Traces.new(),
+        actors: [
+            actor_of(content, state, 0),
+            actor_of(content, state, 1),
+            actor_of(content, state, 2),
+            actor_of(content, state, 3),
+        ],
+        strikes: Vec.with_capacity<Strike>(MAX_STRIKES),
+        watched: [Watched {}; 4],
+        scratch: draw.DrawList.new(),
+        falls: [.None; 4],
+        tags: [looks[0].tag.clone(), looks[1].tag.clone(), looks[2].tag.clone(), looks[3].tag.clone()],
+        pigments,
+        before: state,
+        now: state,
+        seen: draw.View { center: [0.0, -700.0], zoom: 0.5, size: [2560.0, 1440.0], time: 0.0 },
+        time: 0.0,
+        negative: 0.0,
+    }
+}
+
+/// Call after every simulation tick, with the events of that tick. After a rollback, only for the newest one.
+pub fn View.tick(mut v: View, content: content.Content, state: sim.MatchState, events: [sim.Event]) {
+    // A match that is over no longer counts its ticks: the same one comes again.
+    let waits = state.phase == sim.Phase.Over && state.tick == v.now.tick
+    if state.tick != v.now.tick.wrapping_add(1) && !waits {
+        v.reset(state)
+    }
+    v.before = v.now
+    v.now = state
+    for i in 0..sim.MAX_FIGHTERS {
+        v.watch_strikes(content, i)
+    }
+    for event in events {
+        v.react(content, event)
+    }
+    for i in 0..sim.MAX_FIGHTERS {
+        if v.now.fighters[i].fast_fall && !v.before.fighters[i].fast_fall { v.actors[i].fast_fall() }
+    }
+    v.hud.tick(state)
+    v.meter.tick(content.game, state, events)
+    v.combos.tick(v.before, state, events)
+    v.traces.tick(content.game, state)
+}
+
+/// Jumps to another moment: training reset, replay seek. The camera glides there, all effects go.
+pub fn View.reset(mut v: View, state: sim.MatchState) {
+    v.before = state
+    v.now = state
+    v.effects.clear()
+    for actor in mut v.actors {
+        actor.reset(mut v.effects)
+    }
+    v.falls = [.None; 4]
+    v.strikes.clear()
+    v.watched = [Watched {}; 4]
+    v.negative = 0.0
+    v.hud.reset(state)
+    v.meter = Meter.new()
+    v.combos = Combos {}
+    v.traces = Traces.new()
+}
+
+/// Frame data of the running match, for training mode.
+pub fn View.meter(v: View) -> view Meter from { v } {
+    v.meter
+}
+
+/// Paints the moment `alpha` (0 to 1) between the last two ticks. `dt` is the real time since the last frame, 0
+/// while paused. `size` is in pixels. More can be drawn on top through `list.view()`.
+pub fn View.frame(
+    mut v: View,
+    content: content.Content,
+    alpha: f32,
+    dt: f32,
+    size: [f32; 2],
+    overlay: Overlay,
+    mut list: draw.DrawList,
+) {
+    let size = [size[0].max(1.0), size[1].max(1.0)]
+    let alpha = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 1.0 }
+    let dt = if dt.is_finite() { dt.clamp(0.0, LONGEST_FRAME) } else { 0.0 }
+    v.advance(content, alpha, dt, size)
+    list.begin(v.seen)
+    list.pigments = v.pigments
+    list.negative = if v.negative > 0.0 && v.options.flash { 1.0 } else { 0.0 }
+    v.paint_match(content, alpha, overlay, mut list)
+}
+
+fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size: [f32; 2]) {
+    v.time += dt
+    v.negative = (v.negative - dt).max(0.0)
+    let stage = content.game.stages[v.now.stage.to_u64()]
+    let lowest = -stage.blast.bottom * rig.PAINT_PER_UNIT
+    v.effects.step(stage.floors, lowest, dt)
+    for i in 0..sim.MAX_FIGHTERS {
+        let moment = Moment {
+            content,
+            floors: stage.floors,
+            before: v.before.fighters[i],
+            now: v.now.fighters[i],
+            tick: v.now.tick,
+            alpha,
+            dt,
+        }
+        v.actors[i].step(moment, mut v.effects)
+    }
+
+    v.show_strikes(content)
+
+    let subjects = [Subject {}; 4]
+    let count: u64 = 0
+    for i in 0..sim.MAX_FIGHTERS {
+        let actor = v.actors[i]
+        let f = v.now.fighters[i]
+        if f.is_present() {
+            // A hit already tells where its victim will fly.
+            let speed = if f.hitlag > 0 { f.launch } else { f.vel.add(f.launch) }
+            let pace = paint(speed)
+            let velocity = [pace[0] * sim.TICKS_PER_SECOND.to_f32(), pace[1] * sim.TICKS_PER_SECOND.to_f32()]
+            subjects[count] = Subject { at: actor.at, velocity, reach: actor.reach, height: actor.height }
+            count += 1
+        }
+    }
+    v.camera.step(subjects[0..count], size, dt)
+    v.step_falls(content, alpha, dt)
+    v.hud.step(dt)
+    v.seen = v.camera.shot(v.options.shake).view(size, v.time)
+}
+
+fn View.paint_match(mut v: View, content: content.Content, alpha: f32, overlay: Overlay, mut list: draw.DrawList) {
+    let atlas = content.atlas
+    let stage = v.now.stage.to_u64()
+    draw_distance(mut list, atlas, content.stages[stage])
+    v.draw_star_falls(content, mut list)
+    v.effects.draw_washes(mut list)
+    draw_ground(mut list, atlas, content.stages[stage])
+    v.effects.draw_behind(mut list, atlas, v.parts, mut v.brush)
+    v.draw_respawn_platforms(content, mut list)
+    v.draw_shields(content, mut list)
+    for i in v.painting_order() {
+        if v.actors[i].visible {
+            v.actors[i].draw(mut list, content, v.now.fighters[i], v.time)
+        }
+    }
+    v.draw_shots(content, alpha, mut list)
+    v.effects.draw_front(mut list, atlas, v.parts, mut v.brush)
+    for actor in v.actors {
+        actor.draw_glint(mut list)
+    }
+    if !overlay.no_hud {
+        v.draw_tags(content, overlay.frames, mut list)
+        v.draw_bubbles(content, mut list)
+    }
+    v.draw_screen_splashes(mut list)
+    v.draw_screen_falls(content, mut list)
+    v.draw_overlay(content, overlay, mut list)
+    if !overlay.no_hud {
+        v.hud.draw(mut list, content, v.now, v.parts, mut v.brush)
+    }
+}
+
+/// Held fighters at the back and attackers in front, so the move that matters is never covered.
+fn View.painting_order(v: View) -> [u64; 4] {
+    let order = [0u64; 4]
+    let count: u64 = 0
+    for rank in 0u8..3 {
+        for i in 0..sim.MAX_FIGHTERS {
+            let own: u8 = match v.now.fighters[i].action {
+                .Grabbed => 0,
+                .Move => 2,
+                _ => 1,
+            }
+            if own == rank {
+                order[count] = i
+                count += 1
+            }
+        }
+    }
+    order
+}
+
+fn View.draw_overlay(mut v: View, content: content.Content, overlay: Overlay, mut list: draw.DrawList) {
+    let data = content.game
+    let stage = v.now.stage.to_u64()
+    if overlay.ledges {
+        draw_ledges(mut list, data, stage)
+    }
+    if overlay.hitboxes {
+        v.traces.draw(mut list)
+    }
+    for i in 0..sim.MAX_FIGHTERS {
+        let f = v.now.fighters[i]
+        if !f.is_present() { continue }
+        draw_boxes(mut list, data, f, v.actors[i].at, overlay)
+        if overlay.trajectory {
+            draw_trajectory(mut list, data, stage, f)
+        }
+    }
+    if overlay.hitboxes {
+        draw_projectile_boxes(mut list, data, v.now)
+    }
+    if overlay.frames {
+        draw_meter(mut list, content.atlas, v.meter, v.now.players(), mut v.label)
+    }
+    if overlay.combos && !overlay.no_hud {
+        draw_combos(mut list, content.atlas, v.combos)
+    }
+    if overlay.inputs {
+        draw_inputs(mut list, content.atlas, v.now)
+    }
+}

@@ -1,0 +1,100 @@
+/// Physical keys.
+namespace input
+
+/// Letters printed on the keys. Bindings use positions, so the layout only changes the names on screen.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Layout {
+    Qwerty,
+    Azerty,
+}
+
+/// A key by position, named after a US keyboard: `W` is the key right of Tab's neighbour, printed Z on AZERTY.
+/// Listed in the order of the USB usage codes, which are also the scancodes SDL reports: see `Key.code`.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Key {
+    A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z, Digit1, Digit2, Digit3,
+    Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Digit0, Enter, Escape, Backspace, Tab, Space, Minus,
+    Equals, LeftBracket, RightBracket, Backslash, Semicolon, Apostrophe, Grave, Comma, Period, Slash, CapsLock,
+    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, Insert, Home, PageUp, Delete, End, PageDown, Right,
+    Left, Down, Up, NumpadDivide, NumpadMultiply, NumpadMinus, NumpadPlus, NumpadEnter, Numpad1, Numpad2,
+    Numpad3, Numpad4, Numpad5, Numpad6, Numpad7, Numpad8, Numpad9, Numpad0, NumpadPeriod, IsoBackslash,
+    LeftCtrl, LeftShift, LeftAlt, RightCtrl, RightShift, RightAlt,
+}
+
+pub const Key.COUNT: u64 = 98
+
+/// USB usage code of each key, by ordinal.
+priv const KEY_CODES: [u8; 98] = [
+    4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+    32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90,
+    91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 224, 225, 226, 228, 229, 230,
+]
+
+/// Names in the settings file, by ordinal.
+priv const KEY_NAMES: [str; 98] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U",
+    "V", "W", "X", "Y", "Z", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8",
+    "Digit9", "Digit0", "Enter", "Escape", "Backspace", "Tab", "Space", "Minus", "Equals", "LeftBracket",
+    "RightBracket", "Backslash", "Semicolon", "Apostrophe", "Grave", "Comma", "Period", "Slash", "CapsLock",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Insert", "Home", "PageUp",
+    "Delete", "End", "PageDown", "Right", "Left", "Down", "Up", "NumpadDivide", "NumpadMultiply",
+    "NumpadMinus", "NumpadPlus", "NumpadEnter", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5",
+    "Numpad6", "Numpad7", "Numpad8", "Numpad9", "Numpad0", "NumpadPeriod", "IsoBackslash", "LeftCtrl",
+    "LeftShift", "LeftAlt", "RightCtrl", "RightShift", "RightAlt",
+]
+
+/// What a US keyboard has printed on each key, by ordinal.
+priv const KEY_LABELS: [str; 98] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U",
+    "V", "W", "X", "Y", "Z", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Enter", "Escape", "Backspace",
+    "Tab", "Space", "-", "=", "[", "]", "\\", ";", "'", "`", ",", ".", "/", "Caps lock", "F1", "F2", "F3",
+    "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Insert", "Home", "Page up", "Delete", "End",
+    "Page down", "Right", "Left", "Down", "Up", "Num /", "Num *", "Num -", "Num +", "Num enter", "Num 1",
+    "Num 2", "Num 3", "Num 4", "Num 5", "Num 6", "Num 7", "Num 8", "Num 9", "Num 0", "Num .", "<", "Left ctrl",
+    "Left shift", "Left alt", "Right ctrl", "Right shift", "Right alt",
+]
+
+/// One more than the largest usage code.
+pub const Key.CODES: u64 = 231
+
+/// The key with this ordinal, for loops over all of them.
+pub fn Key.at(i: u64) -> Key { std.arena.Ordinal.of(i) }
+
+pub fn Key.code(k: Key) -> u32 { KEY_CODES[k.index()].to_u32() }
+
+pub fn Key.name(k: Key) -> str { KEY_NAMES[k.index()] }
+
+pub fn Key.from_name(name: str) -> Option<Key> {
+    for i in 0..Key.COUNT { if KEY_NAMES[i] == name { return .Some(Key.at(i)) } }
+    .None
+}
+
+pub fn Key.from_scancode(code: u32) -> Option<Key> {
+    for i in 0..Key.COUNT { if KEY_CODES[i].to_u32() == code { return .Some(Key.at(i)) } }
+    .None
+}
+
+/// The name printed on the key.
+pub fn Key.label(k: Key, layout: Layout) -> str {
+    if layout == Layout.Qwerty { return KEY_LABELS[k.index()] }
+    match k {
+        .Q => "A",
+        .W => "Z",
+        .A => "Q",
+        .Z => "W",
+        .Semicolon => "M",
+        .M => ",",
+        .Comma => ";",
+        .Period => ":",
+        .Slash => "!",
+        .Minus => ")",
+        .LeftBracket => "^",
+        .RightBracket => "$",
+        .Apostrophe => "Ù",
+        .Backslash => "*",
+        .Grave => "²",
+        _ => KEY_LABELS[k.index()],
+    }
+}

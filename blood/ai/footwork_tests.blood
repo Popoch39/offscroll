@@ -1,0 +1,15 @@
+namespace ai
+
+test "runs off a platform but never off the stage" {
+    let floors: Vec<sim.Floor> = []
+    for soft in [true, false] { floors.push(sim.Floor { x0: -20.0, x1: 20.0, y: 0.0, soft }) }
+    let stage = sim.StageDef { floors }
+    let f = sim.Fighter { floor: 0, facing: 1.0, action: sim.Action.Walk }
+    f.pos.x = 19.5
+    assert head_for(stage, f, 30.0, false).x == 1.0
+    f.input.stick.x = WALK
+    // A dash starts from the centre.
+    assert head_for(stage, f, 30.0, false) == sim.Vec2.ZERO
+    f.floor = 1
+    assert head_for(stage, f, 30.0, true).x <= 0.0
+}

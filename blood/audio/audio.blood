@@ -1,0 +1,30 @@
+/// Sound synthesis, music and mixing, without any device code.
+///
+/// Every sound is synthesised when the mixer is created. After that, `Control` lives on the main thread and
+/// `Mixer` on the audio thread, and only atomics connect them.
+namespace audio
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Track {
+    Menu,
+    Battle,
+}
+
+/// Slider positions from 0 to 1.
+@derive(Copy, Eq)
+pub struct Volumes {
+    pub master: f32 = 1.0
+    pub effects: f32 = 1.0
+    pub music: f32 = 1.0
+    pub interface: f32 = 1.0
+}
+
+/// Renders every sound on all cores, so call it once, during a loading screen. The two ends can then go to
+/// different threads.
+///
+/// Both ends share memory, so both are linear: give them back with `Control.release` and `Mixer.release`. A `fork`
+/// cannot take a linear value from outside: hand the mixer to the audio thread through a `std.sync.Channel<Mixer>`.
+pub fn mixer(sample_rate: u32) -> (Control, Mixer) needs { std.tasks.Tasks } {
+    let (sender, receiver) = link()
+    (Control.new(move sender), Mixer.new(move receiver, sample_rate))
+}

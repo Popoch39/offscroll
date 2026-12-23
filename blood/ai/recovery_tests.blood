@@ -1,0 +1,106 @@
+/// Coming back to the stage, compared with what random play proves to be possible.
+namespace ai
+
+/// Launches fighter 0 beyond the edge and leaves it there with random resources.
+priv fn cast_away(data: sim.GameData, seed: u64) -> sim.MatchState {
+    let rng = sim.Rng.new(seed)
+    let state = arena.versus(data, (seed % 2).to_u8(), [(seed % 3).to_u8(), 0], sim.Rules { training: true }, seed)
+    let side: f32 = if rng.chance(50) { 1.0 } else { -1.0 }
+    let f = state.fighters[0]
+    f.leave_ground()
+    f.start(.Air, 0)
+    f.facing = if rng.chance(50) { side } else { -side }
+    let x = side * (86.0 + rng.below(110).to_f32())
+    f.pos = sim.vec2(x, rng.below(170).to_f32() - 100.0)
+    let speed = side * (rng.below(20).to_f32() - 8.0) * 0.1
+    f.vel = sim.vec2(speed, rng.below(30).to_f32() * 0.1 - 1.5)
+    f.jumps_left = if rng.chance(60) { 1 } else { 0 }
+    f.air_dodged = rng.chance(50)
+    state.fighters[0] = f
+    state
+}
+
+/// Plays until the fighter stands, hangs or falls. True when it is safe.
+priv fn survives(data: sim.GameData, start: sim.MatchState, hand: |sim.MatchState| -> sim.Input) -> bool {
+    let state = start
+    let events = sim.Events {}
+    for _ in 0..400u64 {
+        let input = hand(state)
+        sim.step(data, mut state, [input, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
+        let f: view sim.Fighter = state.fighters[0]
+        if f.grounded() || f.action.is_on_ledge() { return true }
+        if f.action is .Dead { return false }
+    }
+    false
+}
+
+/// One random way back: when each button goes down, and how the special is aimed.
+@derive(Copy)
+priv struct Attempt {
+    at: [u32; 4]
+    up_first: bool
+    lean: f32
+}
+
+priv fn hand_of(a: Attempt, start: u32, state: sim.MatchState) -> sim.Input {
+    let f: view sim.Fighter = state.fighters[0]
+    let inward: f32 = if f.pos.x > 0.0 { -1.0 } else { 1.0 }
+    let t = state.tick - start
+    // Under the lip of the stage, only going outward helps.
+    let drift = if f.pos.x.abs() < 83.0 && f.pos.y < 0.0 { -inward } else { inward }
+    if t == a.at[0] { return sim.Input.new(sim.vec2(drift, 0.0), sim.button.JUMP) }
+    if t == a.at[1] || t == a.at[2] {
+        let up = (t == a.at[1]) == a.up_first
+        let stick = if up { sim.vec2(0.0, 0.62) } else { sim.vec2(inward * 0.62, 0.0) }
+        return sim.Input.new(stick, sim.button.SPECIAL)
+    }
+    if t == a.at[3] { return sim.Input.new(sim.polar(90.0 - a.lean * inward, 1.0), sim.button.SHIELD) }
+    if f.action is .Move && f.frame < 5 { return sim.Input.new(sim.polar(90.0 - a.lean * inward, 0.62), 0) }
+    sim.Input.new(sim.vec2(drift, 0.0), 0)
+}
+
+/// A few hundred random ways back.
+priv fn is_possible(data: sim.GameData, state: sim.MatchState, seed: u64) -> bool {
+    let rng = sim.Rng.new(seed ^ 0xabcd)
+    for _ in 0..400u64 {
+        let at: [u32; 4] = [0; 4]
+        for k in 0..4u64 { at[k] = rng.below(80) }
+        let up_first = rng.chance(70)
+        let attempt = Attempt { at, up_first, lean: rng.below(80).to_f32() }
+        if survives(data, state, { s => hand_of(attempt, state.tick, s) }) { return true }
+    }
+    false
+}
+
+@derive(Copy)
+priv struct Fate {
+    possible: bool
+    /// Whether levels 1, 5 and 9 came back.
+    saved: [bool; 3]
+}
+
+priv fn fate(data: sim.GameData, seed: u64) -> Fate {
+    let state = cast_away(data, seed)
+    let result = Fate { possible: is_possible(data, state, seed), saved: [false; 3] }
+    for k in 0..3u64 {
+        let cpu = Cpu.new((1 + k * 4).to_u8(), seed)
+        result.saved[k] = survives(data, state) { s => cpu.think(data, s, 0) }
+    }
+    result
+}
+
+test "comes back whenever it can" {
+    let data = arena.game()
+    let fates = provide { std.tasks.PoolTasks } { std.tasks.par_map_dynamic(arena.jobs(360), 1) { i => fate(data, i) } }
+    let possible: u64 = 0
+    let saved: [u64; 3] = [0; 3]
+    for f in fates {
+        if !f.possible { continue }
+        possible += 1
+        for k in 0..3u64 { if f.saved[k] { saved[k] += 1 } }
+    }
+    assert possible > 90
+    // Level 9 takes nearly every way back, and even level 1 knows how to come back.
+    assert saved[2].to_f32() >= possible.to_f32() * 0.97
+    assert saved[0].to_f32() >= possible.to_f32() * 0.85
+}

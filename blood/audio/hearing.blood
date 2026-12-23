@@ -1,0 +1,421 @@
+/// The sounds of the events of a tick.
+namespace audio
+
+/// Ticks between two dash sounds of one fighter. A dash dance turns around every few ticks and would chatter.
+const DASH_GAP: u32 = 30
+/// Ticks between two cries of pain of one fighter, so a multi-hit does not make it stutter.
+const PAIN_GAP: u32 = 22
+/// Power from which an edge cleaves.
+const CLEAVE: f32 = 0.5
+/// Level of the blows that a throw gives before it lets go: the release has the last word.
+const HELD: f32 = 0.8
+/// Reference for sizes: a middleweight sounds as recorded.
+const MIDDLEWEIGHT: f32 = 98.0
+/// Pitch of the voices of two, three or four identical fighters, so each one is recognised.
+const TWINS: [f32; 4] = [1.0, 0.92, 1.08, 0.85]
+
+priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: sim.Event) {
+    match event {
+        .Hit { attacker, victim, at, damage, knockback, effect, lethal, signed, .. } => {
+            let shape = Shape { pitch: fighter_size(data, state, attacker).sqrt(), pan: side_of(data, state, at) }
+            if damage <= 0.0 {
+                emit(mut c, .Gust, Shape { gain: 0.6, ..shape })
+                return
+            }
+            // Only the release of a throw launches.
+            let held = knockback <= 0.0 && throwing(data, state, attacker)
+            shape.gain = if held { HELD } else { 1.0 }
+            let power = (0.6 * damage / 18.0 + 0.4 * knockback / 130.0).clamp(0.0, 1.0)
+            // The great bell is kept for the hit that will KO. On any other it would tire the ear and mean nothing.
+            let knell = lethal && (kit_of(data, state, attacker).knell || effect == .Toll)
+            let bell: Option<u8> = if knell { .Some(attacker) } else { .None }
+            hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker, victim), bell)
+            hurt(mut c, data, state, victim, power, lethal)
+            if signed {
+                // The signature is spent: the next strokes are new, even within the same attack.
+                if victim.to_u64() < sim.MAX_FIGHTERS {
+                    c.watch[victim.to_u64()].painted.first = c.watch[victim.to_u64()].painted.last
+                }
+                emit(mut c, .Seal, Shape { gain: 1.0, pitch: 1.0, duck: 0.45, ..shape })
+            }
+        }
+        .Shielded { at, damage, .. } => {
+            let x = (damage / 20.0).clamp(0.0, 1.0)
+            emit(mut c, .Guard, Shape { gain: 0.6 + 0.7 * x, pitch: 1.12 - 0.3 * x, pan: side_of(data, state, at) })
+        }
+        .Parried { at, .. } => emit(mut c, .Parry, Shape { pan: side_of(data, state, at), duck: 0.55 }),
+        .Armored { at, .. } => emit(mut c, .Armor, Shape { pan: side_of(data, state, at) }),
+        .Countered { at, .. } => emit(mut c, .Counter, Shape { pan: side_of(data, state, at), duck: 0.45 }),
+        .Reflected { at, .. } => emit(mut c, .Reflect, Shape { pan: side_of(data, state, at), duck: 0.2 }),
+        .Clanked { at, damage } => {
+            let x = (damage / 20.0).clamp(0.0, 1.0)
+            emit(mut c, .Clank, Shape { gain: 0.7 + 0.4 * x, pitch: 1.1 - 0.25 * x, pan: side_of(data, state, at) })
+        }
+        .ShieldBroken { at, .. } => emit(mut c, .GuardBreak, Shape { pan: side_of(data, state, at), duck: 0.55 }),
+        .MoveStarted { fighter, mv } => hear_move(mut c, data, state, fighter, mv),
+        .ChargeStarted { fighter } => {
+            let i = fighter.to_u64()
+            if i < sim.MAX_FIGHTERS && !state.fighters[i].charging {
+                // Found late, and already released: `follow` only plays the release.
+                c.watch[i].charging = true
+                return
+            }
+            let pitch = body_size(data, state, fighter)
+            let pan = side_of_fighter(data, state, fighter)
+            emit(mut c, kit_of(data, state, fighter).charge, Shape { pitch, pan, choke: fighter + 1 })
+        }
+        .Cue { fighter, cue } => hear_cue(mut c, data, state, fighter, cue),
+        .Jumped { fighter, at, in_air } => {
+            let kit = kit_of(data, state, fighter)
+            let sound = if in_air { kit.air_jump } else { kit.jump }
+            emit(mut c, sound, Shape { pitch: body_size(data, state, fighter), pan: side_of(data, state, at) })
+        }
+        .WallJumped { fighter, at } => {
+            emit(mut c, .WallJump, Shape { pitch: fighter_size(data, state, fighter), pan: side_of(data, state, at) })
+        }
+        .Footstooled { at, .. } => emit(mut c, .Footstool, Shape { pan: side_of(data, state, at) }),
+        .Landed { fighter, at, hard } => {
+            let kit = kit_of(data, state, fighter)
+            let sound = if hard { kit.land_hard } else { kit.land }
+            let size = body_size(data, state, fighter)
+            emit(mut c, sound, Shape { gain: 1.0 / size, pitch: size, pan: side_of(data, state, at) })
+        }
+        .Dashed { fighter, at } => {
+            let i = fighter.to_u64()
+            if i >= sim.MAX_FIGHTERS { return }
+            if c.watch[i].dash is .Some(last) { if ticks_apart(last, state.tick) < DASH_GAP { return } }
+            c.watch[i].dash = .Some(state.tick)
+            let shape = Shape { pitch: body_size(data, state, fighter), pan: side_of(data, state, at) }
+            emit(mut c, kit_of(data, state, fighter).dash, shape)
+        }
+        .Skidded { fighter, at } => {
+            let shape = Shape { pitch: body_size(data, state, fighter), pan: side_of(data, state, at) }
+            emit(mut c, kit_of(data, state, fighter).skid, shape)
+        }
+        .Dodged { fighter, at } => {
+            let shape = Shape { pitch: body_size(data, state, fighter), pan: side_of(data, state, at) }
+            emit(mut c, kit_of(data, state, fighter).dodge, shape)
+        }
+        .Teched { at, .. } => emit(mut c, .Tech, Shape { pan: side_of(data, state, at) }),
+        .Bounced { fighter, at, speed } => {
+            let x = (speed / 4.0).clamp(0.0, 1.0)
+            let pitch = fighter_size(data, state, fighter) * (1.1 - 0.2 * x)
+            emit(mut c, .Bounce, Shape { gain: 0.55 + 0.6 * x, pitch, pan: side_of(data, state, at) })
+        }
+        .LedgeGrabbed { fighter, at } => {
+            emit(mut c, .LedgeGrab, Shape { pitch: fighter_size(data, state, fighter), pan: side_of(data, state, at) })
+        }
+        .Grabbed { attacker, at, .. } => {
+            emit(mut c, .Grab, Shape { pitch: fighter_size(data, state, attacker), pan: side_of(data, state, at) })
+        }
+        .GrabBroken { at, .. } => emit(mut c, .GrabBreak, Shape { pan: side_of(data, state, at) }),
+        .Fired { fighter, projectile, at } => hear_shot(mut c, data, state, fighter, projectile, at),
+        .ProjectileEnded { owner, look, at } => {
+            let ended: Option<Sound> = .Some(.Drip)
+            if def_index(data, state, owner) is .Some(d) {
+                let kit = kit_of(data, state, owner)
+                for i in 0..data.fighters[d].projectiles.len() {
+                    if data.fighters[d].projectiles[i].look != look { continue }
+                    if i < kit.shot_count { ended = kit.shots[i].1 }
+                    break
+                }
+            }
+            if ended is .Some(sound) { emit(mut c, sound, Shape { pan: side_of(data, state, at) }) }
+        }
+        .Knockout { fighter, at, kind, .. } => {
+            let sound: Sound = match kind {
+                .Side => .KoSide,
+                .Bottom => .KoBottom,
+                .Top => .KoTop,
+                .Star => .KoStar,
+                .Screen => .KoScreen,
+            }
+            emit(mut c, sound, Shape { pan: side_of(data, state, at), duck: 0.6 })
+            // Behind the blast, except from the sky, where the voice is all that is left.
+            if kind == .Star {
+                say(mut c, data, state, fighter, .Fall, 0.9, 0.0)
+            } else {
+                say(mut c, data, state, fighter, .Fall, 0.7, 0.05)
+            }
+        }
+        .Respawned { at, .. } => emit(mut c, .Respawn, Shape { pan: side_of(data, state, at) }),
+        .Countdown(n) => {
+            if n == 0 {
+                emit(mut c, .Go, Shape { duck: 0.4 })
+                return
+            }
+            // D, F, A, then the octave on "go".
+            let pitch: f32 = match n {
+                1 => 1.5,
+                2 => 1.189,
+                _ => 1.0,
+            }
+            emit(mut c, .Count, Shape { pitch, duck: 0.35 })
+        }
+        .SuddenDeath => emit(mut c, .SuddenDeath, Shape { duck: 0.65 }),
+        .MatchEnded { .. } => emit(mut c, .GameEnd, Shape { duck: 0.7 }),
+    }
+}
+
+priv fn hear_move(mut c: Control, data: sim.GameData, state: sim.MatchState, fighter: u8, mv: u8) {
+    // This one is not a move already followed that a correction shifted: those are not announced again.
+    let i = fighter.to_u64()
+    if i < sim.MAX_FIGHTERS {
+        for k in 0..RUNS { if is_run_of(c.watch[i].runs[k], .Move, mv) { c.watch[i].runs[k] = Run {} } }
+    }
+    let pan = side_of_fighter(data, state, fighter)
+    let kit = kit_of(data, state, fighter)
+    if mv.to_u64() == sim.Slot.FinalSmash.index() {
+        emit(mut c, .FinalSmash, Shape { pan: pan * 0.5, duck: 0.7 })
+        emit(mut c, kit.charge, Shape { gain: 1.6, pan, choke: fighter + 1 })
+        say(mut c, data, state, fighter, .Shout, 0.9, 0.25)
+        return
+    }
+    let kind = sim.MoveKind.Ground
+    if move_at(data, state, fighter, mv) is .Some(place) { kind = data.fighters[place.def].moves[place.mv].kind }
+    if kit.rustle is .Some(rustle) {
+        let gain: f32 = if kind is .Smash | .Special | .Throw { 1.0 } else { 0.55 }
+        emit(mut c, rustle, Shape { gain, pitch: fighter_size(data, state, fighter), pan })
+    }
+    // The cry of a swing comes with the swing.
+    if kind is .Special | .Throw && roll(mut c, 75) { say(mut c, data, state, fighter, .Effort, 1.0, 0.03) }
+}
+
+priv fn hear_cue(mut c: Control, data: sim.GameData, state: sim.MatchState, fighter: u8, cue: u8) {
+    let i = fighter.to_u64()
+    if i >= sim.MAX_FIGHTERS { return }
+    let def = state.fighters[i].def.to_u64()
+    if def >= c.cues.len() || cue.to_u64() >= c.cues[def].len() { return }
+    let own: Option<Sound> = .None
+    if def < data.fighters.len() { own = own_cue(data.fighters[def].name, c.cues[def][cue.to_u64()]) }
+    let found = if own.is_some() { own } else { Sound.named(c.cues[def][cue.to_u64()]) }
+    let .Some(sound) = found else { return }
+    // What is in tune with the music stays in tune, whatever the size of the fighter.
+    let tuned = own.is_some() || sound.looseness() < 0.01
+    let pitch = if tuned { 1.0 } else { fighter_size(data, state, fighter).sqrt() }
+    emit(mut c, sound, Shape { pitch, pan: side_of_fighter(data, state, fighter) })
+}
+
+priv fn hear_shot(
+    mut c: Control,
+    data: sim.GameData,
+    state: sim.MatchState,
+    fighter: u8,
+    projectile: u8,
+    at: sim.Vec2,
+) {
+    let kit = kit_of(data, state, fighter)
+    let pan = side_of(data, state, at)
+    let rank = projectile.to_u64()
+    if rank < kit.shot_count {
+        if kit.shots[rank].0 is .Some(sound) { emit(mut c, sound, Shape { pan }) }
+        return
+    }
+    let effect = sim.Effect.Normal
+    let damage: f32 = 5.0
+    if def_index(data, state, fighter) is .Some(d) && rank < data.fighters[d].projectiles.len() {
+        effect = data.fighters[d].projectiles[rank].hit.effect
+        damage = data.fighters[d].projectiles[rank].hit.damage
+    }
+    let sound: Sound = match effect {
+        .Normal | .Slash => .Shot,
+        .Electric => .ShotSpark,
+        .Toll => .ShotToll,
+    }
+    let x = (damage / 15.0).clamp(0.0, 1.0)
+    emit(mut c, sound, Shape { gain: 0.75 + 0.45 * x, pitch: 1.12 - 0.27 * x, pan })
+}
+
+/// What touched the victim.
+@derive(Copy)
+priv struct Touch {
+    blow: Sound
+    edge: Sound
+    /// What the edge adds instead to a strong blow.
+    cleave: Sound
+    clang: Sound
+    /// Recorded for one body.
+    own: bool
+}
+
+/// The same sound whatever the effect: a projectile, or a spike.
+priv fn own_touch(s: Sound) -> Touch { Touch { blow: s, edge: s, cleave: s, clang: s, own: true } }
+
+/// A limb stops when it connects. Its owner goes on moving when a projectile does.
+priv fn touch_of(data: sim.GameData, state: sim.MatchState, attacker: u8, victim: u8) -> Touch {
+    let kit = kit_of(data, state, attacker)
+    let i = attacker.to_u64()
+    let v = victim.to_u64()
+    if i < sim.MAX_FIGHTERS {
+        if state.fighters[i].hitlag == 0 && !throwing(data, state, attacker) {
+            if kit.shot_hit is .Some(s) { return own_touch(s) }
+        }
+        if v < sim.MAX_FIGHTERS && state.fighters[v].meteor {
+            if kit.spike is .Some(s) { return own_touch(s) }
+        }
+    }
+    Touch {
+        blow: kit.blow,
+        edge: kit.edge,
+        cleave: kit.cleave.unwrap_or(kit.edge),
+        clang: kit.clang,
+        own: kit.tailored,
+    }
+}
+
+/// A hit is a body chosen by its power, plus a layer for its effect. `bell` is the owner of the bell that tolls.
+priv fn hear_hit(
+    mut c: Control,
+    plain: Shape,
+    power: f32,
+    effect: sim.Effect,
+    lethal: bool,
+    touch: Touch,
+    bell: Option<u8>,
+) {
+    let shape = Shape { lethal, ..plain }
+    let size = shape.pitch
+    if bell is .Some(owner) {
+        // One note whatever the hit, in tune with the music, which almost stops to let it ring.
+        let pan = shape.pan * 0.5
+        emit(mut c, .Knell, Shape { gain: 1.0, pitch: 1.0, pan, duck: 0.85, choke: bell_group(owner), ..shape })
+    }
+    // Under the bell the body steps back, or its thump covers the bronze.
+    let room: f32 = if bell.is_some() { 0.7 } else { 1.0 }
+    if lethal {
+        emit(mut c, .Finish, Shape { gain: room, pan: shape.pan * 0.5, duck: 0.65, ..shape })
+    } else {
+        let body = Sound.HitHeavy
+        let from: f32 = 0.55
+        let to: f32 = 1.0
+        if power < 0.22 {
+            body = .HitLight
+            from = 0.0
+            to = 0.22
+        } else if power < 0.55 {
+            body = .HitMedium
+            from = 0.22
+            to = 0.55
+        }
+        let x = (power - from) / (to - from)
+        let duck = if power > 0.5 { 0.35 * power } else { 0.0 }
+        let gain = (0.78 + 0.3 * x) * shape.gain
+        emit(mut c, body, Shape { gain, pitch: size * (1.09 - 0.17 * x), duck, ..shape })
+    }
+    let pitch = if touch.own { 1.06 - 0.14 * power } else { size * (1.16 - 0.32 * power) }
+    let layer: Sound = match effect {
+        .Normal => touch.blow,
+        .Toll => touch.clang,
+        .Slash => if power >= CLEAVE { touch.cleave } else { touch.edge },
+        .Electric => .Spark,
+    }
+    emit(mut c, layer, Shape { gain: (0.5 + 0.6 * power) * room * shape.gain, pitch, ..shape })
+}
+
+/// Lets a fighter cry out. It has one throat: a new cry ends the last one.
+priv fn say(
+    mut c: Control,
+    data: sim.GameData,
+    state: sim.MatchState,
+    fighter: u8,
+    line: Line,
+    gain: f32,
+    delay: f32,
+) {
+    let i = fighter.to_u64()
+    if i >= sim.MAX_FIGHTERS { return }
+    let .Some(voice) = kit_of(data, state, fighter).voice else { return }
+    let twins: u64 = 0
+    for k in 0..i {
+        if state.fighters[k].action != .Out && state.fighters[k].def == state.fighters[i].def { twins += 1 }
+    }
+    emit(mut c, voice.line(line), Shape {
+        gain: gain * crowd(state),
+        pitch: TWINS[twins],
+        pan: side_of(data, state, state.fighters[i].pos),
+        choke: 3 * sim.MAX_FIGHTERS.to_u8() + 1 + fighter,
+        delay,
+    })
+}
+
+/// The cry comes after the blow, which has to be heard first.
+priv fn hurt(mut c: Control, data: sim.GameData, state: sim.MatchState, victim: u8, power: f32, lethal: bool) {
+    let i = victim.to_u64()
+    if i >= sim.MAX_FIGHTERS { return }
+    if lethal {
+        say(mut c, data, state, victim, .Cry, 1.0, 0.12)
+    } else {
+        let recent = false
+        if c.watch[i].pain is .Some(last) { recent = ticks_apart(last, state.tick) < PAIN_GAP }
+        // A taunt never survives a hit.
+        let odds: u32 = if power > 0.22 { 80 } else { 35 }
+        if !c.watch[i].taunting && (recent || !roll(mut c, odds)) { return }
+        // The long cry is kept for blows that nearly end a stock.
+        let line: Line = if power > 0.85 { .Cry } else { .Hurt }
+        say(mut c, data, state, victim, line, 0.75 + 0.35 * power, 0.05)
+    }
+    c.watch[i].pain = .Some(state.tick)
+}
+
+/// Choke group of a fighter's bell, after the groups that charges use: two victims of one blow are one stroke.
+priv fn bell_group(fighter: u8) -> u8 { sim.MAX_FIGHTERS.to_u8() + 1 + fighter }
+
+priv fn throwing(data: sim.GameData, state: sim.MatchState, fighter: u8) -> bool {
+    let i = fighter.to_u64()
+    if i >= sim.MAX_FIGHTERS || state.fighters[i].action != .Move { return false }
+    let .Some(place) = move_at(data, state, fighter, state.fighters[i].mv) else { return false }
+    data.fighters[place.def].moves[place.mv].kind == .Throw
+}
+
+/// Where a move is in the data.
+@derive(Copy)
+priv struct MovePlace {
+    def: u64
+    mv: u64
+}
+
+priv fn move_at(data: sim.GameData, state: sim.MatchState, fighter: u8, mv: u8) -> Option<MovePlace> {
+    let .Some(def) = def_index(data, state, fighter) else { return .None }
+    if mv.to_u64() >= data.fighters[def].moves.len() { return .None }
+    .Some(MovePlace { def, mv: mv.to_u64() })
+}
+
+priv fn def_index(data: sim.GameData, state: sim.MatchState, fighter: u8) -> Option<u64> {
+    if fighter.to_u64() >= sim.MAX_FIGHTERS { return .None }
+    let def = state.fighters[fighter.to_u64()].def.to_u64()
+    if def < data.fighters.len() { .Some(def) } else { .None }
+}
+
+priv fn kit_of(data: sim.GameData, state: sim.MatchState, fighter: u8) -> Kit {
+    let .Some(def) = def_index(data, state, fighter) else { return Kit {} }
+    kit(data.fighters[def].name)
+}
+
+/// Voices and steps step back when there are many of them.
+priv fn crowd(state: sim.MatchState) -> f32 { (2.0 / std.num.max(state.rules.players.to_u64(), 2).to_f32()).sqrt() }
+
+/// Pitch factor of a fighter: heavy ones sound lower.
+priv fn fighter_size(data: sim.GameData, state: sim.MatchState, fighter: u8) -> f32 {
+    let .Some(def) = def_index(data, state, fighter) else { return 1.0 }
+    powf(MIDDLEWEIGHT / data.fighters[def].attributes.weight.max(1.0), 0.7).clamp(0.75, 1.25)
+}
+
+/// Its own sounds already have its size.
+priv fn body_size(data: sim.GameData, state: sim.MatchState, fighter: u8) -> f32 {
+    if kit_of(data, state, fighter).tailored { 1.0 } else { fighter_size(data, state, fighter) }
+}
+
+/// Side of the screen, kept away from the extremes so a sound is never in one ear only.
+priv fn side_of(data: sim.GameData, state: sim.MatchState, at: sim.Vec2) -> f32 {
+    let stage = state.stage.to_u64()
+    if stage >= data.stages.len() { return 0.0 }
+    let camera = data.stages[stage].camera
+    let half = (camera.right - camera.left) * 0.5
+    if half <= 0.0 { return 0.0 }
+    ((at.x - (camera.left + camera.right) * 0.5) / half).clamp(-1.0, 1.0) * 0.7
+}
+
+priv fn side_of_fighter(data: sim.GameData, state: sim.MatchState, fighter: u8) -> f32 {
+    if fighter.to_u64() >= sim.MAX_FIGHTERS { return 0.0 }
+    side_of(data, state, state.fighters[fighter.to_u64()].pos)
+}
