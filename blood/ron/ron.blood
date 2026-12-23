@@ -1,0 +1,21 @@
+/// Reader for the RON files under `data/` and `assets/`.
+namespace ron
+
+pub struct Bad { pub line: u64, pub message: str }
+
+/// Numbers keep their text, so the caller picks the type and no precision is lost on the way.
+pub enum Value {
+    Unit
+    Bool(bool)
+    Number(str)
+    Text(str)
+    /// `[a, b]` and tuples `(a, b)`.
+    List(Vec<Value>)
+    /// `{ key: value }`.
+    Map(Vec<Entry>)
+    /// `Name`, `Name(..)`, `Name(field: ..)` and the anonymous `(field: ..)`, whose name is empty.
+    Named { name: str, fields: Vec<Field>, items: Vec<Value> }
+}
+
+pub struct Entry { pub key: Value, pub value: Value }
+pub struct Field { pub name: str, pub value: Value }

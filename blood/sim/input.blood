@@ -1,0 +1,96 @@
+/// Controller state for one tick, and the buffer that turns it into commands.
+namespace sim
+
+pub const NEVER: u8 = 255
+
+/// What the right stick does. Chosen per player before the match, so it is part of the deterministic setup.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum CStick {
+    Smash,
+    Tilt,
+    Special,
+}
+
+/// Per-player options that change how inputs are read.
+@derive(Copy, Eq)
+pub struct Controls {
+    pub tap_jump: bool = true
+    pub cstick: CStick = CStick.Smash
+    /// Attack and special pressed together give a smash attack.
+    pub smash_shortcut: bool = true
+}
+
+pub fn Controls.digest(s: Controls, mut h: Digester) {
+    h.flag(s.tap_jump)
+    h.write(s.cstick.index())
+    h.flag(s.smash_shortcut)
+}
+
+@derive(Copy, Eq)
+pub struct InputBuffer {
+    pub now: [u64; 1] = [0]
+    pub stick: Vec2 = Vec2.ZERO
+    pub cstick: Vec2 = Vec2.ZERO
+    /// Ticks since the stick left the dead zone on each axis, in its current direction.
+    pub tilt_age: [u8; 2] = [NEVER, NEVER]
+    /// Ticks since the stick was flicked past the dodge threshold on each axis. Reset when a dodge uses it.
+    pub flick_age: [u8; 2] = [NEVER, NEVER]
+    /// Ticks since each command was pressed.
+    pub age: [u8; 7] = [NEVER; 7]
+    /// Bit per command: still held, and not used by an action yet.
+    pub fresh: u8 = 0
+    pub press_stick: [Vec2; 2] = [Vec2.ZERO; 2]
+    pub press_smash: bool = false
+    /// The last attack or special came from the C-stick, which holds it like a button.
+    pub press_cstick: bool = false
+    /// Buttons that went down on this tick.
+    pub pressed: u16 = 0
+    /// Ticks since attack, special and shield went down, whatever has used them since.
+    pub down_age: [u8; 3] = [NEVER; 3]
+    /// The stick was pushed in a new direction on this tick. Going back from a diagonal does not count.
+    pub stick_moved: bool = false
+    /// The stick has just gone down far enough to drop through a platform, in one tap.
+    pub drop_tap: bool = false
+    pub double_jump_press: bool = false
+    /// The last jump came from the stick, so up + attack is still an up smash.
+    pub tap_jumped: bool = false
+    /// Last side the stick was pushed to, and how long ago.
+    pub last_side: f32 = 0.0
+    pub last_side_age: u8 = NEVER
+    /// Ticks since the stick was last pushed far enough to dash, to the left and to the right. Forgotten when a
+    /// turn or a dash begins, but counted again from zero while the stick stays there.
+    pub push_age: [u8; 2] = [NEVER; 2]
+    /// Side of the last dash flick, kept once the stick is let go, and ticks since. See `flicked_dash`.
+    pub dash_side: f32 = 0.0
+    pub dash_age: u8 = NEVER
+    /// Stick of the last dodge asked, shield and flick together, kept once both are let go, and ticks since.
+    pub dodge_stick: Vec2 = Vec2.ZERO
+    pub dodge_age: u8 = NEVER
+}
+
+pub fn InputBuffer.digest(s: InputBuffer, mut h: Digester) {
+    for x in s.now { h.write(x) }
+    h.vec(s.stick)
+    h.vec(s.cstick)
+    for x in s.tilt_age { h.write(x.to_u64()) }
+    for x in s.flick_age { h.write(x.to_u64()) }
+    for x in s.age { h.write(x.to_u64()) }
+    h.write(s.fresh.to_u64())
+    for x in s.press_stick { h.vec(x) }
+    h.flag(s.press_smash)
+    h.flag(s.press_cstick)
+    h.write(s.pressed.to_u64())
+    for x in s.down_age { h.write(x.to_u64()) }
+    h.flag(s.stick_moved)
+    h.flag(s.drop_tap)
+    h.flag(s.double_jump_press)
+    h.flag(s.tap_jumped)
+    h.float(s.last_side)
+    h.write(s.last_side_age.to_u64())
+    for x in s.push_age { h.write(x.to_u64()) }
+    h.float(s.dash_side)
+    h.write(s.dash_age.to_u64())
+    h.vec(s.dodge_stick)
+    h.write(s.dodge_age.to_u64())
+}

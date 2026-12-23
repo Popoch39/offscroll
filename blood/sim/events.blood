@@ -1,0 +1,172 @@
+/// What happened during a tick, for sound, effects and statistics. Never read back by the simulation.
+namespace sim
+
+@derive(Copy, Eq)
+pub enum Event {
+    Hit {
+        attacker: u8,
+        victim: u8,
+        at: Vec2,
+        damage: f32,
+        knockback: f32,
+        angle: f32,
+        effect: Effect,
+        hitlag: u16,
+        /// The victim will cross a blast line unless it survives with DI or a tech.
+        lethal: bool,
+        /// A `Mechanic` bonus was spent on this hit.
+        signed: bool,
+    },
+    Shielded {
+        attacker: u8,
+        victim: u8,
+        at: Vec2,
+        damage: f32,
+    },
+    Parried {
+        attacker: u8,
+        victim: u8,
+        at: Vec2,
+    },
+    Armored {
+        victim: u8,
+        at: Vec2,
+    },
+    Countered {
+        fighter: u8,
+        at: Vec2,
+    },
+    Reflected {
+        fighter: u8,
+        at: Vec2,
+    },
+    Clanked {
+        at: Vec2,
+        damage: f32,
+    },
+    ShieldBroken {
+        fighter: u8,
+        at: Vec2,
+    },
+    MoveStarted {
+        fighter: u8,
+        mv: u8,
+    },
+    ChargeStarted {
+        fighter: u8,
+    },
+    Cue {
+        fighter: u8,
+        cue: u8,
+    },
+    Jumped {
+        fighter: u8,
+        at: Vec2,
+        in_air: bool,
+    },
+    WallJumped {
+        fighter: u8,
+        at: Vec2,
+    },
+    Footstooled {
+        fighter: u8,
+        victim: u8,
+        at: Vec2,
+    },
+    Landed {
+        fighter: u8,
+        at: Vec2,
+        hard: bool,
+    },
+    Dashed {
+        fighter: u8,
+        at: Vec2,
+    },
+    Skidded {
+        fighter: u8,
+        at: Vec2,
+    },
+    Dodged {
+        fighter: u8,
+        at: Vec2,
+    },
+    Teched {
+        fighter: u8,
+        at: Vec2,
+    },
+    /// Hit a floor, wall or ceiling in tumble.
+    Bounced {
+        fighter: u8,
+        at: Vec2,
+        speed: f32,
+    },
+    LedgeGrabbed {
+        fighter: u8,
+        at: Vec2,
+    },
+    Grabbed {
+        attacker: u8,
+        victim: u8,
+        at: Vec2,
+    },
+    GrabBroken {
+        fighter: u8,
+        at: Vec2,
+    },
+    Fired {
+        fighter: u8,
+        projectile: u8,
+        at: Vec2,
+    },
+    ProjectileEnded {
+        owner: u8,
+        look: u8,
+        at: Vec2,
+    },
+    Knockout {
+        fighter: u8,
+        by: u8,
+        at: Vec2,
+        kind: Knockout,
+    },
+    Respawned {
+        fighter: u8,
+        at: Vec2,
+    },
+    /// 3, 2, 1, then 0 for "go".
+    Countdown(u8),
+    SuddenDeath,
+    MatchEnded {
+        winner: u8,
+    },
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Knockout {
+    Side,
+    Bottom,
+    Top,
+    Star,
+    Screen,
+}
+
+pub const MAX_EVENTS: u64 = 64
+
+/// Fixed-size list, so a tick never allocates. Events past the capacity are dropped: they are cosmetic.
+@derive(Copy)
+pub struct Events {
+    pub list: [Event; 64] = [Event.Countdown(0); 64]
+    pub len: u64 = 0
+}
+
+pub fn Events.push(mut e: Events, event: Event) {
+    if e.len < MAX_EVENTS {
+        e.list[e.len] = event
+        e.len += 1
+    }
+}
+
+pub fn Events.clear(mut e: Events) { e.len = 0 }
+
+pub fn Events.as_slice(e: Events) -> [Event] { e.list[0..e.len] }

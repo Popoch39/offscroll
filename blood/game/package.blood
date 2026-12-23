@@ -1,0 +1,4 @@
+Package {
+    name: "game"
+    deps: [Dep { name: "sim" }, Dep { name: "draw" }, Dep { name: "rig" }, Dep { name: "content" }, Dep { name: "input" }, Dep { name: "ai" }, Dep { name: "net" }, Dep { name: "audio" }, Dep { name: "render" }, Dep { name: "view" }, Dep { name: "ron" }, Dep { name: "num" }]
+}

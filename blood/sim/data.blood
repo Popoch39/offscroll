@@ -1,0 +1,648 @@
+/// Read-only match data: fighters, moves and stages. Built by the `content` package, never changed during a match.
+namespace sim
+
+/// A field default cannot be a tuple literal, but it can be a call.
+pub fn span(first: u16, last: u16) -> (u16, u16) { (first, last) }
+
+pub struct GameData {
+    pub fighters: Vec<FighterDef> = []
+    pub stages: Vec<StageDef> = []
+}
+
+pub struct FighterDef {
+    pub name: str = ""
+    pub attributes: Attributes = Attributes {}
+    /// Indexed by `Slot`, then extra moves reached by name from another move.
+    pub moves: Vec<MoveDef> = []
+    pub projectiles: Vec<ProjectileDef> = []
+    /// Indexed by `Anim`, then one per entry in `moves`.
+    pub animations: Vec<Animation> = []
+    pub mechanic: Mechanic = Mechanic.None
+}
+
+@derive(Copy, Eq)
+pub struct Attributes {
+    pub weight: f32 = 98.0
+    pub walk_speed: f32 = 1.155
+    pub walk_accel: f32 = 0.12
+    pub dash_speed: f32 = 1.936
+    pub dash_frames: u16 = 10
+    pub run_speed: f32 = 1.76
+    pub run_accel: f32 = 0.12
+    pub traction: f32 = 0.102
+    pub air_speed: f32 = 1.208
+    pub air_accel_base: f32 = 0.01
+    pub air_accel_add: f32 = 0.07
+    pub air_friction: f32 = 0.015
+    pub gravity: f32 = 0.087
+    pub fall_speed: f32 = 1.5
+    pub fast_fall_speed: f32 = 2.4
+    pub full_hop: f32 = 36.33
+    pub short_hop: f32 = 17.54
+    pub air_jump: f32 = 36.33
+    pub air_jumps: u8 = 1
+    pub hard_landing: u16 = 3
+    pub shield_radius: f32 = 9.7
+    /// Gravity while launched vertically, so vertical KO percents depend mostly on weight.
+    pub launch_gravity: f32 = 0.074928
+    /// Half width of the body used against walls and other fighters.
+    pub half_width: f32 = 3.5
+    pub height: f32 = 15.0
+    /// Reach of the automatic ledge grab in front of the fighter, and how far above the feet it extends.
+    pub ledge_reach: Vec2 = Vec2 { x: 9.0, y: 17.0 }
+    /// Feet position relative to the ledge corner while hanging, X counted away from the stage.
+    pub ledge_hang: Vec2 = Vec2 { x: 3.0, y: -15.0 }
+    /// Where a grabbed fighter is held, relative to the grabber's feet.
+    pub hold: Vec2 = Vec2 { x: 9.0, y: 0.0 }
+    pub wall_jump: bool = true
+    pub dodge: DodgeDef = DodgeDef {}
+}
+
+@derive(Copy, Eq)
+pub struct DodgeFrames {
+    pub intangible: (u16, u16) = span(0, 0)
+    pub total: u16 = 0
+}
+
+@derive(Copy, Eq)
+pub struct DodgeDef {
+    pub spot: DodgeFrames = DodgeFrames { intangible: span(3, 17), total: 25 }
+    pub roll_forward: DodgeFrames = DodgeFrames { intangible: span(4, 15), total: 29 }
+    pub roll_back: DodgeFrames = DodgeFrames { intangible: span(5, 16), total: 34 }
+    pub roll_distance: f32 = 32.0
+    pub air: DodgeFrames = DodgeFrames { intangible: span(3, 29), total: 52 }
+    pub air_directional: (u16, u16) = span(3, 21)
+    /// Totals of a directional air dodge: up, up-diagonal, side, down-diagonal, down.
+    pub air_directional_total: [u16; 5] = [116, 102, 87, 77, 71]
+}
+
+/// Hurtboxes of one animation, sampled once per tick in the fighter's local space (facing right).
+pub struct Animation {
+    pub frames: u16 = 0
+    pub looping: bool = false
+    /// Capsules per frame.
+    pub parts: u64 = 0
+    pub hurtboxes: Vec<Capsule> = []
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum MoveKind {
+    Ground,
+    Smash,
+    Aerial,
+    Special,
+    Grab,
+    Pummel,
+    Throw,
+    Getup,
+    LedgeAttack,
+}
+
+pub struct MoveDef {
+    pub name: str = ""
+    pub kind: MoveKind = MoveKind.Ground
+    /// The fighter can act on frame `total + 1`.
+    pub total: u16 = 0
+    pub hitboxes: Vec<HitboxDef> = []
+    /// Sorted by frame.
+    pub events: Vec<MoveEvent> = []
+    pub landing_lag: u16 = 0
+    /// Landing before the first frame or from the second one on costs no attack lag.
+    pub autocancel: (u16, u16) = span(0, 0)
+    /// Frame on which a smash attack holds while it charges.
+    pub charge: Option<u16> = .None
+    /// Move started by pressing attack again (or touching, for a rapid chain) within these frames.
+    pub follow_up: Option<FollowUp> = .None
+    pub landing: Landing = Landing.Lag
+    /// The fighter is helpless after the move, until it lands.
+    pub helpless: bool = false
+    /// First frame on which the move can grab a ledge, 0 for never.
+    pub ledge_from: u16 = 0
+    /// Where and how a throw holds its victim, on each frame until the release.
+    pub carry: Vec<Carry> = []
+    /// Other throws that the stick can turn this one into.
+    pub choice: Option<ThrowChoice> = .None
+    /// Works once until the user lands, is hit or grabs a ledge.
+    pub once_per_air: bool = false
+    /// Move that takes the place of this one when its user stands on the ground. Both count as the same attack.
+    pub on_ground: Option<u8> = .None
+}
+
+/// How the body of a held fighter hangs from its holder.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Grip {
+    /// On its feet, or hanging just above them.
+    Upright,
+    /// Held by the middle, and turned any way.
+    Carried,
+    /// Flat on the floor.
+    Crushed,
+}
+
+@derive(Copy, Eq)
+pub struct Carry {
+    /// From the holder's feet, X along its facing.
+    pub at: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+    /// What stays at that point: 0 for the feet of the victim, 1 for the middle of its body.
+    pub middle: f32 = 0.0
+    pub grip: Grip = Grip.Upright
+    /// Degrees that a carried body leans back from upright, 0 to 360: 90 on its back with the head away from the holder.
+    pub turn: f32 = 0.0
+}
+
+/// Throws that take over from another one while the stick is held their way. Forward and neutral change nothing.
+@derive(Copy, Eq)
+pub struct ThrowChoice {
+    pub window: (u16, u16) = span(0, 0)
+    pub back: ThrowEntry = ThrowEntry {}
+    pub up: ThrowEntry = ThrowEntry {}
+    pub down: ThrowEntry = ThrowEntry {}
+}
+
+@derive(Copy, Eq)
+pub struct ThrowEntry {
+    pub next: u8 = 0
+    /// Frame on which the throw is joined: its victim is already in hand.
+    pub from: u16 = 0
+}
+
+@derive(Copy, Eq)
+pub struct FollowUp {
+    pub next: u8 = 0
+    pub window: (u16, u16) = span(0, 0)
+    pub trigger: Trigger = Trigger.Attack
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Trigger {
+    /// Attack pressed or held.
+    Attack,
+    /// Special pressed.
+    Special,
+    /// The move connected with a fighter.
+    Hit,
+    /// Always, at the end of the window.
+    Always,
+    /// The user landed.
+    Land,
+}
+
+/// What happens when a special touches the ground, or reaches an edge.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Landing {
+    /// Ends in landing lag. Stops at edges.
+    Lag,
+    /// Goes on along the ground, and past edges into the air.
+    Continue,
+}
+
+@derive(Copy, Eq)
+pub struct MoveEvent {
+    pub frame: u16 = 0
+    /// Events of one frame all see the state the fighter was in before the first of them.
+    pub when: When = When.Any
+    pub kind: EventKind = EventKind.Flip
+}
+
+/// State of the user for which an event or a hitbox exists. Read again on every frame, so a move that leaves the ground
+/// or lands changes branch on the spot.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum When {
+    Any,
+    Ground,
+    Air,
+}
+
+@derive(Copy, Eq)
+pub enum EventKind {
+    /// Sets velocity, X along the facing. `None` keeps the axis.
+    Velocity {
+        x: Option<f32>,
+        y: Option<f32>,
+    },
+    /// Sets velocity toward the stick, within `spread` degrees of `angle`.
+    Aim {
+        speed: f32,
+        angle: f32,
+        spread: f32,
+    },
+    /// Multiplies gravity and air drift until the move ends.
+    Air {
+        gravity: f32,
+        drift: f32,
+    },
+    /// Multiplies ground traction until the move ends. 0 keeps the speed.
+    Traction(f32),
+    /// Passes through hitboxes for this many frames.
+    Intangible(u16),
+    Armor {
+        frames: u16,
+        armor: Armor,
+    },
+    Reflect {
+        frames: u16,
+        damage: f32,
+        speed: f32,
+        /// Share of its full lifetime that the shot starts again with.
+        lifetime: f32,
+    },
+    Counter {
+        frames: u16,
+        multiplier: f32,
+        min: f32,
+        max: f32,
+        next: u8,
+    },
+    Projectile {
+        id: u8,
+        offset: Vec2,
+        angle: f32,
+    },
+    /// Turns around.
+    Flip,
+    /// Launches the fighter held by this throw with the first hitbox of the move.
+    Release,
+    /// Hits the fighter held by this throw with one hitbox of the move, and keeps hold of it.
+    Blow(u8),
+    /// Starts a named sound or effect.
+    Cue(u8),
+}
+
+@derive(Copy, Eq)
+pub enum Armor {
+    None,
+    Super,
+    /// Ignores knockback of hits up to this damage.
+    Damage(f32),
+    /// Ignores knockback up to this value.
+    Knockback(f32),
+}
+
+pub struct HitboxDef {
+    /// Lower wins when several hitboxes touch the same target.
+    pub id: u8 = 0
+    /// Each group hits a given target once.
+    pub group: u8 = 0
+    pub frames: (u16, u16) = span(0, 0)
+    /// Two hitboxes of one group for the ground and the air still hit a target once between them.
+    pub when: When = When.Any
+    /// A group can hit again every this many frames. 0 for never.
+    pub rehit: u16 = 0
+    /// Shape for each active frame, in the fighter's local space.
+    pub shapes: Vec<Capsule> = []
+    pub hit: HitDef = HitDef {}
+    pub kind: HitKind = HitKind.Strike
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum HitKind {
+    Strike,
+    Grab,
+    /// Pushes without damage.
+    Wind,
+}
+
+/// What a hit does, shared by hitboxes and projectiles.
+@derive(Copy, Eq)
+pub struct HitDef {
+    pub damage: f32 = 0.0
+    /// Degrees. 361 is the Sakurai angle, 362 goes from the hitbox to the victim, 363 to 368 follow the attacker.
+    pub angle: u16 = 361
+    pub growth: f32 = 100.0
+    pub base: f32 = 0.0
+    pub set: f32 = 0.0
+    pub hitlag: f32 = 1.0
+    pub sdi: f32 = 1.0
+    pub shield_damage: f32 = 0.0
+    pub shieldstun: f32 = 1.0
+    pub hitstun: f32 = 0.0
+    pub trip: u8 = 0
+    pub effect: Effect = Effect.Normal
+    pub clank: Clank = Clank.Normal
+    pub direction: Direction = Direction.Away
+    pub target: Target = Target.Any
+    pub weight_independent: bool = false
+    /// The strike is not part of the body: a blast, a summoned limb. It only changes a parry. Projectiles all are.
+    pub indirect: bool = false
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Effect {
+    Normal,
+    Slash,
+    Electric,
+    /// Rings like a bell.
+    Toll,
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Clank {
+    Normal,
+    /// Never clanks.
+    Transcendent,
+    /// Clanks, but the user never rebounds.
+    Trample,
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Direction {
+    /// Away from the attacker's position.
+    Away,
+    Forward,
+    Backward,
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Target {
+    Any,
+    Grounded,
+    Airborne,
+}
+
+@derive(Copy, Eq)
+pub struct ProjectileDef {
+    pub hit: HitDef = HitDef {}
+    pub radius: f32 = 0.0
+    /// Extends the hitbox backward along the flight path.
+    pub length: f32 = 0.0
+    pub speed: f32 = 0.0
+    pub gravity: f32 = 0.0
+    pub friction: f32 = 0.0
+    pub lifetime: u16 = 0
+    /// Frames before the hitbox comes out.
+    pub delay: u16 = 0
+    /// Radius gained per frame.
+    pub growth: f32 = 0.0
+    pub on_ground: OnGround = OnGround.Vanish
+    /// Survives its own hits.
+    pub pierces: bool = false
+    pub rehit: u16 = 0
+    pub reflectable: bool = false
+    /// Older ones vanish past this count. 0 for no limit.
+    pub max_active: u8 = 0
+    /// Which drawing the renderer uses.
+    pub look: u8 = 0
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum OnGround {
+    Vanish,
+    /// Rests where it lands.
+    Stick,
+    Slide,
+    Bounce,
+    /// Ignores the stage.
+    Pass,
+}
+
+/// Rules that move data cannot express.
+@derive(Copy, Eq)
+pub enum Mechanic {
+    None,
+    /// Each different attack that lands paints a stroke on the victim, however many moves it chains, and up to
+    /// `MAX_STROKES`. At `strokes`, the next smash or special
+    /// spends them for extra damage and knockback.
+    Signature { strokes: u8, damage: f32, knockback: f32 },
+    /// Listed moves ring again: this projectile appears at the point of impact.
+    Echo { projectile: u8 },
+}
+
+pub struct StageDef {
+    pub name: str = ""
+    pub floors: Vec<Floor> = []
+    /// Solid ground, as convex polygons listed counter-clockwise.
+    pub solids: Vec<Vec<Vec2>> = []
+    pub ledges: Vec<Ledge> = []
+    pub blast: Bounds = Bounds {}
+    pub camera: Bounds = Bounds {}
+    pub spawns: Vec<Vec2> = []
+    pub respawns: Vec<Vec2> = []
+}
+
+@derive(Copy, Eq)
+pub struct Floor {
+    pub x0: f32 = 0.0
+    pub x1: f32 = 0.0
+    pub y: f32 = 0.0
+    /// Can be jumped and dropped through.
+    pub soft: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Ledge {
+    pub corner: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+    /// Direction from the ledge toward the stage: 1 on the left edge, -1 on the right edge.
+    pub inward: f32 = 0.0
+    pub floor: u8 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Bounds {
+    pub left: f32 = 0.0
+    pub right: f32 = 0.0
+    pub top: f32 = 0.0
+    pub bottom: f32 = 0.0
+}
+
+/// Shared animations. A move has its own.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Anim {
+    Idle
+    Walk
+    Dash
+    Run
+    RunStop
+    RunTurn
+    Turn
+    Crouch
+    JumpSquat
+    Rise
+    Fall
+    AirJump
+    Land
+    Helpless
+    Shield
+    SpotDodge
+    RollForward
+    RollBack
+    AirDodge
+    HurtLight
+    HurtHeavy
+    Tumble
+    Bounce
+    Lying
+    GetupStand
+    GetupRoll
+    Tech
+    TechRoll
+    TechWall
+    Dizzy
+    GrabHold
+    Grabbed
+    GrabRelease
+    LedgeHang
+    LedgeGetup
+    LedgeRoll
+    LedgeJump
+    WallJump
+    Respawn
+    Taunt
+    Victory
+    Defeat
+    Trip
+    Launched
+    Spin
+    Carried
+    LedgeSnap
+    GetupRollBack
+    TechRollBack
+}
+
+pub const Anim.COUNT: u64 = 49
+
+pub fn Anim.name(a: Anim) -> str {
+    match a {
+        .Idle => "Idle",
+        .Walk => "Walk",
+        .Dash => "Dash",
+        .Run => "Run",
+        .RunStop => "RunStop",
+        .RunTurn => "RunTurn",
+        .Turn => "Turn",
+        .Crouch => "Crouch",
+        .JumpSquat => "JumpSquat",
+        .Rise => "Rise",
+        .Fall => "Fall",
+        .AirJump => "AirJump",
+        .Land => "Land",
+        .Helpless => "Helpless",
+        .Shield => "Shield",
+        .SpotDodge => "SpotDodge",
+        .RollForward => "RollForward",
+        .RollBack => "RollBack",
+        .AirDodge => "AirDodge",
+        .HurtLight => "HurtLight",
+        .HurtHeavy => "HurtHeavy",
+        .Tumble => "Tumble",
+        .Bounce => "Bounce",
+        .Lying => "Lying",
+        .GetupStand => "GetupStand",
+        .GetupRoll => "GetupRoll",
+        .Tech => "Tech",
+        .TechRoll => "TechRoll",
+        .TechWall => "TechWall",
+        .Dizzy => "Dizzy",
+        .GrabHold => "GrabHold",
+        .Grabbed => "Grabbed",
+        .GrabRelease => "GrabRelease",
+        .LedgeHang => "LedgeHang",
+        .LedgeGetup => "LedgeGetup",
+        .LedgeRoll => "LedgeRoll",
+        .LedgeJump => "LedgeJump",
+        .WallJump => "WallJump",
+        .Respawn => "Respawn",
+        .Taunt => "Taunt",
+        .Victory => "Victory",
+        .Defeat => "Defeat",
+        .Trip => "Trip",
+        .Launched => "Launched",
+        .Spin => "Spin",
+        .Carried => "Carried",
+        .LedgeSnap => "LedgeSnap",
+        .GetupRollBack => "GetupRollBack",
+        .TechRollBack => "TechRollBack",
+    }
+}
+
+/// The moves every fighter has.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Slot {
+    Jab
+    DashAttack
+    TiltForward
+    TiltUp
+    TiltDown
+    SmashForward
+    SmashUp
+    SmashDown
+    AirNeutral
+    AirForward
+    AirBack
+    AirUp
+    AirDown
+    SpecialNeutral
+    SpecialSide
+    SpecialUp
+    SpecialDown
+    Grab
+    DashGrab
+    PivotGrab
+    Pummel
+    ThrowForward
+    ThrowBack
+    ThrowUp
+    ThrowDown
+    GetupAttack
+    LedgeAttack
+    FinalSmash
+}
+
+pub const Slot.COUNT: u64 = 28
+
+pub fn Slot.name(a: Slot) -> str {
+    match a {
+        .Jab => "Jab",
+        .DashAttack => "DashAttack",
+        .TiltForward => "TiltForward",
+        .TiltUp => "TiltUp",
+        .TiltDown => "TiltDown",
+        .SmashForward => "SmashForward",
+        .SmashUp => "SmashUp",
+        .SmashDown => "SmashDown",
+        .AirNeutral => "AirNeutral",
+        .AirForward => "AirForward",
+        .AirBack => "AirBack",
+        .AirUp => "AirUp",
+        .AirDown => "AirDown",
+        .SpecialNeutral => "SpecialNeutral",
+        .SpecialSide => "SpecialSide",
+        .SpecialUp => "SpecialUp",
+        .SpecialDown => "SpecialDown",
+        .Grab => "Grab",
+        .DashGrab => "DashGrab",
+        .PivotGrab => "PivotGrab",
+        .Pummel => "Pummel",
+        .ThrowForward => "ThrowForward",
+        .ThrowBack => "ThrowBack",
+        .ThrowUp => "ThrowUp",
+        .ThrowDown => "ThrowDown",
+        .GetupAttack => "GetupAttack",
+        .LedgeAttack => "LedgeAttack",
+        .FinalSmash => "FinalSmash",
+    }
+}
+
+pub fn FighterDef.move_animation(d: FighterDef, id: u8) -> u64 { Anim.COUNT + id.to_u64() }
+
+/// `frame` counts from 1 and is clamped (or wrapped) to the animation.
+pub fn Animation.hurtboxes_at(a: Animation, frame: f32) -> [Capsule] {
+    if a.parts == 0 || a.hurtboxes.is_empty() { return a.hurtboxes.view_of()[0..0] }
+    let count = a.hurtboxes.len() / a.parts
+    let raw = (frame.max(1.0) - 1.0).floor().to_u64()
+    let index = if a.looping { raw % count } else { std.num.min(raw, count - 1) }
+    a.hurtboxes.view_of()[index * a.parts..(index + 1) * a.parts]
+}
+
+pub fn When.allows(w: When, grounded: bool) -> bool {
+    match w {
+        .Any => true,
+        .Ground => grounded,
+        .Air => !grounded,
+    }
+}
+
+pub fn Bounds.contains(b: Bounds, p: Vec2) -> bool {
+    p.x >= b.left && p.x <= b.right && p.y >= b.bottom && p.y <= b.top
+}

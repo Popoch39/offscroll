@@ -1,0 +1,4 @@
+Package {
+    name: "view"
+    deps: [Dep { name: "sim" }, Dep { name: "draw" }, Dep { name: "rig" }, Dep { name: "content" }, Dep { name: "num" }]
+}

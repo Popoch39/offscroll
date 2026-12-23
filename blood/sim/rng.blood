@@ -1,0 +1,27 @@
+/// The only source of randomness in a match. Its state is part of the match state, so it rolls back too.
+namespace sim
+
+/// SplitMix64.
+@derive(Copy, Eq)
+pub struct Rng {
+    pub state: u64 = 0
+}
+
+pub fn Rng.digest(s: Rng, mut h: Digester) {
+    h.write(s.state)
+}
+
+pub fn Rng.new(seed: u64) -> Rng { Rng { state: seed } }
+
+pub fn Rng.draw(mut r: Rng) -> u64 {
+    r.state = r.state.wrapping_add(0x9e37_79b9_7f4a_7c15)
+    let z = r.state
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb)
+    z ^ (z >> 31)
+}
+
+/// True `percent` times out of 100.
+pub fn Rng.chance(mut r: Rng, percent: u32) -> bool { r.draw() % 100 < percent.to_u64() }
+
+pub fn Rng.below(mut r: Rng, n: u32) -> u32 { (r.draw() % std.num.max(n, 1).to_u64()).to_u32() }

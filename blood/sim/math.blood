@@ -1,0 +1,121 @@
+/// Vector and shape math. Only exact IEEE operations and software trigonometry, so every machine agrees.
+namespace sim
+
+/// A point or a vector in game units. Y is up.
+@derive(Copy, Eq)
+pub struct Vec2 {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+}
+
+pub const Vec2.ZERO: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+
+pub fn vec2(x: f32, y: f32) -> Vec2 { Vec2 { x, y } }
+pub fn Vec2.add(a: Vec2, b: Vec2) -> Vec2 { Vec2 { x: a.x + b.x, y: a.y + b.y } }
+pub fn Vec2.sub(a: Vec2, b: Vec2) -> Vec2 { Vec2 { x: a.x - b.x, y: a.y - b.y } }
+pub fn Vec2.scale(a: Vec2, k: f32) -> Vec2 { Vec2 { x: a.x * k, y: a.y * k } }
+pub fn Vec2.neg(a: Vec2) -> Vec2 { Vec2 { x: -a.x, y: -a.y } }
+pub fn Vec2.dot(a: Vec2, b: Vec2) -> f32 { a.x * b.x + a.y * b.y }
+
+/// Z component of the cross product. Positive when `b` is counter-clockwise from `a`.
+pub fn Vec2.cross(a: Vec2, b: Vec2) -> f32 { a.x * b.y - a.y * b.x }
+pub fn Vec2.length_squared(a: Vec2) -> f32 { a.dot(a) }
+pub fn Vec2.length(a: Vec2) -> f32 { a.length_squared().sqrt() }
+
+/// Unit vector, or zero when the vector is too short to have a direction.
+pub fn Vec2.normalized(a: Vec2) -> Vec2 {
+    let l = a.length()
+    if l > 0.000001 { a.scale(1.0 / l) } else { Vec2.ZERO }
+}
+
+pub fn Vec2.lerp(a: Vec2, b: Vec2, t: f32) -> Vec2 { a.add(b.sub(a).scale(t)) }
+
+/// Mirrors X when `facing` is -1.
+pub fn Vec2.faced(a: Vec2, facing: f32) -> Vec2 { vec2(a.x * facing, a.y) }
+pub fn Vec2.is_finite(a: Vec2) -> bool { a.x.is_finite() && a.y.is_finite() }
+
+pub fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// -1, 0 or 1. Unlike `num.signum`, zero has no sign.
+pub fn sign(x: f32) -> f32 { if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 } }
+
+/// Moves `x` toward `target` by at most `step`.
+pub fn approach(x: f32, target: f32, step: f32) -> f32 {
+    if x < target { (x + step).min(target) } else { (x - step).max(target) }
+}
+
+priv const RADIANS: f32 = 0.017_453_292
+priv const DEGREES: f32 = 57.295_78
+
+pub fn sin(degrees: f32) -> f32 { exact_zero(num.sinf(degrees * RADIANS)) }
+pub fn cos(degrees: f32) -> f32 { exact_zero(num.cosf(degrees * RADIANS)) }
+
+/// Pi is rounded, so the cosine of 90 degrees comes out as -4e-8: enough to give a vertical launch a side.
+priv fn exact_zero(x: f32) -> f32 { if x.abs() < 0.000001 { 0.0 } else { x } }
+
+/// Vector of the given length at an angle in degrees. 0 is +X, 90 is up.
+pub fn polar(degrees: f32, length: f32) -> Vec2 { vec2(cos(degrees) * length, sin(degrees) * length) }
+
+/// Angle of a vector in degrees, 0 to 360.
+pub fn angle_of(v: Vec2) -> f32 { wrap_degrees(num.atan2f(v.y, v.x) * DEGREES) }
+
+/// Brings an angle at most one turn out back to 0 to 360, 360 excluded.
+pub fn wrap_degrees(a: f32) -> f32 {
+    let b = if a < 0.0 { a + 360.0 } else { a }
+    // Adding a turn to a tiny negative angle rounds up to a full turn.
+    if b >= 360.0 { b - 360.0 } else { b }
+}
+
+/// A segment with a radius: every hitbox, hurtbox and shield is one. A circle has `a == b`.
+@derive(Copy, Eq)
+pub struct Capsule {
+    pub a: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+    pub b: Vec2 = Vec2 { x: 0.0, y: 0.0 }
+    pub r: f32 = 0.0
+}
+
+pub fn Capsule.circle(center: Vec2, r: f32) -> Capsule { Capsule { a: center, b: center, r } }
+
+/// From the fighter's local space (facing right, origin at the feet) to the world.
+pub fn Capsule.placed(c: Capsule, at: Vec2, facing: f32) -> Capsule {
+    Capsule { a: at.add(c.a.faced(facing)), b: at.add(c.b.faced(facing)), r: c.r }
+}
+
+pub fn Capsule.center(c: Capsule) -> Vec2 { c.a.lerp(c.b, 0.5) }
+
+pub fn Capsule.overlaps(c: Capsule, o: Capsule) -> bool {
+    let r = c.r + o.r
+    segment_distance_squared(c.a, c.b, o.a, o.b) <= r * r
+}
+
+/// Where two overlapping capsules touch, used to place effects.
+pub fn Capsule.contact(c: Capsule, o: Capsule) -> Vec2 {
+    let p = closest_on_segment(o.center(), c.a, c.b)
+    let q = closest_on_segment(p, o.a, o.b)
+    let gap = q.sub(p)
+    let l = gap.length()
+    if l < 0.0001 { return p }
+    // Middle of the overlap along the line joining both axes.
+    p.add(gap.scale(((c.r + l - o.r) * 0.5).clamp(0.0, l) / l))
+}
+
+pub fn closest_on_segment(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
+    let d = b.sub(a)
+    let l2 = d.length_squared()
+    if l2 < 0.000000001 { return a }
+    a.add(d.scale((p.sub(a).dot(d) / l2).clamp(0.0, 1.0)))
+}
+
+priv fn gap_squared(p: Vec2, a: Vec2, b: Vec2) -> f32 { p.sub(closest_on_segment(p, a, b)).length_squared() }
+
+priv fn segment_distance_squared(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f32 {
+    let r = b.sub(a)
+    let s = d.sub(c)
+    let denominator = r.cross(s)
+    if denominator.abs() > 0.000000001 {
+        let t = c.sub(a).cross(s) / denominator
+        let u = c.sub(a).cross(r) / denominator
+        if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 { return 0.0 }
+    }
+    gap_squared(a, c, d).min(gap_squared(b, c, d)).min(gap_squared(c, a, b)).min(gap_squared(d, a, b))
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "audio"
+    deps: [Dep { name: "sim" }, Dep { name: "num" }]
+}
