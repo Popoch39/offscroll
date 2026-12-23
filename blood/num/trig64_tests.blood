@@ -1,0 +1,27 @@
+namespace num
+
+/// FNV-1a on the two halves of each result.
+priv fn mix_bits(h: u64, x: f64) -> u64 {
+    let low = (h ^ (x.to_bits() & 0xffff_ffff)).wrapping_mul(0x100_0000_01b3)
+    (low ^ (x.to_bits() >> 32)).wrapping_mul(0x100_0000_01b3)
+}
+
+/// The expected value comes from the `libm` crate, fed with the same numbers.
+test "64-bit trigonometry has the bits of libm" {
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for k in 0..400_000i32 {
+        let i = k - 200_000
+        let x = i.to_f64() * 0.0173 + (i % 97).to_f64() * 1e-7
+        let (s, c) = sincos(x)
+        h = mix_bits(mix_bits(h, s), c)
+        h = mix_bits(mix_bits(h, atan2(s * 3.7, c * (i % 13).to_f64())), atan(x))
+        // Quarter turns, where the reduction cancels the most.
+        let (s, c) = sincos(i.to_f64() * (std.f64.PI / 2.0))
+        h = mix_bits(mix_bits(h, s), c)
+    }
+    let corners: [f64; 8] = [0.0, -0.0, 1.0, -1.0, 1e300, -1e-300, std.f64.INFINITY, -std.f64.INFINITY]
+    for y in corners {
+        for x in corners { h = mix_bits(h, atan2(y, x)) }
+    }
+    assert h == 0x4a84_a6d3_a06e_84c5
+}
