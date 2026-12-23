@@ -6,6 +6,12 @@
 (
     name: "Brame",
     title: "The Mended King",
+    // The words of the move list. No numbers here: the list reads them in the moves and the mechanic below.
+    style: (
+        mechanic: "The mended blade",
+        rule: "His broken sword is held together with gold. The steel near the guard hits hardest, and the gold at the tip only lends it reach. Step in before you swing.",
+        weakness: "Anyone who gets inside his swing. He has no projectile, and his heaviest blows lose their strength at the tip.",
+    ),
     portrait: [
         (part: "b.antlerBroken", at: (-190.8, 17.5), angle: -78, scale: (0.43, 0.43)),
         (part: "b.ear", at: (-221.1, 19.3), angle: 190, scale: (0.45, 0.45)),
@@ -145,6 +151,7 @@
             // The roar travels: whoever is in his face takes most of it. It sends projectiles back, and a light hit does not
             // stop the breath before it. The waves only stagger: pressing special again carries him through them.
             id: "SpecialNeutral", name: "The Bellow", clip: "special_neutral", total: 48, landing: Continue, once_per_air: true,
+            about: "Roars hardest in their face, sends projectiles back, and shrugs off a light hit before the breath.",
             hits: [
                 (frames: (15, 17), point: "mouth", offset: (2.25, 0), radius: 5.25, hit: (damage: 14, angle: 42, growth: 70, base: 66, hitlag: 1.25)),
                 (frames: (18, 21), point: "mouth", offset: (6, 0), radius: 7.5, hit: (damage: 9, angle: 30, growth: 34, base: 50, hitlag: 1.3)),
@@ -162,6 +169,7 @@
         (
             // Special again after the roar: he runs its echo through with the blade wide open.
             id: "Answer", kind: Special, name: "The Answer", clip: "special_neutral_answer", total: 36, landing: Continue, ledge_from: 16,
+            about: "Runs the echo of his roar through with the blade wide open.",
             hits: [(frames: (6, 10), point: "tip", to: "chest", radius: 2.55, hit: (damage: 11, angle: 42, growth: 84, base: 50, hitlag: 1.4, effect: Slash, direction: Forward))],
             events: [
                 (1, Air(gravity: 0.3, drift: 0.1)),
@@ -176,6 +184,7 @@
         (
             // Antlers first. Catching someone tosses them up for an aerial. Blocked or missed, he has to stop himself.
             id: "SpecialSide", name: "Rut", clip: "special_side", total: 46, landing: Continue, once_per_air: true, ledge_from: 13,
+            about: "Charges antlers first. Whoever he catches goes up, but blocked or missed, he has to stop himself.",
             hits: [
                 (frames: (12, 27), point: "antlerLow", to: "chest", radius: 3, hit: (damage: 5, angle: 20, set: 22, hitlag: 1.5, sdi: 0.4, direction: Forward)),
                 // The antlers rise as he runs: whoever is short meets his chest.
@@ -197,6 +206,7 @@
         ),
         (
             id: "SpecialSideHit", kind: Special, name: "Tossed", clip: "special_side_hit", total: 30, landing: Continue, ledge_from: 20,
+            about: "Tosses whoever the charge caught straight up, ready for an aerial.",
             hits: [(frames: (5, 9), point: "antler", to: "head", radius: 4.88, hit: (damage: 10, angle: 82, growth: 50, base: 74, hitlag: 1.4, direction: Forward))],
             events: [
                 (1, Velocity(x: 1.6, y: 0)),
@@ -208,6 +218,7 @@
         (
             // Out of a shield, the first cut is his fastest answer. In the air, his way home.
             id: "SpecialUp", name: "First Growth", clip: "special_up", total: 50, helpless: true, landing_lag: 24, ledge_from: 14,
+            about: "Rises with two cuts. It is his fastest answer out of a shield, and his way home in the air.",
             hits: [
                 (frames: (8, 13), point: "tip", to: "near", radius: 2.55, hit: (damage: 8, angle: 367, base: 70, growth: 20, hitlag: 0.8, effect: Slash, sdi: 0.5)),
                 (frames: (8, 15), point: "chest", to: "hip", radius: 3.75, hit: (damage: 7, angle: 367, base: 70, growth: 20, hitlag: 0.8, effect: Slash, sdi: 0.5)),
@@ -226,6 +237,7 @@
         (
             // Straight down, sword first. Over the edge it is a gamble: he goes with them.
             id: "SpecialDown", name: "The Oak Falls", clip: "special_down", total: 60, landing_lag: 22, once_per_air: true, ledge_from: 24, on_ground: Some("SpecialDownGround"),
+            about: "Falls straight down, sword first. The start of the fall spikes, and over the edge he goes with them.",
             hits: [
                 (frames: (17, 20), point: "tip", to: "near", radius: 2.7, hit: (damage: 14, angle: 270, growth: 76, base: 36, hitlag: 1.3, effect: Cleave)),
                 (frames: (21, 40), point: "tip", to: "near", radius: 2.55, hit: (damage: 10, angle: 60, growth: 62, base: 54, hitlag: 1.2, effect: Slash)),
@@ -243,6 +255,7 @@
         ),
         (
             id: "SpecialDownLand", kind: Special, name: "Roots", clip: "special_down_land", total: 38, landing: Continue,
+            about: "The end of the fall cracks the ground, and lifts whoever stands near him.",
             hits: [(frames: (1, 5), point: "hip", offset: (-8.25, -5.25), reach: (19.5, 0), radius: 3.45, hit: (damage: 8, angle: 74, growth: 66, base: 64, hitlag: 1.4, target: Grounded))],
             events: [(1, Velocity(x: 0)), (1, Cue("crack"))],
         ),
@@ -250,12 +263,14 @@
             // Roots burst from the ground on both sides of the blade. It breaks shields faster than anything he has,
             // and pressing special again tears the sword out under whoever the roots threw up.
             id: "SpecialDownGround", kind: Special, name: "Planted", clip: "special_down_ground", total: 44, landing: Continue,
+            about: "Roots burst out on both sides of the blade. They wear a shield down faster than anything he has.",
             hits: [(frames: (13, 17), point: "tip", offset: (-9.75, 1.5), reach: (21, 0), radius: 3.75, hit: (damage: 11, angle: 82, growth: 46, base: 64, hitlag: 1.3, shield_damage: 10))],
             follow_up: (next: "Uprooted", window: (17, 34), trigger: Special),
             events: [(13, Cue("crack"))],
         ),
         (
             id: "Uprooted", kind: Special, name: "Uprooted", clip: "special_down_uproot", total: 34, landing: Continue,
+            about: "Tears the sword out of the ground, under whoever the roots threw up.",
             hits: [(frames: (5, 9), point: "tip", to: "near", radius: 2.7, hit: (damage: 9, angle: 80, growth: 84, base: 54, hitlag: 1.4, effect: Slash, direction: Forward))],
             events: [(3, Cue("tear"))],
         ),
@@ -349,6 +364,7 @@
         // ---------------------------------------------------------------- final smash
         (
             id: "FinalSmash", name: "The Day It Broke", clip: "final_smash", total: 90, landing_lag: 20,
+            about: "Walks ahead as the pieces of his sword cut all around him, then closes it on everyone in front.",
             hits: [
                 (frames: (24, 48), point: "body", offset: (-3, 0), reach: (16.5, 0), radius: 6, rehit: 5, hit: (damage: 3.2, angle: 367, set: 20, effect: Slash, sdi: 0, clank: Transcendent)),
                 (frames: (57, 60), point: "body", offset: (-1.5, 0), reach: (19.5, 0), radius: 8.25, group: 1, hit: (damage: 17, angle: 361, growth: 92, base: 48, effect: Slash, clank: Transcendent, direction: Forward)),

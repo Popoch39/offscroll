@@ -48,6 +48,9 @@ draw ─> render ─> platform ────────┴─> game
   `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. Run it
   again after a change of frame data: a test replays every demonstration. `explore <fighter index> <length>` searches for new
   combos in real matches. `view.Attempt` judges a try. Routes are not in `sim.GameData`, so they do not change its fingerprint.
+- **Move lists**: `game/move_list.blood` reads names, damage and startup in `sim.GameData`, and buttons in the player's bindings.
+  Only the prose is written by hand, in `data/fighters/<fighter>.ron`: `style` for the mechanic and the weakness, `about` for
+  each special. It goes to `content.FighterLook`, outside the fingerprint, and never quotes a number of the frame data.
 - **HUD**: `blood run tool_hud_sheet.main --release -- <folder>`, from `blood/`, draws the damage plates and the timer at every stage of a match.
 
 ## Startup and what is kept

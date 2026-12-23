@@ -1,0 +1,181 @@
+/// The move list, opened from the pause menu: the moves of the fighter in play with the player's own buttons, then what
+/// makes this fighter different.
+namespace game
+
+pub struct MoveList {
+    /// Whose moves.
+    pub player: u64
+    pub fighter: u8
+    pub tabs: List
+    pub rows: Vec<Vec<MoveRow>>
+    pub facts: Vec<Fact>
+    /// See `Labels.facing`.
+    pub facing: str
+    pub portrait: Portrait
+    /// Seconds since the page was turned.
+    pub age: f32 = 0.0
+}
+
+/// Players whose moves can be read: whoever holds a device, or everyone when nobody does.
+priv fn Play.readers(p: Play) -> Vec<u64> {
+    let humans: Vec<u64> = []
+    let everyone: Vec<u64> = []
+    for i in 0..PLAYERS {
+        if p.bout.plan.setup.entrants[i].is_none() { continue }
+        everyone.push(i)
+        if p.bout.plan.drivers[i] is .Some(.Human { .. }) { humans.push(i) }
+    }
+    if humans.is_empty() { everyone } else { humans }
+}
+
+/// The list of this player, on the page at `page`.
+priv fn Play.moves_of(p: Play, shared: Shared, player: u64, page: u64) -> MoveList {
+    let fighter = (p.bout.plan.setup.entrants[player] ?? sim.Entrant { fighter: 0 }).fighter
+    let labels = match p.bout.plan.drivers[player] {
+        .Some(.Human { source, profile }) => Labels.of(shared, source, profile),
+        _ => Labels.of(shared, shared.leader(), 0),
+    }
+    let tabs = List.across(MOVE_PAGES.len)
+    tabs.cursor = page
+    tabs.settle()
+    MoveList {
+        player,
+        fighter,
+        tabs,
+        rows: move_rows(shared.content, fighter, labels),
+        facts: mechanic_facts(shared.content.game.fighters[fighter]),
+        facing: labels.facing.clone(),
+        portrait: Portrait.new(shared.content, fighter.to_u64(), .Idle),
+    }
+}
+
+/// Opens on the fighter of whoever asked.
+fn Play.open_moves(mut p: Play, shared: Shared) {
+    let readers = p.readers()
+    if readers.is_empty() { return }
+    let player = readers[0]
+    for i in readers {
+        if p.bout.plan.drivers[i] is .Some(.Human { source, .. }) { if source == shared.devices.last_pressed() { player = i } }
+    }
+    p.pause.moves = [p.moves_of(shared, player, 0)]
+}
+
+/// Turns the pages, goes to another player, or back to the pause menu.
+fn Play.read_moves(mut p: Play, mut shared: Shared, menu: input.MenuSet, dt: f32) {
+    if menu.has(.Cancel) || menu.has(.Pause) {
+        shared.sound.play(.MenuBack)
+        p.pause.moves = []
+        return
+    }
+    let moved = p.pause.moves[0].tabs.update(menu, dt)
+    if moved { p.pause.moves[0].age = 0.0 }
+    p.pause.moves[0].age += dt
+    p.pause.moves[0].portrait.update(shared.content, dt)
+    let by: i32 = if menu.has(.Next) { 1 } else if menu.has(.Previous) { -1 } else { 0 }
+    let readers = p.readers()
+    if by != 0 && readers.len() > 1 {
+        let at = readers.find_index({ i => i == p.pause.moves[0].player }) ?? 0
+        p.pause.moves = [p.moves_of(shared, readers[moved_by(at, by, readers.len())], p.pause.moves[0].tabs.cursor)]
+        moved = true
+    }
+    if moved { shared.sound.play(.MenuMove) }
+}
+
+/// Edges of the sheet, and the columns of the list.
+priv const MOVES_LEFT: f32 = -1160.0
+priv const MOVES_RIGHT: f32 = 1160.0
+priv const PRESS_LEFT: f32 = -500.0
+priv const DAMAGE_RIGHT: f32 = 900.0
+/// Between two columns.
+priv const GUTTER: f32 = 40.0
+const NAME_WIDTH: f32 = PRESS_LEFT - MOVES_LEFT - GUTTER
+const PRESS_WIDTH: f32 = 960.0
+const DAMAGE_WIDTH: f32 = DAMAGE_RIGHT - PRESS_LEFT - PRESS_WIDTH - GUTTER
+/// Baselines of the first row, and of the lowest line that leaves the prompts alone.
+priv const FIRST_ROW: f32 = -370.0
+const LAST_LINE: f32 = 595.0
+priv const NOTE: str = "Damage of a fresh hit, not charged · Startup: first frame that can hit"
+
+fn Play.draw_moves(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared) {
+    let m: view MoveList = p.pause.moves[0]
+    let several = p.readers().len() > 1
+    let page = Ui { atlas: ui.atlas, scenery: ui.scenery, age: m.age }
+    ui.title(mut list, fighter_name(shared.content, m.fighter))
+    if several {
+        let after = MOVES_LEFT + ui.width(fighter_name(shared.content, m.fighter), 150.0) + 60.0
+        let _ = ui.seal(mut list, [after, -560.0], "P${m.player + 1}", 60.0, .Pigment(m.player.to_u8()))
+    }
+    m.draw_tabs(ui, mut list)
+    if m.tabs.cursor == STYLE_PAGE {
+        let _ = m.draw_style(page, mut list, shared)
+    } else {
+        m.draw_rows(page, mut list)
+        let _ = ui.text(mut list, NOTE, [MOVES_RIGHT, 668.0], 36.0, .Right, .Wash)
+    }
+    if several {
+        ui.prompts(mut list, shared.devices, [hint(.Right, "Page"), hint(.Next, "Player"), hint(.Cancel, "Back")])
+    } else {
+        ui.prompts(mut list, shared.devices, [hint(.Right, "Page"), hint(.Cancel, "Back")])
+    }
+}
+
+/// The names of the pages at the top right, the open one under the brush.
+priv fn MoveList.draw_tabs(m: MoveList, ui: Ui, mut list: draw.DrawList) {
+    let x = MOVES_RIGHT
+    for k in 0..MOVE_PAGES.len {
+        let i = MOVE_PAGES.len - 1 - k
+        let width = ui.width(MOVE_PAGES[i], 60.0)
+        let focus = m.tabs.focus_of(i)
+        if focus > 0.01 { stroke(mut list, [x - width - 26.0, -582.0], [x + 26.0, -582.0], 40.0, focus, 1.0 + i.to_f32() * 1.7, .Pigment(ACCENT), [0.0, 0.1]) }
+        let _ = ui.text(mut list, MOVE_PAGES[i], [x, -562.0], 60.0, .Right, if focus > 0.5 { .Paper } else { .Wash })
+        x -= width + 76.0
+    }
+}
+
+priv fn MoveList.draw_rows(m: MoveList, ui: Ui, mut list: draw.DrawList) {
+    let rows: view Vec<MoveRow> = m.rows[m.tabs.cursor]
+    let told = m.tabs.cursor == SPECIALS_PAGE
+    let _ = ui.text(mut list, "Damage", [DAMAGE_RIGHT, -446.0], 40.0, .Right, .Wash)
+    let _ = ui.text(mut list, "Startup", [MOVES_RIGHT, -446.0], 40.0, .Right, .Wash)
+    if rows.any({ r => r.press.starts_with("Forward") || r.press.starts_with("Back") }) {
+        let _ = ui.text(mut list, m.facing, [PRESS_LEFT, -446.0], 40.0, .Left, .Wash)
+    }
+    // The sentence of a special is one more line under its row.
+    let count = rows.len().to_f32() - if told { 0.55 } else { 1.0 }
+    let step = ((LAST_LINE - FIRST_ROW) / count.max(1.0)).min(if told { 140.0 } else { 100.0 })
+    let size = (step * 0.5).min(56.0)
+    for i in 0..rows.len() {
+        let r: view MoveRow = rows[i]
+        let y = FIRST_ROW + step * i.to_f32()
+        if i > 0 {
+            // A dry line, for the eye to go from the name to the numbers.
+            let above = y - (step + size * if told { -0.16 } else { 0.64 }) * 0.5
+            stroke(mut list, [MOVES_LEFT, above], [MOVES_RIGHT, above], 1.6, ui.enter(i), i.to_f32() * 1.7, .Wash, [0.1, 0.5])
+        }
+        ui.fitted(mut list, r.name, [MOVES_LEFT, y], size, NAME_WIDTH, .Left, .Ink)
+        ui.fitted(mut list, r.press, [PRESS_LEFT, y], size * 0.9, PRESS_WIDTH, .Left, .Pigment(ACCENT))
+        ui.fitted(mut list, r.damage, [DAMAGE_RIGHT, y], size, DAMAGE_WIDTH, .Right, .Ink)
+        let _ = ui.text(mut list, r.startup, [MOVES_RIGHT, y], size, .Right, .Ink)
+        if told { ui.fitted(mut list, r.about, [MOVES_LEFT, y + size * 0.78], size * 0.7, MOVES_RIGHT - MOVES_LEFT, .Left, .Wash) }
+    }
+}
+
+priv const STYLE_WIDTH: f32 = 1240.0
+
+/// What only this fighter does, the numbers behind it, and how to beat it.
+/// Returns the baseline under its last line.
+fn MoveList.draw_style(m: MoveList, ui: Ui, mut list: draw.DrawList, shared: Shared) -> f32 {
+    let look: view content.FighterLook = shared.content.fighters[m.fighter]
+    m.portrait.draw_centred(shared.content, mut list, [680.0, 560.0], m.portrait.fit(860.0, 960.0), -1.0, m.player.to_u8())
+    let _ = ui.text(mut list, look.title, [MOVES_LEFT, -440.0], 52.0, .Left, .Wash)
+    let _ = ui.text(mut list, look.style.mechanic, [MOVES_LEFT, -330.0], 92.0, .Left, .Ink)
+    let y = ui.paragraph(mut list, look.style.rule, [MOVES_LEFT, -250.0], 48.0, STYLE_WIDTH, .Ink) + 24.0
+    for fact in m.facts {
+        let _ = ui.text(mut list, fact.what, [MOVES_LEFT, y], 48.0, .Left, .Wash)
+        let _ = ui.text(mut list, fact.value, [MOVES_LEFT + 860.0, y], 52.0, .Right, .Pigment(ACCENT))
+        y += 60.0
+    }
+    y += 50.0
+    let _ = ui.text(mut list, "Weakness", [MOVES_LEFT, y], 72.0, .Left, .Ink)
+    ui.paragraph(mut list, look.style.weakness, [MOVES_LEFT, y + 74.0], 48.0, STYLE_WIDTH, .Ink)
+}

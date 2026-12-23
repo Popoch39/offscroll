@@ -5,6 +5,8 @@ namespace game
 pub enum PauseItem {
     Resume,
     Restart,
+    /// The move list of the fighter in play.
+    Moves,
     Boxes,
     FrameData,
     Combos,
@@ -24,11 +26,12 @@ pub enum PauseItem {
     Leave,
 }
 
-priv const VERSUS_ITEMS: [PauseItem; 4] = [.Resume, .Restart, .Fighters, .Leave]
+priv const VERSUS_ITEMS: [PauseItem; 5] = [.Resume, .Moves, .Restart, .Fighters, .Leave]
 priv const REPLAY_ITEMS: [PauseItem; 3] = [.Resume, .Restart, .Leave]
 priv const ONLINE_ITEMS: [PauseItem; 2] = [.Resume, .Leave]
-priv const TRAINING_ITEMS: [PauseItem; 15] = [
+priv const TRAINING_ITEMS: [PauseItem; 16] = [
     .Resume,
+    .Moves,
     .Restart,
     .Boxes,
     .FrameData,
@@ -45,12 +48,14 @@ priv const TRAINING_ITEMS: [PauseItem; 15] = [
     .Leave,
 ]
 
-priv const TRIAL_ITEMS: [PauseItem; 8] = [.Resume, .Demo, .Restart, .Speed, .Boxes, .NextRoute, .PreviousRoute, .Leave]
+priv const TRIAL_ITEMS: [PauseItem; 9] = [.Resume, .Moves, .Demo, .Restart, .Speed, .Boxes, .NextRoute, .PreviousRoute, .Leave]
 
 pub struct Pause {
     pub items: Vec<PauseItem>
     pub list: List
     pub age: f32 = 0.0
+    /// The move list over the menu: at most one.
+    pub moves: Vec<MoveList> = []
 }
 
 pub fn Pause.new(items: [PauseItem]) -> Pause { Pause { items: items.to_vec(), list: List.new(items.len) } }
@@ -72,7 +77,13 @@ pub fn Play.open_pause(mut p: Play) {
 
 pub fn Play.pause_menu(mut p: Play, mut shared: Shared, dt: f32) -> Go {
     let menu = shared.devices.menu()
+    // The menu says who has to come back.
+    if p.missing.is_some() { p.pause.moves = [] }
     p.pause.age += dt
+    if !p.pause.moves.is_empty() {
+        p.read_moves(mut shared, menu, dt)
+        return .Stay
+    }
     let moved = p.pause.list.update(menu, dt)
     let item = p.pause.items[p.pause.list.cursor]
     let by = sideways(menu)
@@ -102,6 +113,10 @@ pub fn Play.pause_menu(mut p: Play, mut shared: Shared, dt: f32) -> Go {
         .Demo => {
             p.begin(mut shared, true)
             p.paused = false
+            .Stay
+        },
+        .Moves => {
+            p.open_moves(shared)
             .Stay
         },
         .NextRoute => .Trial(p.trial[0].choice.moved(shared.content, 1)),
@@ -214,6 +229,7 @@ priv fn Play.pause_label(p: Play, item: PauseItem) -> str {
     match item {
         .Resume => "Resume",
         .Restart => if p.training.is_some() { "Reset positions" } else { "Restart" },
+        .Moves => "Moves",
         .Boxes => "Hitboxes",
         .FrameData => "Frame data",
         .Combos => "True combo counter",
@@ -258,16 +274,22 @@ priv fn Play.pause_value(p: Play, item: PauseItem) -> str {
 
 fn Play.draw_pause(p: Play, above: Ui, mut list: draw.DrawList, shared: Shared) {
     let ui = Ui { atlas: above.atlas, scenery: above.scenery, age: p.pause.age }
-    list.alpha = 0.72 * ease_out(p.pause.age / 0.12)
+    let reading = !p.pause.moves.is_empty()
+    // A page of text needs quieter paper than a few large rows.
+    list.alpha = if reading { 0.95 } else { 0.72 * ease_out(p.pause.age / 0.12) }
     list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
     list.reset()
+    if reading {
+        p.draw_moves(ui, mut list, shared)
+        return
+    }
     ui.title(mut list, if !p.trial.is_empty() { "Combos" } else if p.training.is_some() { "Training" } else { "Pause" })
     let long = p.pause.items.len() > 6
     let rows = Rows {
         left: -760.0,
         right: 760.0,
         top: if long { -390.0 } else { -230.0 },
-        step: if long { 69.0 } else { 150.0 },
+        step: if long { (966.0 / (p.pause.items.len() - 1).to_f32()).min(69.0) } else { 150.0 },
         size: if long { 54.0 } else { 110.0 },
         list: p.pause.list,
     }
