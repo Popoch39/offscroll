@@ -49,7 +49,7 @@ test "comments, attributes and raw names" {
     let v = parse("#![enable(implicit_some)]\n/* a /* nested */ one */ (r#type: 1, // end\n)")?
     assert v.need("type")?.as_u64()? == 1
     let .Named { fields, line, last, .. } = v else { fail wrong("no fields") }
-    assert fields[0].line == 2 && line == 2 && last == 2
+    assert fields[0].line == 2 && line == 2 && last == 3
 }
 
 test "errors name the line" {
@@ -72,6 +72,24 @@ test "floats print like Rust, ties included" {
         push_f32(mut t, c.0)
         assert t == "x${c.1}"
     }
+}
+
+priv fn refusal(text: str) -> str {
+    let v = parse(text) catch { Bad { message, .. } => { return message.clone() } }
+    v.check_fields("Floor", ["x0", "x1", "soft"], ["x0", "x1"]) catch { Bad { line, message } => { return "$line: $message" } }
+    "accepted"
+}
+
+test "structs and enums are checked like serde does" {
+    assert refusal("(x0: 1, x1: 2)") == "accepted"
+    assert refusal("(\n x0: 1,\n x: 2)") == "3: Unexpected field named `x` in `Floor`, expected one of `x0`, `x1`, or `soft` instead"
+    assert refusal("(\n x0: 1,\n)") == "3: Unexpected missing field named `x1` in `Floor`"
+    assert refusal("(x0: 1, x0: 2)") == "1: Unexpected duplicate field named `x0` in `Floor`"
+    let kind = parse("Any")?
+    assert kind.variant_index("When", ["Ground", "Any"])? == 1
+    let refused = try kind.variant_index("When", ["Ground", "Air"])
+    let .Err(e) = refused else { fail wrong("accepted") }
+    assert e.message == "Unexpected variant named `Any` in enum `When`, expected either `Ground` or `Air` instead"
 }
 
 test "writes like the Rust crate" {

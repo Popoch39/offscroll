@@ -51,7 +51,8 @@ priv fn integer(v: Value) -> (u64, bool) fails { Bad } {
     let n: u64 = 0
     for k in i..t.len() {
         let d = digit(t.byte(k)).to_u64()
-        if d >= base { fail wrong("Expected integer") }
+        // The Rust reader stops at the last digit, and then misses a comma.
+        if d >= base { fail wrong(if k > i { "Expected comma" } else { "Expected integer" }) }
         if n > (std.u64.MAX - d) / base { fail wrong("Integer is out of bounds") }
         n = n * base + d
     }

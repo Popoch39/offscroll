@@ -1,0 +1,102 @@
+/// Reading straight into the types of the game, field by field. A type says how it reads by implementing `Read`, and
+/// the slot picks the implementation: `weight: ron.need(v, "weight")?`.
+namespace ron
+
+pub trait Read { fn read(v: Value) -> Self fails { Bad } }
+
+impl Read for bool { fn read(v: Value) -> Self fails { Bad } { v.as_bool()? } }
+impl Read for str { fn read(v: Value) -> Self fails { Bad } { v.as_str()?.to_owned() } }
+impl Read for f32 { fn read(v: Value) -> Self fails { Bad } { v.as_f32()? } }
+impl Read for u8 { fn read(v: Value) -> Self fails { Bad } { up_to(v, 0xff)?.to_u8() } }
+impl Read for u16 { fn read(v: Value) -> Self fails { Bad } { up_to(v, 0xffff)?.to_u16() } }
+impl Read for u32 { fn read(v: Value) -> Self fails { Bad } { up_to(v, 0xffff_ffff)?.to_u32() } }
+
+priv fn up_to(v: Value, most: u64) -> u64 fails { Bad } {
+    let n = v.as_u64()?
+    if n > most { fail wrong("Integer is out of bounds") }
+    n
+}
+
+impl<T: Read> Read for Option<T> {
+    fn read(v: Value) -> Self fails { Bad } {
+        if v.as_option() is .Some(x) { .Some(T.read(x)?) } else { .None }
+    }
+}
+
+impl<T: Read> Read for Vec<T> {
+    fn read(v: Value) -> Self fails { Bad } {
+        let items = v.as_list()?
+        let out: Vec<T> = Vec.with_capacity(items.len())
+        for x in items {
+            let t = T.read(x) catch { e => fail e.at(x.line()) }
+            out.push(t)
+        }
+        out
+    }
+}
+
+impl<A: Read, B: Read> Read for (A, B) {
+    fn read(v: Value) -> Self fails { Bad } {
+        let items = v.tuple_of(2)?
+        let a = A.read(items[0])?
+        let b = B.read(items[1])?
+        (a, b)
+    }
+}
+
+impl<A: Read, B: Read, C: Read, D: Read> Read for (A, B, C, D) {
+    fn read(v: Value) -> Self fails { Bad } {
+        let items = v.tuple_of(4)?
+        let a = A.read(items[0])?
+        let b = B.read(items[1])?
+        let c = C.read(items[2])?
+        let d = D.read(items[3])?
+        (a, b, c, d)
+    }
+}
+
+/// Exactly `count` items.
+pub fn Value.tuple_of(v: Value, count: u64) -> [Value] fails { Bad } {
+    let items = counted(v, count, "a tuple of size")?
+    items
+}
+
+pub fn Value.array_of(v: Value, count: u64) -> [Value] fails { Bad } {
+    let items = counted(v, count, "an array of length")?
+    items
+}
+
+priv fn counted(v: Value, count: u64, what: str) -> [Value] from { v } fails { Bad } {
+    let items = v.as_list() catch { Bad { .. } => fail wrong("Expected opening `(`") }
+    if items.len() > count { fail wrong("Expected closing `)`") }
+    if items.len() < count {
+        let found = if items.len() == 1 { "one element" } else { "${items.len()} elements" }
+        fail wrong("Expected $what $count but found $found instead")
+    }
+    items
+}
+
+/// A field that must be there.
+pub fn need<T: Read>(v: Value, name: str) -> T fails { Bad } {
+    let x = v.need(name)?
+    T.read(x) catch { e => fail e.at(v.line_of(name)) }
+}
+
+/// A field that can be left out.
+pub fn opt<T: Read>(v: Value, name: str, move fallback: T) -> T fails { Bad } {
+    if v.field(name) is .Some(x) {
+        T.read(x) catch { e => fail e.at(v.line_of(name)) }
+    } else {
+        fallback
+    }
+}
+
+/// Line of a field, 0 without it.
+pub fn Value.line_of(v: Value, name: str) -> u64 {
+    if v is .Named { fields, .. } {
+        for i in 0..fields.len() {
+            if fields[i].name == name { return fields[i].line }
+        }
+    }
+    0
+}

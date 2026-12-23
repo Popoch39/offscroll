@@ -1,0 +1,90 @@
+/// What serde checks for the Rust game: that a struct has every field it needs and no other, and that an enum has the
+/// variant. Same messages, on the same lines.
+namespace ron
+
+/// The same failure, on this line if it had none.
+pub fn Bad.at(e: Bad, line: u64) -> Bad {
+    Bad { line: if e.line == 0 { line } else { e.line }, message: e.message.clone() }
+}
+
+/// Line of the first name or parenthesis with a name in it, 0 for a plain value.
+pub fn Value.line(v: Value) -> u64 {
+    match v {
+        .Named { line, .. } => line,
+        .List(items) => {
+            for i in 0..items.len() {
+                let line = items[i].line()
+                if line > 0 { return line }
+            }
+            0
+        },
+        .Map(entries) => if entries.is_empty() { 0 } else { entries[0].line },
+        _ => 0,
+    }
+}
+
+/// Fields of a struct called `owner`, or of the variant `owner` of an enum: each one known, none twice, and all of the
+/// `required` ones there.
+pub fn Value.check_fields(v: Value, owner: str, known: [str], required: [str]) fails { Bad } {
+    let last: u64 = 0
+    match v {
+        .Unit => (),
+        .Named { fields, items, line, last: end, .. } => {
+            if !items.is_empty() { fail Bad { line, message: "Expected identifier" } }
+            last = end
+            for i in 0..fields.len() {
+                let name = fields[i].name
+                if !holds(known, name) {
+                    let message = "Unexpected field named `$name` in `$owner`, "
+                    push_one_of(mut message, known, "fields")
+                    fail Bad { line: fields[i].line, message }
+                }
+                for k in 0..i {
+                    if fields[k].name == name {
+                        fail Bad { line: fields[i].line, message: "Unexpected duplicate field named `$name` in `$owner`" }
+                    }
+                }
+            }
+        },
+        .List(_) => fail wrong("Expected identifier"),
+        _ => fail wrong("Expected opening `(` for struct `$owner`"),
+    }
+    for name in required {
+        if v.field(name).is_none() {
+            fail Bad { line: last, message: "Unexpected missing field named `$name` in `$owner`" }
+        }
+    }
+}
+
+/// Which of the variants of the enum `owner` this is.
+pub fn Value.variant_index(v: Value, owner: str, variants: [str]) -> u64 fails { Bad } {
+    let .Named { name, line, .. } = v else { fail wrong("Expected identifier") }
+    if name.is_empty() { fail Bad { line, message: "Expected identifier" } }
+    for i in 0..variants.len() {
+        if variants[i] == name { return i }
+    }
+    let message = "Unexpected variant named `$name` in enum `$owner`, "
+    push_one_of(mut message, variants, "variants")
+    fail Bad { line, message }
+}
+
+priv fn holds(names: [str], name: str) -> bool {
+    for n in names {
+        if n == name { return true }
+    }
+    false
+}
+
+priv fn push_one_of(mut out: str, names: [str], none: str) {
+    let n = names.len()
+    if n == 0 {
+        out.push("there are no $none")
+        return
+    }
+    out.push(if n == 1 { "expected " } else if n == 2 { "expected either " } else { "expected one of " })
+    for i in 0..n {
+        if i > 0 { out.push(if n == 2 { " or " } else if i + 1 == n { ", or " } else { ", " }) }
+        out.push("`${names[i]}`")
+    }
+    out.push(" instead")
+}

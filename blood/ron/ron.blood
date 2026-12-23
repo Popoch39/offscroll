@@ -16,7 +16,7 @@ pub enum Value {
     /// `{ key: value }`.
     Map(Vec<Entry>)
     /// `Name`, `Name(..)`, `Name(field: ..)` and the anonymous `(field: ..)`, whose name is empty. `line` is where it
-    /// starts, `last` the line of the last thing in it.
+    /// starts, `last` the line of its closing parenthesis.
     Named { name: str, fields: Vec<Field>, items: Vec<Value>, line: u64 = 0, last: u64 = 0 }
 }
 
@@ -197,7 +197,6 @@ priv fn group(mut r: Reader, name: str, depth: u64) -> Value fails { Bad } {
     skip(mut r)?
     let fields: Vec<Field> = []
     let items: Vec<Value> = []
-    let last = r.line
     let named = has_field(r)?
     while peek(r) != ')' {
         if r.at >= r.text.len() { fail bad(r, "Unexpected end of RON") }
@@ -213,10 +212,8 @@ priv fn group(mut r: Reader, name: str, depth: u64) -> Value fails { Bad } {
             let v = value(mut r, depth + 1)?
             items.push(v)
         }
-        last = r.line
         skip(mut r)?
         if take(mut r, ',') {
-            last = r.line
             skip(mut r)?
         } else if peek(r) != ')' {
             fail bad(r, if r.at < r.text.len() { "Expected comma" } else { "Expected closing `)`" })
@@ -224,7 +221,7 @@ priv fn group(mut r: Reader, name: str, depth: u64) -> Value fails { Bad } {
     }
     r.at += 1
     if name.is_empty() && !named { return if items.is_empty() { .Unit } else { .List(items) } }
-    .Named { name: name.clone(), fields, items, line, last }
+    .Named { name: name.clone(), fields, items, line, last: r.line }
 }
 
 /// Whether what follows is `name:`. Moves nothing.
