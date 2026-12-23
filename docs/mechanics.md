@@ -760,7 +760,7 @@ Istra carries five quills in her crest, each tied to her hand by a thread. A thr
 
 - A planted quill has no hitbox. It hurts on its way out and on its way back.
 - A thrown quill that hits a body stays in it, at the place it touched, and moves with it. On a shield, a counter or an invincible body it drops on the floor in front of them, and plants there.
-- One that finds neither floor nor wall falls until the blast line. The quill of Lifeline weighs nothing: it hangs where its flight ends, and an attack that touches it knocks it down.
+- One that finds neither floor nor wall falls until the blast line. The quill of Lifeline weighs nothing: it hangs where its flight ends, and an attack that touches it knocks it down. She follows it in 14 frames. When the underside of a stage stops it, she keeps the course she aimed for.
 - A quill coming back passes through every victim, shields included, cannot be reflected and never clanks. It ignores a fighter whose launch will KO, as an echo does.
 - One pull is one use of the move for staling, whatever comes back.
 - Reflected, a quill loses its thread. It belongs to the reflector and ends like any other projectile.

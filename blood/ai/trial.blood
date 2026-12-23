@@ -14,6 +14,8 @@ priv struct Landed {
     direction: f32
     blocked: bool
     shot: bool
+    /// It is already in the victim: only an invincible body gets away from it.
+    lodged: bool = false
 }
 
 @derive(Copy)
@@ -115,6 +117,7 @@ priv fn reel(h: Hunt, f: sim.Fighter, from: u16) -> Option<Landed> {
     let hand = sim.thread_hand(data, f)
     let through: u8 = 0
     let first: u16 = 0
+    let lodged = false
     let side = f.facing
     for shot in h.world.state.projectiles {
         if !shot.active || shot.owner.to_u64() != h.world.me || shot.thread != .Planted { continue }
@@ -133,6 +136,7 @@ priv fn reel(h: Hunt, f: sim.Fighter, from: u16) -> Option<Landed> {
                 if way.x != 0.0 { side = sim.sign(way.x) }
             }
             through += 1
+            lodged = lodged || shot.host != sim.NONE
             break
         }
     }
@@ -143,7 +147,7 @@ priv fn reel(h: Hunt, f: sim.Fighter, from: u16) -> Option<Landed> {
     }
     // All of them count, although only the last one launches.
     hit.damage += def.hit.damage * (std.num.min(through, rules.burst_at) - 1).to_f32()
-    .Some(Landed { at: first, hit, kind: .Strike, mv: f.mv, direction: side, blocked: false, shot: true })
+    .Some(Landed { at: first, hit, kind: .Strike, mv: f.mv, direction: side, blocked: false, shot: true, lodged })
 }
 
 /// The move pulls quills back, on this frame or, for 0, on any.
@@ -281,7 +285,7 @@ priv fn worth(h: Hunt, trial: Trial) -> f32 {
     let warning = num.sat_sub_u16(l.at, h.foe.free_at).to_f32()
     let guarding = h.foe.is_shielding()
     let base: f32 = if l.shot { 0.55 } else { 0.85 }
-    let chance: f32 = if l.at <= h.foe.free_at { 1.0 } else { (base - warning * ESCAPE).clamp(0.12, 0.95) }
+    let chance: f32 = if l.lodged { 0.92 } else if l.at <= h.foe.free_at { 1.0 } else { (base - warning * ESCAPE).clamp(0.12, 0.95) }
 
     if l.kind == .Grab {
         let kill: f32 = if foe.percent > 110.0 { 8.0 } else { 0.0 }

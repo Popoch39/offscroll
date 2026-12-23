@@ -140,8 +140,8 @@ test "every throw works at a ledge" {
         let content = shipped()?
         let floor = content.game.stages[flat(content).to_u64()].floors[0]
         let wrong = ""
-        for a in 0..3u64 {
-            for v in 0..3u64 {
+        for a in 0..content.game.fighters.len() {
+            for v in 0..content.game.fighters.len() {
                 for slot in THROWS {
                     for at in [floor.x0 + 2.0, floor.x1 - 9.0] { throw_at_ledge(content, a, v, slot, at, floor, mut wrong) }
                 }

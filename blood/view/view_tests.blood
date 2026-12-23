@@ -416,7 +416,9 @@ test "the limb freezes on the hitbox" {
             assert f.hitlag > 0
             let anim = sim.pose(f, data.game.fighters[attacker]).anim
             let clip = data.fighters[attacker].rig.clip_info(data.fighters[attacker].clips[anim])
-            let at = view.actors[0].point(data.fighters[attacker], clip.trails[0].point).unwrap_or([0.0, 0.0])
+            // Quills leave no trail.
+            let swung = if clip.trails.is_empty() { "fan" } else { clip.trails[0].point }
+            let at = view.actors[0].point(data.fighters[attacker], swung).unwrap_or([0.0, 0.0])
             let limb = sim.vec2(at[0] / rig.PAINT_PER_UNIT, -at[1] / rig.PAINT_PER_UNIT)
             let gap = std.f32.MAX
             for hitbox in sim.visible_hitboxes(data.game, f) {

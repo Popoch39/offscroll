@@ -214,11 +214,13 @@ priv fn oldest_ready(state: MatchState, owner: u8, arm: u16) -> Option<u64> {
 }
 
 /// Hauls a fighter along the thread of the quill it has just thrown, or else of the nearest one, to arrive in `frames`.
+/// When it was stopped short, by the underside of the stage or a body, she keeps the course she had aimed for.
 pub fn haul(data: GameData, mut state: MatchState, by: u8, frames: u16) {
     let b = by.to_u64()
     let from = heart(data, state.fighters[b])
     let target: Option<Vec2> = .None
     let nearest = HAUL_REACH
+    let thrown = false
     for i in 0..MAX_PROJECTILES {
         let p: view Projectile = state.projectiles[i]
         if !is_quill_of(p, by) || !(p.thread is .Planted | .Flying) { continue }
@@ -228,10 +230,12 @@ pub fn haul(data: GameData, mut state: MatchState, by: u8, frames: u16) {
         if far < nearest {
             nearest = far
             target = .Some(p.pos)
+            thrown = own
         }
     }
     let way = if target is .Some(to) { to.sub(from).scale(1.0 / std.num.max(frames, 1).to_f32()) } else { vec2(0.0, HAUL_NOTHING) }
     let speed = way.length()
+    if thrown && speed < state.fighters[b].move_speed.length() { return }
     if speed > HAUL_SPEED { way = way.scale(HAUL_SPEED / speed) }
     set_course(mut state.fighters[b], way)
 }

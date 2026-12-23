@@ -90,7 +90,13 @@ priv fn follow_through(world: World, f: sim.Fighter, act: Act, age: u8, inward: 
     let .Some(mv) = def_of(world, f).moves.get_view(f.mv.to_u64()) else { return .None }
     let aim: Option<u16> = .None
     for e in mv.events {
-        if e.kind is .Aim { .. } && e.when.allows(f.grounded()) { aim = .Some(std.num.max(aim ?? 0, e.frame)) }
+        // A quill on a thread is aimed like a body: its owner follows it.
+        let aims = match e.kind {
+            .Aim { .. } => true,
+            .Projectile { spread, .. } => spread > 0.0,
+            _ => false,
+        }
+        if aims && e.when.allows(f.grounded()) { aim = .Some(std.num.max(aim ?? 0, e.frame)) }
     }
     let .Some(last) = aim else { return .None }
     if f.frame >= last { return .None }

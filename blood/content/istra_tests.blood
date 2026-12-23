@@ -1,0 +1,122 @@
+/// Istra with the frame data that ships: her timings, and the plan the whole kit serves, plant then pull.
+namespace content
+
+priv fn istra(content: Content) -> u64 { fighter_named(content, "Istra") }
+
+/// Active frames of each hitbox of a move of hers, then the total.
+priv fn needle_sheet(content: Content, slot: sim.Slot) -> str {
+    let mv: view sim.MoveDef = content.game.fighters[istra(content)].moves[slot.index()]
+    let sheet = ""
+    for h in mv.hitboxes { sheet.push("${h.frames.0}-${h.frames.1} ") }
+    sheet.push("of ${mv.total}")
+    sheet
+}
+
+/// Quills of hers in the body of the opponent.
+priv fn lodged(duel: Duel) -> u64 {
+    let n: u64 = 0
+    for p in duel.state.projectiles { if p.active && p.owner == 0 && p.thread == .Planted && p.host == 1 { n += 1 } }
+    n
+}
+
+/// Quills of hers anywhere in the stage.
+priv fn planted(duel: Duel) -> u64 {
+    let n: u64 = 0
+    for p in duel.state.projectiles { if p.active && p.owner == 0 && p.thread == .Planted && p.host == sim.NONE { n += 1 } }
+    n
+}
+
+/// Hits of the next ticks.
+priv fn hits_within(mut duel: Duel, ticks: u64) -> u64 {
+    let hits: u64 = 0
+    for _ in 0..ticks {
+        duel.tick(IDLE, IDLE)
+        hits += duel.count_hits()
+    }
+    hits
+}
+
+test "her moves keep their frame data" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        assert needle_sheet(content, .Jab) == "4-5 of 19"
+        assert needle_sheet(content, .DashAttack) == "10-15 10-15 of 39"
+        assert needle_sheet(content, .TiltForward) == "9-11 9-11 of 31"
+        assert needle_sheet(content, .TiltUp) == "7-11 7-11 of 28"
+        assert needle_sheet(content, .TiltDown) == "6-7 of 23"
+        assert needle_sheet(content, .SmashForward) == "17-19 17-19 17-19 of 53"
+        assert needle_sheet(content, .SmashUp) == "12-16 12-16 12-16 12-16 of 47"
+        assert needle_sheet(content, .SmashDown) == "10-12 16-18 of 47"
+        assert needle_sheet(content, .AirNeutral) == "7-9 10-20 of 42"
+        assert needle_sheet(content, .AirForward) == "9-12 of 38"
+        assert needle_sheet(content, .AirBack) == "10-13 10-13 of 40"
+        assert needle_sheet(content, .AirUp) == "8-13 8-13 of 39"
+        assert needle_sheet(content, .AirDown) == "16-18 16-18 of 50"
+        assert needle_sheet(content, .SpecialNeutral) == "of 33"
+        assert needle_sheet(content, .SpecialSide) == "13-17 of 42"
+        assert needle_sheet(content, .SpecialUp) == "16-18 19-30 of 50"
+        assert needle_sheet(content, .SpecialDown) == "of 32"
+    }
+}
+
+test "House Call sews two quills into anyone" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = istra(content)
+        for victim in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, me, victim, 0.0, 30.0))
+            duel.start(0, id(.SpecialSide))
+            assert hits_within(mut duel, 30) == 1
+            assert lodged(duel) == 2
+        }
+    }
+}
+
+/// The heart of the fighter: three quills in a body, one pull, two hits that draw it in and a burst that launches it.
+test "a third quill makes the pull burst" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = istra(content)
+        for victim in 0..content.game.fighters.len() {
+            let dealt: [f32; 2] = [0.0; 2]
+            for loose in 0..2u64 {
+                let duel = Duel.new(content, arena(content, me, victim, 0.0, 30.0))
+                duel.start(0, id(.SpecialSide))
+                duel.wait(80)
+                assert lodged(duel) == 2
+                if loose == 1 {
+                    // Where the blow left them, she turns to them and throws the last one from close by.
+                    let foe = duel.state.fighters[1].pos
+                    duel.lift(0, sim.vec2(foe.x - 14.0, foe.y))
+                    duel.state.fighters[0].facing = 1.0
+                    duel.start(0, id(.SpecialNeutral))
+                    duel.wait(45)
+                    assert lodged(duel) == 3
+                }
+                let before = duel.state.fighters[1].percent
+                duel.start(0, id(.SpecialDown))
+                assert hits_within(mut duel, 60) == 2 + loose
+                assert lodged(duel) == 0
+                dealt[loose] = duel.state.fighters[1].percent - before
+            }
+            assert dealt[1] > dealt[0] + 8.0
+        }
+    }
+}
+
+test "quills in the floor come home through whoever stands in between" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = istra(content)
+        let duel = Duel.new(content, arena(content, me, me, -40.0, 90.0))
+        duel.start(0, id(.SpecialNeutral))
+        duel.wait(70)
+        assert planted(duel) == 1
+        let quill = sim.Vec2.ZERO
+        for p in duel.state.projectiles { if p.active && p.owner == 0 { quill = p.pos } }
+        duel.lift(1, sim.vec2((quill.x - 40.0) * 0.5, 0.0))
+        duel.start(0, id(.SpecialDown))
+        assert hits_within(mut duel, 40) == 1
+        assert planted(duel) == 0
+    }
+}

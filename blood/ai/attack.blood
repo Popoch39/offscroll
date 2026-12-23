@@ -273,6 +273,21 @@ priv fn choose(h: Hunt, mut lab: Lab, mut rng: sim.Rng, mut cursor: u8, budget: 
     best
 }
 
+/// With nobody in reach, a fighter with threads plants quills around the opponent, for a pull to come.
+priv fn sow(h: Hunt) -> Option<Script> {
+    let me: view sim.Fighter = h.me
+    if sim.threads_of(h.world.data, me.def).is_none() || !h.shots || !me.grounded() { return .None }
+    // One stays in the crest, for the way back.
+    if sim.quills_left(h.world.data, h.world.state, h.world.me.to_u8()) < 2 { return .None }
+    let side = side_of(h)
+    let away = (h.foe.now.pos.x - me.pos.x).abs()
+    if me.facing != side || away < SOWING.0 || away > SOWING.1 { return .None }
+    .Some(Script.new().then(sim.Vec2.ZERO, sim.button.SPECIAL, 1))
+}
+
+/// Distances at which there is time to plant a quill, and somebody to plant it for.
+priv const SOWING: (f32, f32) = (32.0, 90.0)
+
 /// The attack would leave its user with no way back.
 priv fn is_suicide(h: Hunt, mut lab: Lab, trial: Trial) -> bool {
     is_offstage(h.world.stage, trial.last) && !can_return(h.world, mut lab, trial.last)

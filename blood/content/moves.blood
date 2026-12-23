@@ -201,7 +201,9 @@ priv fn check_move(def: sim.MoveDef, m: MoveFile, report: Report) fails { Error 
         check(report, def.landing_lag > 0, m.field("landing_lag"), "is required for an aerial")?
     }
 
-    check(report, (kind == .Smash) == m.charge.is_some(), m.field("charge"), "belongs to smashes, and to all of them")?
+    let holds = m.charge.is_some()
+    let charge_rule = "belongs to smashes, to all of them, and to specials"
+    check(report, if kind == .Special { true } else { (kind == .Smash) == holds }, m.field("charge"), charge_rule)?
     check(report, def.ledge_from <= def.total, m.field("ledge_from"), "is outside the move")?
     if kind == .Pummel {
         let launches: bool = def.hitboxes.any { h => h.hit.growth != 0.0 || h.hit.base != 0.0 || h.hit.set != 0.0 }

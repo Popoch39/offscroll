@@ -1,0 +1,172 @@
+/// How Istra is painted: the crest in five rows, two of them behind everything.
+namespace rig
+
+/// One row of quills: from where to where along the back, how many, how long, how far it leans, and how pale it is.
+@derive(Copy)
+struct QuillRow {
+    part: u64
+    from: f32
+    to: f32
+    count: u64
+    painted: f32
+    length: f32
+    lean: f32
+    far: f32
+}
+
+priv const QUILL_ROWS: [QuillRow; 5] = [
+    QuillRow { part: 1, from: 0.02, to: 0.86, count: 9, painted: 410.0, length: 0.93, lean: 7.0, far: 0.75 },
+    QuillRow { part: 0, from: 0.0, to: 0.84, count: 10, painted: 430.0, length: 1.0, lean: 0.0, far: 0.0 },
+    QuillRow { part: 2, from: 0.05, to: 0.92, count: 9, painted: 300.0, length: 1.0, lean: 3.0, far: 0.0 },
+    QuillRow { part: 3, from: 0.02, to: 0.97, count: 9, painted: 280.0, length: 0.9, lean: -3.0, far: 0.0 },
+    QuillRow { part: 4, from: 0.04, to: 1.0, count: 9, painted: 170.0, length: 1.0, lean: 2.0, far: 0.0 },
+]
+
+@derive(Copy)
+struct IstraParts {
+    torso: Option<draw.PartId>
+    skirt: Option<draw.PartId>
+    leg: Option<draw.PartId>
+    foot: Option<draw.PartId>
+    arm: Option<draw.PartId>
+    /// By [[Hand]].
+    hands: [Option<draw.PartId>; 4]
+    ear: Option<draw.PartId>
+    roll: Option<draw.PartId>
+    rattle: Option<draw.PartId>
+    /// Two long ones, two middle ones, a short one.
+    quills: [Option<draw.PartId>; 5]
+    needle: Option<draw.PartId>
+    tassel: Option<draw.PartId>
+    hair: Option<draw.PartId>
+    faces: [Option<draw.PartId>; 11]
+}
+
+pub fn IstraParts.new(atlas: draw.Atlas) -> IstraParts {
+    let open = atlas.part("i.open")
+    IstraParts {
+        torso: atlas.part("i.torso"),
+        skirt: atlas.part("i.skirt"),
+        leg: atlas.part("i.leg"),
+        foot: atlas.part("i.foot"),
+        arm: atlas.part("i.arm"),
+        hands: [atlas.part("i.fist"), open, open, atlas.part("i.point")],
+        ear: atlas.part("i.ear"),
+        roll: atlas.part("i.roll"),
+        rattle: atlas.part("i.rattle"),
+        quills: [
+            atlas.part("i.long0"),
+            atlas.part("i.long1"),
+            atlas.part("i.mid0"),
+            atlas.part("i.mid1"),
+            atlas.part("i.short"),
+        ],
+        needle: atlas.part("i.needle"),
+        tassel: atlas.part("i.tassel"),
+        hair: atlas.part("i.hair"),
+        faces: painted_faces(atlas, "i."),
+    }
+}
+
+/// Turns a rigid quill back up when it would go through the floor.
+priv fn above_floor(root: [f32; 2], angle: f32, length: f32, floor: f32) -> f32 {
+    let limit = (floor - root[1]) / length
+    let (s, c) = sin_cos(angle)
+    if s <= limit || limit >= 1.0 { return angle }
+    let flat = direction((1.0 - limit.max(-1.0) * limit.max(-1.0)).max(0.0).sqrt(), limit.max(-1.0))
+    angle + near_zero((if c < 0.0 { 180.0 - flat } else { flat }) - angle)
+}
+
+priv fn draw_quill_row(p: IstraParts, s: IstraSprings, atlas: draw.Atlas, j: IstraJoints, k: f32, which: u64, mut list: draw.DrawList) {
+    let row = QUILL_ROWS[which]
+    list.far = row.far
+    let line: [[f32; 2]; 6] = [[0.0; 2]; 6]
+    for back in 0..row.count {
+        let i = (row.count - 1 - back).to_f32()
+        let t = lerp(row.from, row.to, i / (row.count - 1).to_f32())
+        let (angle, bend) = s.quill(t, k)
+        let root = j.root(t)
+        let uneven = 1.0 + 0.07 * wave(i * 2.4 + which.to_f32())
+        let link = row.painted * row.length * uneven * quill_length(t) * j.crest_scale / 5.0
+        let lean = row.lean + 2.4 * wave(i * 4.1 + which.to_f32() * 2.0)
+        let lowest = s.floor.max(root[1])
+        let at = root
+        line[0] = root
+        for n in 0..5u64 {
+            let along = n.to_f32()
+            at = polar(at, angle + lean + bend * along * 0.35 - 4.0 + along * 2.0, link)
+            line[n + 1] = [at[0], at[1].min(lowest)]
+        }
+        ribbon(mut list, atlas, p.quills[row.part], line, [0.0, row.painted]) { _ => 1.0 }
+    }
+    list.far = 0.0
+}
+
+/// The five quills that matter, longer than the others, each with its thread.
+priv fn draw_threaded(p: IstraParts, s: IstraSprings, atlas: draw.Atlas, j: IstraJoints, k: f32, mut list: draw.DrawList) {
+    let hang = lerp(s.roll.before[1], s.roll.angle[1], k)
+    for back in 0..5u64 {
+        let i = 4 - back
+        let grown = s.grown[i]
+        if grown < 0.02 { continue }
+        let (angle, bend) = s.quill(ISTRA_SLOTS[i], k)
+        let root = j.root(ISTRA_SLOTS[i])
+        let way = above_floor(root, angle + bend * 0.5 + 2.0, 500.0 * j.crest_scale, s.floor)
+        let from = polar(root, way, 40.0 + 118.0 * grown * j.crest_scale)
+        sprite(mut list, atlas, p.needle, from, way, grown)
+        sprite(mut list, atlas, p.tassel, polar(from, way, 74.0), hang + 16.0 - i.to_f32() * 5.0, 0.8 * grown)
+    }
+}
+
+priv fn draw_istra_leg(p: IstraParts, atlas: draw.Atlas, leg: [[f32; 2]; 3], angle: f32, mut list: draw.DrawList) {
+    ribbon(mut list, atlas, p.leg, bent(leg[0], leg[1], leg[2], 0.6), [0.0, 204.0]) { _ => 1.0 }
+    sprite(mut list, atlas, p.foot, [leg[2][0], leg[2][1] - 4.0], angle, 0.94)
+}
+
+priv fn draw_istra_arm(p: IstraParts, atlas: draw.Atlas, arm: [[f32; 2]; 3], tilt: f32, hand: Hand, mut list: draw.DrawList) {
+    ribbon(mut list, atlas, p.arm, bent(arm[0], arm[1], arm[2], 0.5), [0.0, 220.0]) { _ => 1.0 }
+    sprite(mut list, atlas, p.hands[hand.index()], arm[2], angle_between(mix(arm[1], arm[2], 0.6), arm[2]) + tilt, 1.06)
+}
+
+pub fn IstraParts.draw(p: IstraParts, s: IstraSprings, atlas: draw.Atlas, q: Pose, j: IstraJoints, k: f32, mut list: draw.DrawList) {
+    let line: [[f32; 2]; 24] = [[0.0; 2]; 24]
+    draw_quill_row(p, s, atlas, j, k, 0, mut list)
+    draw_quill_row(p, s, atlas, j, k, 1, mut list)
+    draw_threaded(p, s, atlas, j, k, mut list)
+    draw_quill_row(p, s, atlas, j, k, 2, mut list)
+    s.tail.build(mut line, j.tail, k, 1.0, s.floor)
+    sprite(mut list, atlas, p.rattle, line[1], angle_between(line[1], line[3]), 1.0)
+
+    list.far = 0.8
+    draw_istra_arm(p, atlas, j.far_arm, q.get(.FH), q.far_hand, mut list)
+    draw_istra_leg(p, atlas, j.far_leg, j.foot_angles[1], mut list)
+    list.far = 0.45
+    // Half as wide as the cloth above the floor, or its hem would go through.
+    let hem = s.floor - 52.0
+    s.skirt[0].build(mut line, j.skirt[0], k, 1.0, hem)
+    ribbon(mut list, atlas, p.skirt, line[0..6], [0.0, 158.0]) { _ => 1.0 }
+    list.far = 0.0
+    draw_quill_row(p, s, atlas, j, k, 3, mut list)
+    draw_istra_leg(p, atlas, j.near_leg, j.foot_angles[0], mut list)
+    s.skirt[1].build(mut line, [j.skirt[1][0] - 14.0, j.skirt[1][1]], k, 1.0, hem)
+    ribbon(mut list, atlas, p.skirt, line[0..6], [0.0, 158.0]) { _ => 0.92 }
+    let n = through(mut line, j.spine, 6)
+    ribbon(mut list, atlas, p.torso, line[0..n], [0.0, 250.0]) { _ => 1.0 }
+    draw_quill_row(p, s, atlas, j, k, 4, mut list)
+    sprite(mut list, atlas, p.roll, j.roll, lerp(s.roll.before[1], s.roll.angle[1], k) - 90.0, 0.8)
+
+    let head = Frame.new(j.head, j.head_angle)
+    for back in 0..5u64 {
+        let i = (4 - back).to_f32()
+        s.hair[4 - back].build(mut line, head.at(18.0 - i * 20.0, -66.0 + i * i * 2.4), k, 1.0, s.floor)
+        ribbon(mut list, atlas, p.hair, line[0..6], [0.0, 190.0]) { _ => 1.0 }
+    }
+    let sway = near_zero(lerp(s.ear.before[1], s.ear.angle[1], k) - (j.head_angle - 118.0))
+    sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.12)
+    sprite(mut list, atlas, p.ear, head.at(-34.0, -44.0), j.head_angle - 132.0 + sway, 1.0)
+    if j.held > 0.02 {
+        let butt = polar(j.near_arm[2], j.held_angle, -QUILL_BUTT * j.held)
+        stretched(mut list, atlas, p.needle, butt, j.held_angle, [j.held, 0.4 + 0.6 * j.held])
+    }
+    draw_istra_arm(p, atlas, j.near_arm, q.get(.NH), q.near_hand, mut list)
+}

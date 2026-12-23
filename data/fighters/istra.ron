@@ -1,0 +1,381 @@
+// The needle doctor: a trapper who has to walk into her own trap. Five of her quills hang on threads. Planted in the
+// ground, in the sky or in somebody, they do nothing until she pulls them all home through whoever stands in between.
+// Slow on foot and poor out of shield: without a quill on the stage she threatens nobody. Frames, damage and knockback
+// follow the ranges of docs/mechanics.md, and the threads its section "Quills on threads". Distances are game units.
+(
+    name: "Istra",
+    title: "The Needle Doctor",
+    portrait: [
+        (part: "i.long1", at: (-226, 30), angle: 168, scale: (0.24, 0.4)),
+        (part: "i.mid0", at: (-224, 22), angle: 184, scale: (0.3, 0.42)),
+        (part: "i.long0", at: (-222, 14), angle: 200, scale: (0.24, 0.4)),
+        (part: "i.mid1", at: (-218, 8), angle: 217, scale: (0.3, 0.42)),
+        (part: "i.long1", at: (-212, 4), angle: 234, scale: (0.22, 0.4)),
+        (part: "i.head", at: (-204, 30), angle: 6, scale: (0.5, 0.5)),
+        (part: "i.ear", at: (-221, 14), angle: -118, scale: (0.5, 0.5)),
+    ],
+    clips: ["istra", "istra_extra"],
+    attributes: (
+        weight: 92, walk_speed: 1.02, walk_accel: 0.1, dash_speed: 1.85, dash_frames: 11, run_speed: 1.65, run_accel: 0.1,
+        traction: 0.108, air_speed: 1.05, air_accel_base: 0.01, air_accel_add: 0.07, air_friction: 0.009,
+        gravity: 0.103, fall_speed: 1.63, fast_fall_speed: 2.61,
+        full_hop: 33, short_hop: 15.8, air_jump: 33, air_jumps: 1, hard_landing: 4,
+        shield_radius: 8.6, launch_gravity: 0.0741, half_width: 2.6, height: 11.5,
+        ledge_reach: (9, 16), ledge_hang: (2.2, -10.3), hold: (8.2, 0), wall_jump: false,
+        dodge: (
+            spot: (intangible: (3, 16), total: 25),
+            roll_forward: (intangible: (4, 14), total: 29),
+            roll_back: (intangible: (4, 15), total: 34),
+            roll_distance: 33,
+            air: (intangible: (3, 28), total: 44),
+            air_directional: (3, 20),
+            air_directional_total: (88, 80, 71, 63, 58),
+        ),
+    ),
+    mechanic: Threads(recall: "recall", burst: "burst"),
+    palettes: [
+        (name: "Plum", pigment: "plum"),
+        (name: "Cinnabar", pigment: "cinnabar"),
+        (name: "Malachite", pigment: "malachite"),
+        (name: "Indigo", pigment: "indigo"),
+        (name: "Ochre", pigment: "ochre"),
+        (name: "Moss", pigment: "moss"),
+        (name: "Rust", pigment: "rust"),
+        (name: "Slate", pigment: "slate"),
+    ],
+    projectiles: [
+        (
+            // Weak alone: it only says where the threat will be.
+            name: "quill", look: Quill, radius: 1.05, speed: 3.2, charged: 3.95, gravity: 0.21, lifetime: 90,
+            on_ground: Plant, reflectable: true,
+            hit: (damage: 5, angle: 361, growth: 8, base: 14, hitlag: 0.8),
+        ),
+        (
+            // Pins the sky itself, and hangs there.
+            name: "lifeline", look: Quill, radius: 1.05, speed: 8.8, gravity: 0, lifetime: 6,
+            on_ground: Plant, reflectable: false,
+            hit: (damage: 5, angle: 361, growth: 8, base: 14, hitlag: 0.8),
+        ),
+        (
+            name: "recall", look: Quill, radius: 1.5, speed: 4.5, lifetime: 120,
+            on_ground: Pass, pierces: true, reflectable: false,
+            hit: (damage: 5.5, angle: 361, growth: 100, set: 42, hitlag: 0.4, clank: Transcendent, direction: Toward),
+        ),
+        (
+            // The third quill through the same body.
+            name: "burst", look: Quill, radius: 1.8, speed: 4.5, lifetime: 120,
+            on_ground: Pass, pierces: true, reflectable: false,
+            hit: (damage: 11, angle: 72, growth: 90, base: 64, hitlag: 1.5, effect: Cleave, clank: Transcendent, direction: Toward),
+        ),
+    ],
+    moves: [
+        // ---------------------------------------------------------------- ground
+        (
+            // Her only quick answer.
+            id: "Jab", name: "Take the Pulse", clip: "jab1", total: 19,
+            hits: [(frames: (4, 5), point: "near", to: "elbow", radius: 1.7, hit: (damage: 2, angle: 361, growth: 15, base: 22))],
+            follow_up: (next: "Jab2", window: (6, 19), trigger: Attack),
+        ),
+        (
+            id: "Jab2", kind: Ground, name: "Take It Again", clip: "jab2", total: 21,
+            hits: [(frames: (4, 5), point: "far", to: "farElbow", radius: 1.8, hit: (damage: 2, angle: 361, growth: 15, base: 24))],
+            follow_up: (next: "Jab3", window: (6, 21), trigger: Attack),
+        ),
+        (
+            id: "Jab3", kind: Ground, name: "Breathe Out", clip: "jab3", total: 33,
+            hits: [(frames: (6, 8), point: "near", to: "elbow", radius: 2.2, hit: (damage: 4, angle: 42, growth: 85, base: 52, direction: Forward))],
+        ),
+        (
+            // Back first, as real porcupines charge.
+            id: "DashAttack", name: "On My Rounds", clip: "dash_attack", total: 39,
+            hits: [
+                (frames: (10, 15), point: "fan", to: "body", radius: 2, hit: (damage: 10, angle: 58, growth: 64, base: 66, hitlag: 1.1, effect: Slash, direction: Forward)),
+                (frames: (10, 15), point: "low", to: "body", radius: 2, hit: (damage: 10, angle: 58, growth: 64, base: 66, hitlag: 1.1, effect: Slash, direction: Forward)),
+            ],
+            events: [(1, Velocity(x: 1.75)), (1, Traction(0.35)), (10, Cue("rattle")), (19, Traction(0.9))],
+        ),
+        (
+            // Her best spacing tool, as thin as a needle.
+            id: "TiltForward", name: "Lancet", clip: "tilt_forward", total: 31,
+            hits: [
+                (frames: (9, 11), point: "tip", radius: 1.5, hit: (damage: 10, angle: 361, growth: 90, base: 40, hitlag: 1.25, effect: Slash, direction: Forward)),
+                (frames: (9, 11), point: "mid", to: "elbow", radius: 1.5, hit: (damage: 7, angle: 361, growth: 78, base: 36, effect: Slash, direction: Forward)),
+            ],
+            events: [(8, Cue("lunge"))],
+        ),
+        (
+            // Wide above her, nothing in front.
+            id: "TiltUp", name: "Raised Hackles", clip: "tilt_up", total: 28,
+            hits: [
+                (frames: (7, 11), point: "crest", to: "body", radius: 1.9, hit: (damage: 8, angle: 92, growth: 72, base: 54, hitlag: 1.2, effect: Slash)),
+                (frames: (7, 11), point: "back", to: "body", radius: 1.9, hit: (damage: 8, angle: 92, growth: 72, base: 54, hitlag: 1.2, effect: Slash)),
+            ],
+            events: [(6, Cue("rattle"))],
+        ),
+        (
+            // Pops up into a forward air at low percent.
+            id: "TiltDown", name: "Numb Foot", clip: "tilt_down", total: 23,
+            hits: [(frames: (6, 7), point: "tip", to: "near", radius: 1.35, hit: (damage: 6, angle: 78, growth: 42, base: 58, hitlag: 1.2, effect: Slash))],
+        ),
+        // ---------------------------------------------------------------- smashes
+        (
+            // The points of the crest end stocks. Its roots only push.
+            id: "SmashForward", name: "Second Opinion", clip: "smash_forward", total: 53, charge: 13,
+            hits: [
+                (frames: (17, 19), point: "fan", to: "back", radius: 2.2, hit: (damage: 18, angle: 361, growth: 93, base: 34, hitlag: 1.2, effect: Cleave, direction: Forward)),
+                (frames: (17, 19), point: "back", to: "low", radius: 2.2, hit: (damage: 18, angle: 361, growth: 93, base: 34, hitlag: 1.2, effect: Cleave, direction: Forward)),
+                (frames: (17, 19), point: "back", to: "body", radius: 3, hit: (damage: 16, angle: 361, growth: 86, base: 36, hitlag: 1.1, effect: Slash, direction: Forward)),
+            ],
+            events: [(9, Cue("rattle"))],
+        ),
+        (
+            id: "SmashUp", name: "Full Crest", clip: "smash_up", total: 47, charge: 9,
+            hits: [
+                (frames: (12, 16), point: "crest", to: "body", radius: 2.4, hit: (damage: 15, angle: 86, growth: 94, base: 40, hitlag: 1.2, effect: Slash)),
+                (frames: (12, 16), point: "fan", to: "body", radius: 2.6, hit: (damage: 15, angle: 88, growth: 94, base: 40, hitlag: 1.2, effect: Slash)),
+                (frames: (12, 16), point: "back", to: "body", radius: 2.6, hit: (damage: 15, angle: 92, growth: 94, base: 40, hitlag: 1.2, effect: Slash)),
+                (frames: (12, 16), point: "low", to: "body", radius: 2.4, hit: (damage: 15, angle: 94, growth: 94, base: 40, hitlag: 1.2, effect: Slash)),
+            ],
+            events: [(6, Cue("rattle"))],
+        ),
+        (
+            id: "SmashDown", name: "Pins and Needles", clip: "smash_down", total: 47, charge: 6,
+            hits: [
+                (frames: (10, 12), point: "back", to: "body", radius: 2.1, hit: (damage: 13, angle: 30, growth: 84, base: 40, hitlag: 1.15, effect: Slash, direction: Forward)),
+                (frames: (16, 18), point: "back", to: "body", radius: 2.1, group: 1, hit: (damage: 12, angle: 30, growth: 84, base: 40, hitlag: 1.15, effect: Slash, direction: Backward)),
+            ],
+            events: [(4, Cue("rattle"))],
+        ),
+        // ---------------------------------------------------------------- aerials
+        (
+            // Short, and out for long.
+            id: "AirNeutral", name: "Bristle", clip: "air_neutral", total: 42, landing_lag: 7, autocancel: (4, 32),
+            hits: [
+                (frames: (7, 9), point: "body", radius: 7.2, hit: (damage: 9, angle: 361, growth: 80, base: 40, hitlag: 1.1, effect: Slash)),
+                (frames: (10, 20), point: "body", radius: 6.8, hit: (damage: 6.5, angle: 361, growth: 76, base: 38, effect: Slash)),
+            ],
+            events: [(6, Cue("rattle"))],
+        ),
+        (
+            id: "AirForward", name: "Cross-Stitch", clip: "air_forward", total: 38, landing_lag: 9, autocancel: (4, 33),
+            hits: [(frames: (9, 12), point: "tip", to: "near", radius: 1.8, hit: (damage: 10.5, angle: 361, growth: 90, base: 40, hitlag: 1.15, effect: Slash, direction: Forward))],
+        ),
+        (
+            // Her KO move in the air, at the points only.
+            id: "AirBack", name: "Turned Back", clip: "air_back", total: 40, landing_lag: 10, autocancel: (4, 34),
+            hits: [
+                (frames: (10, 13), point: "fan", to: "low", radius: 2.2, hit: (damage: 14, angle: 361, growth: 97, base: 36, hitlag: 1.25, effect: Cleave, direction: Backward)),
+                (frames: (10, 13), point: "back", to: "body", radius: 2.6, hit: (damage: 11, angle: 361, growth: 86, base: 34, effect: Slash, direction: Backward)),
+            ],
+        ),
+        (
+            id: "AirUp", name: "Crown Point", clip: "air_up", total: 39, landing_lag: 8, autocancel: (4, 33),
+            hits: [
+                (frames: (8, 13), point: "crest", to: "body", radius: 1.9, hit: (damage: 10, angle: 82, growth: 92, base: 44, hitlag: 1.15, effect: Slash)),
+                (frames: (8, 13), point: "back", to: "body", radius: 1.9, hit: (damage: 10, angle: 82, growth: 92, base: 44, hitlag: 1.15, effect: Slash)),
+            ],
+            events: [(7, Cue("rattle"))],
+        ),
+        (
+            // Both hands on one quill. Only its point spikes.
+            id: "AirDown", name: "Deep Point", clip: "air_down", total: 50, landing_lag: 18, autocancel: (4, 43),
+            hits: [
+                (frames: (16, 18), point: "tip", radius: 1.8, hit: (damage: 13, angle: 270, growth: 84, base: 28, hitlag: 1.3, effect: Cleave)),
+                (frames: (16, 18), point: "mid", to: "near", radius: 1.9, hit: (damage: 10, angle: 50, growth: 74, base: 40, hitlag: 1.1, effect: Slash)),
+            ],
+        ),
+        // ---------------------------------------------------------------- specials
+        (
+            // Plants a quill two or three body lengths away. Held, twice as far. The stick aims it.
+            id: "SpecialNeutral", name: "Loose Stitch", clip: "special_neutral", total: 33, charge: 11, landing: Continue,
+            events: [
+                (5, Cue("pluck")),
+                (10, InAir(Velocity(y: 0.5))),
+                (10, Air(gravity: 0.35, drift: 0.7)),
+                (14, OnGround(Projectile(name: "quill", point: "near", angle: 10, spread: 30))),
+                (14, InAir(Projectile(name: "quill", point: "near", angle: -38, spread: 30))),
+                (14, Cue("flick")),
+                (22, Air(gravity: 1, drift: 1)),
+            ],
+        ),
+        (
+            // Two quills in the body, wherever it goes next. She ends up on the other side.
+            id: "SpecialSide", name: "House Call", clip: "special_side", total: 42, landing: Continue, once_per_air: true, ledge_from: 20,
+            hits: [(frames: (13, 17), point: "near", to: "body", radius: 2.4, hit: (damage: 8, angle: 40, growth: 32, base: 46, hitlag: 1.2, effect: Slash, stitches: 2))],
+            events: [
+                (1, Air(gravity: 0.3, drift: 0.2)),
+                (6, Cue("pluck")),
+                (12, OnGround(Velocity(x: 5.6, y: 0))),
+                // Shorter in the air: she comes back from below, not from afar.
+                (12, InAir(Velocity(x: 3.75, y: 0))),
+                (12, Traction(0)),
+                (12, Air(gravity: 0, drift: 0)),
+                (12, Cue("lunge")),
+                // She sinks as she goes: a lunge that floated would bring her back from anywhere.
+                (13, InAir(Air(gravity: 1, drift: 0))),
+                (19, OnGround(Velocity(x: 2.2))),
+                (19, InAir(Velocity(x: 0.6))),
+                (19, Traction(1.6)),
+                (19, Air(gravity: 1, drift: 0.2)),
+                (25, Cue("rattle")),
+            ],
+        ),
+        (
+            // The quill first, then the doctor. It stays up there, ready to be pulled.
+            id: "SpecialUp", name: "Lifeline", clip: "special_up", total: 50, helpless: true, landing_lag: 26, ledge_from: 18,
+            hits: [
+                // The crest opens as she leaves.
+                (frames: (16, 18), point: "body", radius: 5.6, hit: (damage: 6, angle: 70, growth: 50, base: 60, effect: Slash)),
+                (frames: (19, 30), point: "head", to: "body", radius: 2.6, hit: (damage: 6, angle: 70, growth: 50, base: 60, effect: Slash)),
+            ],
+            events: [
+                (1, Air(gravity: 0.2, drift: 0.1)),
+                (1, InAir(Velocity(y: 0))),
+                (4, Cue("pluck")),
+                (9, Projectile(name: "lifeline", point: "near", angle: 88, spread: 9)),
+                (9, Cue("flick")),
+                (14, Cue("taut")),
+                (16, Haul(frames: 14, reach: 52.8)),
+                // She slows down at the end of the thread, then lets go.
+                (29, Velocity(y: 1.8)),
+                (31, Velocity(y: 0.45)),
+                (31, Air(gravity: 1, drift: 0.4)),
+            ],
+        ),
+        (
+            // Every planted quill comes home to her hand, through anything. One or two drag, the third one bursts.
+            id: "SpecialDown", name: "Pull the Thread", clip: "special_down", total: 32, landing: Continue,
+            events: [
+                (1, Air(gravity: 0.5, drift: 0.7)),
+                (2, Cue("taut")),
+                (9, Pull),
+                (9, Cue("tug")),
+                (17, Air(gravity: 1, drift: 1)),
+            ],
+        ),
+        // ---------------------------------------------------------------- grabs
+        (
+            id: "Grab", name: "Hold Still", clip: "grab", total: 37,
+            hits: [(frames: (7, 8), kind: Grab, point: "far", to: "body", radius: 1.8)],
+        ),
+        (
+            id: "DashGrab", name: "Dash Grab", clip: "dash_grab", total: 45,
+            hits: [(frames: (10, 11), kind: Grab, point: "far", to: "body", radius: 1.8)],
+        ),
+        (
+            id: "PivotGrab", name: "Pivot Grab", clip: "pivot_grab", total: 40,
+            hits: [(frames: (11, 12), kind: Grab, point: "far", to: "body", radius: 1.95)],
+        ),
+        (
+            id: "Pummel", name: "Small Prick", clip: "pummel", total: 7,
+            hits: [(frames: (2, 2), point: "near", radius: 3, hit: (damage: 1.2, growth: 0, hitlag: 2))],
+        ),
+        (
+            // A shove, then one shake of the crest.
+            id: "ThrowForward", name: "Discharged", clip: "throw_forward", total: 40,
+            throw: (
+                release: 18,
+                holds: [
+                    (1, (offset: (8.2, 0))),
+                    (7, (offset: (9.6, 0), ease: in2)),
+                    (12, (offset: (12, 0), ease: out)),
+                    (18, (offset: (12.6, 0))),
+                ],
+                blows: [(7, (damage: 2, hitlag: 0.6))],
+                hit: (damage: 6, angle: 40, growth: 78, base: 60, effect: Slash),
+            ),
+            events: [(14, Cue("rattle"))],
+        ),
+        (
+            // Over her back, on every quill she has.
+            id: "ThrowBack", name: "Next Patient", clip: "throw_back", total: 46,
+            throw: (
+                release: 24,
+                holds: [
+                    (1, (offset: (8.2, 0))),
+                    (6, (offset: (7, 3.4), grip: Carried, turn: 20, ease: out)),
+                    (12, (offset: (4.5, 9.5), grip: Carried, turn: 62)),
+                    (18, (offset: (-1.5, 14.5), grip: Carried, turn: 125)),
+                    (24, (offset: (-11, 9.5), grip: Carried, turn: 215)),
+                ],
+                blows: [(18, (damage: 3, hitlag: 0.8, effect: Slash))],
+                hit: (damage: 7, angle: 42, growth: 74, base: 62, effect: Slash, direction: Backward),
+            ),
+            events: [(17, Cue("rattle"))],
+        ),
+        (
+            id: "ThrowUp", name: "Deep Breath", clip: "throw_up", total: 42,
+            throw: (
+                release: 20,
+                holds: [
+                    (1, (offset: (8.2, 0))),
+                    (6, (offset: (7.4, 3.4), grip: Carried, turn: 18, ease: out)),
+                    (12, (offset: (4.6, 16), grip: Carried, turn: 74, ease: out2)),
+                    (20, (offset: (2.4, 16.5), grip: Carried, turn: 96)),
+                ],
+                blows: [(19, (damage: 3, hitlag: 0.8, effect: Slash))],
+                hit: (damage: 4, angle: 90, growth: 72, base: 66, effect: Slash),
+            ),
+            events: [(17, Cue("rattle"))],
+        ),
+        (
+            // Her combo throw, and it leaves a quill in them.
+            id: "ThrowDown", name: "On the Table", clip: "throw_down", total: 38,
+            throw: (
+                release: 24,
+                holds: [
+                    (1, (offset: (8.2, 0))),
+                    (5, (offset: (7.4, 4.4), grip: Carried, turn: 30, ease: out)),
+                    (12, (offset: (9.2, 0), grip: Crushed, turn: 90, ease: in2)),
+                ],
+                blows: [(12, (damage: 2, hitlag: 0.8))],
+                hit: (damage: 4, angle: 76, growth: 52, base: 66, effect: Slash, stitches: 1),
+            ),
+            events: [(12, Cue("slam")), (16, Cue("pluck"))],
+        ),
+        // ---------------------------------------------------------------- getting up
+        (
+            id: "GetupAttack", name: "Getup Attack", clip: "getup_attack", total: 45,
+            hits: [(frames: (18, 24), point: "back", to: "body", radius: 1.95, hit: (damage: 7, angle: 361, growth: 50, base: 80, effect: Slash))],
+            events: [(1, Intangible(24))],
+        ),
+        (
+            id: "LedgeAttack", name: "Ledge Attack", clip: "ledge_attack", total: 55,
+            hits: [(frames: (22, 26), point: "body", radius: 6.8, hit: (damage: 9, angle: 45, growth: 20, base: 90, effect: Slash, direction: Forward))],
+        ),
+        // ---------------------------------------------------------------- final smash
+        (
+            // It has to touch the patient first. A miss leaves her without a single quill for six seconds.
+            id: "FinalSmash", name: "The Hundred Points", clip: "final_smash", total: 60, landing_lag: 20,
+            hits: [(frames: (12, 20), point: "near", to: "body", radius: 3.6, hit: (damage: 5, angle: 367, growth: 100, set: 12, hitlag: 1.4, sdi: 0, clank: Transcendent))],
+            follow_up: (next: "HundredPoints", window: (12, 26), trigger: Hit),
+            events: [
+                (1, Intangible(24)),
+                (1, Velocity(x: 0, y: 0)),
+                (1, Air(gravity: 0, drift: 0)),
+                (12, Velocity(x: 3)),
+                (12, Traction(0)),
+                (12, Cue("lunge")),
+                (18, Velocity(x: 0)),
+                (30, Shed(360)),
+                (30, Air(gravity: 1, drift: 0.5)),
+            ],
+        ),
+        (
+            id: "HundredPoints", kind: Special, name: "One Hundred", clip: "final_smash_hit", total: 120, landing_lag: 20,
+            hits: [
+                (frames: (6, 78), point: "body", offset: (-3, 0), reach: (17, 0), radius: 7.5, rehit: 6, hit: (damage: 1.2, angle: 367, growth: 100, set: 14, hitlag: 0.5, effect: Slash, sdi: 0, clank: Transcendent)),
+                (frames: (96, 99), point: "hip", offset: (0, 0), reach: (20, 0), radius: 9.5, group: 1, hit: (damage: 14, angle: 50, growth: 90, base: 54, hitlag: 1.6, effect: Cleave, clank: Transcendent, direction: Forward)),
+            ],
+            events: [
+                (1, Intangible(102)),
+                (1, Velocity(x: 0, y: 0)),
+                (1, Air(gravity: 0, drift: 0)),
+                (32, Cue("final")),
+                (90, Cue("taut")),
+                (96, Cue("tug")),
+                (104, Air(gravity: 1, drift: 0.5)),
+            ],
+        ),
+    ],
+)

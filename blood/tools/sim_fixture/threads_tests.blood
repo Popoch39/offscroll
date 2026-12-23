@@ -353,6 +353,23 @@ test "a lifeline hangs in the air, hauls her up to it, and can be knocked down" 
     let _ = g.until("knocked down", { now => thread(now) == .Falling })
 }
 
+/// The underside of a stage stops the quill right over her: hauled to it, she would stop dead under the stage.
+test "a lifeline stopped short leaves her the course she aimed" {
+    let g = needles()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 60.0, 0.0, -1.0)
+    g.start_move(0, .SpecialUp)
+    let _ = g.until("thrown", { now => now.shots() == 1 })
+    g.state.fighters[0].move_speed = sim.vec2(0.5, 3.0)
+    let over = g.f(0).pos.add(sim.vec2(0.0, 12.0))
+    let before = g.f(0).vel
+    for i in 0..sim.MAX_PROJECTILES {
+        if g.state.projectiles[i].active { g.state.projectiles[i].pos = over }
+    }
+    sim.haul(g.data, mut g.state, 0, 14)
+    assert g.f(0).vel == before
+}
+
 test "with nothing left she hauls herself to a planted quill, or only hops" {
     for planted in 0..2u64 {
         let g = needles()

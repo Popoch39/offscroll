@@ -1,0 +1,444 @@
+/// The needle doctor: hollow quills that rattle like dry reeds, silk threads that sing when they go taut, a linen coat,
+/// and the short nasal grumble of a porcupine. The threads are tuned to the music.
+namespace audio
+
+/// A small throat and a big nose: the sound stays behind the teeth.
+priv const PORCUPINE: Throat = Throat {
+    closed: [(340.0, 4.0, 1.0), (980.0, 6.0, 0.5), (1750.0, 7.0, 0.3), (2900.0, 8.0, 0.14), (4100.0, 8.0, 0.07)],
+    open: [(640.0, 4.0, 1.0), (1420.0, 5.5, 0.8), (2350.0, 7.0, 0.5), (3300.0, 8.0, 0.3), (4600.0, 8.0, 0.16)],
+}
+
+/// One grumble: pitch at the start, at the top and at the end.
+priv fn grumble(mut t: Take, at: f32, length: f32, pitch: [f32; 3], open: f32, rough: f32, gain: f32) {
+    let low = pitch[0]
+    let top = pitch[1]
+    let end = pitch[2]
+    let k = t.vary(1.0, 0.03)
+    t.call(Call {
+        at,
+        length,
+        throat: PORCUPINE,
+        pitch: curve([(0.0, low * k), (0.22, top * k), (0.6, top * 0.93 * k), (1.0, end * k)]),
+        mouth: curve([(0.0, 0.05), (0.25, open), (0.7, open * 0.8), (1.0, 0.05)]),
+        swell: curve([(0.0, 0.0), (0.08, 1.0), (0.6, 0.8), (1.0, 0.0)]),
+        push: 1500.0 + 2000.0 * open,
+        breath: 0.3,
+        rough,
+        gain
+    })
+}
+
+/// Hollow quills knocking on each other, from the first to the last over `length`.
+priv fn rattle(mut t: Take, at: f32, length: f32, count: u64, gain: f32) {
+    for i in 0..count {
+        let u = i.to_f32() / count.to_f32()
+        let when = at + length * (u + 0.5 * t.unit() / count.to_f32())
+        let pitch = 1500.0 + 1900.0 * t.unit()
+        // Loud at once, then it settles.
+        t.strike(when, pitch, WOOD, 0.35, 0.004, gain * (1.0 - 0.7 * u) * (0.5 + 0.5 * t.unit()))
+    }
+    t.air(Air {
+        at,
+        path: [3200.0, 5600.0, 3000.0],
+        q: 0.9,
+        length: length * 1.1,
+        rise: 0.1,
+        fall: 1.8,
+        gain: gain * 0.5,
+        grain: (0.85, 90.0)
+    })
+}
+
+/// A silk thread that is plucked: the string, and its hair-thin octave.
+priv fn thread(mut t: Take, at: f32, pitch: f32, decay: f32, gain: f32) {
+    t.pluck(at, pitch, 0.85, decay, gain)
+    t.pluck(at + 0.0008, pitch * 2.003, 0.95, decay * 0.6, gain * 0.3)
+}
+
+/// The linen coat.
+priv fn linen(mut t: Take, at: f32, length: f32, gain: f32) {
+    t.air(Air {
+        at,
+        path: [700.0, 1900.0, 800.0],
+        q: 0.8,
+        length,
+        rise: 0.35,
+        fall: 1.8,
+        gain,
+        grain: (0.5, 70.0)
+    })
+}
+
+/// A flat padded foot, and the claws just after.
+priv fn paw(mut t: Take, at: f32, weight: f32, gain: f32) {
+    taiko(mut t, at, 150.0 / weight.sqrt(), 0.02 + 0.015 * weight, 0.05, gain * 0.7)
+    t.crackle(at + 0.006, 0.025, 4, (2600.0, 5200.0), gain * 0.3)
+}
+
+/// A thin point through the air.
+priv fn whistle(mut t: Take, at: f32, length: f32, pitch: f32, gain: f32) {
+    let top = t.vary(pitch, 0.05)
+    t.air(Air { at, path: [top * 0.55, top, top * 0.5], q: 4.5, length, rise: 0.3, fall: 1.9, gain })
+    t.air(Air { at, path: [900.0, 2400.0, 900.0], q: 1.0, length: length * 0.9, rise: 0.35, gain: gain * 0.6 })
+}
+
+/// A point that goes in: dry and short.
+priv fn prick(mut t: Take, at: f32, pitch: f32, gain: f32) {
+    t.air(Air { at, path: [pitch * 1.8, pitch, pitch * 0.5], q: 1.2, length: 0.035, rise: 0.02, fall: 2.6, gain })
+    wood(mut t, at, pitch * 0.6, gain * 0.5)
+}
+
+priv fn needle_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
+    let n = take.to_f32()
+    let clip = match sound {
+        // ---------------------------------------------------------------- voice
+        .NeedleEffort => {
+            let t = recipe(sound, take, rate, 0.35)
+            let (length, notes) = pick_call([
+                (0.11, [270.0, 330.0, 240.0]),
+                (0.10, [300.0, 350.0, 262.0]),
+                (0.13, [256.0, 312.0, 222.0]),
+                (0.10, [286.0, 322.0, 268.0]),
+                (0.12, [264.0, 342.0, 232.0]),
+            ], take)
+            grumble(mut t, 0.0, length, notes, 0.35, 0.3, 1.0)
+            t.finish(-24.0)
+        }
+        .NeedleShout => {
+            let t = recipe(sound, take, rate, 0.55)
+            let (length, notes) = pick_call([
+                (0.24, [300.0, 452.0, 270.0]),
+                (0.21, [322.0, 484.0, 330.0]),
+                (0.27, [286.0, 428.0, 244.0]),
+                (0.23, [310.0, 466.0, 262.0]),
+            ], take)
+            grumble(mut t, 0.0, length, notes, 0.9, 0.45, 1.0)
+            t.finish(-19.0)
+        }
+        .NeedleHurt => {
+            let t = recipe(sound, take, rate, 0.45)
+            let (length, notes) = pick_call([
+                (0.16, [452.0, 430.0, 280.0]),
+                (0.14, [420.0, 470.0, 310.0]),
+                (0.19, [480.0, 440.0, 250.0]),
+                (0.15, [404.0, 436.0, 268.0]),
+                (0.17, [440.0, 486.0, 292.0]),
+            ], take)
+            grumble(mut t, 0.0, length, notes, 0.7, 0.45, 1.0)
+            rattle(mut t, 0.02, 0.1, 5, 0.12)
+            t.finish(-20.5)
+        }
+        .NeedleCry => {
+            let t = recipe(sound, take, rate, 1.0)
+            let k = pick([1.0, 0.94, 1.06], take)
+            grumble(mut t, 0.0, 0.62 + 0.04 * n, [380.0 * k, 610.0 * k, 260.0 * k], 1.0, 0.6, 1.0)
+            rattle(mut t, 0.03, 0.3, 12, 0.14)
+            t.finish(-17.0)
+        }
+        .NeedleFall => {
+            let t = recipe(sound, take, rate, 1.8)
+            let k = pick([1.0, 0.93], take)
+            t.call(Call {
+                length: 1.4,
+                throat: PORCUPINE,
+                pitch: curve([(0.0, 390.0 * k), (0.12, 640.0 * k), (0.45, 520.0 * k), (1.0, 190.0 * k)]),
+                mouth: curve([(0.0, 0.1), (0.15, 1.0), (0.6, 0.8), (1.0, 0.1)]),
+                swell: curve([(0.0, 0.0), (0.05, 1.0), (0.45, 0.8), (1.0, 0.0)]),
+                push: 3100.0,
+                breath: 0.26,
+                rough: 0.45,
+                trill: (7.5, 0.03, 0.12)
+            })
+            t.finish(-17.0)
+        }
+        .NeedleTaunt => {
+            // Glasses pushed up, a hum over the diagnosis, and the crest that shakes itself.
+            let t = recipe(sound, take, rate, 2.6)
+            glint(mut t, 0.12, A6, 0.25, 0.08)
+            grumble(mut t, 0.35, 0.22, [268.0, 296.0, 280.0], 0.15, 0.15, 0.7)
+            grumble(mut t, 0.68, 0.42, [280.0, 372.0, 250.0], 0.3, 0.2, 0.9)
+            rattle(mut t, 1.2, 0.55, 26, 0.4)
+            t.finish(-20.0)
+        }
+        .NeedleDaze => {
+            let t = recipe(sound, take, rate, 1.4)
+            grumble(mut t, 0.0, 0.42, [232.0, 272.0, 208.0], 0.2, 0.25, 1.0)
+            grumble(mut t, 0.65, 0.46, [220.0, 254.0, 194.0], 0.2, 0.25, 0.8)
+            rattle(mut t, 0.2, 0.5, 7, 0.1)
+            t.finish(-24.5)
+        }
+        // ---------------------------------------------------------------- body
+        .NeedleStep => {
+            let t = recipe(sound, take, rate, 0.2)
+            paw(mut t, 0.0, 0.8, 0.8)
+            rattle(mut t, 0.012, 0.04, 2, 0.05 + 0.01 * n)
+            t.finish(-32.0)
+        }
+        .NeedleJump => {
+            let t = recipe(sound, take, rate, 0.4)
+            paw(mut t, 0.0, 1.0, 0.6)
+            linen(mut t, 0.01, 0.2 + 0.01 * n, 0.9)
+            rattle(mut t, 0.03, 0.09, 4, 0.14)
+            t.finish(-24.5)
+        }
+        .NeedleAirJump => {
+            // The crest beats once, like a fan.
+            let t = recipe(sound, take, rate, 0.45)
+            linen(mut t, 0.0, 0.22, 1.0)
+            rattle(mut t, 0.02, 0.12, 8, 0.26 + 0.02 * n)
+            t.finish(-23.0)
+        }
+        .NeedleLand => {
+            let t = recipe(sound, take, rate, 0.35)
+            paw(mut t, 0.0, 1.1, 1.0)
+            paw(mut t, 0.024, 1.0, 0.6)
+            rattle(mut t, 0.02, 0.08, 4, 0.14 + 0.01 * n)
+            t.finish(-25.0)
+        }
+        .NeedleLandHard => {
+            let t = recipe(sound, take, rate, 0.55)
+            taiko(mut t, 0.0, 92.0 + 3.0 * n, 0.08, 0.1, 1.0)
+            t.drive(1.3)
+            paw(mut t, 0.0, 1.4, 0.8)
+            rattle(mut t, 0.015, 0.2, 12, 0.34)
+            linen(mut t, 0.02, 0.18, 0.4)
+            t.finish(-20.0)
+        }
+        .NeedleDash => {
+            let t = recipe(sound, take, rate, 0.35)
+            paw(mut t, 0.0, 1.0, 0.8)
+            paw(mut t, 0.058, 0.9, 0.6)
+            linen(mut t, 0.0, 0.18 + 0.01 * n, 0.6)
+            t.finish(-26.5)
+        }
+        .NeedleSkid => {
+            let t = recipe(sound, take, rate, 0.4)
+            let f = 1900.0 * (1.0 + 0.05 * n)
+            t.air(Air {
+                path: [f, f * 0.8, f * 0.45],
+                q: 1.6,
+                length: 0.24,
+                rise: 0.05,
+                fall: 1.5,
+                grain: (0.9, 150.0)
+            })
+            t.finish(-26.0)
+        }
+        .NeedleDodge => {
+            let t = recipe(sound, take, rate, 0.45)
+            linen(mut t, 0.0, 0.26 + 0.01 * n, 1.1)
+            rattle(mut t, 0.05, 0.12, 6, 0.16)
+            t.finish(-24.0)
+        }
+        // ---------------------------------------------------------------- arms
+        .NeedleHeave => {
+            let t = recipe(sound, take, rate, 0.35)
+            linen(mut t, 0.0, 0.17 + 0.008 * n, 1.0)
+            t.finish(-24.0)
+        }
+        .NeedleSwingLight => {
+            let t = recipe(sound, take, rate, 0.3)
+            whistle(mut t, 0.0, 0.12 + 0.006 * n, 4600.0, 1.0)
+            t.finish(-24.0)
+        }
+        .NeedleSwing => {
+            let t = recipe(sound, take, rate, 0.4)
+            whistle(mut t, 0.0, 0.17 + 0.008 * n, 3900.0, 1.0)
+            linen(mut t, 0.0, 0.16, 0.5)
+            t.finish(-20.5)
+        }
+        .NeedleSwingHeavy => {
+            // The whole crest at once.
+            let t = recipe(sound, take, rate, 0.6)
+            for i in 0..4u64 {
+                let k = i.to_f32()
+                whistle(mut t, 0.012 * k, 0.22, 3000.0 + 520.0 * k + 40.0 * n, 0.6)
+            }
+            t.air(Air { band: .Low, path: [200.0, 760.0, 220.0], length: 0.26, rise: 0.4, gain: 0.9 })
+            rattle(mut t, 0.08, 0.2, 12, 0.22)
+            t.finish(-17.0)
+        }
+        .NeedleBlow => {
+            let t = recipe(sound, take, rate, 0.35)
+            taiko(mut t, 0.0, 168.0 + 6.0 * n, 0.04, 0.2, 0.8)
+            slap(mut t, 0.0, 1300.0 + 60.0 * n, 0.9)
+            prick(mut t, 0.004, 2600.0, 0.7)
+            t.finish(-16.0)
+        }
+        .NeedleEdge => {
+            // Several points, a hair apart.
+            let t = recipe(sound, take, rate, 0.4)
+            for i in 0..4u64 { prick(mut t, 0.007 * i.to_f32(), 2300.0 + 420.0 * i.to_f32() + 60.0 * n, 0.8) }
+            crack(mut t, 0.0, 1700.0 + 60.0 * n, 0.8)
+            rattle(mut t, 0.02, 0.12, 6, 0.24)
+            t.finish(-15.0)
+        }
+        .NeedleCleave => {
+            // Every quill goes in, then the thread rings through all of them.
+            let t = recipe(sound, take, rate, 1.2)
+            taiko(mut t, 0.0, 72.0 + 2.0 * n, 0.12, 0.3, 1.2)
+            sub(mut t, 0.0, 180.0, 48.0, 0.15, 0.6)
+            t.drive(1.8)
+            crack(mut t, 0.0, 1500.0, 1.7)
+            for i in 0..7u64 { prick(mut t, 0.009 * i.to_f32(), 2000.0 + 380.0 * i.to_f32(), 0.9) }
+            rattle(mut t, 0.03, 0.34, 20, 0.5)
+            thread(mut t, 0.01, D4 * pick([1.0, 0.749, 1.122, 0.891], take), 0.9, 0.5)
+            t.finish(-11.0)
+        }
+        // ---------------------------------------------------------------- moves
+        .NeedleCharge => {
+            // The quills shiver faster and faster.
+            let t = recipe(sound, take, rate, 1.3)
+            for i in 0..34u64 {
+                let u = (i.to_f32() / 34.0).sqrt()
+                t.strike(1.05 * u, 1500.0 + 1500.0 * t.unit(), WOOD, 0.3, 0.004, 0.12 + 0.3 * u)
+            }
+            t.air(Air {
+                path: [2200.0, 3400.0, 5600.0],
+                q: 1.4,
+                length: 1.1,
+                rise: 0.9,
+                gain: 0.5,
+                grain: (0.85, 30.0)
+            })
+            t.finish(-22.0 + 0.3 * n)
+        }
+        .NeedleRelease => {
+            let t = recipe(sound, take, rate, 0.45)
+            rattle(mut t, 0.0, 0.12, 12, 0.6)
+            whistle(mut t, 0.0, 0.14, 3800.0 + 120.0 * n, 0.8)
+            t.finish(-20.0)
+        }
+        .NeedleRattle => {
+            let t = recipe(sound, take, rate, 0.5)
+            rattle(mut t, 0.0, 0.2 + 0.015 * n, 18, 0.7)
+            t.finish(-19.5)
+        }
+        .NeedleLunge => {
+            let t = recipe(sound, take, rate, 0.45)
+            paw(mut t, 0.0, 1.2, 0.5)
+            whistle(mut t, 0.0, 0.2, 4300.0 + 150.0 * n, 1.0)
+            linen(mut t, 0.02, 0.24, 0.8)
+            t.finish(-18.5)
+        }
+        .NeedlePluck => {
+            // Out of the crest: a small dry pop.
+            let t = recipe(sound, take, rate, 0.25)
+            wood(mut t, 0.0, 1650.0 + 90.0 * n, 0.8)
+            rattle(mut t, 0.008, 0.05, 3, 0.2)
+            t.finish(-22.5)
+        }
+        .NeedleFlick => {
+            // The quill leaves, and the thread runs out behind it.
+            let t = recipe(sound, take, rate, 0.5)
+            whistle(mut t, 0.0, 0.26, 5000.0 + 160.0 * n, 1.0)
+            t.air(Air {
+                at: 0.02,
+                path: [2600.0, 3400.0, 4400.0],
+                q: 3.0,
+                length: 0.28,
+                rise: 0.2,
+                gain: 0.4,
+                grain: (0.9, 190.0)
+            })
+            t.finish(-18.5)
+        }
+        .NeedlePlanted => {
+            // In the ground, still shaking.
+            let t = recipe(sound, take, rate, 0.45)
+            wood(mut t, 0.0, 820.0 + 40.0 * n, 1.0)
+            prick(mut t, 0.0, 2100.0, 0.8)
+            for i in 0..5u64 {
+                t.strike(0.03 + 0.026 * i.to_f32(), 1250.0, WOOD, 0.4, 0.003, 0.3 * powf(0.62, i.to_f32()))
+            }
+            t.finish(-19.0)
+        }
+        .NeedleLodged => {
+            // In somebody: soft, with one note of the thread that says it holds.
+            let t = recipe(sound, take, rate, 0.7)
+            taiko(mut t, 0.0, 190.0, 0.03, 0.1, 0.6)
+            prick(mut t, 0.0, 2500.0 + 80.0 * n, 0.9)
+            thread(mut t, 0.015, A4, 0.45, 0.35)
+            t.finish(-18.5)
+        }
+        .NeedleTaut => {
+            // The slack goes out of the silk: a note that is pulled up.
+            let t = recipe(sound, take, rate, 0.7)
+            t.air(Air { path: [D4, A4, D5], q: 22.0, length: 0.3, rise: 0.8, fall: 1.0, gain: 2.2 })
+            t.air(Air {
+                path: [1800.0, 2800.0, 4600.0],
+                q: 2.0,
+                length: 0.26,
+                rise: 0.8,
+                gain: 0.5,
+                grain: (0.8, 120.0)
+            })
+            thread(mut t, 0.12 + 0.006 * n, D5, 0.4, 0.3)
+            t.finish(-21.0)
+        }
+        .NeedleTug => {
+            let t = recipe(sound, take, rate, 0.4)
+            linen(mut t, 0.0, 0.16, 1.2)
+            slap(mut t, 0.02, 1500.0 + 70.0 * n, 0.5)
+            t.finish(-20.5)
+        }
+        .NeedlePulled => {
+            // Every thread at once, and the quills that tear loose.
+            let t = recipe(sound, take, rate, 1.4)
+            for i in 0..3u64 { thread(mut t, 0.006 * i.to_f32(), pick([D4, A4, D5], i), 1.1, 0.7) }
+            crack(mut t, 0.0, 2200.0, 0.9)
+            t.air(Air { path: [5200.0, 3600.0, 1500.0], q: 2.0, length: 0.32, rise: 0.1, fall: 1.6, gain: 0.8 })
+            t.aside { mut t =>
+                t.air(Air { path: [4200.0, 2800.0, 1200.0], length: 0.4, rise: 0.12, gain: 0.5 })
+            }
+            t.finish(-14.0 - 0.2 * n)
+        }
+        .NeedleCaught => {
+            // Back in the hand: wood on wood.
+            let t = recipe(sound, take, rate, 0.25)
+            wood(mut t, 0.0, 1400.0 * pick([1.0, 1.122, 0.891, 1.189, 1.06], take), 1.0)
+            slap(mut t, 0.002, 1800.0, 0.3)
+            t.finish(-20.5)
+        }
+        .NeedleSlam => {
+            let t = recipe(sound, take, rate, 0.6)
+            taiko(mut t, 0.0, 96.0 + 3.0 * n, 0.09, 0.3, 1.1)
+            t.drive(1.5)
+            wood(mut t, 0.0, 640.0, 0.8)
+            rattle(mut t, 0.02, 0.2, 10, 0.24)
+            t.finish(-16.5)
+        }
+        .NeedleHundred => {
+            // A hundred quills rise and rain down, for as long as they fall on screen.
+            let t = recipe(sound, take, rate, 2.2)
+            t.air(Air { path: [1400.0, 5200.0, 2600.0], q: 1.0, length: 0.7, rise: 0.25, gain: 1.2, grain: (0.7, 80.0) })
+            for i in 0..40u64 {
+                let at = 0.12 + 0.0175 * i.to_f32()
+                prick(mut t, at, 1900.0 + 1700.0 * t.unit(), 0.75)
+                if i % 5 == 0 { taiko(mut t, at, 120.0 + 60.0 * t.unit(), 0.04, 0.15, 0.7) }
+            }
+            rattle(mut t, 0.1, 0.8, 40, 0.4)
+            for i in 0..4u64 { thread(mut t, 0.2 * i.to_f32() + 0.1, pick([D4, F4, A4, D5], i), 1.2, 0.45) }
+            t.finish(-13.0)
+        }
+        // ---------------------------------------------------------------- menus
+        .NeedlePick => {
+            let t = recipe(sound, take, rate, 2.2)
+            rattle(mut t, 0.0, 0.4, 24, 0.6)
+            for i in 0..3u64 { thread(mut t, 0.1 + 0.07 * i.to_f32(), pick([D4, A4, D5], i), 1.4, 0.6) }
+            grumble(mut t, 0.3, 0.3, [290.0, 400.0, 270.0], 0.5, 0.25, 0.8)
+            t.finish(-16.0)
+        }
+        .NeedleCheer => {
+            let t = recipe(sound, take, rate, 3.6)
+            for i in 0..5u64 { thread(mut t, 0.1 * i.to_f32(), pick([D4, F4, A4, D5, A5], i), 1.8, 0.6) }
+            taiko(mut t, 0.6, 84.0, 0.16, 0.4, 0.9)
+            rattle(mut t, 0.6, 0.7, 40, 0.6)
+            grumble(mut t, 0.95, 0.24, [300.0, 380.0, 310.0], 0.4, 0.2, 0.8)
+            grumble(mut t, 1.28, 0.5, [320.0, 500.0, 280.0], 0.8, 0.3, 1.0)
+            t.finish(-14.0)
+        }
+        _ => { return .None },
+    }
+    .Some(move clip)
+}

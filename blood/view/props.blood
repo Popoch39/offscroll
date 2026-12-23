@@ -58,7 +58,7 @@ fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, mut list: 
     for i in 0..v.now.projectiles.len {
         let now = v.now.projectiles[i]
         let before = v.before.projectiles[i]
-        if !now.active {
+        if !now.is_visible() {
             continue
         }
         let .Some(def) = sim.definition(content.game, now) else {
@@ -82,6 +82,7 @@ fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, mut list: 
                 list.to_pigment = 0.0
                 list.shape(draw.Mode.Drop, middle, [long * 0.8, radius * 0.45], angle, [0.8, 0.0, 0.0])
             }
+            .Quill => v.draw_quill(content, i, radius, alpha, mut list),
             .Echo => {
                 list.to_pigment = 1.0
                 if now.age <= def.delay {

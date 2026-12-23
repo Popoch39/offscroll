@@ -16,13 +16,14 @@ struct Air {
 }
 
 @derive(Copy, Eq)
-pub enum Skeleton { Zibel, Ghanta, Brame }
+pub enum Skeleton { Zibel, Ghanta, Brame, Istra }
 
 pub fn Skeleton.name(s: Skeleton) -> str {
     match s {
         .Zibel => "Zibel",
         .Ghanta => "Ghanta",
         .Brame => "Brame",
+        .Istra => "Istra",
     }
 }
 
@@ -32,6 +33,7 @@ enum Joints {
     Zibel(ZibelJoints)
     Ghanta(GhantaJoints)
     Brame(BrameJoints)
+    Istra(IstraJoints)
 }
 
 /// The springs of one fighter, in the only list that is not empty. An enum would do, but Blood cannot change the inside
@@ -40,6 +42,7 @@ struct Springs {
     zibel: Vec<ZibelSprings> = []
     ghanta: Vec<GhantaSprings> = []
     brame: Vec<BrameSprings> = []
+    istra: Vec<IstraSprings> = []
 }
 
 /// The painted parts of one fighter.
@@ -48,6 +51,7 @@ enum Parts {
     Zibel(ZibelParts)
     Ghanta(GhantaParts)
     Brame(BrameParts)
+    Istra(IstraParts)
 }
 
 /// How late a value reads its clip, in ticks.
@@ -56,6 +60,7 @@ pub fn Skeleton.delay(s: Skeleton, p: P) -> f32 {
         .Zibel => zibel_delay(p),
         .Ghanta => ghanta_delay(p),
         .Brame => brame_delay(p),
+        .Istra => istra_delay(p),
     }
 }
 
@@ -64,6 +69,7 @@ pub fn Skeleton.has_face(s: Skeleton, face: Face) -> bool {
         .Zibel => zibel_has_face(face),
         .Ghanta => ghanta_has_face(face),
         .Brame => brame_has_face(face),
+        .Istra => istra_has_face(face),
     }
 }
 
@@ -74,6 +80,7 @@ pub fn Skeleton.part_names(s: Skeleton) -> Vec<str> {
         .Zibel => for name in ZIBEL_PARTS { out.push(name.clone()) },
         .Ghanta => for name in GHANTA_PARTS { out.push(name.clone()) },
         .Brame => for name in BRAME_PARTS { out.push(name.clone()) },
+        .Istra => for name in ISTRA_PARTS { out.push(name.clone()) },
     }
     out
 }
@@ -83,6 +90,7 @@ pub fn Skeleton.joints(s: Skeleton, q: Pose) -> Joints {
         .Zibel => Joints.Zibel(zibel_joints(q)),
         .Ghanta => Joints.Ghanta(ghanta_joints(q)),
         .Brame => Joints.Brame(brame_joints(q)),
+        .Istra => Joints.Istra(istra_joints(q)),
     }
 }
 
@@ -91,6 +99,7 @@ pub fn Skeleton.springs(s: Skeleton) -> Springs {
         .Zibel => Springs { zibel: [ZibelSprings.new()] },
         .Ghanta => Springs { ghanta: [GhantaSprings.new()] },
         .Brame => Springs { brame: [BrameSprings.new()] },
+        .Istra => Springs { istra: [IstraSprings.new()] },
     }
 }
 
@@ -99,6 +108,7 @@ pub fn Skeleton.parts(s: Skeleton, atlas: draw.Atlas) -> Parts {
         .Zibel => Parts.Zibel(ZibelParts.new(atlas)),
         .Ghanta => Parts.Ghanta(GhantaParts.new(atlas)),
         .Brame => Parts.Brame(BrameParts.new(atlas)),
+        .Istra => Parts.Istra(IstraParts.new(atlas)),
     }
 }
 
@@ -108,6 +118,7 @@ pub fn Joints.lowest(joints: Joints, visit: ([f32; 2], f32) -> ()) {
         .Zibel(j) => zibel_lowest(j, visit),
         .Ghanta(j) => ghanta_lowest(j, visit),
         .Brame(j) => brame_lowest(j, visit),
+        .Istra(j) => istra_lowest(j, visit),
     }
 }
 
@@ -117,6 +128,7 @@ pub fn Joints.hurtboxes(joints: Joints, visit: ([f32; 2], [f32; 2], f32) -> ()) 
         .Zibel(j) => zibel_hurtboxes(j, visit),
         .Ghanta(j) => ghanta_hurtboxes(j, visit),
         .Brame(j) => brame_hurtboxes(j, visit),
+        .Istra(j) => istra_hurtboxes(j, visit),
     }
 }
 
@@ -125,6 +137,7 @@ pub fn Joints.point(joints: Joints, q: Pose, name: str) -> Option<[f32; 2]> {
         .Zibel(j) => zibel_point(q, j, name),
         .Ghanta(j) => ghanta_point(q, j, name),
         .Brame(j) => brame_point(q, j, name),
+        .Istra(j) => istra_point(q, j, name),
     }
 }
 
@@ -140,6 +153,9 @@ pub fn Springs.step(mut s: Springs, q: Pose, joints: Joints, air: Air) {
         .Brame(j) => {
             for springs in mut s.brame { springs.step(q, j, air) }
         },
+        .Istra(j) => {
+            for springs in mut s.istra { springs.step(q, j, air) }
+        },
     }
 }
 
@@ -149,12 +165,18 @@ pub fn Springs.point(s: Springs, q: Pose, joints: Joints, name: str, blend: f32)
         .Zibel(j) => if s.zibel.is_empty() { .None } else { s.zibel[0].point(q, j, name, blend) },
         .Ghanta(j) => if s.ghanta.is_empty() { .None } else { s.ghanta[0].point(q, j, name, blend) },
         .Brame(j) => if s.brame.is_empty() { .None } else { s.brame[0].point(q, j, name, blend) },
+        .Istra(j) => if s.istra.is_empty() { .None } else { s.istra[0].point(q, j, name, blend) },
     }
 }
 
 /// Makes metal hang and hum after a blow.
 pub fn Springs.ring(mut s: Springs, strength: f32) {
     for springs in mut s.ghanta { springs.ring(strength) }
+}
+
+/// How many threaded quills the crest shows.
+pub fn Springs.arm(mut s: Springs, quills: u8) {
+    for springs in mut s.istra { springs.quills = quills }
 }
 
 pub fn Parts.draw(parts: Parts, springs: Springs, atlas: draw.Atlas, q: Pose, joints: Joints, blend: f32, mut list: draw.DrawList) {
@@ -167,6 +189,9 @@ pub fn Parts.draw(parts: Parts, springs: Springs, atlas: draw.Atlas, q: Pose, jo
         },
         .Brame(p) => {
             if joints is .Brame(j) && !springs.brame.is_empty() { p.draw(springs.brame[0], atlas, q, j, blend, mut list) }
+        },
+        .Istra(p) => {
+            if joints is .Istra(j) && !springs.istra.is_empty() { p.draw(springs.istra[0], atlas, q, j, blend, mut list) }
         },
     }
 }
