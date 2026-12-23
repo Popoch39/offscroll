@@ -179,9 +179,10 @@ priv fn read_skeleton(v: ron.Value) -> Skeleton fails { ron.Bad } {
         "ghanta" => .Ghanta,
         "brame" => .Brame,
         "istra" => .Istra,
+        "kawara" => .Kawara,
         _ => fail ron.Bad {
             line: 0,
-            message: "Unexpected variant named `$name`, expected one of `zibel`, `ghanta`, `brame`, `istra`",
+            message: "Unexpected variant named `$name`, expected one of `zibel`, `ghanta`, `brame`, `istra`, `kawara`",
         },
     }
 }

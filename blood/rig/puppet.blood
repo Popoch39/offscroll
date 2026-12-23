@@ -83,6 +83,9 @@ pub fn Puppet.ring(mut p: Puppet, strength: f32) { p.springs.ring(strength) }
 /// How many threaded quills are left in the crest of a fighter who has one.
 pub fn Puppet.arm(mut p: Puppet, quills: u8) { p.springs.arm(quills) }
 
+/// How many rows of scales shine on a fighter who has a roof.
+pub fn Puppet.light(mut p: Puppet, rows: u8) { p.springs.light(rows) }
+
 /// Like `Rig.point`, with loose parts where they really are on screen.
 pub fn Puppet.point(p: Puppet, r: Rig, pose: Pose, name: str) -> Option<[f32; 2]> {
     let joints = r.skeleton.joints(pose)
