@@ -98,6 +98,12 @@ pub fn Shared.stage_for(mut s: Shared, choice: u8, form: content.Form) -> u8 {
     s.content.stage_in(world, form)
 }
 
+/// The battle music of a stage, the same in all its forms. A test checks that every stage names one that exists.
+pub fn Shared.battle_music(s: Shared, stage: u8) -> audio.Track {
+    if stage.to_u64() >= s.content.stages.len() { return .Scroll }
+    audio.Track.named(s.content.stages[stage].music) ?? .Scroll
+}
+
 /// A failure loses nothing: the settings stay in memory, and the next save tries again.
 pub fn Shared.save(mut s: Shared) needs { std.sys.Fs, std.sys.Stdio } {
     if (try s.store.save()) is .Err(e) {
@@ -268,16 +274,17 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
         },
         .Rules => app.show(Page { scene: .Rules, rules: [RulesPage { list: List.new(4) }] }, music),
         .Fight(plan) => {
+            let track = app.shared.battle_music(plan.setup.stage)
             let page = Versus.new(app.shared.content, plan)
-            app.show(Page { scene: .Versus, versus: [page] }, .Some(.Battle))
+            app.show(Page { scene: .Versus, versus: [page] }, .Some(track))
         },
         .Watch(replay) => {
             let page = Play.watch(app.shared, replay.take())
-            app.show(Page { scene: .Play, play: [page] }, .Some(.Battle))
+            app.show_battle(move page)
         },
         .Connect => {
             let page = Play.online(app.shared)
-            app.show(Page { scene: .Play, play: [page] }, .Some(.Battle))
+            app.show_battle(move page)
         },
         .Results(outcome) => {
             let page = ResultsPage.new(app.shared.content, outcome.take())
@@ -306,7 +313,7 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
             app.shared.trial = choice
             let page = Play.practise(app.shared, choice)
             page.leave_menu(mut app.shared)
-            app.show(Page { scene: .Play, play: [page] }, .Some(.Battle))
+            app.show_battle(move page)
         },
         .Replays => {
             let page = ReplaysPage.new(app.shared.replay_dir)
@@ -318,6 +325,12 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
 priv fn App.open_select(mut app: App) needs { std.sys.Net, net.Names } {
     let page = SelectPage.new(app.shared)
     app.show(Page { scene: .Select, select: [page] }, .Some(.Menu))
+}
+
+/// Opens a match, with the music of its stage.
+pub fn App.show_battle(mut app: App, move play: Play) needs { std.sys.Net, net.Names } {
+    let track = app.shared.battle_music(play.bout.plan.setup.stage)
+    app.show(Page { scene: .Play, play: [play] }, .Some(track))
 }
 
 /// Leaves the page with a wipe.

@@ -2,6 +2,7 @@
 // Blast lines and camera as on the other stages, see "KOs, stocks and respawn" in docs/mechanics.md.
 (
     name: "Lantern Gorge",
+    music: "gorge",
     floors: [
         (x0: -84, x1: 84, y: 0, soft: false),
         (x0: -64, x1: -28, y: 25, soft: true),

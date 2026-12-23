@@ -142,20 +142,15 @@ priv fn load_volumes(c: Common) -> Volumes {
 }
 
 priv fn store_track(c: Common, track: Option<Track>) {
-    let code: u32 = match track {
-        .None => 0,
-        .Some(.Menu) => 1,
-        .Some(.Battle) => 2,
-    }
-    c.track.store(code, .Relaxed)
+    // 0 for no music.
+    let code = if track is .Some(wanted) { wanted.index() + 1 } else { 0 }
+    c.track.store(code.to_u32(), .Relaxed)
 }
 
 priv fn load_track(c: Common) -> Option<Track> {
-    match c.track.load(.Relaxed) {
-        1 => .Some(.Menu),
-        2 => .Some(.Battle),
-        _ => .None,
-    }
+    let code = c.track.load(.Relaxed).to_u64()
+    if code == 0 || code > Track.ALL.len { return .None }
+    .Some(Track.ALL[code - 1])
 }
 
 priv fn add_silence(c: Common) { let _ = c.silences.fetch_add(1, .Release) }

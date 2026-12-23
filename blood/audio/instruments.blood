@@ -19,6 +19,18 @@ pub enum Instrument {
     Bass,
     Flute,
     Reeds,
+    /// Bars of bamboo over tubes, struck with a soft mallet.
+    Slats,
+    /// Two-string fiddle.
+    Fiddle,
+    /// Water drop.
+    Drop,
+    /// Strings struck with light hammers, and the small bells they set ringing.
+    Dulcimer,
+    /// Loud double-reed pipe.
+    Shawm,
+    /// Small hand gong.
+    Gong,
 }
 
 /// How an instrument sits in the mix.
@@ -35,9 +47,9 @@ pub struct Seat {
 /// Seconds before a brush swell reaches its top.
 pub const SWEEP_LENGTH: f32 = 1.1
 
-pub const Instrument.COUNT: u64 = 11
+pub const Instrument.COUNT: u64 = 17
 
-pub const Instrument.ALL: [Instrument; 11] = [
+pub const Instrument.ALL: [Instrument; 17] = [
     Instrument.Odaiko,
     Instrument.Chu,
     Instrument.Shime,
@@ -49,6 +61,12 @@ pub const Instrument.ALL: [Instrument; 11] = [
     Instrument.Bass,
     Instrument.Flute,
     Instrument.Reeds,
+    Instrument.Slats,
+    Instrument.Fiddle,
+    Instrument.Drop,
+    Instrument.Dulcimer,
+    Instrument.Shawm,
+    Instrument.Gong,
 ]
 
 /// Lowest recorded pitch, steps between two of them, and how many: the MIDI notes of an instrument. None for drums,
@@ -59,6 +77,10 @@ priv fn compass(i: Instrument) -> (f32, f32, u64) {
         .Bass => (32.0, 4.0, 5),
         .Flute => (62.0, 4.0, 7),
         .Reeds => (45.0, 4.0, 8),
+        .Slats => (52.0, 4.0, 9),
+        .Fiddle => (56.0, 4.0, 8),
+        .Dulcimer => (54.0, 4.0, 9),
+        .Shawm => (58.0, 4.0, 8),
         _ => (60.0, 0.0, 0),
     }
 }
@@ -75,7 +97,7 @@ pub fn Instrument.key(i: Instrument, index: u64) -> f32 {
 pub fn Instrument.takes(i: Instrument) -> u64 {
     match i {
         .Sweep => 2,
-        .Shime | .Shaker => 4,
+        .Shime | .Shaker | .Drop => 4,
         _ => 3,
     }
 }
@@ -99,6 +121,12 @@ pub fn Instrument.seat(i: Instrument) -> Seat {
         .Bass => seat_of(0.40, 0.05, 0.03, 0.07, 6),
         .Flute => seat_of(0.62, 0.22, 0.34, 0.13, 7),
         .Reeds => seat_of(0.27, 0.0, 0.30, 0.7, 4),
+        .Slats => seat_of(0.60, -0.2, 0.20, 0.12, 5),
+        .Fiddle => seat_of(0.56, 0.2, 0.34, 0.16, 7),
+        .Drop => seat_of(0.34, 0.5, 0.42, 0.05, 2),
+        .Dulcimer => seat_of(0.58, -0.24, 0.20, 0.12, 5),
+        .Shawm => seat_of(0.52, 0.2, 0.30, 0.09, 7),
+        .Gong => seat_of(0.26, 0.42, 0.14, 0.05, 2),
     }
 }
 
@@ -184,6 +212,41 @@ priv fn render_instrument(instrument: Instrument, index: u64, rate: f32) -> Clip
         }
         Instrument.Flute => flute(instrument_take(seed, rate, 3.6), pitch),
         Instrument.Reeds => reeds(instrument_take(seed, rate, 6.4), pitch),
+        .Slats => {
+            let high = (key - 52.0) / 32.0
+            let t = instrument_take(seed, rate, 1.5 - 0.6 * high)
+            t.strike(0.0, pitch, SLAT, 1.0 - 0.45 * high, 0.0015, 0.8)
+            // The tube under the bar answers a little late, and holds the note.
+            let held = 0.42 - 0.2 * high
+            t.tone(Tone { at: 0.004, from: pitch, to: pitch, glide: 0.1, attack: 0.012, decay: held, gain: 0.35 })
+            t.air(Air { path: [1500.0, 1100.0, 800.0], length: 0.012, gain: 0.45 })
+            t.finish(LEVEL)
+        }
+        Instrument.Fiddle => fiddle(instrument_take(seed, rate, 3.8), pitch),
+        .Drop => {
+            let t = instrument_take(seed, rate, 0.4)
+            let f = pick([620.0, 830.0, 740.0, 990.0], index)
+            t.tone(Tone { at: 0.0, from: f, to: f * 2.1, glide: 0.05, attack: 0.002, decay: 0.045, gain: 1.0 })
+            t.tone(Tone { at: 0.07, from: f * 1.5, to: f * 2.6, glide: 0.03, attack: 0.002, decay: 0.02, gain: 0.35 })
+            t.finish(LEVEL)
+        }
+        .Dulcimer => {
+            let high = (key - 54.0) / 32.0
+            let t = instrument_take(seed, rate, 2.4 - 1.0 * high)
+            for (at, detune, gain) in [(0.0f32, 1.0f32, 0.7f32), (0.0008, 1.0022, 0.55), (0.0015, 0.9985, 0.5)] {
+                t.pluck(at, pitch * detune, 0.9 - 0.2 * high, 2.8 - 1.5 * high, gain)
+            }
+            t.strike(0.0, pitch * 2.0, CUP, 0.9, 0.002, 0.16)
+            t.air(Air { path: [3600.0, 3000.0, 2400.0], length: 0.006, gain: 0.4 })
+            t.finish(LEVEL)
+        }
+        Instrument.Shawm => shawm(instrument_take(seed, rate, 3.2), pitch),
+        .Gong => {
+            let t = instrument_take(seed, rate, 0.7)
+            t.strike(0.0, 1130.0 * (1.0 + 0.012 * n), BLADE, 1.1, 0.004, 0.8)
+            t.air(Air { path: [5200.0, 4600.0, 4000.0], length: 0.008, gain: 0.5 })
+            t.finish(LEVEL)
+        }
     }
 }
 
@@ -259,5 +322,94 @@ priv fn reeds(move t: Take, pitch: f32) -> Clip {
         t.wave[i] *= up * up * (3.0 - 2.0 * up) * down
     }
     t.air(Air { path: [pitch * 2.0; 3], q: 2.0, length, rise: 0.2, fall: 1.0, gain: 0.15 })
+    t.finish(LEVEL)
+}
+
+/// Samples in one period of a [[Cycle]].
+priv const PERIOD: u64 = 2048
+
+/// One period of a steady tone, ready to be read at any speed.
+priv struct Cycle { points: Vec<f32> }
+
+/// Adds up the harmonics that the sample rate leaves room for. `level` takes the number of a harmonic and its pitch.
+priv fn cycle_of(pitch: f32, rate: f32, level: (f32, f32) -> f32) -> Cycle {
+    let points: Vec<f32> = Vec.filled(PERIOD + 1, 0.0)
+    for harmonic in 1..40u64 {
+        let k = harmonic.to_f32()
+        if pitch * k > rate * 0.4 { break }
+        let share = level(k, pitch * k)
+        for i in 0..PERIOD { points[i] += share * sinf((harmonic * i % PERIOD).to_f32() / PERIOD.to_f32() * TAU) }
+    }
+    points[PERIOD] = points[0]
+    Cycle { points: move points }
+}
+
+/// `phase` goes from 0 to 1.
+@inline
+priv fn Cycle.at(c: Cycle, phase: f32) -> f32 {
+    let x = phase * PERIOD.to_f32()
+    let i = std.num.min(x.to_u64(), PERIOD - 1)
+    c.points[i] + (c.points[i + 1] - c.points[i]) * (x - i.to_f32())
+}
+
+/// How strongly a body resonates at this pitch, around `centre`.
+priv fn formant(f: f32, centre: f32, width: f32) -> f32 {
+    let x = (f - centre) / width
+    1.0 / (1.0 + x * x)
+}
+
+/// A bowed string over a small skin-covered body: it slides into the note, and sways more the longer it lasts.
+priv fn fiddle(move t: Take, pitch: f32) -> Clip {
+    let count = t.wave.len()
+    let length = count.to_f32() / t.rate
+    let full = cycle_of(pitch, t.rate, { k, f =>
+        (0.25 + formant(f, 620.0, 260.0) + 0.8 * formant(f, 1450.0, 420.0) + 0.35 * formant(f, 2900.0, 700.0)) / powf(k, 0.9)
+    })
+    let soft = cycle_of(pitch, t.rate, { k, _ => 1.0 / (k * k) })
+    let phase: f32 = 0.0
+    let sway: f32 = 0.0
+    for i in 0..count {
+        let s = i.to_f32() / t.rate
+        sway += (t.noise() - sway) * 0.0005
+        let late = ((s - 0.18) / 0.6).clamp(0.0, 1.0)
+        let vibrato = sinf(s * 5.7 * TAU + 3.0 * sway) * late
+        let slide = -0.045 * expf(-s / 0.045)
+        phase = (phase + pitch * (1.0 + slide + 0.0085 * vibrato + 0.04 * sway) / t.rate).fract()
+        // The bow bites, then settles.
+        let bite = 0.55 + 0.45 * expf(-s / 0.16)
+        let start = (s / 0.07).min(1.0)
+        let breath = (0.86 + 0.14 * late + 0.08 * vibrato) * powf(1.0 - s / length, 0.35)
+        let swell = start * start * (3.0 - 2.0 * start) * breath
+        t.wave[i] = (soft.at(phase) * (1.0 - bite) + full.at(phase) * bite) * swell * 0.4
+    }
+    let rosin = Air { band: .Mid, fall: 0.6, grain: (0.5, 90.0) }
+    t.air(Air { path: [2600.0; 3], q: 0.8, length, rise: 0.02, gain: 0.018, ..rosin })
+    t.air(Air { path: [1900.0, 2600.0, 3000.0], q: 0.9, length: 0.07, rise: 0.3, gain: 0.12, ..rosin })
+    t.finish(LEVEL)
+}
+
+/// A double reed in a flared pipe: every harmonic is there, the attack is quick, and the pitch wavers narrowly.
+priv fn shawm(move t: Take, pitch: f32) -> Clip {
+    let count = t.wave.len()
+    let length = count.to_f32() / t.rate
+    let full = cycle_of(pitch, t.rate, { k, f =>
+        (0.35 + 1.3 * formant(f, 1150.0, 420.0) + 0.7 * formant(f, 2700.0, 600.0)) / powf(k, 0.75) * expf(-f / 6500.0)
+    })
+    let soft = cycle_of(pitch, t.rate, { k, _ => 1.0 / powf(k, 1.7) })
+    let phase: f32 = 0.0
+    let sway: f32 = 0.0
+    for i in 0..count {
+        let s = i.to_f32() / t.rate
+        sway += (t.noise() - sway) * 0.0005
+        let late = ((s - 0.25) / 0.5).clamp(0.0, 1.0)
+        let vibrato = sinf(s * 6.2 * TAU + 2.0 * sway) * late
+        let slide = -0.028 * expf(-s / 0.022)
+        phase = (phase + pitch * (1.0 + slide + 0.006 * vibrato + 0.04 * sway) / t.rate).fract()
+        let open = 0.5 + 0.25 * expf(-s / 0.09) + 0.08 * vibrato
+        let start = (s / 0.022).min(1.0)
+        let swell = start * start * (3.0 - 2.0 * start) * (1.0 + 0.1 * vibrato) * powf(1.0 - s / length, 0.3)
+        t.wave[i] = (soft.at(phase) * (1.0 - open) + full.at(phase) * open) * swell * 0.4
+    }
+    t.air(Air { path: [2400.0, 3200.0, 3600.0], q: 1.0, length: 0.03, rise: 0.2, gain: 0.10 })
     t.finish(LEVEL)
 }

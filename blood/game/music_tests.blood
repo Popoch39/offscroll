@@ -1,0 +1,97 @@
+/// The music that each way into a match plays.
+namespace game
+
+/// The music of each stage of the roster.
+priv const MUSIC: [(str, audio.Track); 3] =
+    [("Unfinished Scroll", .Scroll), ("Drifting Raft", .Raft), ("Lantern Gorge", .Gorge)]
+
+/// A sample rate that keeps the recording short.
+const RATE: u32 = 24_000
+
+/// Long enough for one music to fade out and the next one to begin.
+fn listen(mut mixer: audio.Mixer) -> bool {
+    let heard: Vec<f32> = Vec.filled(RATE.to_u64() * 4, 0.0)
+    mixer.fill(mut heard)
+    heard[RATE.to_u64() * 2..].any { s => s.abs() > 0.001 }
+}
+
+/// Every stage in every form, with the music it should have.
+priv fn every_stage(loaded: content.Content) -> Vec<(u8, audio.Track)> {
+    let all: Vec<(u8, audio.Track)> = []
+    for world in 0..loaded.worlds() {
+        for (title, track) in MUSIC {
+            if loaded.stages[world].title != title { continue }
+            for form in 0..content.Form.COUNT { all.push((loaded.stage_in(world, content.Form.of(form)), track)) }
+        }
+    }
+    all
+}
+
+/// An app that somebody hears. The mixer goes back with `release`.
+priv fn heard_app() -> (App, audio.Mixer) needs { System } fails { Failure } {
+    let app = test_app()?
+    let (control, mixer) = audio.mixer(RATE)
+    let before = std.mem.replace(mut app.shared.sound, move control)
+    before.release()
+    (move app, move mixer)
+}
+
+test "every stage names a music that exists" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for look in app.shared.content.stages { assert audio.Track.named(look.music).is_some() }
+        app.close()
+    }
+}
+
+test "every stage plays its own music in all its forms" {
+    provide { TestWorld } {
+        let (app, mixer) = heard_app()?
+        let stages = every_stage(app.shared.content)
+        assert stages.len() == 12 && stages.len() == app.shared.content.stages.len()
+        for (stage, track) in stages {
+            let plan = short_plan(app)
+            plan.setup.stage = stage
+            app.open(.Fight(plan))
+            assert listen(mut mixer)
+            assert mixer.track() == .Some(track)
+            // The match that follows its loading card keeps it.
+            frames(mut app, 120)
+            assert shown_state(app).stage == stage
+            assert listen(mut mixer)
+            assert mixer.track() == .Some(track)
+            app.open(.Menu)
+            assert listen(mut mixer)
+            assert mixer.track() == .Some(.Menu)
+        }
+        app.close()
+        mixer.release()
+    }
+}
+
+test "a replay plays the music of its stage" {
+    provide { TestWorld } {
+        let (app, mixer) = heard_app()?
+        for (stage, track) in every_stage(app.shared.content) {
+            let plan = short_plan(app)
+            plan.setup.stage = stage
+            app.open(.Watch(std.Box.new(recorded(app, plan))))
+            assert listen(mut mixer)
+            assert mixer.track() == .Some(track)
+        }
+        app.close()
+        mixer.release()
+    }
+}
+
+test "a combo trial plays the music of its stage" {
+    provide { TestWorld } {
+        let (app, mixer) = heard_app()?
+        app.open(.Trial(RouteChoice {}))
+        let stage = shown_state(app).stage
+        assert listen(mut mixer)
+        for (one, track) in every_stage(app.shared.content) { if one == stage { assert mixer.track() == .Some(track) } }
+        app.close()
+        mixer.release()
+    }
+}

@@ -1,0 +1,334 @@
+/// The music of Drifting Raft: a boat song in three, with bamboo bars, a two-string fiddle and drops of water.
+///
+/// Dorian on G: minor, but with the bright sixth that the chord of C brings. Twelve steps a bar, four beats of three.
+namespace audio
+
+priv fn raft_themes() -> Vec<[str; 8]> {
+    [
+        [
+            "h.jl..l.kj..",
+            "h.....e.gh..",
+            "k.mo..m.kh..",
+            "k..m..k.....",
+            "l.nq..n.lj..",
+            "k..i..n..k..",
+            "l.kj.hj.hg..",
+            "h.....e..g..",
+        ],
+        [
+            "o..l.jl.jh..",
+            "j.kl..h.....",
+            "o..m.km.kh..",
+            "k.lm..o.....",
+            "q..n.ln.lj..",
+            "k.in..p..n..",
+            "o.nl.kj.kl..",
+            "h..l..o.....",
+        ],
+        [
+            "l....ll..j..",
+            "h.hj..e.....",
+            "m....mm..k..",
+            "h.hk..f.....",
+            "n....nq..n..",
+            "k.kn..i.....",
+            "j..l..o..l..",
+            "j.hg..h.....",
+        ],
+    ]
+}
+
+priv fn raft_leads() -> Vec<[str; 8]> {
+    [
+        [
+            "n-----l--j--",
+            "k--------i-k",
+            "l-----------",
+            "......h-jk-l",
+            "n-----q--n--",
+            "o-----m--k--",
+            "l--------n--",
+            "p--------...",
+        ],
+        [
+            "j--l--n-----",
+            "p-----n--k--",
+            "l-----j-----",
+            "h-----------",
+            "j--l--q-----",
+            "o--m--o-----",
+            "n-----l--i--",
+            "l--------...",
+        ],
+        [
+            "q---n---l---",
+            "k---i---n---",
+            "o-----------",
+            "l-----j--h--",
+            "n---l---j---",
+            "k---m---o---",
+            "p-------n-l-",
+            "l--------...",
+        ],
+    ]
+}
+
+priv fn raft_answers() -> Vec<[str; 8]> {
+    [
+        [
+            "............",
+            "......l-----",
+            "k-----------",
+            "......m--k--",
+            "j-----------",
+            "......i--k--",
+            "l-----------",
+            "j--h-----...",
+        ],
+        [
+            "h-----------",
+            "......j--h--",
+            "h-----------",
+            "............",
+            "l-----------",
+            "k-----------",
+            "......n--l--",
+            "h--------...",
+        ],
+    ]
+}
+
+priv fn raft_quiet() -> Vec<[str; 8]> {
+    [
+        [
+            "l.....h.....",
+            "k.....i.....",
+            "m.....k.....",
+            "j..h........",
+            "n.....j.....",
+            "k..n..p.....",
+            "n.....l.....",
+            "i...........",
+        ],
+        [
+            "h..l..j.....",
+            "i..n..k.....",
+            "k..o..m.....",
+            "l...........",
+            "j..n..l.....",
+            "n.....k.....",
+            "i..l..n..p..",
+            "l...........",
+        ],
+    ]
+}
+
+priv fn raft_low() -> Vec<[str; 8]> {
+    [
+        [
+            "............",
+            "......d--e--",
+            "f-----------",
+            "e-----------",
+            "............",
+            "......g--h--",
+            "i-----------",
+            "e-----------",
+        ],
+    ]
+}
+
+priv fn raft_grooves() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9.....7....."),
+            (.Chu, ".....6..4.56"),
+            (.Rim, "...6.....6.."),
+            (.Shaker, "4.23.24.23.2"),
+            (.Block, "......5....."),
+        ],
+        [
+            (.Odaiko, "9....57....."),
+            (.Chu, "..4.....46.."),
+            (.Rim, "...7.....7.."),
+            (.Shaker, "4.33.34.33.3"),
+            (.Drop, "......6...5."),
+        ],
+        [
+            (.Odaiko, "9...6...7..."),
+            (.Chu, "..5...5...55"),
+            (.Rim, "...6.....6.."),
+            (.Shaker, "4.23.24.23.2"),
+        ],
+        [
+            (.Odaiko, "9.....8..5.."),
+            (.Chu, "...5.5...5.5"),
+            (.Block, "..5..5..5..5"),
+            (.Shaker, "4.33.34.33.3"),
+        ],
+    ]
+}
+
+priv fn raft_fills() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9.....9....."),
+            (.Chu, "5.56.67.7888"),
+            (.Shaker, "4.23.2......"),
+        ],
+        [
+            (.Odaiko, "9...9...9..."),
+            (.Rim, "..8...8...88"),
+            (.Chu, "......667788"),
+        ],
+        [
+            (.Odaiko, "9..8..9..8.."),
+            (.Chu, "..6..6.77888"),
+            (.Block, "5.55.5......"),
+        ],
+    ]
+}
+
+/// Drums alone, one figure per bar.
+priv fn raft_break() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9..9..9....."),
+            (.Block, "..5..5..5.55"),
+            (.Shaker, "4.24.24.24.2"),
+        ],
+        [
+            (.Chu, "8.88..8.88.."),
+            (.Odaiko, "9.....7....."),
+            (.Drop, "....6.....6."),
+        ],
+        [
+            (.Odaiko, "9...9...9..."),
+            (.Chu, "..7...7...7."),
+            (.Shaker, "4.24.24.24.2"),
+        ],
+        [
+            (.Rim, "..8..8..8.88"),
+            (.Odaiko, "9.....9..9.."),
+            (.Drop, "...6.....6.."),
+        ],
+    ]
+}
+
+priv fn raft_calm() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "7..........."),
+            (.Shaker, "2..3..2..3.."),
+            (.Drop, "....5.....4."),
+        ],
+        [
+            (.Odaiko, "7........4.."),
+            (.Shaker, "2..3..2..3.."),
+            (.Drop, "..4....5...."),
+        ],
+    ]
+}
+
+priv fn raft_rise() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9..6..8..7.."),
+            (.Chu, "..4..4..5.55"),
+            (.Shaker, "3.23.24.34.3"),
+        ],
+    ]
+}
+
+priv fn raft_intro() -> Section {
+    Section {
+        bars: 4,
+        chords: "GGCF",
+        figures: 0.9,
+        bass: 0.7,
+        reeds: 0.5,
+        grooves: raft_rise(),
+        fills: raft_fills(),
+    }
+}
+priv fn raft_a() -> Section {
+    Section {
+        chords: "GGCCBFGG",
+        theme: raft_themes(),
+        figures: 0.5,
+        bass: 1.0,
+        reeds: 0.35,
+        grooves: raft_grooves(),
+        fills: raft_fills(),
+    }
+}
+priv fn raft_a_answered() -> Section { Section { doubled: true, lead: raft_answers(), ..raft_a() } }
+priv fn raft_b() -> Section {
+    Section {
+        chords: "BFGGBCDD",
+        lead: raft_leads(),
+        figures: 0.85,
+        bass: 1.0,
+        reeds: 0.6,
+        grooves: raft_grooves(),
+        fills: raft_fills(),
+    }
+}
+priv fn raft_drums() -> Section {
+    Section { bars: 4, figures: 0.6, chords: "G", reeds: 0.3, grooves: raft_break(), hold: 1, fills: raft_fills() }
+}
+priv fn raft_c() -> Section {
+    Section {
+        chords: "GFCGBFDD",
+        theme: raft_quiet(),
+        lead: raft_low(),
+        bass: 0.6,
+        reeds: 0.9,
+        grooves: raft_calm(),
+        fills: raft_rise(),
+    }
+}
+priv fn raft_build() -> Section {
+    Section {
+        bars: 4,
+        chords: "BCDD",
+        figures: 1.0,
+        bass: 0.9,
+        reeds: 0.7,
+        grooves: raft_rise(),
+        fills: raft_fills(),
+    }
+}
+
+priv fn raft_style() -> Style {
+    Style {
+        tempo: 112.0,
+        pulse: 3,
+        steps: 12,
+        level: 1.0,
+        swing: 0.0,
+        // The letter `h` is the G above middle C.
+        key: 55.0,
+        scale: [0.0, 2.0, 3.0, 5.0, 7.0, 9.0, 10.0],
+        theme: .Slats,
+        lead: .Fiddle,
+        chords: [
+            Chord { letter: 'G', root: 43.0, figures: ["ehjljhehjljh", "e.hj.le.hj.l", "h.l.j.h.l.j."] },
+            Chord { letter: 'C', root: 36.0, figures: ["fhkmkhfhkmkh", "f.hk.mf.hk.m", "h.m.k.h.m.k."] },
+            Chord { letter: 'B', root: 34.0, figures: ["egjljgegjljg", "e.gj.le.gj.l", "g.l.j.g.l.j."] },
+            Chord { letter: 'F', root: 41.0, figures: ["dgikigdgikig", "d.gi.kd.gi.k", "g.k.i.g.k.i."] },
+            Chord { letter: 'D', root: 38.0, figures: ["egiligegilig", "e.gi.le.gi.l", "g.l.i.g.l.i."] },
+        ],
+        bass: ["r.....r..f..", "r....rf..o..", "r..r..o..f.r"],
+        sections: [
+            raft_intro(),
+            raft_a(),
+            raft_a_answered(),
+            raft_b(),
+            raft_drums(),
+            raft_c(),
+            raft_build(),
+        ],
+        form: [0, 1, 2, 3, 4, 1, 3, 5, 6, 2, 3, 4, 2, 6],
+    }
+}

@@ -7,8 +7,28 @@ namespace audio
 @derive(Copy, Eq, std.arena.Ordinal)
 pub enum Track {
     Menu,
-    Battle,
+    /// Unfinished Scroll.
+    Scroll,
+    /// Drifting Raft.
+    Raft,
+    /// Lantern Gorge.
+    Gorge,
 }
+
+pub const Track.ALL: [Track; 4] = [Track.Menu, Track.Scroll, Track.Raft, Track.Gorge]
+
+/// The battle music that a stage file asks for by name.
+pub fn Track.named(name: str) -> Option<Track> {
+    match name {
+        "scroll" => .Some(.Scroll),
+        "raft" => .Some(.Raft),
+        "gorge" => .Some(.Gorge),
+        _ => .None,
+    }
+}
+
+/// Seconds before the piece comes back to its beginning.
+pub fn Track.first_pass(track: Track) -> f64 { Style.of(track).first_pass() }
 
 /// Slider positions from 0 to 1.
 @derive(Copy, Eq)

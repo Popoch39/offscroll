@@ -1,10 +1,11 @@
-/// The two pieces of music, as written: phrases, grooves and form. `ensemble.blood` plays them.
+/// How the music is written, with the pieces of the menus and of Unfinished Scroll: phrases, grooves and form. The other
+/// stages have a file each. `ensemble.blood` plays them all.
 ///
-/// Nothing is recorded as a loop. The band reads the form one sixteenth at a time, picks phrases, grooves and
-/// ornaments as it goes, and starts again without a seam.
+/// Nothing is recorded as a loop. The band reads the form one step at a time, picks phrases, grooves and ornaments as it
+/// goes, and starts again without a seam.
 ///
-/// Notation, one character per sixteenth and sixteen per bar:
-/// - melodies: letters from `a` climb the five-note scale, `.` lets the last note ring, `-` holds a blown note;
+/// Notation, one character per step and `Style.steps` per bar:
+/// - melodies: letters from `a` climb the scale, `.` lets the last note ring, `-` holds a blown note;
 /// - drums: `1` to `9` is the strength of a stroke;
 /// - bass: `r` root, `f` fifth, `o` octave.
 namespace audio
@@ -19,13 +20,24 @@ priv struct Chord {
 
 /// Built once with the mixer, because the audio thread must not allocate.
 pub struct Style {
+    /// Beats per minute.
     tempo: f32
-    /// Makes both tracks equally loud to the ear.
+    /// Steps in a beat: 4 for sixteenths, 3 for a beat in three.
+    pulse: u64 = 4
+    /// Steps in a bar.
+    steps: u64 = 16
+    /// Makes every track equally loud to the ear.
     level: f32
-    /// Delay of every second sixteenth, as a part of its length.
+    /// Delay of every second step, as a part of its length.
     swing: f32
-    /// Semitones above D.
-    scale: [f32; 5]
+    /// MIDI note of the letter `a`.
+    key: f32 = 62.0
+    /// Semitones above the key.
+    scale: Vec<f32>
+    // Who plays each part.
+    theme: Instrument = Instrument.Zither
+    lead: Instrument = Instrument.Flute
+    figures: Instrument = Instrument.Zither
     chords: Vec<Chord>
     bass: Vec<str>
     sections: Vec<Section>
@@ -51,9 +63,9 @@ priv struct Section {
     fills: Vec<Vec<(Instrument, str)>> = []
 }
 
-// ---------------------------------------------------------------- battle
+// ---------------------------------------------------------------- Unfinished Scroll
 
-priv fn battle_themes() -> Vec<[str; 8]> {
+priv fn scroll_themes() -> Vec<[str; 8]> {
     [
         [
             "f..h..g.f..d..e.",
@@ -88,7 +100,7 @@ priv fn battle_themes() -> Vec<[str; 8]> {
     ]
 }
 
-priv fn battle_leads() -> Vec<[str; 8]> {
+priv fn scroll_leads() -> Vec<[str; 8]> {
     [
         [
             "f-------h---g-f-",
@@ -123,7 +135,7 @@ priv fn battle_leads() -> Vec<[str; 8]> {
     ]
 }
 
-priv fn battle_answers() -> Vec<[str; 8]> {
+priv fn scroll_answers() -> Vec<[str; 8]> {
     [
         [
             "................",
@@ -148,7 +160,7 @@ priv fn battle_answers() -> Vec<[str; 8]> {
     ]
 }
 
-priv fn battle_quiet() -> Vec<[str; 8]> {
+priv fn scroll_quiet() -> Vec<[str; 8]> {
     [
         [
             "a...d...f.......",
@@ -173,7 +185,7 @@ priv fn battle_quiet() -> Vec<[str; 8]> {
     ]
 }
 
-priv fn battle_low() -> Vec<[str; 8]> {
+priv fn scroll_low() -> Vec<[str; 8]> {
     [[
         "................",
         "............c-b-",
@@ -186,7 +198,7 @@ priv fn battle_low() -> Vec<[str; 8]> {
     ]]
 }
 
-priv fn battle_grooves() -> Vec<Vec<(Instrument, str)>> {
+priv fn scroll_grooves() -> Vec<Vec<(Instrument, str)>> {
     [
         [
             (.Odaiko, "9.....6...8....."),
@@ -218,7 +230,7 @@ priv fn battle_grooves() -> Vec<Vec<(Instrument, str)>> {
     ]
 }
 
-priv fn battle_fills() -> Vec<Vec<(Instrument, str)>> {
+priv fn scroll_fills() -> Vec<Vec<(Instrument, str)>> {
     [
         [
             (.Odaiko, "9.......9......."),
@@ -232,7 +244,7 @@ priv fn battle_fills() -> Vec<Vec<(Instrument, str)>> {
 }
 
 /// Drums alone, one figure per bar.
-priv fn battle_break() -> Vec<Vec<(Instrument, str)>> {
+priv fn scroll_break() -> Vec<Vec<(Instrument, str)>> {
     [
         [(.Odaiko, "9..9..9.9...9..."), (.Shime, "3.3.3.3.3.3.3.3.")],
         [(.Chu, "8.88..8.88..8.88"), (.Odaiko, "9..............."), (.Shime, "3.3.3.3.3.3.3.3.")],
@@ -242,80 +254,80 @@ priv fn battle_break() -> Vec<Vec<(Instrument, str)>> {
     ]
 }
 
-priv fn battle_calm() -> Vec<Vec<(Instrument, str)>> {
+priv fn scroll_calm() -> Vec<Vec<(Instrument, str)>> {
     [
         [(.Odaiko, "7.........4....."), (.Shaker, "2...3...2...3...")],
         [(.Odaiko, "7.............4."), (.Rim, "........3......."), (.Shaker, "2...3...2...3...")],
     ]
 }
 
-priv fn battle_rise() -> Vec<Vec<(Instrument, str)>> {
+priv fn scroll_rise() -> Vec<Vec<(Instrument, str)>> {
     [[(.Odaiko, "9...7...8...7..."), (.Shime, "4.3.4.3.5.4.5.45"), (.Shaker, "2.3.2.3.3.4.3.4.")]]
 }
 
-priv fn battle_intro() -> Section {
+priv fn scroll_intro() -> Section {
     Section {
         bars: 4,
         chords: "DDDA",
         figures: 0.8,
         bass: 0.8,
         reeds: 0.5,
-        grooves: battle_rise(),
-        fills: battle_fills(),
+        grooves: scroll_rise(),
+        fills: scroll_fills(),
     }
 }
-priv fn battle_a() -> Section {
+priv fn scroll_a() -> Section {
     Section {
         chords: "DDBCDDBA",
-        theme: battle_themes(),
+        theme: scroll_themes(),
         figures: 0.45,
         bass: 1.0,
         reeds: 0.4,
-        grooves: battle_grooves(),
-        fills: battle_fills(),
+        grooves: scroll_grooves(),
+        fills: scroll_fills(),
     }
 }
-priv fn battle_a_answered() -> Section {
-    Section { doubled: true, lead: battle_answers(), ..battle_a() }
+priv fn scroll_a_answered() -> Section {
+    Section { doubled: true, lead: scroll_answers(), ..scroll_a() }
 }
-priv fn battle_b() -> Section {
+priv fn scroll_b() -> Section {
     Section {
         chords: "BCDDBCAA",
-        lead: battle_leads(),
+        lead: scroll_leads(),
         figures: 0.75,
         bass: 1.0,
         reeds: 0.8,
-        grooves: battle_grooves(),
-        fills: battle_fills(),
+        grooves: scroll_grooves(),
+        fills: scroll_fills(),
     }
 }
-priv fn battle_drums() -> Section {
-    Section { reeds: 0.35, grooves: battle_break(), hold: 1, fills: battle_fills() }
+priv fn scroll_drums() -> Section {
+    Section { reeds: 0.35, grooves: scroll_break(), hold: 1, fills: scroll_fills() }
 }
-priv fn battle_c() -> Section {
+priv fn scroll_c() -> Section {
     Section {
         chords: "DDBCDDBA",
-        theme: battle_quiet(),
-        lead: battle_low(),
+        theme: scroll_quiet(),
+        lead: scroll_low(),
         bass: 0.5,
         reeds: 1.0,
-        grooves: battle_calm(),
-        fills: battle_rise(),
+        grooves: scroll_calm(),
+        fills: scroll_rise(),
     }
 }
-priv fn battle_build() -> Section {
+priv fn scroll_build() -> Section {
     Section {
         bars: 4,
         chords: "GBCA",
         figures: 0.9,
         bass: 0.9,
         reeds: 0.7,
-        grooves: battle_rise(),
-        fills: battle_fills(),
+        grooves: scroll_rise(),
+        fills: scroll_fills(),
     }
 }
 
-priv fn battle_style() -> Style {
+priv fn scroll_style() -> Style {
     Style {
         tempo: 126.0,
         level: 1.0,
@@ -330,13 +342,13 @@ priv fn battle_style() -> Style {
         ],
         bass: ["r..r..r.o..r..r.", "r.....r.r...r.o.", "r.r.r.o.r.r.f.r."],
         sections: [
-            battle_intro(),
-            battle_a(),
-            battle_a_answered(),
-            battle_b(),
-            battle_drums(),
-            battle_c(),
-            battle_build(),
+            scroll_intro(),
+            scroll_a(),
+            scroll_a_answered(),
+            scroll_b(),
+            scroll_drums(),
+            scroll_c(),
+            scroll_build(),
         ],
         form: [0, 1, 2, 3, 4, 1, 5, 6, 3, 2, 5, 4, 3, 6],
     }
@@ -478,6 +490,18 @@ priv fn menu_style() -> Style {
 pub fn Style.of(track: Track) -> Style {
     match track {
         .Menu => menu_style(),
-        .Battle => battle_style(),
+        .Scroll => scroll_style(),
+        .Raft => raft_style(),
+        .Gorge => gorge_style(),
     }
+}
+
+/// Seconds in a step.
+pub fn Style.step_length(style: Style) -> f32 { 60.0 / style.tempo / style.pulse.to_f32() }
+
+/// Seconds from the first note to the return of the form, which leaves the introduction out.
+pub fn Style.first_pass(style: Style) -> f64 {
+    let bars: u64 = 0
+    for place in style.form { bars += style.sections[place].bars }
+    (bars * style.steps).to_f64() * style.step_length().to_f64()
 }

@@ -1,6 +1,7 @@
 // One flat floor. Sizes from "KOs, stocks and respawn" in docs/mechanics.md.
 (
     name: "Drifting Raft",
+    music: "raft",
     floors: [(x0: -80, x1: 80, y: 0, soft: false)],
     // The underside follows the painted slab.
     solids: [[(-80, 0), (-78, -3), (-55, -11), (-12, -17), (12, -17), (55, -11), (78, -3), (80, 0)]],
