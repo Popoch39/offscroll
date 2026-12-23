@@ -3,6 +3,108 @@ namespace sim
 
 pub const NEVER: u8 = 255
 
+/// What one player holds during one tick. Eight bytes on the wire.
+@derive(Copy, Eq)
+pub struct Input {
+    pub stick: [i8; 2] = [0, 0]
+    pub cstick: [i8; 2] = [0, 0]
+    pub buttons: u16 = 0
+}
+
+pub fn Input.to_bits(i: Input) -> u64 {
+    let a = i.stick[0].to_u8().to_u64()
+    let b = i.stick[1].to_u8().to_u64()
+    let c = i.cstick[0].to_u8().to_u64()
+    let d = i.cstick[1].to_u8().to_u64()
+    a | (b << 8) | (c << 16) | (d << 24) | (i.buttons.to_u64() << 32)
+}
+
+pub fn Input.from_bits(bits: u64) -> Input {
+    Input {
+        stick: [bits.to_i8(), (bits >> 8).to_i8()],
+        cstick: [(bits >> 16).to_i8(), (bits >> 24).to_i8()],
+        buttons: (bits >> 32).to_u16(),
+    }
+}
+
+/// Builds an input from a stick in -1..1.
+pub fn Input.new(stick: Vec2, buttons: u16) -> Input { Input { stick: quantize(stick), cstick: [0, 0], buttons } }
+
+pub fn Input.with_cstick(i: Input, stick: Vec2) -> Input { Input { cstick: quantize(stick), ..i } }
+
+pub fn Input.holds(i: Input, button: u16) -> bool { (i.buttons & button) != 0 }
+
+/// What a real controller could have sent. A peer can put anything on the wire.
+priv fn honest(i: Input) -> Input {
+    Input {
+        stick: within_circle(i.stick),
+        cstick: within_circle(i.cstick),
+        buttons: i.buttons & button.ALL,
+    }
+}
+
+/// Twice the distance on this axis from the center to the closest value that rounds to `v`.
+priv fn near(v: i8) -> i32 { std.num.max(2 * unsigned_abs(v).to_i32() - 1, 0) }
+
+priv fn unsigned_abs(v: i8) -> u8 {
+    let wide = v.to_i32()
+    if wide < 0 { (-wide).to_u8() } else { wide.to_u8() }
+}
+
+/// Brings a stick back to the unit circle. One that is already there keeps its exact bits, even when `quantize`
+/// rounded it out by up to half a step on each axis.
+priv fn within_circle(raw: [i8; 2]) -> [i8; 2] {
+    let full = STICK_SATURATION.to_i32()
+    let x = near(raw[0])
+    let y = near(raw[1])
+    if x * x + y * y <= (2 * full) * (2 * full) { return raw }
+    quantize(vec2(raw[0].to_f32(), raw[1].to_f32()).normalized())
+}
+
+priv fn quantize_axis(x: f32) -> i8 { (x.clamp(-1.0, 1.0) * STICK_SATURATION).round().to_i8() }
+
+priv fn quantize(v: Vec2) -> [i8; 2] { [quantize_axis(v.x), quantize_axis(v.y)] }
+
+priv fn dequantize_axis(v: i8) -> f32 {
+    if unsigned_abs(v) < STICK_DEADZONE.to_u8() { 0.0 } else { (v.to_f32() / STICK_SATURATION).clamp(-1.0, 1.0) }
+}
+
+priv fn dequantize(raw: [i8; 2]) -> Vec2 { vec2(dequantize_axis(raw[0]), dequantize_axis(raw[1])) }
+
+/// Everything the buffer can hold.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Command {
+    Attack,
+    Special,
+    Jump,
+    Shield,
+    Grab,
+    Taunt,
+    /// Stick flicked sideways.
+    Dash,
+}
+
+/// Buttons of each command, in the order of `Command`. A dash has none.
+priv const BUTTONS: [u16; 6] = [
+    button.ATTACK,
+    button.SPECIAL,
+    button.JUMP | button.JUMP_ALT,
+    button.SHIELD,
+    button.GRAB,
+    button.TAUNT,
+]
+
+/// A command taken from the buffer, with the stick as it was when the button went down.
+@derive(Copy, Eq)
+pub struct Press {
+    pub stick: Vec2
+    /// Flicked stick, C-stick set to smash, or attack + special.
+    pub smash: bool
+    /// Ticks since the press.
+    pub age: u8
+}
+
 /// What the right stick does. Chosen per player before the match, so it is part of the deterministic setup.
 @derive(Copy, Eq, std.arena.Ordinal)
 @repr(u8)

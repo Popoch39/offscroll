@@ -1,0 +1,456 @@
+/// The match around the fighters: setup, tick order, KOs, respawns, timer and result.
+namespace sim
+
+@derive(Copy)
+pub struct Entrant {
+    /// Index into `GameData.fighters`.
+    pub fighter: u8 = 0
+    pub controls: Controls = Controls {}
+}
+
+@derive(Copy)
+pub struct MatchSetup {
+    pub stage: u8 = 0
+    pub rules: Rules = Rules {}
+    pub entrants: [Option<Entrant>; 4] = [.None; 4]
+    pub seed: u64 = 0
+}
+
+/// Builds the state before the first tick. Entrants must fill the first slots.
+pub fn new_match(data: GameData, setup: MatchSetup) -> MatchState {
+    let stage = data.stages[setup.stage.to_u64()]
+    let rules = setup.rules
+    rules.players = 0
+    for entrant in setup.entrants { if entrant.is_some() { rules.players += 1 } }
+    let state = MatchState {
+        stage: setup.stage,
+        rules,
+        rng: Rng.new(setup.seed),
+        time_left: rules.time.to_u32() * TICKS_PER_SECOND,
+        phase: if rules.training { Phase.Fight } else { Phase.Countdown },
+    }
+    for i in 0..MAX_FIGHTERS {
+        let .Some(entrant) = setup.entrants[i] else { continue }
+        let def = data.fighters[entrant.fighter.to_u64()]
+        state.fighters[i].def = entrant.fighter
+        state.fighters[i].controls = entrant.controls
+        state.fighters[i].stocks = std.num.max(rules.stocks, 1)
+        enter(mut state.fighters[i], def, stage, i)
+        state.fighters[i].start(.Idle, 0)
+    }
+    state
+}
+
+/// Puts a fighter on its starting point.
+priv fn enter(mut f: Fighter, def: FighterDef, stage: StageDef, i: u64) {
+    let spawn = if i < stage.spawns.len() { stage.spawns[i] } else { Vec2.ZERO }
+    f.pos = spawn
+    f.last_pos = spawn
+    f.facing = if spawn.x > 0.0 { -1.0 } else { 1.0 }
+    f.touch_ground(floor_under(stage, spawn), def)
+}
+
+priv fn floor_under(stage: StageDef, p: Vec2) -> u8 {
+    for i in 0..stage.floors.len() {
+        let fl = stage.floors[i]
+        if (fl.y - p.y).abs() < 0.01 && p.x >= fl.x0 && p.x <= fl.x1 { return i.to_u8() }
+    }
+    NONE
+}
+
+/// Advances the match by one tick (1/60 s).
+pub fn step(data: GameData, mut state: MatchState, inputs: [Input; 4], mut events: Events) {
+    events.clear()
+    if state.phase is .Over { return }
+    let stage = data.stages[state.stage.to_u64()]
+    state.tick += 1
+    state.phase_ticks = state.phase_ticks.saturating_add(1)
+    count_down(mut state, mut events)
+
+    for i in 0..MAX_FIGHTERS {
+        if state.fighters[i].action is .Out { continue }
+        let frozen = state.fighters[i].hitlag > 0
+        let controls = state.fighters[i].controls
+        state.fighters[i].input.read(inputs[i], controls, frozen)
+    }
+
+    let ctx = Ctx {
+        data,
+        stage,
+        others: state.fighters,
+        me: 0,
+        locked: state.phase is .Countdown,
+        tick: state.tick,
+        interactions: Interactions {},
+    }
+    for i in 0..MAX_FIGHTERS {
+        ctx.me = i
+        update(mut state.fighters[i], mut ctx, mut events)
+    }
+    for i in 0..ctx.interactions.len {
+        if ctx.interactions.list[i] is .Some(interaction) {
+            interact(data, stage, mut state, interaction, mut events)
+        }
+    }
+    share_ledges(stage, mut state)
+    update_projectiles(data, stage, mut state, mut events)
+    push_apart(data, stage, mut state)
+    resolve(data, stage, mut state, mut events)
+
+    let tick = state.tick
+    let rules = state.rules
+    for i in 0..state.players() {
+        if state.phase is .Fight { passive_meter(mut state.fighters[i], rules, tick) }
+        offscreen_damage(mut state.fighters[i], stage.camera)
+        let alone = state.phase is .Finish
+        between_stocks(data, stage, mut state.fighters[i], i, alone, mut events)
+        blast_lines(stage, mut state, i, mut events)
+    }
+    finish(data, mut state, mut events)
+}
+
+priv fn count_down(mut state: MatchState, mut events: Events) {
+    if state.phase != .Countdown { return }
+    let left = num.sat_sub_u16(COUNTDOWN, state.phase_ticks)
+    if left == 0 {
+        set_phase(mut state, .Fight)
+        events.push(.Countdown(0))
+    } else if left % 60 == 0 || state.phase_ticks == 1 {
+        events.push(.Countdown(((left + 59) / 60).to_u8()))
+    }
+}
+
+priv fn set_phase(mut state: MatchState, phase: Phase) {
+    state.phase = phase
+    state.phase_ticks = 0
+}
+
+priv fn interact(
+    data: GameData,
+    stage: StageDef,
+    mut state: MatchState,
+    interaction: Interaction,
+    mut events: Events,
+) {
+    match interaction {
+        .Footstool { by, victim } => {
+            let v = victim.to_u64()
+            release_ties(mut state, v)
+            let at = state.fighters[v].pos
+            step_on(mut state.fighters[v])
+            events.push(.Footstooled { fighter: by, victim, at })
+        }
+        .Trump { victim } => take_ledge_of(mut state.fighters[victim.to_u64()]),
+        .Fire { by, id, offset, angle } => {
+            let b = by.to_u64()
+            let at = state.fighters[b].pos.add(offset.faced(state.fighters[b].facing))
+            spawn(data, mut state, by, id, at, angle, .None)
+            events.push(.Fired { fighter: by, projectile: id, at })
+        }
+        .Release { by } => throw(data, stage, mut state, by, mut events),
+        .Blow { by, hitbox } => blow(data, stage, mut state, by, hitbox, mut events),
+    }
+}
+
+/// Someone has just jumped off the head of this fighter.
+priv fn step_on(mut v: Fighter) {
+    v.clear_launch()
+    if v.grounded() {
+        v.vel = Vec2.ZERO
+        v.start_late(.Hitstun, FOOTSTOOL_STUN)
+    } else {
+        v.jump_rise = 0
+        v.fast_fall = false
+        v.vel = vec2(0.0, -FOOTSTOOL_PUSH)
+        v.start_late(.Tumble, 0)
+        v.tumble = true
+        v.aim_body()
+    }
+}
+
+/// Someone has just grabbed the ledge of this fighter.
+priv fn take_ledge_of(mut v: Fighter) {
+    if v.action is .LedgeHang {
+        trump(mut v)
+    } else if v.action is .LedgeSnap {
+        // An option buffered during the snap goes through.
+        let i: view InputBuffer = v.input
+        if i.wants(.Attack) || i.wants(.Special) || i.wants(.Jump) || i.wants(.Shield) {
+            v.trump_pending = true
+        } else {
+            trump(mut v)
+        }
+    }
+    // Otherwise it left the ledge on this very tick.
+}
+
+priv fn trump(mut v: Fighter) {
+    let away = -v.facing
+    v.ledge = NONE
+    v.leave_ground()
+    v.intangible = 0
+    v.trumped = true
+    v.ledge_lock = LEDGE_TRUMP.to_u8()
+    v.vel = vec2(away * LEDGE_TRUMP_SPEED, LEDGE_TRUMP_RISE)
+    v.start_late(.LedgeTrumped, LEDGE_TRUMP)
+}
+
+priv fn arrives_on_ledge(f: Fighter) -> bool { f.action is .LedgeSnap && f.frame == 0 }
+
+/// Two fighters reached the same ledge on the same tick: the one that was closer keeps it.
+priv fn share_ledges(stage: StageDef, mut state: MatchState) {
+    for i in 0..MAX_FIGHTERS {
+        for j in i + 1..MAX_FIGHTERS {
+            let on = state.fighters[i].ledge
+            if on.to_u64() >= stage.ledges.len() || on != state.fighters[j].ledge { continue }
+            if !arrives_on_ledge(state.fighters[i]) || !arrives_on_ledge(state.fighters[j]) { continue }
+            let corner = stage.ledges[on.to_u64()].corner
+            let da = state.fighters[i].last_pos.sub(corner).length_squared()
+            let db = state.fighters[j].last_pos.sub(corner).length_squared()
+            let first_wins = da < db || (da == db && odd(state.tick))
+            trump(mut state.fighters[if first_wins { j } else { i }])
+        }
+    }
+}
+
+/// Slow damage for camping outside the camera.
+priv fn offscreen_damage(mut f: Fighter, camera: Bounds) {
+    if !f.is_present() || f.action.is_respawning() || camera.contains(f.pos) {
+        f.offscreen = 0
+        return
+    }
+    f.offscreen += 1
+    if f.offscreen == OFFSCREEN_DAMAGE_TICKS {
+        f.offscreen = 0
+        if f.percent < OFFSCREEN_DAMAGE_MAX { f.percent += OFFSCREEN_DAMAGE }
+    }
+}
+
+// ---------------------------------------------------------------- KOs
+
+priv fn blast_lines(stage: StageDef, mut state: MatchState, i: u64, mut events: Events) {
+    let f: view Fighter = state.fighters[i]
+    if !f.is_present() || f.action.is_respawning() { return }
+    let p = f.pos
+    let blast = stage.blast
+    let speed = f.launch_speed
+    let flies = f.action is .Hitstun | .Tumble
+    let meteor = f.meteor && f.action is .Hitstun && speed >= METEOR_KO_SPEED
+    let kind: Knockout = if p.x < blast.left || p.x > blast.right {
+        .Side
+    } else if p.y < blast.bottom || (meteor && p.y < stage.camera.bottom - METEOR_KO_MARGIN) {
+        .Bottom
+    } else if p.y > blast.top && flies && speed >= TOP_KO_SPEED {
+        if speed > STAR_KO_SPEED || state.rules.training {
+            .Top
+        } else if state.rng.chance(SCREEN_KO_CHANCE) {
+            .Screen
+        } else {
+            .Star
+        }
+    } else {
+        return
+    }
+    if state.phase is .Countdown { return }
+    knock_out(mut state, i, kind, mut events)
+}
+
+priv fn knock_out(mut state: MatchState, i: u64, kind: Knockout, mut events: Events) {
+    let tick = state.tick
+    let hitter = state.fighters[i].last_hit_by
+    let credited = hitter != NONE && hitter.to_u64() != i &&
+        tick - state.fighters[i].last_hit_tick <= KO_CREDIT_TICKS
+    events.push(.Knockout {
+        fighter: i.to_u8(),
+        by: if credited { hitter } else { NONE },
+        at: state.fighters[i].pos,
+        kind,
+    })
+    let decided = state.phase is .Finish
+    if credited && !decided {
+        let o = hitter.to_u64()
+        state.fighters[o].stats.kos = state.fighters[o].stats.kos.saturating_add(1)
+    }
+    let endless = state.rules.training
+    release_ties(mut state, i)
+    if !decided { lose_stock(mut state.fighters[i], credited, endless, tick) }
+    leave_play(mut state.fighters[i], kind)
+}
+
+priv fn lose_stock(mut f: Fighter, credited: bool, endless: bool, tick: u32) {
+    f.stats.falls = f.stats.falls.saturating_add(1)
+    f.stats.self_destructs = f.stats.self_destructs.saturating_add(num.bit(!credited))
+    if !endless {
+        f.stocks -= 1
+        if f.stocks == 0 { f.stats.out_at = tick }
+    }
+}
+
+priv fn leave_play(mut f: Fighter, kind: Knockout) {
+    match kind {
+        .Star => f.start_late(.StarKo, STAR_KO_FRAMES),
+        .Screen => f.start_late(.ScreenKo, STAR_KO_FRAMES),
+        _ => f.start_late(.Dead, RESPAWN_DELAY),
+    }
+    f.clear_launch()
+    f.vel = Vec2.ZERO
+    f.push = 0.0
+    f.percent = 0.0
+    f.stale = [StaleMove {}; 9]
+    f.strokes = [0; 16]
+    f.strokes_by = NONE
+    f.last_hit_by = NONE
+    f.floor = NONE
+    f.ledge_grabs = 0
+    f.trumped = false
+    f.wall_jumps = 0
+    f.footstools = 0
+    f.consecutive_hits = 0
+    f.hitlag = 0
+    f.jump_rise = 0
+    f.dodge_stale = 0
+    f.shield = SHIELD_MAX
+}
+
+/// Star KO flight, waiting, the way down on the platform, and leaving it. `decided` once nobody comes back.
+priv fn between_stocks(data: GameData, stage: StageDef, mut f: Fighter, i: u64, decided: bool, mut events: Events) {
+    let def = data.fighters[f.def.to_u64()]
+    let home = if i < stage.respawns.len() { stage.respawns[i] } else { vec2(0.0, 60.0) }
+    match f.action {
+        .StarKo | .ScreenKo => {
+            f.frame += 1
+            if f.frame > f.length { f.start(.Dead, RESPAWN_DELAY) }
+        }
+        .Dead => {
+            f.frame += 1
+            if f.frame <= f.length || decided { return }
+            if f.stocks == 0 {
+                f.start_late(.Out, 0)
+                return
+            }
+            f.start(.RespawnDescent, RESPAWN_DESCENT)
+            f.restore_air_options(def)
+            f.pos = vec2(home.x, stage.camera.top)
+            f.last_pos = f.pos
+            f.facing = if home.x > 0.0 { -1.0 } else { 1.0 }
+            events.push(.Respawned { fighter: i.to_u8(), at: home })
+        }
+        .RespawnDescent => {
+            f.frame += 1
+            let t = std.num.min(f.frame, f.length).to_f32() / f.length.to_f32()
+            let eased = 1.0 - (1.0 - t) * (1.0 - t)
+            f.pos.y = stage.camera.top + (home.y - stage.camera.top) * eased
+            if f.frame > f.length {
+                f.start(.RespawnWait, RESPAWN_WAIT)
+                f.pos = home
+                f.input.clear()
+            }
+        }
+        .RespawnWait => {
+            f.frame += 1
+            let moved = f.input.pressed != 0 || f.input.stick.length() > RESPAWN_LEAVE_STICK ||
+                f.input.cstick != Vec2.ZERO
+            if moved || f.frame > f.length {
+                let (early, late) = RESPAWN_INVINCIBLE
+                let shrinking = (RESPAWN_WAIT - RESPAWN_GRACE).to_f32()
+                let waited = (num.sat_sub_u16(f.frame, RESPAWN_GRACE).to_f32() / shrinking).min(1.0)
+                let protection = early.to_f32() + (late.to_f32() - early.to_f32()) * waited
+                f.leave_ground()
+                f.jumps_left = def.attributes.air_jumps
+                f.invincible = protection.to_u16() + 1
+                f.start_late(.Air, 0)
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- result
+
+priv fn finish(data: GameData, mut state: MatchState, mut events: Events) {
+    if state.phase is .Finish && state.phase_ticks >= FINISH { set_phase(mut state, .Over) }
+    if state.phase != .Fight || state.rules.training { return }
+    let players = state.players()
+    let alive = tied_mask(state, { f => f.stocks > 0 })
+    if alive.popcount() <= 1 && players > 1 {
+        if alive != 0 {
+            declare(mut state, alive.trailing_zeros(), mut events)
+        } else {
+            last_stock_tie(data, mut state, mut events)
+        }
+        return
+    }
+    if state.rules.time == 0 || state.sudden_death { return }
+    state.time_left = state.time_left.saturating_sub(1)
+    if state.time_left == 0 { time_up(data, mut state, mut events) }
+}
+
+priv fn declare(mut state: MatchState, winner: u8, mut events: Events) {
+    state.winner = winner
+    set_phase(mut state, .Finish)
+    events.push(.MatchEnded { winner })
+}
+
+/// The last fighters fell on the same tick.
+priv fn last_stock_tie(data: GameData, mut state: MatchState, mut events: Events) {
+    let tick = state.tick
+    let tied = tied_mask(state, { f => f.stats.out_at == tick })
+    if !state.sudden_death {
+        begin_sudden_death(data, mut state, tied, mut events)
+        return
+    }
+    let nth = state.rng.below(tied.popcount().to_u32())
+    let winner: u8 = 0
+    for i in 0..MAX_FIGHTERS {
+        if (tied & mask_of(i)) == 0 { continue }
+        if nth == 0 {
+            winner = i.to_u8()
+            break
+        }
+        nth -= 1
+    }
+    declare(mut state, winner, mut events)
+}
+
+priv fn time_up(data: GameData, mut state: MatchState, mut events: Events) {
+    let best: u8 = 0
+    for i in 0..state.players() { best = std.num.max(best, state.fighters[i].stocks) }
+    let tied = tied_mask(state, { f => f.stocks == best })
+    if tied.popcount() == 1 {
+        declare(mut state, tied.trailing_zeros(), mut events)
+    } else {
+        begin_sudden_death(data, mut state, tied, mut events)
+    }
+}
+
+priv fn tied_mask(state: MatchState, tied: Fighter -> bool) -> u8 {
+    let mask: u8 = 0
+    for i in 0..state.players() { if tied(state.fighters[i]) { mask = mask | mask_of(i) } }
+    mask
+}
+
+/// One stock each at 300%.
+priv fn begin_sudden_death(data: GameData, mut state: MatchState, tied: u8, mut events: Events) {
+    let stage = data.stages[state.stage.to_u64()]
+    state.sudden_death = true
+    state.projectiles = [Projectile {}; 16]
+    for i in 0..state.players() { start_over(data, stage, mut state.fighters[i], i, (tied & mask_of(i)) != 0) }
+    set_phase(mut state, .Countdown)
+    events.push(.SuddenDeath)
+}
+
+priv fn start_over(data: GameData, stage: StageDef, mut f: Fighter, i: u64, plays: bool) {
+    let stocks = f.stocks
+    let serial = f.action_serial
+    // What is held stays known, so it does not count as a fresh press.
+    f = Fighter { def: f.def, controls: f.controls, stats: f.stats, input: f.input }
+    f.input.clear()
+    f.action_serial = serial
+    f.stats.stocks_before_sudden_death = stocks
+    if plays {
+        f.stocks = 1
+        f.percent = SUDDEN_DEATH_PERCENT
+        enter(mut f, data.fighters[f.def.to_u64()], stage, i)
+        f.start_late(.Idle, 0)
+    }
+}

@@ -1,0 +1,117 @@
+/// Which animation frame a fighter shows. Hurtboxes and the renderer both read it, so they always agree.
+namespace sim
+
+/// Frame of `Anim.Trip` on which the fighter sits. It falls before, and stands up after.
+priv const TRIP_SEATED: f32 = 13.0
+
+/// Frames of `Anim.Launched`, one full turn of `Fighter.heading`, and of `Anim.Carried`, one of `Fighter.turn`.
+pub const HEADING_FRAMES: f32 = 72.0
+
+priv fn frames_of(def: FighterDef, anim: Anim) -> f32 {
+    let i = anim.index()
+    if i < def.animations.len() { std.num.max(def.animations[i].frames, 1).to_f32() } else { 1.0 }
+}
+
+/// Plays once at its own speed and holds the last frame.
+priv fn once(f: Fighter, anim: Anim) -> Pose { Pose.new(anim, std.num.max(f.frame, 1).to_f32()) }
+
+/// Stretched over the whole action, whatever its length.
+priv fn fitted(f: Fighter, def: FighterDef, anim: Anim) -> Pose {
+    let frame = std.num.max(f.frame, 1).to_f32()
+    let length = std.num.max(f.length, 1).to_f32()
+    let frames = frames_of(def, anim)
+    Pose.new(anim, (1.0 + (frame - 1.0) / length * frames).min(frames))
+}
+
+/// `share` runs from 0, the first frame, to 1, the last one.
+priv fn along(def: FighterDef, anim: Anim, share: f32) -> Pose {
+    Pose.new(anim, 1.0 + share * (frames_of(def, anim) - 1.0))
+}
+
+pub fn pose(f: Fighter, def: FighterDef) -> Pose {
+    let rolls_back = f.roll_direction * f.facing < 0.0
+    match f.action {
+        .Idle | .Out | .Dead => once(f, .Idle),
+        .Walk => Pose.new(.Walk, f.stride),
+        .Dash => fitted(f, def, .Dash),
+        .Run => once(f, .Run),
+        .RunStop => fitted(f, def, .RunStop),
+        .RunTurn => fitted(f, def, .RunTurn),
+        .Turn => fitted(f, def, .Turn),
+        .Crouch => once(f, .Crouch),
+        .JumpSquat => fitted(f, def, .JumpSquat),
+        .Land => fitted(f, def, .Land),
+        .Rebound | .GrabRelease => fitted(f, def, .GrabRelease),
+        .Air | .PlatformDrop | .LedgeTrumped => {
+            // The arc follows the speed: rising, hanging at the top, falling.
+            let speed = f.vel.y
+            if speed > 0.0 {
+                along(def, .Rise, 1.0 - (speed / 2.5).min(1.0))
+            } else {
+                along(def, .Fall, (-speed / def.attributes.fall_speed.max(0.1)).min(1.0))
+            }
+        }
+        .AirJump => {
+            if std.num.max(f.frame, 1).to_f32() <= frames_of(def, .AirJump) {
+                once(f, .AirJump)
+            } else {
+                along(def, .Fall, (-f.vel.y / def.attributes.fall_speed.max(0.1)).clamp(0.0, 1.0))
+            }
+        }
+        .WallJump => once(f, .WallJump),
+        .Helpless => once(f, .Helpless),
+        .Move => Pose { anim: def.move_animation(f.mv), frame: std.num.max(f.frame, 1).to_f32() },
+        .GrabHold => once(f, .GrabHold),
+        .Shield | .ShieldStun | .ShieldDrop => once(f, .Shield),
+        .SpotDodge => fitted(f, def, .SpotDodge),
+        .RollForward => fitted(f, def, .RollForward),
+        .RollBack => fitted(f, def, .RollBack),
+        .AirDodge => fitted(f, def, .AirDodge),
+        .Hitstun => if f.tumble { thrown(f) } else { hurt(f, def) },
+        .Tumble => once(f, .Tumble),
+        .Bounce | .JabLock => fitted(f, def, .Bounce),
+        .Lying => once(f, .Lying),
+        .GetupStand => if f.tripped { stand_from_trip(f, def) } else { fitted(f, def, .GetupStand) },
+        .BreakStand => fitted(f, def, .GetupStand),
+        .GetupRoll => fitted(f, def, if rolls_back { .GetupRollBack } else { .GetupRoll }),
+        .TechPlace | .TechCeiling => fitted(f, def, .Tech),
+        .TechRoll => fitted(f, def, if rolls_back { .TechRollBack } else { .TechRoll }),
+        .TechWall => fitted(f, def, .TechWall),
+        .Trip => Pose.new(.Trip, std.num.max(f.frame, 1).to_f32().min(TRIP_SEATED)),
+        .Grabbed => match f.grip {
+            .Upright => once(f, .Grabbed),
+            .Carried => Pose.new(.Carried, 1.0 + f.turn * (HEADING_FRAMES / 360.0)),
+            .Crushed => Pose.new(.Bounce, 1.0),
+        },
+        .BreakLaunch | .StarKo | .ScreenKo => once(f, .Tumble),
+        .Dizzy => once(f, .Dizzy),
+        .LedgeSnap => fitted(f, def, .LedgeSnap),
+        .LedgeHang => once(f, .LedgeHang),
+        .LedgeGetup => fitted(f, def, .LedgeGetup),
+        .LedgeRoll => fitted(f, def, .LedgeRoll),
+        .LedgeJump => fitted(f, def, .LedgeJump),
+        .RespawnDescent | .RespawnWait => once(f, .Respawn),
+        .Taunt => once(f, .Taunt),
+    }
+}
+
+priv fn stand_from_trip(f: Fighter, def: FighterDef) -> Pose {
+    let t = (std.num.max(f.frame, 1).to_f32() - 1.0) / std.num.max(f.length, 1).to_f32()
+    Pose.new(.Trip, TRIP_SEATED + t * (frames_of(def, .Trip) - TRIP_SEATED).max(0.0))
+}
+
+/// Holds the recoil while the hit freezes the body, then follows the flight: the clip has a pose for every direction, and
+/// its lowest point is the position of the fighter, so the body itself meets the ground.
+priv fn thrown(f: Fighter) -> Pose {
+    // Crushed against the floor it is about to bounce off.
+    if f.pending_di && f.untechable { return Pose.new(.Bounce, 1.0) }
+    if f.pending_di && !f.meteor { return Pose.new(.HurtHeavy, 1.0) }
+    if f.launch.y > 0.0 && f.launch.length() >= BODY_SPIN_SPEED && f.hitlag == 0 { return once(f, .Spin) }
+    Pose.new(.Launched, 1.0 + f.heading * (HEADING_FRAMES / 360.0))
+}
+
+/// The recoil is held during hitlag, then plays through hitstun.
+priv fn hurt(f: Fighter, def: FighterDef) -> Pose {
+    let t = f.frame.to_f32() / std.num.max(f.length, 1).to_f32()
+    along(def, .HurtLight, t.min(1.0))
+}

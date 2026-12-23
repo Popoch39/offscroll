@@ -1,0 +1,4 @@
+Package {
+    name: "sim_fixture"
+    deps: [Dep { name: "num" }, Dep { name: "sim" }]
+}

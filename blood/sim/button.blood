@@ -1,0 +1,12 @@
+/// Bits of `Input.buttons`.
+namespace sim.button
+
+pub const ATTACK: u16 = 1
+pub const SPECIAL: u16 = 2
+pub const JUMP: u16 = 4
+pub const SHIELD: u16 = 8
+pub const GRAB: u16 = 16
+pub const TAUNT: u16 = 32
+/// Second jump button. Pressed together with JUMP, it forces a short hop.
+pub const JUMP_ALT: u16 = 64
+pub const ALL: u16 = 127

@@ -1,0 +1,114 @@
+/// Attacks that meet each other before they meet anybody.
+namespace sim
+
+/// Attacks and shots that met on this tick, and what comes of it.
+@derive(Copy)
+pub struct Clashes {
+    /// Bit per fighter that each fighter's attack has to spare until the next tick, whoever goes on.
+    pub fighters: [u8; 4] = [0; 4]
+    pub projectiles: [u8; 16] = [0; 16]
+    /// Bit per fighter that each fighter's attack has met without beating: it is spent for them.
+    pub spent: [u8; 4] = [0; 4]
+    pub stopped: [Option<Stop>; 4] = [.None; 4]
+    pub destroyed: [bool; 16] = [false; 16]
+}
+
+/// How an attack that did not win a meeting ends. The strongest of its meetings decides.
+@derive(Copy)
+pub struct Stop {
+    pub damage: f32 = 0.0
+    pub hitlag: u16 = 0
+    pub rebounds: bool = false
+}
+
+/// The attack of this fighter met one at least as strong. The freeze is the one of the stronger attack.
+pub fn Clashes.stop(mut c: Clashes, fighter: u64, hit: HitDef, strongest: f32, players: u64) {
+    let lag = hitlag(strongest, 1.0, hit.effect == .Electric, false, false, players)
+    let before = c.stopped[fighter] ?? Stop {}
+    c.stopped[fighter] = .Some(Stop {
+        damage: before.damage.max(strongest),
+        hitlag: std.num.max(before.hitlag, lag),
+        rebounds: before.rebounds || hit.clank != .Trample,
+    })
+}
+
+/// A grounded attack that can clank. A pummel or a throw goes on whatever its hitbox meets.
+priv fn meets_attacks(data: GameData, f: Fighter) -> bool {
+    if !f.is_present() || f.partner != NONE || !f.grounded() || f.action != .Move { return false }
+    if move_of(data, f) is .Some(mv) { mv.kind != .Aerial } else { false }
+}
+
+priv fn clanks(h: HitboxDef) -> bool { h.kind == .Strike && h.hit.clank != .Transcendent }
+
+@derive(Copy)
+priv struct Meeting {
+    a: HitDef
+    b: HitDef
+    at: Vec2
+}
+
+/// The first two hitboxes of fighters `i` and `j` that touch.
+priv fn meeting(data: GameData, state: MatchState, i: u64, j: u64) -> Option<Meeting> {
+    let a: view Fighter = state.fighters[i]
+    let b: view Fighter = state.fighters[j]
+    let ma = current_move(data, a)
+    let mb = current_move(data, b)
+    for x in active_hitboxes(data, a) {
+        let ha = ma.hitboxes[x.index]
+        if !clanks(ha) || (a.hit_mask[(ha.group & 7).to_u64()] & mask_of(j)) != 0 { continue }
+        for y in active_hitboxes(data, b) {
+            let hb = mb.hitboxes[y.index]
+            if !clanks(hb) || (b.hit_mask[(hb.group & 7).to_u64()] & mask_of(i)) != 0 { continue }
+            if x.shape.overlaps(y.shape) || x.swept.overlaps(y.swept) {
+                return .Some(Meeting { a: ha.hit, b: hb.hit, at: x.shape.contact(y.shape) })
+            }
+        }
+    }
+    .None
+}
+
+/// Two grounded attacks meeting: both rebound, or the clearly stronger one goes through.
+priv fn clank_fighters(data: GameData, state: MatchState, mut events: Events, mut clashes: Clashes) {
+    for i in 0..MAX_FIGHTERS {
+        if !meets_attacks(data, state.fighters[i]) { continue }
+        for j in i + 1..MAX_FIGHTERS {
+            if !meets_attacks(data, state.fighters[j]) { continue }
+            let .Some(m) = meeting(data, state, i, j) else { continue }
+            let da = attack_damage(state.fighters[i], m.a)
+            let db = attack_damage(state.fighters[j], m.b)
+            let strongest = da.max(db)
+            events.push(.Clanked { at: m.at, damage: strongest })
+            let players = state.players()
+            clashes.fighters[i] = clashes.fighters[i] | mask_of(j)
+            if da - db <= CLANK_DIFFERENCE {
+                clashes.spent[i] = clashes.spent[i] | mask_of(j)
+                clashes.stop(i, m.a, strongest, players)
+            }
+            clashes.fighters[j] = clashes.fighters[j] | mask_of(i)
+            if db - da <= CLANK_DIFFERENCE {
+                clashes.spent[j] = clashes.spent[j] | mask_of(i)
+                clashes.stop(j, m.b, strongest, players)
+            }
+        }
+    }
+}
+
+/// Applies what the meetings of this tick have decided.
+priv fn settle(data: GameData, mut state: MatchState, mut events: Events, clashes: Clashes) {
+    for i in 0..MAX_FIGHTERS { settle_fighter(mut state.fighters[i], clashes.spent[i], clashes.stopped[i]) }
+    for p in 0..MAX_PROJECTILES { if clashes.destroyed[p] { end_projectile(data, mut state, p, mut events) } }
+}
+
+priv fn settle_fighter(mut f: Fighter, spent: u8, stopped: Option<Stop>) {
+    if spent != 0 { spend(mut f, spent) }
+    let .Some(stop) = stopped else { return }
+    if stop.rebounds {
+        f.start_late(.Rebound, rebound(stop.damage))
+        f.vel.x = -f.facing * CLANK_RECOIL
+    }
+    f.hitlag = stop.hitlag
+    f.hitlag_total = stop.hitlag
+}
+
+/// Marks every hit group of the current move as having already hit these fighters.
+priv fn spend(mut f: Fighter, victims: u8) { for i in 0..8u64 { f.hit_mask[i] = f.hit_mask[i] | victims } }

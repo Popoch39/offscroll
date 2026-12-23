@@ -1,0 +1,279 @@
+/// Projectiles: small entities with their own hitbox, speed and lifetime.
+namespace sim
+
+pub fn definition(data: GameData, shot: Projectile) -> Option<view ProjectileDef> from { data } {
+    let i = shot.source.to_u64()
+    if i >= data.fighters.len() { return .None }
+    data.fighters[i].projectiles.get_view(shot.def.to_u64())
+}
+
+pub fn shape(def: ProjectileDef, shot: Projectile) -> Capsule {
+    let grown = def.radius + def.growth * num.sat_sub_u16(shot.age, def.delay).to_f32()
+    let tail = shot.vel.normalized().scale(-def.length)
+    Capsule { a: shot.pos.add(tail), b: shot.pos, r: grown }
+}
+
+/// Switches off the oldest shot of this kind once the owner has `max_active` of them.
+priv fn make_room(mut state: MatchState, owner: u8, source: u8, id: u8, max_active: u8) {
+    let alive: u64 = 0
+    let oldest: u64 = 0
+    let oldest_age: u16 = 0
+    for i in 0..MAX_PROJECTILES {
+        let p: view Projectile = state.projectiles[i]
+        if p.active && p.owner == owner && p.def == id && p.source == source {
+            // Of two shots of the same age, the last slot.
+            if alive == 0 || p.age >= oldest_age {
+                oldest = i
+                oldest_age = p.age
+            }
+            alive += 1
+        }
+    }
+    if alive >= max_active.to_u64() { state.projectiles[oldest].active = false }
+}
+
+/// Starts a projectile. Without a `mv`, it belongs to the owner's current move. With one, it prolongs a hit of that move,
+/// which the stale queue has already counted.
+pub fn spawn(data: GameData, mut state: MatchState, owner: u8, id: u8, at: Vec2, angle: f32, mv: Option<u8>) {
+    let o = owner.to_u64()
+    let source = state.fighters[o].def
+    let .Some(def) = data.fighters[source.to_u64()].projectiles.get_view(id.to_u64()) else { return }
+    if def.max_active > 0 { make_room(mut state, owner, source, id, def.max_active) }
+    for slot in 0..MAX_PROJECTILES {
+        if state.projectiles[slot].active { continue }
+        state.projectile_serial = state.projectile_serial.wrapping_add(1)
+        let facing = state.fighters[o].facing
+        state.projectiles[slot] = Projectile {
+            active: true,
+            serial: state.projectile_serial,
+            owner,
+            source,
+            def: id,
+            mv: mv ?? state.fighters[o].mv,
+            attack: state.fighters[o].attack,
+            counted: mv.is_some(),
+            pos: at,
+            last_pos: at,
+            vel: polar(angle, def.speed).faced(facing),
+            facing,
+            life: def.lifetime.saturating_add(def.delay),
+        }
+        return
+    }
+}
+
+pub fn update_projectiles(data: GameData, stage: StageDef, mut state: MatchState, mut events: Events) {
+    for i in 0..MAX_PROJECTILES {
+        if !state.projectiles[i].active { continue }
+        if definition(data, state.projectiles[i]) is .Some(def) {
+            fly_shot(def, stage, mut state.projectiles[i], mut events)
+        } else {
+            state.projectiles[i].active = false
+        }
+    }
+}
+
+priv fn end_shot(mut shot: Projectile, look: u8, at: Vec2, mut events: Events) {
+    shot.active = false
+    events.push(.ProjectileEnded { owner: shot.owner, look, at })
+}
+
+/// One tick of a live shot. A shot that times out or vanishes on a floor keeps its state from before this tick.
+priv fn fly_shot(def: ProjectileDef, stage: StageDef, mut shot: Projectile, mut events: Events) {
+    let age = shot.age.saturating_add(1)
+    if age > shot.life {
+        end_shot(mut shot, def.look, shot.pos, mut events)
+        return
+    }
+    let moves = age > def.delay && !shot.resting
+    let vel = shot.vel
+    let to = shot.pos
+    let crossed: Option<f32> = .None
+    if moves {
+        vel.y -= def.gravity
+        vel = vel.scale(1.0 - def.friction)
+        to = shot.pos.add(vel)
+        if def.on_ground != .Pass && vel.y <= 0.0 { crossed = floor_under_shot(stage, shot.pos, to) }
+        if crossed is .Some(y) && def.on_ground is .Vanish {
+            end_shot(mut shot, def.look, vec2(to.x, y), mut events)
+            return
+        }
+    }
+    let from = shot.pos
+    shot.last_pos = from
+    shot.age = age
+    if def.rehit > 0 && age > def.delay && (age - def.delay) % def.rehit == 0 { shot.hit_mask = 0 }
+    if moves {
+        shot.vel = vel
+        shot.pos = to
+        if crossed is .Some(y) {
+            shot.pos.y = y
+            match def.on_ground {
+                .Stick => {
+                    shot.vel = Vec2.ZERO
+                    shot.resting = true
+                }
+                .Slide => shot.vel.y = 0.0,
+                .Bounce => shot.vel.y = -vel.y * PROJECTILE_BOUNCE,
+                .Vanish | .Pass => {}
+            }
+        }
+    }
+    if def.on_ground != .Pass && inside_solid(stage, shot.pos) {
+        end_shot(mut shot, def.look, from, mut events)
+    } else if !stage.blast.contains(shot.pos) {
+        shot.active = false
+    }
+}
+
+/// Height of the first floor that a falling shot goes through.
+priv fn floor_under_shot(stage: StageDef, from: Vec2, to: Vec2) -> Option<f32> {
+    for fl in stage.floors {
+        if from.y >= fl.y && to.y < fl.y && to.x >= fl.x0 && to.x <= fl.x1 { return .Some(fl.y) }
+    }
+    .None
+}
+
+priv fn shot_damage(state: MatchState, def: ProjectileDef, shot: Projectile) -> f32 {
+    def.hit.damage * shot.power * stale_of(state.fighters[shot.owner.to_u64()], shot.mv)
+}
+
+/// The definition of a live shot whose hitbox is out and can clank.
+priv fn solid_definition(data: GameData, shot: Projectile) -> Option<view ProjectileDef> from { data } {
+    if !shot.active { return .None }
+    let .Some(def) = definition(data, shot) else { return .None }
+    if def.hit.clank != .Transcendent && shot.age > def.delay { .Some(def) } else { .None }
+}
+
+/// Projectiles against each other, and against attacks.
+pub fn clank_projectiles(data: GameData, state: MatchState, mut events: Events, mut clashes: Clashes) {
+    for i in 0..MAX_PROJECTILES {
+        let .Some(da) = solid_definition(data, state.projectiles[i]) else { continue }
+        for j in i + 1..MAX_PROJECTILES {
+            if state.projectiles[i].owner == state.projectiles[j].owner { continue }
+            let .Some(db) = solid_definition(data, state.projectiles[j]) else { continue }
+            clank_shots(state, da, db, i, j, mut events, mut clashes)
+        }
+    }
+    for f in 0..MAX_FIGHTERS {
+        // A pummel or a throw goes on whatever its hitbox meets.
+        if state.fighters[f].partner != NONE { continue }
+        for p in 0..MAX_PROJECTILES {
+            if state.projectiles[p].owner.to_u64() == f { continue }
+            let .Some(def) = solid_definition(data, state.projectiles[p]) else { continue }
+            clank_attack(data, state, def, f, p, mut events, mut clashes)
+        }
+    }
+}
+
+priv fn clank_shots(
+    state: MatchState,
+    da: ProjectileDef,
+    db: ProjectileDef,
+    i: u64,
+    j: u64,
+    mut events: Events,
+    mut clashes: Clashes,
+) {
+    let sa = shape(da, state.projectiles[i])
+    let sb = shape(db, state.projectiles[j])
+    if !sa.overlaps(sb) { return }
+    let pa = shot_damage(state, da, state.projectiles[i])
+    let pb = shot_damage(state, db, state.projectiles[j])
+    // A pile of shots makes one sound per shot, not one per pair.
+    let heard = clashes.destroyed[i] && clashes.destroyed[j]
+    if pa - pb <= CLANK_DIFFERENCE { clashes.destroyed[i] = true }
+    if pb - pa <= CLANK_DIFFERENCE { clashes.destroyed[j] = true }
+    if !heard { events.push(.Clanked { at: sa.contact(sb), damage: pa.max(pb) }) }
+}
+
+/// The attack of fighter `f` against shot `p`.
+priv fn clank_attack(
+    data: GameData,
+    state: MatchState,
+    def: ProjectileDef,
+    f: u64,
+    p: u64,
+    mut events: Events,
+    mut clashes: Clashes,
+) {
+    let fighter: view Fighter = state.fighters[f]
+    let body = shape(def, state.projectiles[p])
+    for active in active_hitboxes(data, fighter) {
+        let h = current_move(data, fighter).hitboxes[active.index]
+        if h.kind != .Strike || h.hit.clank == .Transcendent || !active.shape.overlaps(body) { continue }
+        let mine = attack_damage(fighter, h.hit)
+        let theirs = shot_damage(state, def, state.projectiles[p])
+        let strongest = mine.max(theirs)
+        if theirs - mine > CLANK_DIFFERENCE {
+            // Goes on, and can hit from the next frame. An aerial does not even notice.
+            if !fighter.grounded() { return }
+            clashes.projectiles[p] = clashes.projectiles[p] | mask_of(f)
+        } else {
+            clashes.destroyed[p] = true
+        }
+        events.push(.Clanked { at: active.shape.contact(body), damage: strongest })
+        // A grounded attack rebounds unless it was clearly stronger. An aerial goes on.
+        if fighter.grounded() && mine - theirs <= CLANK_DIFFERENCE {
+            clashes.stop(f, h.hit, strongest, state.players())
+        }
+        return
+    }
+}
+
+pub fn reflect(data: GameData, mut state: MatchState, p: u64, by: u64, mut events: Events) {
+    let .Some(mv) = move_of(data, state.fighters[by]) else { return }
+    let .Some(def) = definition(data, state.projectiles[p]) else { return }
+    for e in mv.events {
+        if e.kind is .Reflect { damage, speed, lifetime, .. } {
+            let life = (def.lifetime.to_f32() * lifetime).round().to_u16()
+            let mv = state.fighters[by].mv
+            let attack = state.fighters[by].attack
+            send_back(mut state.projectiles[p], def.look, by.to_u8(), mv, attack, damage, speed, life, mut events)
+            return
+        }
+    }
+}
+
+priv fn send_back(
+    mut shot: Projectile,
+    look: u8,
+    by: u8,
+    mv: u8,
+    attack: u8,
+    damage: f32,
+    speed: f32,
+    life: u16,
+    mut events: Events,
+) {
+    shot.reflections += 1
+    if shot.reflections > MAX_REFLECTIONS {
+        end_shot(mut shot, look, shot.pos, mut events)
+        return
+    }
+    shot.owner = by
+    // It is now a hit of the reflecting move, in the stale queue too: move ids mean nothing outside their fighter.
+    shot.mv = mv
+    shot.attack = attack
+    shot.counted = false
+    shot.life = shot.age.saturating_add(life)
+    shot.vel = shot.vel.neg().scale(speed)
+    shot.facing = -shot.facing
+    shot.power *= damage
+    shot.hit_mask = 0
+    shot.resting = false
+    events.push(.Reflected { fighter: by, at: shot.pos })
+}
+
+pub fn after_hit(data: GameData, mut state: MatchState, p: u64, mut events: Events) {
+    if definition(data, state.projectiles[p]) is .Some(def) {
+        if !def.pierces { end_projectile(data, mut state, p, mut events) }
+    }
+}
+
+pub fn end_projectile(data: GameData, mut state: MatchState, p: u64, mut events: Events) {
+    if !state.projectiles[p].active { return }
+    if definition(data, state.projectiles[p]) is .Some(def) {
+        end_shot(mut state.projectiles[p], def.look, state.projectiles[p].pos, mut events)
+    }
+}

@@ -1,0 +1,185 @@
+/// The move in progress: its events, what it goes on to, and the grab it can hold.
+namespace sim
+
+priv fn run_move(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return }
+    f.footstool_lock = FOOTSTOOL_LOCKOUT
+    let grounded = f.grounded()
+    // Here because the frame has just advanced: on a frame held by hitlag, the group would hit again forever.
+    for h in mv.hitboxes {
+        let active = f.frame > h.frames.0 && f.frame <= h.frames.1
+        if h.rehit > 0 && active && h.when.allows(grounded) && (f.frame - h.frames.0) % h.rehit == 0 {
+            f.hit_mask[(h.group & 7).to_u64()] = 0
+        }
+    }
+
+    if mv.kind == .Special && f.frame <= B_REVERSE_FRAMES && !f.reversed {
+        if back(f) >= DODGE_STICK && f.input.tilt_age[0] <= B_REVERSE_FLICK {
+            f.reversed = true
+            f.facing = -f.facing
+            f.vel.x = -f.vel.x
+        }
+    }
+    if mv.charge == .Some(f.frame) && f.input.holds_attack() {
+        f.charging = true
+        events.push(.ChargeStarted { fighter: ctx.id() })
+    }
+    let frame = f.frame
+    for event in mv.events {
+        if event.frame == frame && event.when.allows(grounded) { run_event(mut f, mut ctx, mut events, event.kind) }
+    }
+    if mv.kind == .Throw && f.partner != NONE { set_intangible(mut f, 1) }
+
+    if mv.follow_up is .Some(next) {
+        if follows_up(mut f, next) {
+            f.chain_move(next.next, def, ctx.me, mut events)
+            run_move(mut f, mut ctx, def, mut events)
+            return
+        }
+    }
+
+    if mv.choice is .Some(choice) {
+        if f.partner == NONE || f.frame < choice.window.0 || f.frame > choice.window.1 { return }
+        let .Some(slot) = throw_toward(f) else { return }
+        let entry = match slot {
+            .ThrowBack => choice.back,
+            .ThrowUp => choice.up,
+            .ThrowDown => choice.down,
+            _ => return,
+        }
+        f.chain_move(entry.next, def, ctx.me, mut events)
+        f.frame = entry.from
+        run_move(mut f, mut ctx, def, mut events)
+    }
+}
+
+priv fn follows_up(mut f: Fighter, next: FollowUp) -> bool {
+    if f.frame < next.window.0 || f.frame > next.window.1 { return false }
+    match next.trigger {
+        .Attack => f.input.take(.Attack).is_some() || f.input.holds(button.ATTACK),
+        .Special => f.input.take(.Special).is_some(),
+        .Hit => f.connected,
+        .Always => f.frame == next.window.1,
+        .Land => false,
+    }
+}
+
+priv fn run_event(mut f: Fighter, mut ctx: Ctx, mut events: Events, event: EventKind) {
+    let me = ctx.id()
+    match event {
+        .Velocity { x, y } => {
+            if x is .Some(speed) {
+                f.vel.x = speed * f.facing
+                f.move_speed.x = speed.abs()
+            }
+            if y is .Some(speed) {
+                f.vel.y = speed
+                f.move_speed.y = speed.abs()
+                f.fast_fall = false
+                f.jump_rise = 0
+                if speed > 0.0 && f.grounded() { f.leave_ground() }
+            }
+        }
+        .Aim { speed, angle, spread } => {
+            let a = angle
+            if f.input.stick.length() >= SPECIAL_STICK {
+                let wanted = angle_of(f.input.stick.faced(f.facing))
+                let off = wanted - angle
+                if off > 180.0 { off -= 360.0 } else if off < -180.0 { off += 360.0 }
+                a += off.clamp(-spread, spread)
+            }
+            f.vel = polar(a, speed).faced(f.facing)
+            f.move_speed = vec2(f.vel.x.abs(), f.vel.y.abs())
+            f.fast_fall = false
+            f.jump_rise = 0
+            if f.vel.y > 0.0 && f.grounded() { f.leave_ground() }
+        }
+        .Air { gravity, drift } => {
+            f.move_gravity = gravity
+            f.move_drift = drift
+        }
+        .Traction(k) => f.move_traction = k,
+        // Getting up from a trip protects less than the same attack from the ground.
+        .Intangible(n) => set_intangible(mut f, if f.tripped { std.num.min(n, TRIP_ATTACK.0) } else { n }),
+        .Armor { frames, armor } => {
+            f.armor = armor
+            f.armor_left = frames
+        }
+        .Reflect { frames, .. } => f.reflect_left = frames,
+        .Counter { frames, .. } => f.counter_left = frames,
+        .Projectile { id, offset, angle } => ctx.interactions.push(.Fire { by: me, id, offset, angle }),
+        .Flip => f.facing = -f.facing,
+        .Release => ctx.interactions.push(.Release { by: me }),
+        .Blow(hitbox) => ctx.interactions.push(.Blow { by: me, hitbox }),
+        .Cue(cue) => events.push(.Cue { fighter: me, cue }),
+    }
+}
+
+priv fn end_move(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else {
+        f.go_neutral()
+        return
+    }
+    if mv.kind == .Pummel && f.partner != NONE {
+        f.start(.GrabHold, 0)
+        holding(mut f, mut ctx, def, mut events)
+        return
+    }
+    if mv.kind == .Throw { f.partner = NONE }
+    if mv.helpless && !f.grounded() {
+        f.start(.Helpless, 0)
+        f.landing_lag = mv.landing_lag
+        return
+    }
+    become_free(mut f, mut ctx, def, mut events)
+}
+
+// ---------------------------------------------------------------- grab
+
+priv fn holding(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    if f.partner == NONE {
+        become_free(mut f, mut ctx, def, mut events)
+        return
+    }
+    // Time ran out during a pummel: `hold` lets go on this tick.
+    if f.partner.to_u64() < MAX_FIGHTERS && hold_is_over(ctx.others[f.partner.to_u64()]) { return }
+    if f.input.wants(.Attack) || f.input.wants(.Grab) {
+        f.input.consume(.Attack)
+        f.input.consume(.Grab)
+        use_slot(mut f, ctx, def, mut events, .Pummel)
+        return
+    }
+    if throw_toward(f) is .Some(slot) { use_slot(mut f, ctx, def, mut events, slot) }
+}
+
+/// The throw that the stick asks for.
+priv fn throw_toward(f: Fighter) -> Option<Slot> {
+    let s = f.input.stick
+    if s.x.abs().max(s.y.abs()) < DODGE_STICK { return .None }
+    let slot: Slot = if s.y.abs() > s.x.abs() {
+        if s.y > 0.0 { .ThrowUp } else { .ThrowDown }
+    } else if s.x * f.facing > 0.0 {
+        .ThrowForward
+    } else {
+        .ThrowBack
+    }
+    .Some(slot)
+}
+
+/// Lowers `hold` for each new stick direction or button. After a button, the same one counts again 2 frames later
+/// and anything else 3 frames later. The stick never counts on two frames in a row.
+priv fn mash(mut f: Fighter, per_stick: f32, per_button: f32) {
+    let pressed = f.input.mashed_buttons()
+    let after_stick = f.mash_last == 0
+    let button_counts = f.mash_lock == 0 || (f.mash_lock == 1 && (after_stick || (pressed & f.mash_last) != 0))
+    if pressed != 0 && button_counts {
+        f.hold -= per_button
+        f.mash_lock = 3
+        f.mash_last = pressed
+        if (pressed & (button.JUMP | button.JUMP_ALT)) != 0 { f.mash_jumps = f.mash_jumps.saturating_add(1) }
+    } else if f.input.stick_moved && f.mash_lock == 0 {
+        f.hold -= per_stick
+        f.mash_lock = 2
+        f.mash_last = 0
+    }
+}

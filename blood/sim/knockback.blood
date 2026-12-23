@@ -1,0 +1,199 @@
+/// Pure damage and knockback formulas. See the matching sections of `docs/mechanics.md`.
+namespace sim
+
+/// `1.05` for a move absent from the queue, otherwise 1 minus the reduction of every slot it fills.
+/// `slots` holds `(newest first)` whether each slot matches the move, and whether it hit a shield.
+pub fn stale_multiplier(slots: [(bool, bool)]) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..std.num.min(slots.len(), 9) {
+        let (matches, on_shield) = slots[i]
+        if matches { sum += if on_shield { STALE_REDUCTION[i] * STALE_ON_SHIELD } else { STALE_REDUCTION[i] } }
+    }
+    if sum == 0.0 { FRESH_BONUS } else { 1.0 - sum }
+}
+
+pub fn rage(attacker_percent: f32) -> f32 { 1.0 + 0.1 * (attacker_percent.clamp(35.0, 150.0) - 35.0) / 115.0 }
+
+@derive(Copy)
+pub struct KnockbackInput {
+    /// Target percent once this hit's damage is added, without the 1v1 multiplier for this hit.
+    pub percent: f32
+    /// Hitbox damage, smash charge included.
+    pub base_damage: f32
+    pub stale: f32
+    pub weight: f32
+    pub growth: f32
+    pub base: f32
+    /// Fixed knockback value. Replaces the percent formula when above zero.
+    pub set: f32
+    /// Rage, crouch and launch rate, already multiplied together.
+    pub modifiers: f32
+}
+
+pub fn knockback(k: KnockbackInput) -> f32 {
+    let scale = k.growth / 100.0
+    let weight = 200.0 / (k.weight + 100.0) * 1.4
+    let kb: f32 = if k.set > 0.0 {
+        ((1.0 + k.set / 2.0) * weight + 18.0) * scale + k.base
+    } else {
+        let d = k.base_damage * (1.0 - (1.0 - k.stale) * 0.3)
+        ((((k.percent / 10.0 + k.percent * d / 20.0) * weight) + 18.0) * scale + k.base) * k.modifiers
+    }
+    kb.clamp(0.0, KNOCKBACK_CAP)
+}
+
+/// Tumble starts at KB 80.
+pub fn causes_tumble(kb: f32) -> bool { (kb * 0.4).floor() >= TUMBLE_HITSTUN }
+
+pub fn HitstunClock.tumble(kb: f32, bonus: f32) -> HitstunClock {
+    let total = (kb * 0.4).floor() + bonus
+    HitstunClock { total, left: total }
+}
+
+/// One physics step per frame.
+pub fn HitstunClock.steady() -> HitstunClock { HitstunClock { total: 0.0, left: 0.0 } }
+
+/// Physics steps to run on this real frame, then moves on by that much. Never below 1.
+pub fn HitstunClock.advance(mut c: HitstunClock) -> f32 {
+    let f = c.total
+    let most = lerp(1.0, 6.0, ((f - 30.0) / 50.0).clamp(0.0, 1.0))
+    let progress: f32 = if f > 0.0 { ((0.3 * f - c.left) / (0.3 * f - f)).clamp(0.0, 1.0) } else { 0.0 }
+    let steps = (most * progress).max(1.0)
+    c.left -= steps
+    steps
+}
+
+/// Frames before the victim can act. The victim acts on the next one.
+pub fn hitstun(kb: f32, bonus: f32, is_set: bool) -> u16 {
+    if !causes_tumble(kb) || is_set { return ((kb * 0.4).max(5.0).floor() + bonus - 1.0).max(4.0).to_u16() }
+    let clock = HitstunClock.tumble(kb, bonus)
+    let frames: i32 = 0
+    // The published formula always runs one accelerated pass, then stops once the speed is back to 1.
+    loop {
+        let steps = clock.advance()
+        frames += 1
+        if steps <= 1.0 { break }
+    }
+    std.num.max(frames + clock.left.ceil().max(0.0).to_i32() - 1, 4).to_u16()
+}
+
+/// `players` counts fighters in the match. `multiplier` is the hitbox's own.
+pub fn hitlag(damage: f32, multiplier: f32, electric: bool, on_shield: bool, crouching: bool, players: u64) -> u16 {
+    if multiplier <= 0.0 || damage <= 0.0 { return 0 }
+    let h = if on_shield { multiplier.max(1.0) } else { multiplier }
+    let e: f32 = if electric { HITLAG_ELECTRIC } else { 1.0 }
+    let s: f32 = if on_shield { HITLAG_SHIELD } else { 1.0 }
+    let frames = ((damage * 0.65 + 6.0) * h * e * s).floor().min(HITLAG_CAP.to_f32())
+    let crowd: f32 = if players <= 2 { 1.0 } else if players == 3 { 0.925 } else { 0.862 }
+    let p: f32 = if frames > 10.0 { 1.0 - (frames - 10.0) / 20.0 * (1.0 - crowd) } else { 1.0 }
+    let c: f32 = if crouching { CROUCH_HITLAG } else { 1.0 }
+    ((frames * p).floor() * c).floor().to_u16()
+}
+
+/// Resolves the special angle 361 and the horizontal override.
+pub fn launch_angle(angle: u16, kb: f32, grounded: bool) -> f32 {
+    match angle {
+        361 => {
+            if !grounded {
+                38.0
+            } else if kb < 60.0 {
+                0.0
+            } else if kb < 88.0 {
+                ((kb - 60.0) / 28.0 * 38.0 + 1.0).min(38.0)
+            } else {
+                38.0
+            }
+        }
+        0 if kb >= 120.0 => 32.0,
+        180 if kb >= 120.0 => 148.0,
+        _ => angle.to_f32(),
+    }
+}
+
+/// Initial launch velocity, for a target facing the given gravity.
+pub fn launch_velocity(kb: f32, angle: f32, grounded: bool, gravity: f32, weight_independent: bool) -> Vec2 {
+    let speed = kb * LAUNCH_SPEED
+    let slides = grounded && !(angle > 0.0 && angle < 180.0)
+    if slides {
+        speed = speed.min(GROUNDED_LAUNCH_CAP)
+        if angle == 0.0 || angle == 180.0 { speed *= FLAT_LAUNCH }
+    }
+    let v = polar(angle, speed)
+    if causes_tumble(kb) && !weight_independent && !is_vertical(angle) && !slides { v.y += 5.0 * (gravity - 0.075) }
+    v
+}
+
+/// Launches between 70 and 110 degrees use a common gravity so vertical KOs depend on weight.
+pub fn is_vertical(angle: f32) -> bool { angle >= 70.0 && angle <= 110.0 }
+
+pub fn is_meteor(angle: f32) -> bool { angle >= METEOR_ANGLES.0 && angle <= METEOR_ANGLES.1 }
+
+/// Rotates and scales a launch with the stick held on the last frame of hitlag (DI, then LSI).
+pub fn influence(v: Vec2, stick: Vec2) -> Vec2 {
+    // Same arithmetic on both sides, so mirrored fights stay identical to the last bit.
+    if v.x < 0.0 || (v.x == 0.0 && stick.x < 0.0) { return influence(v.faced(-1.0), stick.faced(-1.0)).faced(-1.0) }
+    let speed = v.length()
+    if speed < 0.0001 { return v }
+    let turn = v.cross(stick) / speed
+    let before = angle_of(v)
+    let flat = num.to_degrees(DI_RADIANS)
+    let nearly_flat = before <= flat || before >= 360.0 - flat || (before - 180.0).abs() <= flat
+    let angle = if nearly_flat { before } else { before + flat * turn.clamp(-1.0, 1.0) }
+    if angle < 0.0 { angle += 360.0 }
+    let locked = (angle >= 65.0 && angle <= 115.0) || (angle >= 245.0 && angle <= 295.0)
+    let scale: f32 = if locked {
+        1.0
+    } else if stick.y > 0.0 {
+        1.0 + LSI_UP * stick.y
+    } else {
+        1.0 + LSI_DOWN * stick.y
+    }
+    polar(angle, speed * scale)
+}
+
+/// Speed lost per physics step, along the launch direction.
+pub fn launch_decay(v: Vec2) -> Vec2 {
+    let n = v.normalized()
+    vec2(n.x.abs(), n.y.abs()).scale(LAUNCH_DECAY)
+}
+
+priv fn shrink(x: f32, by: f32) -> f32 { sign(x) * (x.abs() - by).max(0.0) }
+
+pub fn decay(v: Vec2, d: Vec2, dt: f32) -> Vec2 { vec2(shrink(v.x, d.x * dt), shrink(v.y, d.y * dt)) }
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum ShieldClass {
+    Normal,
+    Smash,
+    Aerial,
+    Projectile,
+}
+
+priv fn shield_factor(class: ShieldClass, multiplier: f32) -> f32 {
+    let share: f32 = match class {
+        .Normal => 1.0,
+        .Smash => 0.725,
+        .Aerial => 0.33,
+        .Projectile => if multiplier == 1.0 { PROJECTILE_SHIELDSTUN } else { 1.0 },
+    }
+    multiplier * share
+}
+
+pub fn shieldstun(damage: f32, class: ShieldClass, multiplier: f32) -> u16 {
+    std.num.min((0.8 * damage * shield_factor(class, multiplier) + 2.0).floor().to_u16(), SHIELDSTUN_CAP)
+}
+
+/// Speeds given to the defender and the attacker by a blocked hit.
+pub fn shield_pushback(damage: f32, class: ShieldClass, multiplier: f32, parried: bool) -> (f32, f32) {
+    let defender = ((0.8 * damage * shield_factor(class, multiplier) + 3.0) * 0.09).min(1.3)
+    (if parried { defender * PARRY_PUSHBACK } else { defender }, damage * 0.04 + 0.025)
+}
+
+/// Frames both fighters spend recoiling when two attacks clank.
+pub fn rebound(damage: f32) -> u16 { ((damage.floor() + 4.0) * 15.0 / 8.0).floor().min(CLANK_REBOUND_CAP).to_u16() }
+
+/// Intangible frames on the ledge, snap included.
+pub fn ledge_intangibility(airtime: u16, percent: f32) -> u16 {
+    let hang = 60.0 * std.num.min(airtime, 300).to_f32() / 300.0 + 44.0 - 44.0 * percent.min(120.0) / 120.0
+    LEDGE_SNAP + hang.max(4.0).to_u16()
+}

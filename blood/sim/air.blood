@@ -1,0 +1,195 @@
+/// What a fighter can do in the air: aerials, jumps, wall jumps, footstools and air dodges.
+namespace sim
+
+priv fn in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    if ctx.locked { return false }
+    if final_smash(mut f, ctx, def, mut events) { return true }
+    if f.input.wants(.Special) {
+        let slot = special_slot(f.input.peek(.Special).stick)
+        if special_available(f, def, slot) {
+            f.input.consume(.Special)
+            special(mut f, ctx, def, mut events, slot)
+            return true
+        }
+    }
+    if !f.air_dodged && f.input.wants(.Shield) {
+        f.input.consume(.Shield)
+        air_dodge(mut f, mut ctx, def, mut events)
+        return true
+    }
+    if f.input.jumps_into_attack() && jump_in_air(mut f, mut ctx, def, mut events) { return true }
+    if f.input.wants(.Attack) {
+        let stick = f.input.peek(.Attack).stick
+        f.input.consume(.Attack)
+        // The up of this attack is not a jump as well.
+        if f.input.tap_jumped { f.input.consume(.Jump) }
+        aerial(mut f, ctx, def, mut events, stick)
+        return true
+    }
+    if f.input.wants(.Jump) { return jump_in_air(mut f, mut ctx, def, mut events) }
+    flicked_off_wall(f) && wall_jump(mut f, ctx, def)
+}
+
+/// Uses the waiting jump on a wall, a head or the air. An attack that came with it waits for the next frame.
+priv fn jump_in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    let jumps = wall_jump(mut f, ctx, def) || footstool(mut f, mut ctx, def) ||
+        air_jump(mut f, ctx, def, mut events)
+    if !jumps { return false }
+    if f.input.jumps_into_attack() { f.input.hold_attack_for_jump() }
+    f.input.consume(.Jump)
+    true
+}
+
+priv fn aerial(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, stick: Vec2) {
+    let forward = stick.x * f.facing
+    let slot: Slot = if stick.x.abs().max(stick.y.abs()) < AERIAL_STICK {
+        .AirNeutral
+    } else if stick.y.abs() > stick.x.abs() {
+        if stick.y > 0.0 { .AirUp } else { .AirDown }
+    } else if forward > 0.0 {
+        .AirForward
+    } else {
+        .AirBack
+    }
+    use_slot(mut f, ctx, def, mut events, slot)
+}
+
+priv fn air_jump(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    let a: view Attributes = def.attributes
+    if f.jumps_left == 0 { return false }
+    f.jumps_left -= 1
+    f.clear_launch()
+    f.start(.AirJump, 0)
+    f.short_hop = false
+    f.fast_fall = false
+    f.jump_rise = 0
+    f.vel.y = jump_speed(a.air_jump, a.gravity)
+    f.vel.x = if f.input.stick.x.abs() >= TILT_STICK {
+        f.input.stick.x * a.air_speed * AIR_JUMP_STICK
+    } else {
+        f.vel.x * AIR_JUMP_KEEP
+    }
+    events.push(.Jumped { fighter: ctx.id(), at: f.pos, in_air: true })
+    true
+}
+
+priv fn flicked_off_wall(f: Fighter) -> bool {
+    f.input.stick.x.abs() >= WALL_JUMP_STICK && f.input.tilt_age[0] <= WALL_JUMP_FLICK
+}
+
+/// Jumps off a wall within reach, on the side opposite to the stick.
+priv fn wall_jump(mut f: Fighter, ctx: Ctx, def: FighterDef) -> bool {
+    if !def.attributes.wall_jump || !flicked_off_wall(f) || f.action is .Tumble { return false }
+    let away = num.signum(f.input.stick.x)
+    let probe = f.pos.sub(unit_x(away).scale(WALL_JUMP_REACH))
+    let before = probe
+    let contact = Contact {}
+    push_out(ctx.stage, mut probe, body(f, def), mut contact)
+    if probe == before || contact.wall != .Some(away) { return false }
+    f.wall_jumps = f.wall_jumps.saturating_add(1)
+    f.facing = away
+    f.vel = Vec2.ZERO
+    f.jump_rise = 0
+    f.fast_fall = false
+    f.start(.WallJump, WALL_JUMP_FRAMES)
+    true
+}
+
+/// Clings to the wall first, then leaves it.
+priv fn leave_wall(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
+    if f.frame == WALL_JUMP_STARTUP + 1 {
+        let scale: f32 = 1.0
+        for _ in 0..num.sat_sub_u8(f.wall_jumps, 1) { scale *= WALL_JUMP_DECAY }
+        f.vel = vec2(WALL_JUMP_SPEED.x * f.facing, WALL_JUMP_SPEED.y).scale(scale)
+        f.no_drift = WALL_JUMP_NO_CONTROL
+        events.push(.WallJumped { fighter: ctx.id(), at: f.pos })
+    }
+    if ended { f.go_neutral() }
+    if f.frame > WALL_JUMP_STARTUP || ended { let _ = in_air(mut f, mut ctx, def, mut events) }
+}
+
+/// Jumps off the head of a fighter right below.
+priv fn footstool(mut f: Fighter, mut ctx: Ctx, def: FighterDef) -> bool {
+    if f.footstool_lock > 0 || f.vel.y > FOOTSTOOL_MAX_RISE { return false }
+    // The nearest head, not the first player slot.
+    let target = NONE
+    let nearest = std.f32.INFINITY
+    for i in 0..MAX_FIGHTERS {
+        let other: view Fighter = ctx.others[i]
+        if i == ctx.me || !other.is_present() || other.is_untouchable() || other.action.is_respawning() { continue }
+        if other.action is .Grabbed || other.action.is_on_ledge() { continue }
+        let other_def = ctx.data.fighters[other.def.to_u64()]
+        let head = other.pos.y + body(other, other_def).height
+        let near = (other.pos.x - f.pos.x).abs() <= other_def.attributes.half_width + FOOTSTOOL_REACH_X
+        let distance = vec2(other.pos.x, head).sub(f.pos).length_squared()
+        let closer = distance < nearest || (distance == nearest && odd(ctx.tick))
+        let (below, above) = FOOTSTOOL_REACH_Y
+        if near && f.pos.y >= head - below && f.pos.y <= head + above && closer {
+            target = i.to_u8()
+            nearest = distance
+        }
+    }
+    if target == NONE { return false }
+    let scale: f32 = 1.0
+    for _ in 0..f.footstools { scale *= FOOTSTOOL_DECAY }
+    f.footstools = f.footstools.saturating_add(1)
+    f.start(.Air, 0)
+    f.clear_launch()
+    f.jump_rise = 0
+    f.fast_fall = false
+    f.vel.y = jump_speed(FOOTSTOOL_HEIGHT * scale, def.attributes.gravity)
+    let by = ctx.id()
+    ctx.interactions.push(.Footstool { by, victim: target })
+    true
+}
+
+priv fn air_dodge(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    let d: view DodgeDef = def.attributes.dodge
+    let stick = f.input.stick
+    f.air_dodged = true
+    f.fast_fall = false
+    if stick.length() >= DODGE_STICK {
+        let direction = stick.normalized()
+        let from_up = (angle_of(direction) - 90.0).abs()
+        let steep = if from_up > 180.0 { 360.0 - from_up } else { from_up }
+        let total = d.air_directional_total[std.num.min((steep / 45.0).round().to_u64(), 4)]
+        f.start(.AirDodge, total)
+        f.dodge_direction = direction
+        f.jump_rise = 0
+        let tumbling = f.tumble
+        f.clear_launch()
+        f.tumble = tumbling
+    } else {
+        // Keeps all its momentum, what is left of a launch included.
+        f.start(.AirDodge, d.air.total)
+        f.dodge_direction = Vec2.ZERO
+    }
+    begin_dodge(mut f)
+    events.push(.Dodged { fighter: ctx.id(), at: f.pos })
+    air_dodging(mut f, mut ctx, def, mut events, false)
+}
+
+priv fn air_dodging(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
+    let d: view DodgeDef = def.attributes.dodge
+    let level = f.dodge_level
+    let directional = f.dodge_direction != Vec2.ZERO
+    let (first, last) = if directional { d.air_directional } else { d.air.intangible }
+    if level == DODGE_STALE_MAX { first = std.num.min(first + AIR_DODGE_STALE_DELAY, last) }
+    if f.frame == first { set_intangible(mut f, last - first + 1) }
+    if directional {
+        if f.frame <= AIR_DODGE_WINDUP {
+            f.vel = f.dodge_direction.scale(-AIR_DODGE_WINDUP_SPEED)
+        } else if f.frame <= AIR_DODGE_WINDUP + AIR_DODGE_BURST {
+            // Decelerating: speeds n, n-1, ..., 1 that add up to the full distance.
+            let n = AIR_DODGE_BURST.to_f32()
+            let left = (AIR_DODGE_WINDUP + AIR_DODGE_BURST + 1 - f.frame).to_f32()
+            let distance = AIR_DODGE_DISTANCE * (1.0 - level.to_f32() * AIR_DODGE_STALE_DISTANCE)
+            f.vel = f.dodge_direction.scale(distance * left * 2.0 / (n * (n + 1.0)))
+        }
+    }
+    if ended {
+        end_dodge(mut f, 0)
+        f.go_neutral()
+        let _ = in_air(mut f, mut ctx, def, mut events)
+    }
+}

@@ -9,6 +9,12 @@ pub fn abs_diff_u16(a: u16, b: u16) -> u16 { if a > b { a - b } else { b - a } }
 
 pub fn bit(b: bool) -> u8 { if b { 1 } else { 0 } }
 
+/// Key that sorts floats like Rust's `f32::total_cmp`: compare the keys as integers.
+pub fn total_order(x: f32) -> i32 {
+    let bits = x.to_bits().to_i32()
+    bits ^ ((bits >> 31).to_u32() >> 1).to_i32()
+}
+
 /// Rust's `f32::signum`: 1 for +0, -1 for -0, unlike a mathematical sign.
 pub fn signum(x: f32) -> f32 {
     if x.is_nan() { x } else if (x.to_bits() >> 31) == 0 { 1.0 } else { -1.0 }

@@ -1,0 +1,328 @@
+/// Grabs, holds, and bodies that push each other.
+namespace sim
+
+/// The fighter each grab reaches on this tick, `NONE` for no one. The nearest one when there are several.
+priv fn gather_grabs(data: GameData, state: MatchState) -> [u8; 4] {
+    let reaches: [u8; 4] = [NONE; 4]
+    for a in 0..MAX_FIGHTERS {
+        let attacker: view Fighter = state.fighters[a]
+        if attacker.action != .Move || attacker.partner != NONE { continue }
+        let nearest = std.f32.INFINITY
+        for active in active_hitboxes(data, attacker) {
+            if current_move(data, attacker).hitboxes[active.index].kind != .Grab { continue }
+            for v in 0..MAX_FIGHTERS {
+                let victim: view Fighter = state.fighters[v]
+                let distance = gap(attacker, victim)
+                let closer = distance < nearest || (distance == nearest && odd(state.tick))
+                if v == a || !closer || !can_be_grabbed(victim) { continue }
+                let size: f32 = if victim.grounded() { 1.0 } else { GRAB_AIRBORNE_SIZE }
+                let shape = Capsule { r: active.shape.r * size, ..active.shape }
+                let swept = Capsule { r: active.swept.r * size, ..active.swept }
+                if touches_body(data, victim, shape, swept) {
+                    nearest = distance
+                    reaches[a] = v.to_u8()
+                }
+            }
+        }
+    }
+    reaches
+}
+
+priv fn touches_body(data: GameData, victim: Fighter, shape: Capsule, swept: Capsule) -> bool {
+    for b in hurtboxes(data, victim) { if touch(shape, swept, b).is_some() { return true } }
+    false
+}
+
+priv fn gap(a: Fighter, b: Fighter) -> f32 { (a.pos.x - b.pos.x).abs() }
+
+/// Fighter `a` and the one it reaches have grabbed each other.
+priv fn mutual(reaches: [u8; 4], a: u64) -> bool {
+    let v = reaches[a].to_u64()
+    v < MAX_FIGHTERS && reaches[v].to_u64() == a
+}
+
+priv fn resolve_grabs(data: GameData, mut state: MatchState, mut events: Events, found: [u8; 4], struck: Struck) {
+    let reaches = found
+    for a in 0..MAX_FIGHTERS {
+        if reaches[a] == NONE { continue }
+        let v = reaches[a].to_u64()
+        if (struck.any & mask_of(a)) != 0 {
+            // The attack beats the grab, but its owner pays for having been caught.
+            if (struck.by[a] & mask_of(v)) != 0 {
+                state.fighters[v].percent = (state.fighters[v].percent + GRAB_BEATEN_DAMAGE).min(MAX_PERCENT)
+                state.fighters[v].stats.taken += GRAB_BEATEN_DAMAGE
+            }
+            reaches[a] = NONE
+        } else if (struck.any & mask_of(v)) != 0 || state.fighters[a].action != .Move ||
+            !can_be_grabbed(state.fighters[v]) {
+            reaches[a] = NONE
+        }
+    }
+    for a in 0..MAX_FIGHTERS {
+        if reaches[a] == NONE { continue }
+        let v = reaches[a].to_u64()
+        if mutual(reaches, a) {
+            // Both grabbed each other: they bounce apart.
+            if a < v {
+                let at = state.fighters[a].pos.lerp(state.fighters[v].pos, 0.5).add(vec2(0.0, 8.0))
+                clash(mut state.fighters[a])
+                clash(mut state.fighters[v])
+                events.push(.Clanked { at, damage: GRAB_CLASH_DAMAGE })
+            }
+            continue
+        }
+        // A grab fails when its user or its target is caught up in another one, and the nearest of two grabbers wins.
+        let caught = false
+        let beaten = false
+        let mine = gap(state.fighters[a], state.fighters[v])
+        for b in 0..MAX_FIGHTERS {
+            if reaches[b].to_u64() == a { caught = true }
+            if b == a || reaches[b].to_u64() != v { continue }
+            let theirs = gap(state.fighters[b], state.fighters[v])
+            if theirs < mine || (theirs == mine && (b < a) != odd(state.tick)) { beaten = true }
+        }
+        if caught || beaten || mutual(reaches, v) { continue }
+        seize(data, mut state, mut events, a, v)
+        let victim: view Fighter = state.fighters[v]
+        let at = victim.pos.add(vec2(0.0, body(victim, data.fighters[victim.def.to_u64()]).height * 0.6))
+        events.push(.Grabbed { attacker: a.to_u8(), victim: v.to_u8(), at })
+    }
+    hold(data, mut state, mut events)
+}
+
+priv fn clash(mut f: Fighter) {
+    f.percent = (f.percent + GRAB_CLASH_DAMAGE).min(MAX_PERCENT)
+    f.start_late(.Rebound, GRAB_CLASH.1)
+    f.hitlag = GRAB_CLASH.0
+    f.hitlag_total = GRAB_CLASH.0
+    f.vel = vec2(-f.facing * GRAB_CLASH_RECOIL, 0.0)
+}
+
+/// Fighter `a` takes hold of fighter `v`. A command grab goes straight on to its own throw.
+priv fn seize(data: GameData, mut state: MatchState, mut events: Events, a: u64, v: u64) {
+    let apart = (state.fighters[v].pos.x - state.fighters[a].pos.x) * state.fighters[a].facing
+    take_hold(data, mut state.fighters[a], mut events, a, v, apart)
+    let facing = state.fighters[a].facing
+    let def = data.fighters[state.fighters[v].def.to_u64()]
+    be_held(mut state.fighters[v], def, a, facing)
+}
+
+priv fn take_hold(data: GameData, mut holder: Fighter, mut events: Events, a: u64, v: u64, apart: f32) {
+    let def = data.fighters[holder.def.to_u64()]
+    let follow_up: Option<FollowUp> = if move_of(data, holder) is .Some(mv) { mv.follow_up } else { .None }
+    if follow_up is .Some(next) && next.trigger == .Hit {
+        holder.chain_move(next.next, def, a, mut events)
+        holder.frame = if def.moves.get_view(next.next.to_u64()) is .Some(mv) { reeled_from(mv, apart) } else { 0 }
+    } else {
+        holder.start_late(.GrabHold, 0)
+    }
+    holder.partner = v.to_u8()
+    holder.vel = Vec2.ZERO
+}
+
+priv fn be_held(mut f: Fighter, def: FighterDef, a: u64, facing: f32) {
+    f.start_late(.Grabbed, 0)
+    f.clear_launch()
+    f.vel = Vec2.ZERO
+    f.push = 0.0
+    f.jump_rise = 0
+    f.hitlag = 0
+    f.partner = a.to_u8()
+    f.facing = -facing
+    f.hold = (GRAB_HOLD_BASE + GRAB_HOLD_PER_PERCENT * f.percent).floor()
+    f.hold_ticks = 0
+    f.hold_damage = 0.0
+    f.mash_jumps = 0
+    f.mash_lock = 0
+    f.restore_air_options(def)
+}
+
+/// Frames of a command throw to skip, so that it takes its victim from where it was caught: a short cast is reeled in
+/// sooner than a long one. Never past the first thing the throw does to the victim, nor into the choice of another throw.
+priv fn reeled_from(mv: MoveDef, apart: f32) -> u16 {
+    let first: u16 = 0
+    for e in mv.events {
+        if e.kind is .Blow(_) | .Release {
+            first = e.frame
+            break
+        }
+    }
+    if mv.choice is .Some(c) { first = std.num.min(first, c.window.0) }
+    // `carry` starts on frame 1. A cast at full length skips nothing, not even what happens on that frame.
+    let best: u16 = 0
+    let nearest: i32 = 0
+    for i in 0..std.num.min(num.sat_sub_u16(first, 1).to_u64(), mv.carry.len()) {
+        let off = num.total_order((mv.carry[i].at.x - apart).abs())
+        if best == 0 || off < nearest {
+            best = i.to_u16() + 1
+            nearest = off
+        }
+    }
+    if best == 1 { 0 } else { best }
+}
+
+priv fn can_be_grabbed(f: Fighter) -> bool {
+    f.is_present() && f.grab_immunity == 0 && f.intangible == 0 && f.invincible == 0 && f.partner == NONE &&
+        !f.action.is_respawning() && !f.action.is_on_ledge() && !(f.action is .Grabbed | .Lying | .Bounce | .JabLock)
+}
+
+priv fn hold_is_over(held: Fighter) -> bool { held.hold <= 0.0 && held.hold_ticks >= GRAB_MIN_HOLD }
+
+/// Where a holder keeps its victim.
+@derive(Copy)
+priv struct Hands {
+    carry: Carry
+    at: Vec2
+    facing: f32
+    floor: u8
+}
+
+priv fn hands_of(data: GameData, holder: Fighter) -> Hands {
+    let carry = Carry { at: data.fighters[holder.def.to_u64()].attributes.hold }
+    if holder.action is .Move && move_of(data, holder) is .Some(mv) {
+        let count = mv.carry.len()
+        if count > 0 { carry = mv.carry[std.num.min(num.sat_sub_u16(holder.frame, 1).to_u64(), count - 1)] }
+    }
+    Hands { carry, at: holder.pos, facing: holder.facing, floor: holder.floor }
+}
+
+/// Puts a held fighter in the hands of its holder.
+priv fn place(data: GameData, mut state: MatchState, v: u64) {
+    let hands = hands_of(data, state.fighters[state.fighters[v].partner.to_u64()])
+    put(data, data.stages[state.stage.to_u64()], mut state.fighters[v], hands)
+}
+
+priv fn put(data: GameData, stage: StageDef, mut f: Fighter, hands: Hands) {
+    let carry = hands.carry
+    let floor = hands.floor
+    let def = data.fighters[f.def.to_u64()]
+    let middle = def.attributes.height * 0.5
+    let offset = carry.at.sub(vec2(0.0, middle * carry.middle))
+    f.pos = hands.at.add(offset.faced(hands.facing))
+    let over_floor = false
+    if floor.to_u64() < stage.floors.len() {
+        let fl = stage.floors[floor.to_u64()]
+        over_floor = f.pos.x >= fl.x0 && f.pos.x <= fl.x1
+    }
+    if offset.y > 0.0 || !over_floor {
+        f.floor = NONE
+    } else if f.floor != floor {
+        f.touch_ground(floor, def)
+    }
+    // The floor stops what the hands push lower.
+    if f.floor != NONE { f.pos.y = hands.at.y }
+    f.grip = carry.grip
+    f.turn = carry.turn
+    // Neither do the hands push a long body through it.
+    if f.grip == .Carried && floor != NONE && over_floor {
+        let lowest = std.f32.MAX
+        for c in hurtboxes(data, f) { lowest = lowest.min(c.a.y.min(c.b.y) - c.r) }
+        f.pos.y += (hands.at.y - lowest).max(0.0)
+    }
+}
+
+/// Keeps held fighters in place, and lets them go when the hold ends.
+priv fn hold(data: GameData, mut state: MatchState, mut events: Events) {
+    for a in 0..MAX_FIGHTERS {
+        let held = state.fighters[a].partner.to_u64()
+        if state.fighters[a].action == .Grabbed || held >= MAX_FIGHTERS { continue }
+        if state.fighters[held].action != .Grabbed || state.fighters[held].partner.to_u64() != a {
+            state.fighters[a].partner = NONE
+        }
+    }
+    for v in 0..MAX_FIGHTERS {
+        if state.fighters[v].action != .Grabbed { continue }
+        let by = state.fighters[v].partner.to_u64()
+        let still_held = by < MAX_FIGHTERS && state.fighters[by].partner.to_u64() == v &&
+            state.fighters[by].action is .GrabHold | .Move
+        if !still_held {
+            fall_out(mut state.fighters[v], data.fighters[state.fighters[v].def.to_u64()])
+            continue
+        }
+        place(data, mut state, v)
+        if state.fighters[by].frozen { continue }
+        state.fighters[v].hold -= 1.0
+        state.fighters[v].hold_ticks = state.fighters[v].hold_ticks.saturating_add(1)
+        if state.fighters[by].action != .GrabHold || !hold_is_over(state.fighters[v]) { continue }
+        // Mashed out: neutral for both.
+        let away = state.fighters[by].facing
+        break_free(mut state.fighters[v], data.fighters[state.fighters[v].def.to_u64()], away)
+        let at = state.fighters[v].pos.add(vec2(0.0, 8.0))
+        state.fighters[by].partner = NONE
+        state.fighters[by].vel = vec2(-away * GRAB_RELEASE_SPEED, 0.0)
+        state.fighters[by].start_late(.GrabRelease, GRAB_RELEASE)
+        events.push(.GrabBroken { fighter: v.to_u8(), at })
+    }
+}
+
+/// The holder has let go without a throw.
+priv fn fall_out(mut f: Fighter, def: FighterDef) {
+    f.partner = NONE
+    f.grab_immunity = GRAB_IMMUNITY
+    if f.grounded() {
+        f.touch_ground(f.floor, def)
+        f.start_late(.Idle, 0)
+    } else {
+        f.start_late(.Air, 0)
+    }
+}
+
+priv fn break_free(mut f: Fighter, def: FighterDef, away: f32) {
+    f.partner = NONE
+    f.grab_immunity = GRAB_IMMUNITY
+    if f.mash_jumps >= GRAB_RELEASE_JUMPS || f.floor == NONE {
+        f.leave_ground()
+        f.vel = vec2(away * GRAB_RELEASE_AIR.x, GRAB_RELEASE_AIR.y)
+    } else {
+        f.touch_ground(f.floor, def)
+        f.vel = vec2(away * GRAB_RELEASE_SPEED, 0.0)
+    }
+    f.start_late(.GrabRelease, GRAB_RELEASE)
+}
+
+priv fn takes_room(f: Fighter) -> bool {
+    f.is_present() && f.grounded() && f.hitlag == 0 && !f.frozen && f.intangible == 0 && f.partner == NONE &&
+        !f.action.is_on_ledge()
+}
+
+/// Grounded fighters cannot stand inside each other.
+pub fn push_apart(data: GameData, stage: StageDef, mut state: MatchState) {
+    // The strongest push to each side. Pushing one pair after the other would favour some slots in a crowd.
+    let left: [f32; 4] = [0.0; 4]
+    let right: [f32; 4] = [0.0; 4]
+    for i in 0..MAX_FIGHTERS {
+        for j in i + 1..MAX_FIGHTERS {
+            let a: view Fighter = state.fighters[i]
+            let b: view Fighter = state.fighters[j]
+            if !takes_room(a) || !takes_room(b) || a.floor != b.floor { continue }
+            let widths = data.fighters[a.def.to_u64()].attributes.half_width +
+                data.fighters[b.def.to_u64()].attributes.half_width
+            let apart = b.pos.x - a.pos.x
+            let overlap = widths - apart.abs()
+            if overlap <= 0.0 { continue }
+            // On the exact same spot, each one goes back where it came from, or else toward its own back. Two fighters
+            // parked there and facing the same way are an exact tie: the tick decides who goes left.
+            let came_from = b.last_pos.x - a.last_pos.x
+            let side = if apart != 0.0 {
+                sign(apart)
+            } else if came_from != 0.0 {
+                sign(came_from)
+            } else if a.facing != b.facing || odd(state.tick) {
+                a.facing
+            } else {
+                -a.facing
+            }
+            let push = (overlap * 0.5).min(PUSH_APART) * side
+            left[i] = left[i].min(-push)
+            right[i] = right[i].max(-push)
+            left[j] = left[j].min(push)
+            right[j] = right[j].max(push)
+        }
+    }
+    for i in 0..MAX_FIGHTERS {
+        let on = state.fighters[i].floor.to_u64()
+        if on >= stage.floors.len() || (left[i] == 0.0 && right[i] == 0.0) { continue }
+        let floor = stage.floors[on]
+        state.fighters[i].pos.x = (state.fighters[i].pos.x + (left[i] + right[i])).clamp(floor.x0, floor.x1)
+    }
+}

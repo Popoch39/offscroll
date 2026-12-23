@@ -1,0 +1,338 @@
+/// What a fighter does with its commands: one branch per action, then the options open on the ground.
+namespace sim
+
+/// What the current action lets the player do on the ground.
+@derive(Copy)
+priv struct Allowed {
+    specials: bool
+    up_special: bool
+    attacks: bool
+    up_smash: bool
+    /// Every smash attack, but no tilt: the first frames of a dash.
+    smashes: bool
+    dash_attack: bool
+    grab: Option<Slot>
+    shield: bool
+    jump: bool
+    stick: bool
+}
+
+priv const NOTHING: Allowed = Allowed {
+    specials: false,
+    up_special: false,
+    attacks: false,
+    up_smash: false,
+    smashes: false,
+    dash_attack: false,
+    grab: .None,
+    shield: false,
+    jump: false,
+    stick: false,
+}
+priv const EVERYTHING: Allowed = Allowed {
+    specials: true,
+    up_special: true,
+    attacks: true,
+    up_smash: true,
+    smashes: true,
+    dash_attack: false,
+    grab: .Some(Slot.Grab),
+    shield: true,
+    jump: true,
+    stick: true,
+}
+priv const FROM_DASH: Allowed = Allowed {
+    specials: true,
+    up_special: true,
+    up_smash: true,
+    dash_attack: true,
+    grab: .Some(Slot.DashGrab),
+    jump: true,
+    ..NOTHING
+}
+priv const FROM_RUN: Allowed = Allowed { shield: true, ..FROM_DASH }
+/// The stick was let go: the fighter attacks as if standing.
+priv const FROM_SKID: Allowed = Allowed { attacks: true, dash_attack: false, ..FROM_DASH }
+priv const OUT_OF_SHIELD: Allowed = Allowed { up_special: true, up_smash: true, jump: true, ..NOTHING }
+
+priv fn act(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    let ended = f.length > 0 && f.frame > f.length
+    match f.action {
+        .Idle | .Walk | .Crouch | .Turn => {
+            if ended { f.go_neutral() }
+            let _ = on_ground(mut f, mut ctx, def, mut events, EVERYTHING)
+        }
+        .Dash => dash(mut f, mut ctx, def, mut events),
+        .Run => run(mut f, mut ctx, def, mut events),
+        .RunStop => {
+            if ended {
+                f.go_neutral()
+                let _ = on_ground(mut f, mut ctx, def, mut events, EVERYTHING)
+            } else if back(f) >= DODGE_STICK && !ctx.locked {
+                // The stick crossed the center on its way back. A stick let go springs back less far than this.
+                turn_around(mut f)
+                f.start(.RunTurn, RUN_TURN)
+                run_turn(mut f, mut ctx, def, mut events, false)
+            } else {
+                let _ = on_ground(mut f, mut ctx, def, mut events, FROM_SKID)
+            }
+        }
+        .RunTurn => run_turn(mut f, mut ctx, def, mut events, ended),
+        .JumpSquat => jump_squat(mut f, mut ctx, def, mut events),
+        .Land | .GrabRelease | .Rebound | .GetupStand | .TechPlace => {
+            if ended { become_free(mut f, mut ctx, def, mut events) }
+        }
+        .BreakStand => {
+            if ended {
+                f.start(.Dizzy, 0)
+                f.hold = (SHIELD_BREAK_STUN - f.percent).max(0.0)
+            }
+        }
+        .Air | .AirJump | .Tumble => {
+            let _ = in_air(mut f, mut ctx, def, mut events)
+        }
+        .PlatformDrop | .LedgeTrumped => {
+            if ended {
+                f.go_neutral()
+                let _ = in_air(mut f, mut ctx, def, mut events)
+            }
+        }
+        .WallJump => leave_wall(mut f, mut ctx, def, mut events, ended),
+        .Move => if ended { end_move(mut f, mut ctx, def, mut events) },
+        .GrabHold => holding(mut f, mut ctx, def, mut events),
+        .Shield => shielding(mut f, mut ctx, def, mut events),
+        .ShieldStun => {
+            if ended {
+                f.start(.Shield, 0)
+                f.frame = SHIELD_MIN_HOLD + 1
+                f.parry_lock = PARRY_LOCK_AFTER_STUN
+                f.grab_delay = GRAB_AFTER_SHIELDSTUN.to_u8()
+                f.blocked_hits = 0
+                shielding(mut f, mut ctx, def, mut events)
+            } else if f.blocked_hits >= SHIELD_ESCAPE_HITS {
+                let _ = shield_dodge(mut f, mut ctx, def, mut events)
+            }
+        }
+        .ShieldDrop => {
+            if ended {
+                become_free(mut f, mut ctx, def, mut events)
+            } else {
+                let _ = on_ground(mut f, mut ctx, def, mut events, OUT_OF_SHIELD)
+            }
+        }
+        .SpotDodge | .RollForward | .RollBack => dodging(mut f, mut ctx, def, mut events, ended),
+        .AirDodge => air_dodging(mut f, mut ctx, def, mut events, ended),
+        .Hitstun => in_hitstun(mut f, mut ctx, def, mut events, ended),
+        .Bounce | .JabLock => {
+            if ended {
+                f.start(.Lying, LYING_MAX)
+                lying(mut f, ctx, def, mut events, false)
+            }
+        }
+        .Lying => lying(mut f, ctx, def, mut events, ended),
+        .Trip => if f.frame > TRIP_FRAMES { lying(mut f, ctx, def, mut events, ended) },
+        .GetupRoll | .TechRoll => {
+            if ended {
+                become_free(mut f, mut ctx, def, mut events)
+            } else {
+                let distance = def.attributes.dodge.roll_distance * TECH_ROLL_DISTANCE
+                f.vel.x = roll_speed(f.frame, f.length, distance) * f.roll_direction
+            }
+        }
+        .TechWall | .TechCeiling => {
+            if f.action is .TechWall && f.frame <= TECH_WALL_JUMP && f.input.take(.Jump).is_some() {
+                f.go_neutral()
+                f.intangible = 0
+                f.vel = vec2(WALL_JUMP_SPEED.x * f.facing, WALL_JUMP_SPEED.y)
+                f.no_drift = WALL_JUMP_NO_CONTROL
+                events.push(.WallJumped { fighter: ctx.id(), at: f.pos })
+            } else if ended {
+                f.go_neutral()
+                let _ = in_air(mut f, mut ctx, def, mut events)
+            }
+        }
+        // Moved and released by the grabber.
+        .Grabbed => mash(mut f, GRAB_MASH_STICK, GRAB_MASH_BUTTON),
+        .Dizzy => {
+            mash(mut f, MASH_STUN_STICK, MASH_STUN_BUTTON)
+            f.hold -= 1.0
+            if f.hold <= 0.0 {
+                f.start(.Land, SHIELD_BREAK_RECOVER)
+                f.shield_regen_delay = SHIELD_BREAK_RECOVER.to_u8()
+            }
+        }
+        .LedgeSnap | .LedgeHang | .LedgeGetup | .LedgeRoll | .LedgeJump => {
+            on_ledge(mut f, mut ctx, def, mut events, ended)
+        }
+        .Taunt => {
+            if ended { f.go_neutral() }
+            let _ = on_ground(mut f, mut ctx, def, mut events, EVERYTHING)
+        }
+        .Helpless | .BreakLaunch | .Out | .Dead | .StarKo | .ScreenKo | .RespawnDescent | .RespawnWait => {}
+    }
+}
+
+/// The recovery is over: act on this very tick if something is buffered.
+priv fn become_free(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    f.go_neutral()
+    if f.grounded() {
+        let _ = on_ground(mut f, mut ctx, def, mut events, EVERYTHING)
+    } else {
+        let _ = in_air(mut f, mut ctx, def, mut events)
+    }
+}
+
+priv fn use_slot(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, slot: Slot) {
+    f.start_move(slot.index().to_u8(), def, ctx.me, mut events)
+}
+
+/// Tries every allowed command in priority order: special, shield, attack, jump, stick.
+priv fn on_ground(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, allowed: Allowed) -> bool {
+    if ctx.locked { return false }
+    if allowed.specials && final_smash(mut f, ctx, def, mut events) { return true }
+    if (allowed.specials || allowed.up_special) && f.input.wants(.Special) {
+        let slot = special_slot(f.input.peek(.Special).stick)
+        if allowed.specials || slot == .SpecialUp {
+            f.input.consume(.Special)
+            special(mut f, ctx, def, mut events, slot)
+            return true
+        }
+    }
+    if allowed.grab is .Some(slot) {
+        let shield_grab = f.input.holds(button.SHIELD) && f.input.wants(.Attack) && !f.input.press_smash
+        if f.grab_delay == 0 && (f.input.wants(.Grab) || shield_grab) {
+            f.input.consume(.Grab)
+            f.input.consume(.Attack)
+            let turns = slot != .PivotGrab && back(f) >= DODGE_STICK
+            if turns { f.facing = -f.facing }
+            use_slot(mut f, ctx, def, mut events, if turns && slot == .DashGrab { Slot.PivotGrab } else { slot })
+            return true
+        }
+    }
+    if allowed.shield && (f.input.holds(button.SHIELD) || f.input.wants(.Shield)) && f.shield > 0.0 {
+        f.input.raise_shield()
+        f.start(.Shield, 0)
+        f.shield_tilt = Vec2.ZERO
+        f.blocked_hits = 0
+        return true
+    }
+
+    // Jump then attack, or both together, mean a short-hop aerial, unless up was flicked for an up smash.
+    let jump = allowed.jump && f.input.wants(.Jump)
+    let together = jump && f.input.jumps_into_attack()
+    if f.input.wants(.Attack) && attack_on_ground(mut f, ctx, def, mut events, allowed, together) { return true }
+    if jump {
+        if together { f.input.hold_attack_for_jump() }
+        f.input.consume(.Jump)
+        f.start(.JumpSquat, JUMPSQUAT)
+        return true
+    }
+    if !allowed.stick { return false }
+    if f.input.wants(.Taunt) {
+        f.input.consume(.Taunt)
+        f.start(.Taunt, 0)
+        let i = Anim.Taunt.index()
+        f.length = if i < def.animations.len() { std.num.max(def.animations[i].frames, 1) } else { 60 }
+        return true
+    }
+    steer(mut f, ctx, def, mut events)
+}
+
+/// Uses the waiting attack, unless it has to wait for a jump or nothing here can answer it.
+priv fn attack_on_ground(
+    mut f: Fighter,
+    ctx: Ctx,
+    def: FighterDef,
+    mut events: Events,
+    allowed: Allowed,
+    together: bool,
+) -> bool {
+    let press = f.input.peek(.Attack)
+    let up_smash = press.smash && press.stick.y >= SMASH_STICK && press.stick.y >= press.stick.x.abs()
+    if together && !(up_smash && !f.input.attack_missed_jumpsquat()) { return false }
+    if up_smash && allowed.up_smash {
+        f.input.consume(.Attack)
+        f.input.consume(.Jump)
+        use_slot(mut f, ctx, def, mut events, .SmashUp)
+        return true
+    }
+    let aims = press.stick.x.abs().max(press.stick.y.abs()) >= TILT_STICK
+    if allowed.dash_attack && allowed.smashes && press.smash && aims {
+        // The flick of the smash started this dash: stand still, as if it had not.
+        f.input.consume(.Attack)
+        f.vel.x = 0.0
+        ground_attack(mut f, ctx, def, mut events, press.stick, true)
+        return true
+    }
+    if allowed.dash_attack {
+        f.input.consume(.Attack)
+        use_slot(mut f, ctx, def, mut events, .DashAttack)
+        return true
+    }
+    if allowed.attacks {
+        f.input.consume(.Attack)
+        ground_attack(mut f, ctx, def, mut events, press.stick, press.smash)
+        return true
+    }
+    false
+}
+
+priv fn ground_attack(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, stick: Vec2, smash: bool) {
+    let sideways = stick.x.abs() >= stick.y.abs()
+    let slot: Slot = if stick.x.abs().max(stick.y.abs()) < TILT_STICK {
+        .Jab
+    } else if sideways {
+        f.facing = num.signum(stick.x)
+        if smash { .SmashForward } else { .TiltForward }
+    } else if stick.y > 0.0 {
+        if smash { .SmashUp } else { .TiltUp }
+    } else if smash {
+        .SmashDown
+    } else {
+        .TiltDown
+    }
+    use_slot(mut f, ctx, def, mut events, slot)
+}
+
+priv fn special_slot(stick: Vec2) -> Slot {
+    if stick.x.abs().max(stick.y.abs()) < SPECIAL_STICK {
+        .SpecialNeutral
+    } else if stick.x.abs() >= stick.y.abs() {
+        .SpecialSide
+    } else if stick.y > 0.0 {
+        .SpecialUp
+    } else {
+        .SpecialDown
+    }
+}
+
+/// Bit of a special in `Fighter.specials_spent`.
+priv fn special_bit(slot: Slot) -> u8 { 1 << (slot.index() - Slot.SpecialNeutral.index()).to_u8() }
+
+priv fn once_per_air(def: FighterDef, slot: Slot) -> bool {
+    slot.index() < def.moves.len() && def.moves[slot.index()].once_per_air
+}
+
+priv fn special(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, slot: Slot) {
+    if slot is .SpecialSide {
+        f.facing = num.signum(f.input.peek(.Special).stick.x)
+    } else if slot is .SpecialNeutral && f.input.last_side_age <= TURNAROUND_SPECIAL {
+        f.facing = f.input.last_side
+    }
+    if !f.grounded() && once_per_air(def, slot) { f.specials_spent = f.specials_spent | special_bit(slot) }
+    use_slot(mut f, ctx, def, mut events, slot)
+}
+
+priv fn special_available(f: Fighter, def: FighterDef, slot: Slot) -> bool {
+    f.grounded() || (f.specials_spent & special_bit(slot)) == 0 || !once_per_air(def, slot)
+}
+
+priv fn final_smash(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    if f.meter_ready == 0 || !f.input.wants(.Special) { return false }
+    if special_slot(f.input.peek(.Special).stick) != .SpecialNeutral { return false }
+    f.input.consume(.Special)
+    f.meter_ready = 0
+    f.meter = 0
+    use_slot(mut f, ctx, def, mut events, .FinalSmash)
+    true
+}

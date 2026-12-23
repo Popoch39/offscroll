@@ -1,0 +1,5 @@
+Package {
+    name: "tool_trace"
+    entry: "tool_trace.main"
+    deps: [Dep { name: "num" }, Dep { name: "sim" }, Dep { name: "sim_fixture" }]
+}

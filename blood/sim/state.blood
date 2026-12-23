@@ -584,7 +584,7 @@ pub fn MatchState.hash(s: MatchState) -> u64 {
 }
 
 /// Fighters that started the match.
-pub fn MatchState.count(s: MatchState) -> u64 { s.rules.players.to_u64() }
+pub fn MatchState.players(s: MatchState) -> u64 { s.rules.players.to_u64() }
 
 /// Which animation to show, and how far into it, from 1 to its length.
 @derive(Copy, Eq)

@@ -1,0 +1,296 @@
+/// Moves a fighter for one tick, on the ground or in the air, and lands it.
+namespace sim
+
+priv fn move_on_ground(mut f: Fighter, ctx: Ctx, def: FighterDef) {
+    let a: view Attributes = def.attributes
+    if f.floor.to_u64() >= ctx.stage.floors.len() {
+        f.floor = NONE
+        return
+    }
+    let floor = ctx.stage.floors[f.floor.to_u64()]
+    let falls_off = false
+    let slide: f32 = 0.0
+    let walks = f.input.stick.x.abs() >= TILT_STICK && !f.input.springs_back()
+    match f.action {
+        .Run => {
+            let target = f.facing * a.run_speed * f.input.stick.x.abs().max(RUN_MIN)
+            f.vel.x = approach(f.vel.x, target, a.run_accel + a.traction * 0.5)
+            falls_off = true
+        }
+        .Dash => falls_off = true,
+        .Walk | .Turn if walks => {
+            // Speed was set by `steer`. A walk stops at the edge unless the stick is fully pushed.
+            falls_off = f.input.stick.x.abs() > WALK_OFF_STICK
+            f.stride += (f.vel.x.abs() / a.walk_speed.max(0.1)).clamp(0.4, 1.0)
+        }
+        .SpotDodge | .Grabbed => f.vel.x = 0.0,
+        .RollForward | .RollBack | .GetupRoll | .TechRoll => {}
+        .Hitstun => {
+            // Pushed along the ground: traction slows the launch. Tumble hits run faster here too.
+            let steps: f32 = if f.tumble { f.clock.advance() } else { 1.0 }
+            while steps > 0.0 {
+                let dt = steps.min(1.0)
+                steps -= dt
+                slide += f.launch.x * dt
+                f.launch.x = approach(f.launch.x, 0.0, a.traction * dt)
+            }
+            f.vel.x = 0.0
+            falls_off = true
+        }
+        .Move => {
+            f.vel.x = approach(f.vel.x, 0.0, a.traction * f.move_traction)
+            if def.moves.get_view(f.mv.to_u64()) is .Some(m) { falls_off = m.landing == .Continue }
+        }
+        .RunTurn => {
+            f.vel.x = approach(f.vel.x, f.facing * a.run_speed * RUN_TURN_SPEED, a.traction * RUN_TURN_BRAKE)
+        }
+        _ => {
+            f.vel.x = approach(f.vel.x, 0.0, a.traction)
+            falls_off = f.action is .Land | .RunStop && f.vel.x.abs() > SLIDE_OFF_SPEED
+        }
+    }
+    f.vel.y = 0.0
+    let x = f.pos.x + f.vel.x + slide
+    if x < floor.x0 || x > floor.x1 {
+        if falls_off {
+            f.pos = vec2(x, floor.y)
+            f.leave_ground()
+            f.jumps_left = a.air_jumps
+            if !(f.action is .Hitstun | .Move) {
+                f.vel.x = f.vel.x.clamp(-a.air_speed, a.air_speed)
+                f.start(.Air, 0)
+            }
+            return
+        }
+        x = x.clamp(floor.x0, floor.x1)
+        // A jump about to leave the ground takes its speed along.
+        if f.action != .JumpSquat { f.vel.x = 0.0 }
+        f.launch.x = 0.0
+    }
+    // Shield pushback stops at the edge, whatever the fighter is doing.
+    f.pos = vec2((x + f.push).clamp(floor.x0, floor.x1), floor.y)
+    let brake = if f.action is .Move { a.traction * SHIELD_PUSH_ATTACKER_TRACTION } else { a.traction }
+    f.push = approach(f.push, 0.0, brake)
+}
+
+/// Vertical and horizontal speed the player controls, for one physics step.
+priv fn steer_air(mut f: Fighter, a: Attributes) {
+    let stick = f.input.stick.x
+    let limp = f.action is .AirDodge | .BreakLaunch | .GrabRelease | .LedgeTrumped | .TechWall | .TechCeiling
+    let drifts = f.no_drift == 0 && !launched(f) && !limp && f.action != .Rebound
+    if drifts && stick != 0.0 {
+        let accel = (a.air_accel_base + a.air_accel_add * stick.abs()) * f.move_drift
+        let target = sign(stick) * a.air_speed
+        // Above the air speed limit the stick can only slow the fighter down.
+        let pace = if f.vel.x * sign(stick) < a.air_speed { accel } else { a.air_friction }
+        f.vel.x = approach(f.vel.x, target, pace)
+    } else if !launched(f) {
+        f.vel.x = approach(f.vel.x, 0.0, a.air_friction)
+    }
+
+    let can_fast_fall = !limp && !(f.action is .Hitstun | .Tumble)
+    if can_fast_fall && !f.fast_fall && f.jump_rise == 0 && f.vel.y <= 0.0 && f.move_gravity > 0.0 &&
+        f.input.tapped_down(FAST_FALL_STICK, FAST_FALL_FLICK) {
+        f.fast_fall = true
+        f.vel.y = -a.fast_fall_speed
+        f.input.spend_down_flick()
+    }
+}
+
+/// Gravity for `dt` physics steps.
+priv fn fall(mut f: Fighter, a: Attributes, dt: f32) {
+    if f.jump_rise > 0 {
+        f.jump_rise -= 1
+        f.vel.y = if f.jump_rise == 0 { f.rise_after } else { f.rise_speed }
+        return
+    }
+    let gravity = a.gravity
+    let limit = a.fall_speed
+    if launched(f) && f.vertical {
+        gravity = a.launch_gravity
+        limit = VERTICAL_LAUNCH_FALL_SPEED
+    } else if f.fast_fall {
+        limit = a.fast_fall_speed
+    }
+    let g = gravity * f.move_gravity * dt
+    if g > 0.0 && f.vel.y > -limit { f.vel.y = (f.vel.y - g).max(-limit) }
+}
+
+priv fn move_in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
+    let a: view Attributes = def.attributes
+    if f.action is .Grabbed | .TechWall { return }
+    f.airtime = f.airtime.saturating_add(1)
+    if f.action is .GrabHold || f.partner != NONE {
+        f.vel = Vec2.ZERO
+        return
+    }
+    // Moves on rails: no gravity and no steering.
+    let weightless = match f.action {
+        .AirDodge => f.dodge_direction != Vec2.ZERO && f.frame <= AIR_DODGE_WINDUP + AIR_DODGE_BURST,
+        .WallJump => f.frame <= WALL_JUMP_STARTUP,
+        .PlatformDrop => true,
+        _ => false,
+    }
+    if !weightless { steer_air(mut f, a) }
+
+    // Tumble hitstun runs several physics steps per tick: same path, travelled faster.
+    let steps: f32 = if launched(f) && f.tumble { f.clock.advance() } else { 1.0 }
+    while steps > 0.0 {
+        let dt = steps.min(1.0)
+        steps -= dt
+        let limit = vec2(MAX_AIR_SPEED.x.max(f.move_speed.x), MAX_AIR_SPEED.y.max(f.move_speed.y))
+        f.vel = vec2(f.vel.x.clamp(-limit.x, limit.x), f.vel.y.clamp(-limit.y, limit.y))
+        // A launch and the first frames of a jump move, then fall. Everything else falls first.
+        let own = f.vel
+        if !weightless {
+            let moves_first = launched(f) || f.jump_rise > 0
+            fall(mut f, a, dt)
+            if !moves_first { own = f.vel }
+        }
+        let total = own.add(f.launch).add(vec2(f.push, 0.0))
+        if fly(mut f, ctx, def, mut events, total, dt) { return }
+        f.launch = decay(f.launch, f.launch_decay, dt)
+        f.push = approach(f.push, 0.0, SHIELD_PUSH_AIR_BRAKE * dt)
+    }
+    // Not on contact, which returns above: the body meets the surface the way it was flying.
+    if f.tumble && f.action is .Hitstun | .Tumble { turn_body(mut f) }
+
+    f.fall_frames = if f.vel.y <= -a.fall_speed + 0.0001 { f.fall_frames.saturating_add(1) } else { 0 }
+    let _ = try_ledge(mut f, mut ctx, def, mut events)
+}
+
+priv fn is_soft(stage: StageDef, floor: u8) -> bool {
+    floor.to_u64() < stage.floors.len() && stage.floors[floor.to_u64()].soft
+}
+
+/// Moves for one step. Returns true when something ended the flight.
+priv fn fly(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, velocity: Vec2, dt: f32) -> bool {
+    // The stick of a wavedash points down, but aims at the platform.
+    let wavedash = f.action is .AirDodge && f.dodge_direction != Vec2.ZERO
+    let floats = wavedash || f.action is .Hitstun | .Tumble | .BreakLaunch
+    let holds_down = f.input.stick.y <= CROUCH_STICK && !floats
+    let stage = ctx.stage
+    let drop = f.drop_floor
+    let shape = body(f, def)
+    let pos = f.pos
+    let contact = move_airborne(stage, mut pos, velocity.scale(dt), shape, { i => i == drop || (holds_down && is_soft(stage, i)) })
+    // The underside of a stage carries a recovery up to the ledge instead of ending it.
+    let rides = f.vel.y > 0.0 && f.action is .Move && ledge_from(f, def) > 0
+    let glides = rides && contact.slope.dot(velocity) > 0.0
+    if glides {
+        let left = (velocity.length() * dt - pos.sub(f.pos).length()).max(0.0)
+        let along = contact.slope.scale(left)
+        let next = move_airborne(stage, mut pos, along, shape, { i => i == drop || (holds_down && is_soft(stage, i)) })
+        if next.wall.is_some() { contact.wall = next.wall }
+    }
+    f.pos = pos
+    if contact.wall.is_some() || contact.ceiling {
+        if f.action is .Hitstun | .Tumble {
+            let action = f.action
+            slammed(mut f, ctx, def, mut events, contact)
+            if f.action != action || f.hitlag > 0 { return true }
+        } else {
+            if contact.wall is .Some(away) && f.vel.x * away < 0.0 { f.vel.x = 0.0 }
+            if contact.ceiling && f.vel.y > 0.0 && !glides {
+                f.vel.y = 0.0
+                f.jump_rise = 0
+            }
+        }
+    }
+    if contact.floor is .Some(floor) {
+        land(mut f, ctx, def, mut events, floor, velocity)
+        return true
+    }
+    false
+}
+
+/// Everything that can happen when feet touch the ground.
+priv fn land(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, floor: u8, velocity: Vec2) {
+    let hard = f.fall_frames >= HARD_LANDING_FALL
+    let normal = if hard { def.attributes.hard_landing } else { SOFT_LANDING }
+    let at = f.pos
+    if f.action is .Tumble || (f.action is .Hitstun && f.tumble) {
+        knocked_down(mut f, ctx, def, mut events, floor, velocity.length())
+        return
+    }
+    if f.action is .BreakLaunch {
+        f.touch_ground(floor, def)
+        f.vel = Vec2.ZERO
+        f.start_late(.BreakStand, SHIELD_BREAK_STAND)
+        set_intangible(mut f, SHIELD_BREAK_INTANGIBLE + 1)
+        return
+    }
+    // A tech bought with an air dodge just before the ground.
+    if f.action is .AirDodge && f.tumble && f.frame <= AIR_DODGE_TECH {
+        tech_floor(mut f, ctx, def, mut events, floor)
+        return
+    }
+
+    let lag = match f.action {
+        .Hitstun => std.num.max(num.sat_sub_u16(f.length, f.frame) + 1, normal + 1),
+        // Lag that has to run its course, in the air or on the ground.
+        .GrabRelease | .LedgeTrumped | .TechCeiling => std.num.max(num.sat_sub_u16(f.length, f.frame), normal),
+        .AirDodge => {
+            let dodge_lag = air_dodge_landing(f)
+            end_dodge(mut f, dodge_lag)
+            dodge_lag
+        }
+        .Helpless => if f.landing_lag > 0 { f.landing_lag } else { HELPLESS_LANDING },
+        .Move => {
+            let .Some(move_lag) = land_move(mut f, ctx, def, mut events, floor, hard, normal) else { return }
+            move_lag
+        }
+        _ => normal,
+    }
+    f.touch_ground(floor, def)
+    if f.action is .Hitstun { f.vel.x = f.launch.x }
+    f.clear_launch()
+    f.vel.y = 0.0
+    // The protection of a dodge or a move ends with it.
+    if f.action is .AirDodge | .Move { f.intangible = 0 }
+    f.start_late(.Land, std.num.max(lag, 1))
+    events.push(.Landed { fighter: ctx.id(), at, hard })
+}
+
+priv fn air_dodge_landing(f: Fighter) -> u16 {
+    if f.dodge_direction == Vec2.ZERO { return AIR_DODGE_LANDING }
+    if f.frame <= WAVEDASH_FRAMES { return WAVEDASH_LANDING }
+    let (short, long) = AIR_DODGE_LANDING_DIRECTIONAL
+    let progress = (f.frame.to_f32() / AIR_DODGE_LANDING_BEST).min(1.0)
+    (long.to_f32() - (long - short).to_f32() * progress).round().to_u16()
+}
+
+/// Lag of a move that touches the ground, or none when the move goes on.
+priv fn land_move(
+    mut f: Fighter,
+    ctx: Ctx,
+    def: FighterDef,
+    mut events: Events,
+    floor: u8,
+    hard: bool,
+    normal: u16,
+) -> Option<u16> {
+    let at = f.pos
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return .Some(normal) }
+    if mv.follow_up is .Some(next) {
+        if next.trigger == .Land && f.frame >= next.window.0 && f.frame <= next.window.1 {
+            f.touch_ground(floor, def)
+            f.clear_launch()
+            f.chain_move(next.next, def, ctx.me, mut events)
+            f.frame = 0
+            events.push(.Landed { fighter: ctx.id(), at, hard: true })
+            return .None
+        }
+    }
+    if mv.kind == .Aerial {
+        let free = f.frame < mv.autocancel.0 || f.frame >= mv.autocancel.1
+        return .Some(if free { normal } else { mv.landing_lag })
+    }
+    if mv.landing == .Continue {
+        f.touch_ground(floor, def)
+        f.clear_launch()
+        events.push(.Landed { fighter: ctx.id(), at, hard })
+        return .None
+    }
+    .Some(std.num.max(mv.landing_lag, normal))
+}

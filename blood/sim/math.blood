@@ -45,7 +45,8 @@ pub fn approach(x: f32, target: f32, step: f32) -> f32 {
 }
 
 priv const RADIANS: f32 = 0.017_453_292
-priv const DEGREES: f32 = 57.295_78
+/// 180 divided by a rounded pi: one bit below the exact ratio, as in the Rust version.
+priv const DEGREES: f32 = 57.295_776
 
 pub fn sin(degrees: f32) -> f32 { exact_zero(num.sinf(degrees * RADIANS)) }
 pub fn cos(degrees: f32) -> f32 { exact_zero(num.cosf(degrees * RADIANS)) }

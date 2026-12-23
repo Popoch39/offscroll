@@ -1,0 +1,64 @@
+/// Plays the same random matches as a Rust oracle, and prints one line per tick: the case, the tick, the hash of the
+/// state and the hash of the events. Two traces are equal only if both simulations are, to the last bit.
+namespace tool_trace
+
+priv const CASES: u64 = 36
+priv const TICKS: u64 = 6000
+
+/// Different rules, line-ups, options and rhythms of play in each case.
+priv fn setup(case: u64, seed: u64) -> sim.MatchSetup {
+    let times: [u16; 4] = [420, 0, 20, 45]
+    let rates: [f32; 5] = [1.0, 1.0, 0.8, 2.0, 1.3]
+    let rules = sim.Rules {
+        stocks: (1 + case % 5).to_u8(),
+        time: times[case % 4],
+        launch_rate: rates[case % 5],
+        final_smash: case % 2 == 0,
+        training: case % 6 == 5,
+    }
+    let setup = sim.MatchSetup { stage: 0, rules, seed }
+    for i in 0..2 + case % 3 {
+        let cstick: sim.CStick = match (case + i) % 3 {
+            0 => .Smash,
+            1 => .Tilt,
+            _ => .Special,
+        }
+        let controls = sim.Controls { tap_jump: (case + i) % 4 != 3, cstick, smash_shortcut: (case + i) % 5 != 4 }
+        setup.entrants[i] = .Some(sim.Entrant { fighter: ((case / 3 + i) % 3).to_u8(), controls })
+    }
+    setup
+}
+
+/// Raw bits in a third of the cases, and calmer players in the others.
+priv fn play(mut rng: sim.Rng, case: u64) -> sim.Input {
+    let bits = rng.draw()
+    if case % 3 == 0 { return sim.Input.from_bits(bits) }
+    let ways = [0i8, 0i8, 60, 120, -60, -120, 100, -100]
+    let extra = rng.draw()
+    let button: u16 = if extra % 3 == 0 { 0 } else { 1 << ((extra >> 8).to_u8() % 7).to_u16() }
+    let second: u16 = if extra % 5 == 0 { 1 << ((extra >> 16).to_u8() % 7).to_u16() } else { 0 }
+    let cstick: [i8; 2] = if extra % 7 == 0 { [ways[(bits >> 6) & 7], ways[(bits >> 9) & 7]] } else { [0, 0] }
+    sim.Input { stick: [ways[bits & 7], ways[(bits >> 3) & 7]], cstick, buttons: button | second }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = sim_fixture.data()
+    for case in 0..CASES {
+        let state = sim.new_match(data, setup(case, case))
+        let rng = sim.Rng.new(case + 7)
+        let events = sim.Events {}
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        let rhythms: [u64; 4] = [6, 3, 9, 14]
+        let rhythm = rhythms[case % 4]
+        let out = ""
+        for tick in 0..TICKS {
+            if tick % rhythm == 0 { for i in 0..4u64 { inputs[i] = play(mut rng, case) } }
+            sim.step(data, mut state, inputs, mut events)
+            let h = sim.Digester {}
+            for e in events.as_slice() { digest_event(e, mut h) }
+            out.push("$case $tick ${state.hash()} ${h.finish()}\n")
+            if state.phase is .Over { state = sim.new_match(data, setup(case, tick)) }
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+}
