@@ -1,0 +1,5 @@
+Package {
+    name: "tool_rig_trace"
+    entry: "tool_rig_trace.main"
+    deps: [Dep { name: "draw" }, Dep { name: "rig" }]
+}

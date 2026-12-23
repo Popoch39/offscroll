@@ -1,0 +1,192 @@
+/// Development tool: paints the clips of every fighter as strips of poses, to judge them side by side.
+///
+///   blood run tool_contact_sheet.main -- OUT_DIR             a selection of frames of every clip
+///   blood run tool_contact_sheet.main -- OUT_DIR jab1 grab   every frame of these clips
+///   blood run tool_contact_sheet.main -- --boxes OUT_DIR jab1   the same with hitboxes and hurtboxes
+///
+/// Active frames are tinted, charge frames carry a dot. Springs and trails run as in the game, for a fighter at rest.
+/// It prints what `Rig.flaws` finds in each clip. With `--boxes`, moves run at the speed of data/fighters, and their
+/// hitboxes are red and hurtboxes yellow, as the simulation has them.
+namespace tool_contact_sheet
+
+const COLUMNS: u64 = 12
+const ROWS: u64 = 8
+/// Pixels per paint unit, and size of a cell in paint units.
+const SCALE: f32 = 0.22
+const CELL: [f32; 2] = [1240.0, 1130.0]
+
+struct Bad { message: str }
+
+struct Options {
+    out: str
+    boxes: bool
+    /// Every clip when empty.
+    wanted: Vec<str>
+}
+
+@derive(Copy)
+struct Cell {
+    clip: rig.ClipId
+    frame: u16
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Bad, content.Error, render.Error, std.sys.IoError } {
+    let boxes = false
+    let args: Vec<str> = []
+    for arg in std.os.args() {
+        if arg == "--boxes" { boxes = true } else if !arg.starts_with("--") { args.push(arg.clone()) }
+    }
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("usage: contact_sheet [--boxes] OUT_DIR [CLIP...]")
+        return 2
+    }
+    let wanted: Vec<str> = []
+    for i in 1..args.len() { wanted.push(args[i].clone()) }
+    let options = Options { out: args[0].clone(), boxes, wanted }
+    provide { render.Gpu, std.tasks.PoolTasks } { run(options)? }
+    0
+}
+
+priv fn run(
+    o: Options,
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Bad, content.Error, render.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(o.out)?
+    let data: Option<content.Content> = if o.boxes { .Some(content.load("..")?) } else { .None }
+    let text = read("../assets/atlas.ron")?
+    let atlas = draw.Atlas.parse(text) catch {
+        draw.Bad { message } => fail Bad { message: "atlas: $message" },
+    }
+    let image = render.AtlasImage.load(atlas, "../assets")?
+    let size: [f32; 2] = [COLUMNS.to_f32() * CELL[0] * SCALE, ROWS.to_f32() * CELL[1] * SCALE]
+    let instance = render.Instance.from_env()
+    let renderer = render.Renderer.new(instance, .None, [size[0].to_u32(), size[1].to_u32()], image)?
+    let list = draw.DrawList.new()
+    let ids = fighters()?
+    for index in 0..ids.len() {
+        let id = ids[index].clone()
+        let body = load_rig(id, atlas)?
+        let rows = rows_of(id, body, o.wanted)?
+        let known: Option<u64> = if data is .Some(c) { find_known(c, id) } else { .None }
+        let page: u64 = 0
+        while page * ROWS < rows.len() {
+            let zoom = 1.0 / (size[0] / 2560.0).min(size[1] / 1440.0)
+            list.begin(draw.View { center: [size[0] / 2.0, size[1] / 2.0], zoom, size, time: 0.0 })
+            list.fill([0.957, 0.937, 0.89])
+            list.pigment = index.to_u8()
+            for y in 0..std.num.min(ROWS, rows.len() - page * ROWS) {
+                let row = rows[page * ROWS + y].view_of()
+                for x in 0..row.len() {
+                    let at: [f32; 2] = [x.to_f32() * CELL[0] * SCALE, y.to_f32() * CELL[1] * SCALE]
+                    list.transform = draw.Transform.new(at, 0.0, [SCALE, SCALE])
+                    if data is .Some(c) && known is .Some(k) {
+                        paint(body, .Some(c.fighters[k]), atlas, row[x], mut list)
+                        boxes(c.game.fighters[k], c.fighters[k], row[x], mut list)
+                    } else {
+                        paint(body, .None, atlas, row[x], mut list)
+                    }
+                }
+            }
+            let path = std.path.join(o.out, "$id-$page.png")
+            let picture = renderer.capture(list)?
+            picture.write_png(path)?
+            std.sys.Stdio.write_out("$path\n")?
+            page += 1
+        }
+    }
+    renderer.destroy()
+    instance.destroy()
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.read_text(path) catch { _ => fail Bad { message: "cannot read $path" } }
+}
+
+/// The fighters that have clips, in alphabetical order.
+priv fn fighters() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ids: Vec<str> = []
+    for entry in std.sys.Fs.list("../data/clips")? {
+        if entry.name.ends_with("_extra.ron") { continue }
+        let id = std.text.strip_suffix(entry.name, ".ron") catch { std.NotFound { .. } => continue }
+        ids.push(id)
+    }
+    ids.sort_by { a, b => a.cmp(b) }
+    ids
+}
+
+priv fn load_rig(id: str, atlas: draw.Atlas) -> rig.Rig needs { std.sys.Fs } fails { Bad } {
+    let main = read("../data/clips/$id.ron")?
+    let extra = read("../data/clips/${id}_extra.ron")?
+    let body = rig.Rig.parse(main) catch { rig.Bad { message } => fail Bad { message: "$id: $message" } }
+    body.extend(extra) catch { rig.Bad { message } => fail Bad { message: "${id}_extra: $message" } }
+    body.check(atlas) catch { rig.Bad { message } => fail Bad { message: "$id: $message" } }
+    body
+}
+
+/// The frames to paint, in strips. Prints each clip and its flaws.
+priv fn rows_of(id: str, body: rig.Rig, wanted: [str]) -> Vec<Vec<Cell>> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let rows: Vec<Vec<Cell>> = []
+    for c in body.clips() {
+        if !wanted.is_empty() && !is_wanted(wanted, c.name) { continue }
+        let len = body.clip_info(c.id).len
+        let frames: Vec<u16> = []
+        if wanted.is_empty() {
+            frames = chosen(body.clip_info(c.id))
+        } else {
+            for f in 1..=len { frames.push(f) }
+        }
+        std.sys.Stdio.write_out("$id ${c.name}: $len frames\n")?
+        for flaw in body.flaws(c.id) { std.sys.Stdio.write_out("    $flaw\n")? }
+        for i in 0..frames.len() {
+            if i % COLUMNS == 0 { rows.push([]) }
+            rows[rows.len() - 1].push(Cell { clip: c.id, frame: frames[i] })
+        }
+    }
+    rows
+}
+
+priv fn is_wanted(wanted: [str], name: str) -> bool {
+    for w in wanted { if w == name { return true } }
+    false
+}
+
+/// First, last, active and evenly spread frames.
+priv fn chosen(info: rig.ClipInfo) -> Vec<u16> {
+    let picked: Vec<u16> = [1, 2, info.len]
+    for (from, to) in info.active {
+        picked.push(std.num.max(from, 3) - 2)
+        picked.push(from)
+        picked.push(to)
+    }
+    if info.charge is .Some((_, held)) { picked.push(held) }
+    picked.sort_by { a, b => a.cmp(b) }
+    let frames: Vec<u16> = []
+    for f in picked {
+        let n = frames.len()
+        if f <= info.len && (n == 0 || frames[n - 1] != f) { frames.push(f) }
+    }
+    // Fills the widest gap, the first of equal ones, until the row is full.
+    while frames.len() > 1 && frames.len() < std.num.min(COLUMNS, info.len.to_u64()) {
+        let widest: u64 = 1
+        for i in 2..frames.len() {
+            if frames[i] - frames[i - 1] > frames[widest] - frames[widest - 1] { widest = i }
+        }
+        let between = frames[widest - 1] + (frames[widest] - frames[widest - 1]) / 2
+        let filled: Vec<u16> = Vec.with_capacity(frames.len() + 1)
+        for i in 0..frames.len() {
+            if i == widest { filled.push(between) }
+            filled.push(frames[i])
+        }
+        frames = move filled
+    }
+    let row: Vec<u16> = []
+    for i in 0..std.num.min(frames.len(), COLUMNS) { row.push(frames[i]) }
+    row
+}
+
+/// Where a fighter is in the game data, whose names have a capital.
+priv fn find_known(c: content.Content, id: str) -> Option<u64> {
+    for i in 0..c.game.fighters.len() {
+        if c.game.fighters[i].name.eq_ignore_ascii_case(id) { return .Some(i) }
+    }
+    .None
+}
