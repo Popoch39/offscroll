@@ -1,0 +1,92 @@
+/// The window, the events, the controllers and the sound device, from SDL3. What `crates/game` does through the `sdl3`
+/// crate goes through here, so no other package knows SDL.
+///
+/// Every call needs [[Sdl]], from the main thread. An entry provides it, with the renderer's service:
+/// `provide { platform.Sdl, render.Gpu } { .. }`.
+namespace platform
+
+/// Why SDL refused something.
+@derive(Eq)
+pub struct Failed { pub why: str }
+
+pub extern service Sdl {
+    fn init(flags: u32) -> bool = "SDL_InitSubSystem"
+    fn quit() = "SDL_Quit"
+    fn error() -> Option<std.ffi.CStr> = "SDL_GetError"
+    fn set_hint(name: std.ffi.CStr, value: std.ffi.CStr) -> bool = "SDL_SetHint"
+    fn message_box(flags: u32, title: std.ffi.CStr, text: std.ffi.CStr, window: u64) -> bool = "SDL_ShowSimpleMessageBox"
+
+    fn window(title: std.ffi.CStr, width: i32, height: i32, flags: u64) -> u64 = "platform_window"
+    fn handles(window: u64, mut out: Handles) = "platform_handles"
+    fn destroy_window(window: u64) = "SDL_DestroyWindow"
+    fn set_minimum_size(window: u64, width: i32, height: i32) -> bool = "SDL_SetWindowMinimumSize"
+    fn show(window: u64) -> bool = "SDL_ShowWindow"
+    fn size_in_pixels(window: u64, mut width: i32, mut height: i32) -> bool = "SDL_GetWindowSizeInPixels"
+    fn window_flags(window: u64) -> u64 = "SDL_GetWindowFlags"
+    fn set_fullscreen(window: u64, on: bool) -> bool = "SDL_SetWindowFullscreen"
+    fn start_text(window: u64) -> bool = "SDL_StartTextInput"
+    fn stop_text(window: u64) -> bool = "SDL_StopTextInput"
+
+    fn poll(mut out: Flat, mut text: [u8]) -> bool = "platform_poll"
+    fn key_from_scancode(scancode: u32, mods: u16, for_events: bool) -> u32 = "SDL_GetKeyFromScancode"
+
+    fn open_pad(id: u32) -> u64 = "SDL_OpenGamepad"
+    fn close_pad(pad: u64) = "SDL_CloseGamepad"
+    fn pad_name(pad: u64) -> Option<std.ffi.CStr> = "SDL_GetGamepadName"
+    fn pad_type(pad: u64) -> u32 = "SDL_GetGamepadType"
+    fn rumble(pad: u64, low: u16, high: u16, milliseconds: u32) -> bool = "SDL_RumbleGamepad"
+
+    fn playback_devices(mut out: [u32]) -> u64 = "platform_playback_devices"
+    fn play(device: u32, rate: i32, fill: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, user: u64) -> u64 = "platform_play"
+    fn stop(playing: u64) = "platform_stop"
+}
+
+@derive(Copy)
+@repr(C)
+pub struct Handles { pub wayland_display: u64 = 0, pub wayland_surface: u64 = 0, pub x11_display: u64 = 0, pub x11_window: u64 = 0 }
+
+/// The members of an SDL_Event that the game reads.
+@derive(Copy)
+@repr(C)
+pub struct Flat {
+    pub kind: u32 = 0
+    pub which: u32 = 0
+    pub code: u32 = 0
+    pub mods: u32 = 0
+    pub value: i32 = 0
+    pub down: u32 = 0
+    pub repeat: u32 = 0
+    pub text_length: u32 = 0
+}
+
+priv fn failed() -> Failed needs { Sdl } {
+    if Sdl.error() is .Some(text) { return Failed { why: text.to_str() catch { _ => "unreadable error" } } }
+    Failed { why: "unknown error" }
+}
+
+priv const INIT_AUDIO: u32 = 0x10
+priv const INIT_VIDEO: u32 = 0x20
+priv const INIT_GAMEPAD: u32 = 0x2000
+
+/// The window system. Nothing else works before it.
+pub fn start_video() needs { Sdl } fails { Failed } { if !Sdl.init(INIT_VIDEO) { fail failed() } }
+
+/// A game without sound is still a game: go on when this fails.
+pub fn start_audio() needs { Sdl } fails { Failed } { if !Sdl.init(INIT_AUDIO) { fail failed() } }
+
+/// Controllers already plugged in are then announced as events. A game without them is still a game.
+pub fn start_gamepads() needs { Sdl } fails { Failed } { if !Sdl.init(INIT_GAMEPAD) { fail failed() } }
+
+/// Ends everything. Close windows, controllers and streams first.
+pub fn quit() needs { Sdl } { Sdl.quit() }
+
+priv const ERROR_BOX: u32 = 0x10
+
+/// Shows an error to someone who started the game from a desktop, where nobody reads the error stream. Works before
+/// `start_video` and after `quit`.
+pub fn show_error(title: str, text: str) needs { Sdl } fails { Failed } {
+    let shown = provide { std.mem.Arena } {
+        Sdl.message_box(ERROR_BOX, std.ffi.CStr.from_str(title) ?? c"", std.ffi.CStr.from_str(text) ?? c"", 0)
+    }
+    if !shown { fail failed() }
+}

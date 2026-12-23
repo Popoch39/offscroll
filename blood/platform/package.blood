@@ -1,0 +1,8 @@
+Package {
+    name: "platform"
+    deps: [Dep { name: "input" }, Dep { name: "render", allow_ffi: true }]
+    ffi: .Some { value: Ffi {
+        symbols: ["SDL_*", "platform_*"]
+        linux: Link { c_sources: ["shim_sdl.c"], c_flags: ["-std=c23"], libs: ["SDL3"] }
+    } }
+}

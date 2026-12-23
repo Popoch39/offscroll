@@ -1,0 +1,58 @@
+namespace platform
+
+/// Flags of SDL_WindowFlags.
+priv const FULLSCREEN: u64 = 0x1
+priv const HIDDEN: u64 = 0x8
+priv const RESIZABLE: u64 = 0x20
+priv const HIGH_PIXEL_DENSITY: u64 = 0x2000
+
+pub struct Window { priv handle: u64 }
+
+/// Opens a window at the centre of the screen, hidden until there is something to show. `size` counts in points of the
+/// desktop, which hold several pixels on a dense screen.
+pub fn Window.open(title: str, size: [u32; 2], fullscreen: bool) -> Window needs { Sdl } fails { Failed } {
+    let flags = HIDDEN | RESIZABLE | HIGH_PIXEL_DENSITY | (if fullscreen { FULLSCREEN } else { 0 })
+    let handle = provide { std.mem.Arena } {
+        Sdl.window(std.ffi.CStr.from_str(title) ?? c"", size[0].to_i32(), size[1].to_i32(), flags)
+    }
+    if handle == 0 { fail Failed { why: "cannot open a window: ${failed().why}" } }
+    Window { handle }
+}
+
+/// The surface that draws in the window has to go before it.
+pub fn Window.close(move w: Window) needs { Sdl } { Sdl.destroy_window(w.handle) }
+
+/// A window manager may ignore it.
+pub fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Failed } {
+    if !Sdl.set_minimum_size(w.handle, size[0].to_i32(), size[1].to_i32()) { fail failed() }
+}
+
+pub fn Window.show(w: Window) needs { Sdl } { let _ = Sdl.show(w.handle) }
+
+/// Size of the drawing area, in pixels.
+pub fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl } {
+    let width: i32 = 0
+    let height: i32 = 0
+    let _ = Sdl.size_in_pixels(w.handle, mut width, mut height)
+    [std.num.max(width, 0).to_u32(), std.num.max(height, 0).to_u32()]
+}
+
+pub fn Window.is_fullscreen(w: Window) -> bool needs { Sdl } { (Sdl.window_flags(w.handle) & FULLSCREEN) != 0 }
+
+/// The window manager has the last word: an event says when it is done.
+pub fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed } {
+    if !Sdl.set_fullscreen(w.handle, on) { fail failed() }
+}
+
+/// Typed characters come as [[Event.Text]] between these two.
+pub fn Window.start_text(w: Window) needs { Sdl } { let _ = Sdl.start_text(w.handle) }
+pub fn Window.stop_text(w: Window) needs { Sdl } { let _ = Sdl.stop_text(w.handle) }
+
+/// What the renderer draws on. It must be released before the window closes: see `render.Screen.destroy`.
+pub fn Window.surface(w: Window, instance: render.Instance) -> render.Surface needs { Sdl, render.Gpu } fails { render.Error } {
+    let h = Handles {}
+    Sdl.handles(w.handle, mut h)
+    if h.wayland_surface != 0 { return instance.wayland_surface(h.wayland_display, h.wayland_surface)? }
+    if h.x11_window != 0 { return instance.xlib_surface(h.x11_display, h.x11_window)? }
+    fail render.Error.NoDevice("cannot draw in the window: neither Wayland nor X11 shows it")
+}

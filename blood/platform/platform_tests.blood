@@ -1,0 +1,148 @@
+namespace platform
+
+test "events keep what the game reads" {
+    let none: [u8; 0] = []
+    assert read(Flat { kind: 0x100 }, none) == .Some(Event.Quit)
+    assert read(Flat { kind: 0x300, code: scancode.RETURN, mods: 0x200 }, none)
+        == .Some(Event.KeyDown { scancode: 40, alt: true, repeat: false })
+    assert read(Flat { kind: 0x300, code: 4, mods: 0x3, repeat: 1 }, none)
+        == .Some(Event.KeyDown { scancode: 4, alt: false, repeat: true })
+    assert read(Flat { kind: 0x650, which: 3, code: 5, value: -32768 }, none)
+        == .Some(Event.PadAxis { pad: 3, axis: .RightTrigger, value: -32768 })
+    assert read(Flat { kind: 0x651, which: 3, code: 17, down: 1 }, none)
+        == .Some(Event.PadButton { pad: 3, button: .LeftPaddle1, down: true })
+    // The guide button belongs to the system.
+    assert read(Flat { kind: 0x651, which: 3, code: 5, down: 1 }, none) == .None
+    // The mouse.
+    assert read(Flat { kind: 0x400 }, none) == .None
+}
+
+test "controllers carry the labels of their brand" {
+    assert style_of(0) == .Xbox && style_of(3) == .Xbox
+    assert style_of(4) == .PlayStation && style_of(6) == .PlayStation
+    assert style_of(7) == .Switch && style_of(10) == .Switch
+}
+
+/// SDL_VirtualJoystickDesc, without its callbacks.
+@derive(Copy)
+@repr(C)
+struct VirtualPad {
+    version: u32 = 136
+    kind: u16 = 1
+    padding: u16 = 0
+    vendor: u16 = 0
+    product: u16 = 0
+    axes: u16 = 6
+    buttons: u16 = 26
+    balls: u16 = 0
+    hats: u16 = 0
+    touchpads: u16 = 0
+    sensors: u16 = 0
+    padding2: [u16; 2] = [0; 2]
+    button_mask: u32 = 0
+    axis_mask: u32 = 0
+    name: u64 = 0
+    pointers: [u64; 11] = [0; 11]
+}
+
+extern service Rig {
+    fn attach(desc: VirtualPad) -> u32 = "SDL_AttachVirtualJoystick"
+    fn detach(id: u32) -> bool = "SDL_DetachVirtualJoystick"
+    fn joystick(id: u32) -> u64 = "SDL_GetJoystickFromID"
+    fn press(joystick: u64, button: i32, down: bool) -> bool = "SDL_SetJoystickVirtualButton"
+    fn tilt(joystick: u64, axis: i32, value: i16) -> bool = "SDL_SetJoystickVirtualAxis"
+    fn delay(milliseconds: u32) = "SDL_Delay"
+    @c_symbol("platform_test_fill")
+    fn fill() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>
+}
+
+struct Calls { count: u64 = 0, samples: u64 = 0, largest: u64 = 0 }
+
+@c_fn("platform_test_fill")
+pub fn test_fill(user: u64, mut out: [f32]) {
+    for i in 0..out.len() { out[i] = 0.0 }
+    let _ = std.hot.try_with_box_mut<Calls, ()>(user) { mut c =>
+        c.count += 1
+        c.samples += out.len()
+        c.largest = std.num.max(c.largest, out.len())
+    }
+}
+
+priv fn calls(user: u64) -> u64 { std.hot.try_with_box_mut<Calls, u64>(user) { mut c => c.count } ?? 0 }
+
+/// The next event about something else than the window, which has a life of its own.
+priv fn next() -> Option<Event> needs { Sdl } {
+    while poll() is .Some(event) {
+        match event {
+            .FocusLost | .Minimized | .EnterFullscreen | .LeaveFullscreen => {},
+            _ => return .Some(event),
+        }
+    }
+    .None
+}
+
+/// All in one test, because SDL only starts on one thread.
+test "a window, a controller and a sound device work without hardware" {
+    provide { Sdl, Rig } {
+        assert Sdl.set_hint(c"SDL_VIDEO_DRIVER", c"dummy")
+        assert Sdl.set_hint(c"SDL_AUDIO_DRIVER", c"dummy")
+        assert Sdl.set_hint(c"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", c"1")
+        start_video()?
+        start_audio()?
+        start_gamepads()?
+
+        let window = Window.open("test", [800, 450], false)?
+        window.set_minimum_size([640, 360])?
+        assert window.pixels() == [800, 450]
+        assert !window.is_fullscreen()
+        window.show()
+        assert layout() == .Qwerty
+
+        // Real controllers may be plugged in: only look at this one.
+        let id = Rig.attach(VirtualPad {})
+        assert id != 0
+        let added = false
+        while next() is .Some(event) { if event == Event.PadAdded(id) { added = true } }
+        assert added
+        let pad = Gamepad.open(id)?
+        assert pad.style() == .Xbox
+        assert !pad.name().is_empty()
+        pad.rumble(1000, 10)
+        let stick = Rig.joystick(id)
+        assert Rig.press(stick, 0, true)
+        assert Rig.tilt(stick, 0, 12000)
+        let pressed = false
+        let tilted = false
+        while next() is .Some(event) {
+            if event == (Event.PadButton { pad: id, button: .South, down: true }) { pressed = true }
+            if event == (Event.PadAxis { pad: id, axis: .LeftX, value: 12000 }) { tilted = true }
+        }
+        assert pressed && tilted
+        assert Rig.detach(id)
+        let removed = false
+        while next() is .Some(event) { if event == Event.PadRemoved(id) { removed = true } }
+        assert removed
+        pad.close()
+        assert (try Gamepad.open(id)).is_err()
+
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { let _ = poll() }
+        assert std.perf.heap_allocs() == before
+
+        assert !playback_devices().is_empty()
+        for device in [Option<u32>.None, .Some(playback_devices()[0])] {
+            let user = std.hot.box_new_shared(Calls {})
+            let playing = Playing.open(device, 48_000, Rig.fill(), user)?
+            while calls(user) < 3 { Rig.delay(1) }
+            playing.stop()
+            let heard = calls(user)
+            Rig.delay(60)
+            // The sound thread would use memory being freed.
+            assert calls(user) == heard
+            assert (std.hot.try_with_box_mut<Calls, u64>(user) { mut c => c.largest } ?? 0) <= 512
+            assert (std.hot.try_with_box_mut<Calls, u64>(user) { mut c => c.samples % 2 } ?? 1) == 0
+        }
+        window.close()
+        quit()
+    }
+}

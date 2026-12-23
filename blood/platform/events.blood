@@ -1,0 +1,116 @@
+namespace platform
+
+/// What happened since the last call, without what the game does not use.
+@derive(Eq)
+pub enum Event {
+    Quit
+    CloseRequested
+    FocusLost
+    Minimized
+    /// The window went full screen or came back, whoever did it.
+    EnterFullscreen
+    LeaveFullscreen
+    /// A key by position, as `input.Key.from_scancode` reads it. `alt` is true while either Alt key is held.
+    KeyDown { scancode: u32, alt: bool, repeat: bool }
+    KeyUp { scancode: u32 }
+    /// Characters typed while the window accepts text.
+    Text(str)
+    /// Identifiers are never reused. Open the controller to hear from it.
+    PadAdded(u32)
+    PadRemoved(u32)
+    PadButton { pad: u32, button: input.PadButton, down: bool }
+    PadAxis { pad: u32, axis: input.PadAxis, value: i16 }
+}
+
+pub const scancode.Q: u32 = 20
+pub const scancode.RETURN: u32 = 40
+pub const scancode.F11: u32 = 68
+
+/// Longest text of one event. SDL cuts a longer one between two characters.
+priv const TEXT_ROOM: u64 = 512
+
+/// The next event, or nothing until the next frame. Allocates only for text.
+pub fn poll() -> Option<Event> needs { Sdl } {
+    let flat = Flat {}
+    let text: [u8; 512] = [0; 512]
+    while Sdl.poll(mut flat, mut text) {
+        let event = read(flat, text)
+        if event.is_some() { return event }
+    }
+    .None
+}
+
+/// Left and right Alt in SDL_Keymod.
+priv const ALT: u32 = 0x300
+
+priv fn read(f: Flat, text: [u8]) -> Option<Event> {
+    match f.kind {
+        0x100 => .Some(.Quit),
+        0x209 => .Some(.Minimized),
+        0x20f => .Some(.FocusLost),
+        0x210 => .Some(.CloseRequested),
+        0x217 => .Some(.EnterFullscreen),
+        0x218 => .Some(.LeaveFullscreen),
+        0x300 => .Some(.KeyDown { scancode: f.code, alt: (f.mods & ALT) != 0, repeat: f.repeat != 0 }),
+        0x301 => .Some(.KeyUp { scancode: f.code }),
+        0x303 => .Some(.Text(std.text.from_utf8_lossy(text[0..std.num.min(f.text_length.to_u64(), TEXT_ROOM)]))),
+        0x650 => {
+            if pad_axis(f.code) is .Some(axis) { return .Some(.PadAxis { pad: f.which, axis, value: f.value.to_i16() }) }
+            .None
+        },
+        0x651 | 0x652 => {
+            if pad_button(f.code) is .Some(button) { return .Some(.PadButton { pad: f.which, button, down: f.down != 0 }) }
+            .None
+        },
+        0x653 => .Some(.PadAdded(f.which)),
+        0x654 => .Some(.PadRemoved(f.which)),
+        _ => .None,
+    }
+}
+
+/// Letters printed on the keyboard, so prompts name the right keys.
+pub fn layout() -> input.Layout needs { Sdl } {
+    let a: u32 = 0x61
+    if Sdl.key_from_scancode(scancode.Q, 0, false) == a { .Azerty } else { .Qwerty }
+}
+
+/// From an SDL_GamepadAxis.
+priv fn pad_axis(axis: u32) -> Option<input.PadAxis> {
+    match axis {
+        0 => .Some(.LeftX),
+        1 => .Some(.LeftY),
+        2 => .Some(.RightX),
+        3 => .Some(.RightY),
+        4 => .Some(.LeftTrigger),
+        5 => .Some(.RightTrigger),
+        _ => .None,
+    }
+}
+
+/// From an SDL_GamepadButton. The others are reserved by the system (5, the guide button) or not found on known
+/// controllers.
+priv fn pad_button(button: u32) -> Option<input.PadButton> {
+    match button {
+        0 => .Some(.South),
+        1 => .Some(.East),
+        2 => .Some(.West),
+        3 => .Some(.North),
+        4 => .Some(.Back),
+        6 => .Some(.Start),
+        7 => .Some(.LeftStick),
+        8 => .Some(.RightStick),
+        9 => .Some(.LeftShoulder),
+        10 => .Some(.RightShoulder),
+        11 => .Some(.DpadUp),
+        12 => .Some(.DpadDown),
+        13 => .Some(.DpadLeft),
+        14 => .Some(.DpadRight),
+        15 => .Some(.Misc),
+        16 => .Some(.RightPaddle1),
+        17 => .Some(.LeftPaddle1),
+        18 => .Some(.RightPaddle2),
+        19 => .Some(.LeftPaddle2),
+        20 => .Some(.Touchpad),
+        _ => .None,
+    }
+}

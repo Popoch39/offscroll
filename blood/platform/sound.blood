@@ -1,0 +1,33 @@
+namespace platform
+
+/// SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK. SDL follows the default device by itself when it changes.
+priv const DEFAULT_DEVICE: u32 = 0xffff_ffff
+
+/// A sound device that plays until stopped.
+pub struct Playing { priv handle: u64 }
+
+/// Plays 32-bit floats in stereo on a device, the default one for `.None`.
+///
+/// `fill` overwrites the samples it is given, left and right in turn. SDL calls it on its own thread, for at most 512
+/// samples at a time. Its number is `user`.
+///
+/// Blood closures cannot leave their frame, so `fill` is a C function: mark it `@c_fn("name")`, and get its address from an
+/// `extern service` with `@c_symbol("name")`. What it plays from goes through `std.hot.box_new_shared`, whose handle is a
+/// `user`. See `platform_tests.blood`.
+pub fn Playing.open(device: Option<u32>, rate: u32, fill: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, user: u64) -> Playing needs { Sdl } fails { Failed } {
+    let handle = Sdl.play(device ?? DEFAULT_DEVICE, rate.to_i32(), fill, user)
+    if handle == 0 { fail failed() }
+    Playing { handle }
+}
+
+/// Once this returns, the fill function does not run and will not be called again, so what it reads can go.
+pub fn Playing.stop(move p: Playing) needs { Sdl } { Sdl.stop(p.handle) }
+
+/// Devices to try when there is no default one. SDL does not always learn that a device just plugged in is now the
+/// default.
+pub fn playback_devices() -> Vec<u32> needs { Sdl } {
+    let out: Vec<u32> = Vec.filled(32, 0u32)
+    let count = Sdl.playback_devices(mut out)
+    out.truncate(count)
+    out
+}
