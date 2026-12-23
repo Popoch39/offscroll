@@ -23,16 +23,18 @@ linear struct Link {
     out: std.bytes.Bytes
     /// The last packet that came.
     inbox: std.bytes.Bytes
+    /// Of the packets sent and understood.
+    protocol: u8
 }
 
-fn Link.bind(address: std.sys.SocketAddr) -> Link needs { std.sys.Net } fails { std.sys.IoError } {
+fn Link.bind(address: std.sys.SocketAddr, protocol: u8 = PROTOCOL) -> Link needs { std.sys.Net } fails { std.sys.IoError } {
     let socket = std.sys.Net.socket(address.family(), .Datagram)?
     errdefer close_socket(move socket)
     std.sys.Net.bind(socket, address)?
     std.sys.Net.set_nonblocking(socket, true)?
     // One byte too long, so an oversized packet is not mistaken for a full one.
     let room = MAX_PACKET + 1
-    Link { socket, out: std.bytes.Bytes.with_capacity(room), inbox: std.bytes.Bytes.with_capacity(room) }
+    Link { socket, out: std.bytes.Bytes.with_capacity(room), inbox: std.bytes.Bytes.with_capacity(room), protocol }
 }
 
 priv fn close_socket(move socket: std.os.Fd) needs { std.sys.Net } {
@@ -41,15 +43,27 @@ priv fn close_socket(move socket: std.os.Fd) needs { std.sys.Net } {
 }
 
 fn Link.close(move link: Link) needs { std.sys.Net } {
-    let Link { socket, out: _, inbox: _ } = move link
+    let Link { socket, out: _, inbox: _, protocol: _ } = move link
     close_socket(move socket)
 }
 
 fn Link.send(mut link: Link, packet: Packet, to: std.sys.SocketAddr) needs { std.sys.Net } {
-    packet.write(mut link.out)
+    link.send_as(link.protocol, packet, to)
+}
+
+/// Tells a game of another protocol that it cannot join.
+fn Link.turn_away(mut link: Link, stranger: Stranger, to: std.sys.SocketAddr) needs { std.sys.Net } {
+    link.send_as(stranger.protocol, .Refuse { nonce: stranger.nonce, reason: .Protocol }, to)
+}
+
+priv fn Link.send_as(mut link: Link, protocol: u8, packet: Packet, to: std.sys.SocketAddr) needs { std.sys.Net } {
+    packet.write_as(protocol, mut link.out)
     // A failed send is a lost packet. If it lasts, the connection times out.
     let _ = try std.sys.Net.send_to(link.socket, to, link.out.view_of())
 }
+
+/// What `inbox` holds, if it makes sense.
+fn Link.packet(link: Link) -> Option<Packet> { read_as(link.protocol, link.inbox.view_of()) }
 
 /// Puts the next packet in `inbox`, and returns where it came from.
 fn Link.receive(mut link: Link) -> Option<std.sys.SocketAddr> needs { std.sys.Net } {
@@ -390,7 +404,7 @@ priv fn Session.receive(mut s: Session, now: u64) needs { std.sys.Net } {
     for _ in 0..MAX_PACKETS_READ {
         let .Some(from) = s.link.receive() else { return }
         let .Some(player) = s.player_at(from) else { continue }
-        let .Some(packet) = read(s.link.inbox.view_of()) else { continue }
+        let .Some(packet) = s.link.packet() else { continue }
         match packet {
             .Play(play) => {
                 if play.token == s.token && play.from == player {

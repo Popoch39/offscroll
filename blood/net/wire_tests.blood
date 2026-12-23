@@ -15,7 +15,7 @@ priv fn one_of_each(packed: PackedInputs) -> Vec<Packet> {
     play.inputs[0] = packed.section(3, 17)
     play.inputs[1] = packed.section(2, std.u32.MAX)
     let all: Vec<Packet> = []
-    all.push(.Join { nonce: 1, token: 2, build: 3, content: std.u64.MAX, player: ready(1), stamp })
+    all.push(.Join { nonce: 1, token: 2, simulation: 3, content: std.u64.MAX, player: ready(1), stamp })
     all.push(.Challenge { nonce: 5, token: 6 })
     all.push(.Refuse { nonce: 7, reason: .Started })
     all.push(.Seats { nonce: 8, seat: 3, players, stamp: Stamp { sent: 9 } })
@@ -61,16 +61,16 @@ test "packets survive the trip and nothing else does" {
     }
 }
 
-/// What the Rust crate writes for these packets.
+/// What the Rust crate wrote for these packets, but for the protocol in the first byte, which was 2.
 priv const RUST_PACKETS: [str; 8] = [
-    "02494e4b00010000000000000002000000000000000300000000000000ffffffffffffffff01040700ffffffff010300000004000000",
-    "02494e4b0105000000000000000600000000000000",
-    "02494e4b02070000000000000003",
-    "02494e4b03080000000000000003010104070001000307000000000300000000030009000000000000000000000000",
-    "02494e4b040a000000000000000b000000000000000102042c010000c03f010c000000000000000101040700010003070000000003000000000300000000000000000000000000000000000000000400000000000000000000ffff7f00000150000620010db8000000000000000000000001581b00000000000000000000000000000000000000",
-    "02494e4b050d000000000000000207",
-    "02494e4b060e0000000000000003ffffffff0103000000040000000f000000000020c004010000000200000003000000ffffffff1e0000001000000000000000031100000002887801ff7f00887801ff7f0002ffffffff02887801ff7f00887801ff7f00",
-    "02494e4b07120000000000000001",
+    "03494e4b00010000000000000002000000000000000300000000000000ffffffffffffffff01040700ffffffff010300000004000000",
+    "03494e4b0105000000000000000600000000000000",
+    "03494e4b02070000000000000003",
+    "03494e4b03080000000000000003010104070001000307000000000300000000030009000000000000000000000000",
+    "03494e4b040a000000000000000b000000000000000102042c010000c03f010c000000000000000101040700010003070000000003000000000300000000000000000000000000000000000000000400000000000000000000ffff7f00000150000620010db8000000000000000000000001581b00000000000000000000000000000000000000",
+    "03494e4b050d000000000000000207",
+    "03494e4b060e0000000000000003ffffffff0103000000040000000f000000000020c004010000000200000003000000ffffffff1e0000001000000000000000031100000002887801ff7f00887801ff7f0002ffffffff02887801ff7f00887801ff7f00",
+    "03494e4b07120000000000000001",
 ]
 
 test "packets are the same bytes as in Rust" {
@@ -82,4 +82,32 @@ test "packets are the same bytes as in Rust" {
         assert std.enc.hex_str(bytes.view_of()) == RUST_PACKETS[at]
         at += 1
     }
+}
+
+/// The first packet of a guest, as Offscroll 0.2.0 sends it.
+priv const OLD_JOIN: str = "02494e4b00010000000000000002000000000000000300000000000000ffffffffffffffff01040700ffffffff010300000004000000"
+
+test "a game of any protocol can be told to go away" {
+    let join = std.enc.hex_decode_vec(OLD_JOIN)?
+    assert read(join.view_of()) is .None
+    assert read_stranger(PROTOCOL, join.view_of()) == .Some(Stranger { protocol: 2, nonce: 1 })
+    // Protocols to come may say more or less after the nonce.
+    join[0] = 200
+    assert read_stranger(PROTOCOL, join.view_of()[0..14]) == .Some(Stranger { protocol: 200, nonce: 1 })
+    // The answer never is longer than the question.
+    assert read_stranger(PROTOCOL, join.view_of()[0..13]) is .None
+    // Our own guests are not strangers, and nothing else gets an answer.
+    join[0] = PROTOCOL
+    assert read_stranger(PROTOCOL, join.view_of()) is .None
+    join[0] = 2
+    join[4] = 1
+    assert read_stranger(PROTOCOL, join.view_of()) is .None
+    join[1] = 0
+    assert read_stranger(PROTOCOL, join.view_of()) is .None
+
+    let bytes = std.bytes.Bytes.new()
+    let refusal: Packet = .Refuse { nonce: 7, reason: .Protocol }
+    refusal.write_as(2, mut bytes)
+    assert std.enc.hex_str(bytes.view_of()) == "02494e4b02070000000000000000"
+    assert read_as(2, bytes.view_of()) == .Some(refusal)
 }

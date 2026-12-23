@@ -47,6 +47,8 @@ pub linear struct Shared {
     pub sound: audio.Control
     /// Holds the [[fingerprint]] of the frame data once it is known.
     priv print: std.sync.Channel<u64>
+    /// Holds the `net.simulation_print` of the frame data once it is known.
+    priv simulation: std.sync.Channel<u64>
     pub lobby: Option<Lobby> = .None
     /// The last choice on the stage page, for [[Shared.stage_for]].
     pub stage: u8 = 0
@@ -66,8 +68,6 @@ pub linear struct Shared {
     pub video_changed: bool = false
     /// Luck of the next match.
     pub seed: u64
-    /// The file this game runs from, which tells its build apart in online play.
-    pub program: str = ""
     pub alert: Option<Alert> = .None
     /// The lobby of the online page: at most one. A list, because what is in an `Option` cannot be changed in place.
     pub meeting: Vec<net.Lobby>
@@ -171,16 +171,35 @@ pub linear struct App {
 
 priv const WIPE: f32 = 0.42
 
-/// Identifies the frame data, for replays and online play. Waits for it in the first moments of the game.
-pub fn Shared.data_print(s: Shared) -> u64 {
-    let print = s.print.recv() catch { std.sync.ChannelClosed => return fingerprint(s.content.game) }
+/// Identifies the frame data, for replays. Waits for it in the first moments of the game.
+pub fn Shared.data_print(s: Shared) -> u64 { print_from(s.print) ?? fingerprint(s.content.game) }
+
+/// What the other players' games must share with this one. Also waits in the first moments.
+pub fn Shared.identity(s: Shared) -> net.Identity {
+    identity_of(s.content, print_from(s.simulation) ?? net.simulation_print(s.content.game))
+}
+
+fn identity_of(content: content.Content, simulation: u64) -> net.Identity {
+    net.Identity.new(simulation, content.hash(), content.game)
+}
+
+/// The number that a thread is working out, or nothing when nobody is.
+priv fn print_from(print: std.sync.Channel<u64>) -> Option<u64> {
+    let known = print.recv() catch { std.sync.ChannelClosed => return .None }
     // Back for the next one who asks.
-    let _ = s.print.try_send(print)
+    let _ = print.try_send(known)
+    .Some(known)
+}
+
+/// A number that will be worked out if somebody asks, for [[App.new]].
+fn nobody_knows() -> std.sync.Channel<u64> {
+    let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
+    print.close()
     print
 }
 
-/// `print` receives the [[fingerprint]] of the content, from any thread.
-pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
+/// `print` receives the [[fingerprint]] of the content, and `simulation` its `net.simulation_print`, from any thread.
+pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>, move simulation: std.sync.Channel<u64>, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
     for i in 0..content.fighters.len() { sound.cues(i, content.fighters[i].cues) }
     sound.volumes(store.settings.sound.volumes())
     let scenery = Scenery.find(content.atlas)
@@ -191,6 +210,7 @@ pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>,
         devices: move devices,
         sound: move sound,
         print: move print,
+        simulation: move simulation,
         replay_dir: replay_dir(),
         scenery,
         seed,
@@ -203,9 +223,10 @@ pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>,
 /// Ends the network and the sound, and closes the controllers.
 pub fn App.close(move app: App) needs { std.sys.Net, net.Names, platform.Sdl } {
     let App { shared, .. } = move app
-    let Shared { devices, sound, meeting, session, print, .. } = move shared
+    let Shared { devices, sound, meeting, session, print, simulation, .. } = move shared
     (move devices).close()
     (move print).release()
+    (move simulation).release()
     (move sound).release()
     (move meeting).drain_with { move lobby => (move lobby).close() }
     (move session).drain_with { move s => (move s).leave() }

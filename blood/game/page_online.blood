@@ -78,23 +78,13 @@ pub fn OnlinePage.again(mut p: OnlinePage, mut shared: Shared) needs { std.sys.F
     p.enter(mut shared, last.hosted, me)
 }
 
-/// Two players only meet when they run the same build and the same data. The program names itself by its own bytes: a
-/// version number would miss local changes.
-priv fn identity(shared: Shared) -> net.Identity needs { std.sys.Fs } {
-    let hash: u64 = 0xcbf2_9ce4_8422_2325
-    if (try std.sys.Fs.read(shared.program)) is .Ok(program) {
-        for byte in program { hash = (hash ^ byte.to_u64()).wrapping_mul(0x0100_0000_01b3) }
-    }
-    net.Identity.new("$hash", shared.content.hash(), shared.content.game)
-}
-
 /// Of the device that would play if the match started now.
 priv fn own_controls(shared: Shared) -> sim.Controls { shared.controls(shared.leader(), 0) }
 
 /// Hosts, or joins the address of the settings.
 priv fn OnlinePage.enter(mut p: OnlinePage, mut shared: Shared, host: bool, me: net.Player) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
     shared.close_meeting()
-    let named = identity(shared)
+    let named = shared.identity()
     let opened = try {
         if host { net.Lobby.host(shared.port, named, me)? } else { net.Lobby.join(shared.store.settings.address, named, me)? }
     }
