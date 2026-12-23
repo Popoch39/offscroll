@@ -166,6 +166,15 @@ fn king(name: &'static str, prepare: fn(&mut MatchState), stick: [f32; 2], butto
     }
 }
 
+/// Brame uses a special, then presses the button again on tick `second` for the blow that follows it.
+fn again(name: &'static str, stick: [f32; 2], second: u32) -> Scene {
+    Scene {
+        script: vec![Hold(0, 3, 4, stick, SPECIAL), Hold(0, second, second + 2, N, SPECIAL)],
+        shots: (4..=94).step_by(3).collect(),
+        ..king(name, close, stick, SPECIAL)
+    }
+}
+
 /// Both fighters stand within reach of a sword.
 fn close(state: &mut MatchState) {
     place(state, &[(-14.0, 1.0), (6.0, -1.0)]);
@@ -416,10 +425,12 @@ fn scenes() -> Vec<Scene> {
         throw("zibel_up", &[0, 1], U),
         throw("zibel_down", &[0, 1], D),
         king("brame_bellow", close, N, SPECIAL),
+        again("brame_answer", N, 34),
         king("brame_rut", |s| place(s, &[(-40.0, 1.0), (10.0, -1.0)]), R, SPECIAL),
         king("brame_growth", close, U, SPECIAL),
         king("brame_oak", above, D, SPECIAL),
         king("brame_planted", close, D, SPECIAL),
+        again("brame_uproot", D, 34),
         king("brame_verdict", close, R, ATTACK),
         king("brame_crown", close, U, ATTACK),
         king("brame_banks", close, D, ATTACK),

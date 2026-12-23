@@ -13,6 +13,11 @@ fn power(knockback: f32) -> f32 {
     ((knockback - 30.0) / 170.0).clamp(0.0, 1.0)
 }
 
+/// The least a hit of this damage shows, up to half strength: a smash that launches nobody yet is still a smash.
+fn heft(damage: f32) -> f32 {
+    ((damage - 5.0) / 28.0).clamp(0.0, 0.5)
+}
+
 /// What a launch adds past full strength. `calm` and `wild` are the speeds where it starts and stops growing.
 fn force(speed: f32, (calm, wild): (f32, f32), percent: f32) -> Force {
     Force { surge: ((speed - calm) / (wild - calm)).clamp(0.0, 1.0), heat: (percent / 150.0).clamp(0.0, 1.0) }
@@ -41,7 +46,7 @@ impl View {
                 let held = self.now.fighters[usize::from(victim)];
                 let held = (held.action == sim::Action::Grabbed).then_some(held);
                 // A blow that keeps hold of its victim shows its damage, as it launches nobody.
-                let power = if held.is_some() { (damage / 12.0).min(1.0) } else { power(knockback) };
+                let power = if held.is_some() { (damage / 12.0).min(1.0) } else { power(knockback).max(heft(damage)) };
                 let angle = -angle;
                 let freeze = f32::from(hitlag) / TICKS_PER_SECOND as f32;
                 let by = slot(attacker, victim);

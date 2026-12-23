@@ -27,6 +27,8 @@ const SAME_AT_ONCE: u8 = 2;
 const DASH_GAP: u32 = 30;
 /// Ticks between two cries of pain of one fighter, so a multi-hit does not make it stutter.
 const PAIN_GAP: u32 = 22;
+/// Power from which an edge cleaves.
+const CLEAVE: f32 = 0.5;
 /// Level of the blows that a throw gives before it lets go: the release has the last word.
 const HELD: f32 = 0.8;
 /// Reference for sizes: a middleweight sounds as recorded.
@@ -464,7 +466,10 @@ impl Control {
         let shape = Shape { lethal, ..shape };
         let size = shape.pitch;
         let (blow, edge, clang, own) = match touch {
-            Touch::Body(kit) => (kit.blow, kit.edge, kit.clang, kit.tailored),
+            Touch::Body(kit) => {
+                let edge = kit.cleave.filter(|_| power >= CLEAVE).unwrap_or(kit.edge);
+                (kit.blow, edge, kit.clang, kit.tailored)
+            }
             Touch::Shot(sound) => (sound, sound, sound, true),
         };
         if let Some(owner) = knell {

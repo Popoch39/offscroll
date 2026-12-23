@@ -30,6 +30,8 @@ pub(crate) struct Kit {
     /// What a limb and an edge add to the body of a hit.
     pub blow: Sound,
     pub edge: Sound,
+    /// What the edge adds instead to a strong blow.
+    pub cleave: Option<Sound>,
     /// The same for a bell used as a hammer, held so it does not ring.
     pub clang: Sound,
     /// The great bell tolls when a hit of this fighter will KO, and at no other time.
@@ -115,6 +117,7 @@ static SHARED: Kit = Kit {
     weapon: WHOOSHES,
     blow: Sound::Splat,
     edge: Sound::Slash,
+    cleave: None,
     clang: Sound::Splat,
     knell: false,
     shot_hit: None,
@@ -153,6 +156,7 @@ static SCRIBE: Kit = Kit {
     weapon: [(Sound::ScribeSwishLight, 1.0), (Sound::ScribeSwish, 1.0), (Sound::ScribeSwishHeavy, 1.0)],
     blow: Sound::ScribePat,
     edge: Sound::ScribeEdge,
+    cleave: None,
     clang: Sound::ScribePat,
     knell: false,
     shot_hit: Some(Sound::ScribeSplash),
@@ -201,6 +205,7 @@ static FERRY: Kit = Kit {
     weapon: [(Sound::FerrySwingLight, 1.0), (Sound::FerrySwing, 1.0), (Sound::FerrySwingHeavy, 1.0)],
     blow: Sound::FerryBlow,
     edge: Sound::FerryBlow,
+    cleave: None,
     clang: Sound::FerryClang,
     knell: true,
     shot_hit: Some(Sound::ShotToll),
@@ -249,6 +254,7 @@ static KING: Kit = Kit {
     weapon: [(Sound::KingSwingLight, 1.0), (Sound::KingSwing, 1.0), (Sound::KingSwingHeavy, 1.0)],
     blow: Sound::KingBlow,
     edge: Sound::KingEdge,
+    cleave: Some(Sound::KingCleave),
     clang: Sound::KingBlow,
     knell: false,
     shot_hit: None,

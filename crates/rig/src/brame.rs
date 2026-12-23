@@ -64,8 +64,12 @@ const FEMUR: f32 = 151.0;
 const TIBIA: f32 = 150.0;
 const CANNON: f32 = 95.0;
 /// From the near hand to the point, and how much further the gold lets the point go.
-const BLADE: f32 = 446.0;
+const BLADE: f32 = 540.0;
 const OPENING: f32 = 118.0;
+/// The blade was painted shorter than he wields it.
+const STRETCH: f32 = BLADE / 446.0;
+/// From the near hand to the ground when the sword is planted. The rest of the blade is under it.
+const PLANTED: f32 = 448.0;
 
 /// How much lower the near side of a turn around him looks than its far side: the eye is a little above him.
 const LEAN: f32 = 0.24;
@@ -188,10 +192,11 @@ impl crate::skeleton::Body for Body {
         let far = chest.at(-22.0, 30.0 + twist * 30.0);
         let slide = -q.get(P::Gp) * 84.0 * SCALE;
         let carried = polar(near, arm + turn, reach * ARM);
-        let planted = polar([q.get(P::Plx), 0.0], q.get(P::SA) + 180.0, 448.0 - slide);
+        let planted = polar([q.get(P::Plx), 0.0], q.get(P::SA) + 180.0, PLANTED - slide);
         // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.
         let hold = smoothstep(0.3, 0.8, sin_cos(q.get(P::SA)).0);
-        let hilt = mix(carried, planted, q.get(P::Pl).clamp(0.0, 1.0) * hold);
+        let stuck = q.get(P::Pl).clamp(0.0, 1.0) * hold;
+        let hilt = mix(carried, planted, stuck);
         let near = glide(near, hilt);
         let (elbow, hand) = limb_to(near, hilt, UPPER_ARM, FOREARM, q.get(P::NB));
         let near_arm = [near, elbow, hand];
@@ -222,7 +227,7 @@ impl crate::skeleton::Body for Body {
         let dip = sin_cos(sword_angle).0 * (BLADE + opening * OPENING) * seen;
         let room = -14.0 - grip[1];
         let shown = if q.get(P::Gd) > 0.5 && dip > room { (room / dip).clamp(0.3, 1.0) } else { 1.0 };
-        let shown = shown * seen.max(0.12);
+        let shown = shown * seen.max(0.12) * lerp(1.0, PLANTED / BLADE, stuck);
         Joints {
             spine,
             pelvis_angle: a1,
@@ -279,8 +284,8 @@ impl crate::skeleton::Body for Body {
         let skull = j.skull();
         Some(match name {
             "tip" | "tail" => j.sword(BLADE + j.opening * OPENING),
-            "blade" => j.sword(330.0 + j.opening * 0.7 * OPENING),
-            "mid" => j.sword(200.0 + j.opening * 0.4 * OPENING),
+            "blade" => j.sword(400.0 + j.opening * 0.7 * OPENING),
+            "mid" => j.sword(242.0 + j.opening * 0.4 * OPENING),
             "guard" => j.sword(50.0),
             "near" => j.near_arm[2],
             "far" => j.far_arm[2],
@@ -780,7 +785,7 @@ impl Parts {
     fn sword(&self, b: &mut Brush<'_>, j: &Joints) {
         let (angle, open, shown) = (j.sword_angle, j.opening, j.shown);
         if open > 0.01 {
-            let (from, to) = (j.sword(50.0), j.sword(400.0 + open * OPENING));
+            let (from, to) = (j.sword(50.0), j.sword(400.0 * STRETCH + open * OPENING));
             let bends = [
                 from,
                 polar(mix(from, to, 0.33), angle + 90.0, 6.0 * open),
@@ -796,7 +801,7 @@ impl Parts {
         let pieces = [(0.16, 0.0, 0.0), (0.52, 5.0, -2.4), (1.0, -4.0, 1.8)];
         for (shard, (along, aside, tilt)) in self.shards.into_iter().zip(pieces).rev() {
             let at = polar(j.sword(along * open * OPENING), angle + 90.0, aside * open);
-            b.stretched(shard, at, angle + tilt * open, [SCALE * shown, SCALE]);
+            b.stretched(shard, at, angle + tilt * open, [SCALE * shown * STRETCH, SCALE]);
         }
     }
 

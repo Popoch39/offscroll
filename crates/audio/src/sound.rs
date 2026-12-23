@@ -187,6 +187,7 @@ sounds! {
     KingSwingHeavy: Effects 5 0.14 4,
     KingBlow: Effects 6 0.12 5,
     KingEdge: Effects 6 0.14 4,
+    KingCleave: Effects 7 0.20 4,
     KingCharge: Effects 5 0.12 1,
     KingRelease: Effects 4 0.10 3,
     KingBellow: Effects 7 0.28 3,

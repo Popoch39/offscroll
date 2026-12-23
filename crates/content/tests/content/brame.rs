@@ -59,7 +59,7 @@ fn the_bellow_shrugs_off_light_hits_only() {
             let (near, far) = reach(&content, foe, me, slot as u8).expect("it reaches");
             let mut sim = Sim::new(&content, arena(&content, me, foe, 0.0, (near + far) * 0.5));
             sim.state.fighters[1].facing = -1.0;
-            // His armour is up from frame 9 to frame 20: the blow lands in the middle.
+            // His armour is up from frame 5 to frame 15: the blow lands before the roar.
             let (mine, theirs) = (hits_on.saturating_sub(13), 13_u16.saturating_sub(hits_on));
             let mut struck = false;
             for tick in 0..45 {
@@ -179,4 +179,53 @@ fn second_glance_turns_him_around() {
         sim.tick(IDLE, IDLE);
     }
     assert_eq!(sim.state.fighters[0].facing, -before);
+}
+
+/// The names of the moves that hit, when special is pressed, then again `again` ticks later.
+fn double_special(content: &Content, victim: usize, slot: Slot, gap: f32, again: u32) -> Vec<String> {
+    let me = brame(content);
+    let mut sim = Sim::new(content, arena(content, me, victim, 0.0, gap));
+    let special = Input::new(vec2(0.0, 0.0), sim::input::button::SPECIAL);
+    let mut names = Vec::new();
+    sim.tick(press(slot), IDLE);
+    for tick in 0..80 {
+        sim.tick(if (again..again + 3).contains(&tick) { special } else { IDLE }, IDLE);
+        if sim.hit() {
+            names.push(content.game.fighters[me].moves[usize::from(sim.state.fighters[0].mv)].name.clone());
+        }
+    }
+    names
+}
+
+/// Pressing special again is worth it: the second blow follows the first.
+#[test]
+fn special_again_follows_up() {
+    let content = load();
+    for victim in 0..content.game.fighters.len() {
+        for (slot, second, gaps) in [
+            (Slot::SpecialNeutral, "The Answer", [14.0, 27.0]),
+            (Slot::SpecialDown, "Uprooted", [8.0, 16.0]),
+        ] {
+            for gap in gaps {
+                let names = double_special(&content, victim, slot, gap, 34);
+                assert_eq!(names.len(), 2, "{slot:?} on {victim} at {gap}: {names:?}");
+                assert_eq!(names[1], second, "{slot:?} on {victim} at {gap}");
+            }
+        }
+    }
+}
+
+/// The scoop at his feet brings whoever stands in front of him into the blade, up to the last hit.
+#[test]
+fn crown_catches_whoever_stands_in_front() {
+    let content = load();
+    for victim in 0..content.game.fighters.len() {
+        for gap in [6.0, 10.0, 13.0] {
+            let mut sim = Sim::new(&content, arena(&content, brame(&content), victim, 0.0, gap));
+            sim.start(0, Slot::SmashUp as u8);
+            (0..60).for_each(|_| sim.tick(IDLE, IDLE));
+            let f = &sim.state.fighters[1];
+            assert!(f.percent > 15.0, "victim {victim} at {gap} only takes {}", f.percent);
+        }
+    }
 }

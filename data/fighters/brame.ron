@@ -48,65 +48,67 @@
         // ---------------------------------------------------------------- ground
         (
             id: "Jab", name: "First Oath", clip: "jab1", total: 22,
-            hits: [(frames: (5, 6), point: "tip", to: "near", radius: 2.4, hit: (damage: 3, angle: 361, growth: 15, base: 24, effect: Slash))],
+            hits: [(frames: (5, 6), point: "tip", to: "near", radius: 2.8, hit: (damage: 3, angle: 361, growth: 15, base: 24, hitlag: 1.2, effect: Slash))],
             follow_up: (next: "Jab2", window: (8, 22), trigger: Attack),
         ),
         (
             id: "Jab2", kind: Ground, name: "Second Oath", clip: "jab2", total: 24,
-            hits: [(frames: (5, 7), point: "tip", to: "near", radius: 2.4, hit: (damage: 3, angle: 361, growth: 15, base: 26, effect: Slash))],
+            hits: [(frames: (5, 7), point: "tip", to: "near", radius: 2.8, hit: (damage: 3, angle: 361, growth: 15, base: 26, hitlag: 1.2, effect: Slash))],
             follow_up: (next: "Jab3", window: (9, 24), trigger: Attack),
         ),
         (
             id: "Jab3", kind: Ground, name: "Broken Oath", clip: "jab3", total: 34,
-            hits: [(frames: (6, 8), point: "tip", to: "near", radius: 2.4, hit: (damage: 5, angle: 42, growth: 80, base: 54, effect: Slash, direction: Forward))],
+            hits: [(frames: (6, 8), point: "tip", to: "near", radius: 2.8, hit: (damage: 6, angle: 42, growth: 80, base: 58, hitlag: 1.4, effect: Slash, direction: Forward))],
         ),
         (
             // Sends up and forward, at the height of a short hop.
             id: "DashAttack", name: "Furrow", clip: "dash_attack", total: 38,
-            hits: [(frames: (9, 12), point: "tip", to: "near", radius: 2.6, hit: (damage: 11, angle: 66, growth: 66, base: 68, effect: Slash, direction: Forward))],
+            hits: [(frames: (9, 12), point: "tip", to: "near", radius: 3, hit: (damage: 12, angle: 66, growth: 66, base: 72, hitlag: 1.15, effect: Slash, direction: Forward))],
             events: [(1, Velocity(x: 1.9)), (1, Traction(0.4)), (13, Traction(0.9))],
         ),
         (
             // The wall in front of him: safe at its tip, too slow to throw out up close.
-            id: "TiltForward", name: "Clearing", clip: "ftilt", total: 33,
-            hits: [(frames: (8, 11), point: "tip", to: "near", radius: 2.6, hit: (damage: 11.5, angle: 361, growth: 88, base: 38, hitlag: 1.1, effect: Slash, direction: Forward))],
+            id: "TiltForward", name: "Clearing", clip: "ftilt", total: 31,
+            hits: [(frames: (8, 11), point: "tip", to: "near", radius: 3.2, hit: (damage: 12.5, angle: 361, growth: 88, base: 44, hitlag: 1.15, effect: Slash, direction: Forward))],
         ),
         (
             // Covers him from front to back, and juggles.
-            id: "TiltUp", name: "Antler Arch", clip: "utilt", total: 30,
-            hits: [(frames: (6, 12), point: "tip", to: "near", radius: 2.6, hit: (damage: 7, angle: 92, growth: 76, base: 56, hitlag: 1.1, effect: Slash))],
+            id: "TiltUp", name: "Antler Arch", clip: "utilt", total: 28,
+            hits: [(frames: (6, 12), point: "tip", to: "near", radius: 3.2, hit: (damage: 7.5, angle: 92, growth: 76, base: 58, hitlag: 1.3, effect: Slash))],
         ),
         (
             // His combo starter, under the shield's edge.
             id: "TiltDown", name: "Root", clip: "dtilt", total: 23,
-            hits: [(frames: (7, 8), point: "tip", to: "near", radius: 2.2, hit: (damage: 6, angle: 76, growth: 42, base: 58, effect: Slash))],
+            hits: [(frames: (7, 8), point: "tip", to: "near", radius: 2.6, hit: (damage: 7, angle: 76, growth: 42, base: 60, hitlag: 1.2, effect: Slash))],
         ),
         // ---------------------------------------------------------------- smashes
         (
             // The steel near the guard ends stocks. The gold at the end of the reach only pushes.
-            id: "SmashForward", name: "Verdict", clip: "smash_forward", total: 52, charge: 6,
+            id: "SmashForward", name: "Verdict", clip: "smash_forward", total: 48, charge: 6,
             hits: [
-                (frames: (13, 15), point: "mid", to: "near", radius: 3.6, hit: (damage: 18, angle: 361, growth: 90, base: 36, hitlag: 1.3, effect: Slash, direction: Forward)),
-                (frames: (13, 15), point: "tip", to: "mid", radius: 3, hit: (damage: 13, angle: 361, growth: 80, base: 34, effect: Slash, direction: Forward)),
+                (frames: (13, 15), point: "mid", to: "near", radius: 4, hit: (damage: 19, angle: 361, growth: 90, base: 36, hitlag: 1.1, effect: Slash, direction: Forward)),
+                (frames: (13, 15), point: "tip", to: "mid", radius: 3.4, hit: (damage: 14.5, angle: 361, growth: 82, base: 36, hitlag: 1.1, effect: Slash, direction: Forward)),
             ],
         ),
         (
             // The gold flares between the pieces: whoever jumps at him is held there until the last one.
-            id: "SmashUp", name: "Crown", clip: "smash_up", total: 52, charge: 7,
+            id: "SmashUp", name: "Crown", clip: "smash_up", total: 48, charge: 7,
             hits: [
-                (frames: (22, 24), point: "tip", to: "near", radius: 4.4, group: 1, hit: (damage: 10, angle: 88, growth: 120, base: 54, hitlag: 1.4, effect: Slash)),
-                (frames: (12, 13), point: "tip", to: "near", radius: 4, group: 2, hit: (damage: 2, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
-                (frames: (15, 15), point: "tip", to: "near", radius: 4, group: 3, hit: (damage: 1.5, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
-                (frames: (17, 17), point: "tip", to: "near", radius: 4, group: 4, hit: (damage: 1.5, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
-                (frames: (19, 19), point: "tip", to: "near", radius: 4, group: 5, hit: (damage: 1.5, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
+                (frames: (22, 24), point: "tip", to: "near", radius: 5, group: 1, hit: (damage: 11, angle: 88, growth: 118, base: 54, hitlag: 1.5, effect: Slash)),
+                // Whoever stands in front of him is scooped up into the blade.
+                (frames: (12, 13), point: "knee", reach: (7, 4), radius: 5, group: 2, hit: (damage: 2, angle: 118, set: 60, hitlag: 0.5, effect: Slash, sdi: 0.5, direction: Forward)),
+                (frames: (12, 13), point: "tip", to: "near", radius: 4.4, group: 2, hit: (damage: 2, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
+                (frames: (15, 15), point: "tip", to: "near", radius: 4.4, group: 3, hit: (damage: 1.5, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
+                (frames: (17, 17), point: "tip", to: "near", radius: 4.4, group: 4, hit: (damage: 1.5, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
+                (frames: (19, 19), point: "tip", to: "near", radius: 4.4, group: 5, hit: (damage: 1.5, angle: 367, set: 24, hitlag: 0.5, effect: Slash, sdi: 0.5)),
             ],
         ),
         (
             // Quick in front, strong behind: it catches the roll that avoids the first cut.
-            id: "SmashDown", name: "Both Banks", clip: "smash_down", total: 56, charge: 4,
+            id: "SmashDown", name: "Both Banks", clip: "smash_down", total: 50, charge: 4,
             hits: [
-                (frames: (21, 23), point: "tip", to: "near", radius: 2.8, group: 1, hit: (damage: 16, angle: 32, growth: 88, base: 42, hitlag: 1.2, effect: Slash, direction: Backward)),
-                (frames: (6, 7), point: "tip", to: "near", radius: 2.6, hit: (damage: 12, angle: 32, growth: 84, base: 38, effect: Slash, direction: Forward)),
+                (frames: (21, 23), point: "tip", to: "near", radius: 3.4, group: 1, hit: (damage: 17, angle: 32, growth: 88, base: 44, hitlag: 1.15, effect: Slash, direction: Backward)),
+                (frames: (6, 7), point: "tip", to: "near", radius: 3.2, hit: (damage: 13, angle: 32, growth: 84, base: 40, hitlag: 1.25, effect: Slash, direction: Forward)),
             ],
         ),
         // ---------------------------------------------------------------- aerials
@@ -114,72 +116,87 @@
             // Two turns of the blade. The first one leads into almost anything if he lands on it.
             id: "AirNeutral", name: "Tree Rings", clip: "air_neutral", total: 45, landing_lag: 6, autocancel: (3, 38),
             hits: [
-                (frames: (6, 7), point: "tip", to: "near", radius: 2.6, hit: (damage: 4, angle: 70, growth: 30, base: 44, effect: Slash)),
-                (frames: (15, 20), point: "tip", to: "near", radius: 2.6, group: 1, hit: (damage: 7.5, angle: 361, growth: 88, base: 42, effect: Slash)),
+                (frames: (6, 7), point: "tip", to: "near", radius: 3.2, hit: (damage: 4.5, angle: 70, growth: 30, base: 44, hitlag: 1.2, effect: Slash)),
+                (frames: (15, 20), point: "tip", to: "near", radius: 3.2, group: 1, hit: (damage: 8.5, angle: 361, growth: 90, base: 44, hitlag: 1.3, effect: Slash)),
             ],
         ),
         (
-            id: "AirForward", name: "Canopy", clip: "air_forward", total: 36, landing_lag: 9, autocancel: (4, 32),
-            hits: [(frames: (7, 9), point: "tip", to: "near", radius: 2.6, hit: (damage: 10, angle: 361, growth: 86, base: 36, effect: Slash, direction: Forward))],
+            id: "AirForward", name: "Canopy", clip: "air_forward", total: 36, landing_lag: 8, autocancel: (4, 32),
+            hits: [(frames: (7, 9), point: "tip", to: "near", radius: 3.2, hit: (damage: 11, angle: 361, growth: 90, base: 38, hitlag: 1.15, effect: Slash, direction: Forward))],
         ),
         (
             // It turns him around for good, so the next one is a forward air.
             id: "AirBack", name: "Second Glance", clip: "air_back", total: 39, landing_lag: 11, autocancel: (4, 34),
-            hits: [(frames: (7, 11), point: "tip", to: "near", radius: 2.6, hit: (damage: 12, angle: 361, growth: 92, base: 34, effect: Slash, direction: Forward))],
+            hits: [(frames: (7, 11), point: "tip", to: "near", radius: 3.2, hit: (damage: 13, angle: 361, growth: 92, base: 36, hitlag: 1.2, effect: Slash, direction: Forward))],
             events: [(5, Flip)],
         ),
         (
             id: "AirUp", name: "Rainbow", clip: "air_up", total: 40, landing_lag: 8, autocancel: (4, 34),
-            hits: [(frames: (5, 10), point: "tip", to: "near", radius: 2.6, hit: (damage: 9, angle: 80, growth: 92, base: 44, effect: Slash))],
+            hits: [(frames: (5, 10), point: "tip", to: "near", radius: 3.2, hit: (damage: 9.5, angle: 80, growth: 96, base: 44, hitlag: 1.2, effect: Slash))],
         ),
         (
             // Only the bottom of the arc spikes.
             id: "AirDown", name: "Scythe", clip: "air_down", total: 52, landing_lag: 13, autocancel: (4, 45),
             hits: [
-                (frames: (11, 12), point: "tip", to: "near", radius: 2.8, hit: (damage: 13.5, angle: 270, growth: 84, base: 28, hitlag: 1.3, effect: Slash)),
-                (frames: (9, 10), point: "tip", to: "near", radius: 2.6, hit: (damage: 11.5, angle: 361, growth: 78, base: 36, effect: Slash, direction: Forward)),
-                (frames: (12, 13), point: "tip", to: "near", radius: 2.6, hit: (damage: 11.5, angle: 361, growth: 78, base: 36, effect: Slash, direction: Backward)),
+                (frames: (11, 12), point: "tip", to: "near", radius: 3.4, hit: (damage: 14, angle: 270, growth: 86, base: 30, hitlag: 1.3, effect: Slash)),
+                (frames: (9, 10), point: "tip", to: "near", radius: 3.2, hit: (damage: 11.5, angle: 361, growth: 78, base: 36, hitlag: 1.15, effect: Slash, direction: Forward)),
+                (frames: (12, 13), point: "tip", to: "near", radius: 3.2, hit: (damage: 11.5, angle: 361, growth: 78, base: 36, hitlag: 1.15, effect: Slash, direction: Backward)),
             ],
         ),
         // ---------------------------------------------------------------- specials
         (
             // The roar travels: whoever is in his face takes most of it. It sends projectiles back, and a light hit does not
-            // stop the breath before it.
-            id: "SpecialNeutral", name: "The Bellow", clip: "special_neutral", total: 62, landing: Continue,
+            // stop the breath before it. The waves only stagger: pressing special again carries him through them.
+            id: "SpecialNeutral", name: "The Bellow", clip: "special_neutral", total: 48, landing: Continue, once_per_air: true,
             hits: [
-                (frames: (21, 23), point: "mouth", offset: (3, 0), radius: 6, hit: (damage: 13, angle: 45, growth: 62, base: 62, hitlag: 1.3)),
-                (frames: (24, 27), point: "mouth", offset: (6, 0), radius: 8.5, hit: (damage: 9, angle: 45, growth: 48, base: 58)),
-                (frames: (28, 32), point: "mouth", offset: (9, 0), radius: 11, hit: (damage: 5, angle: 45, growth: 30, base: 56, shieldstun: 1.3)),
+                (frames: (15, 17), point: "mouth", offset: (3, 0), radius: 7, hit: (damage: 14, angle: 42, growth: 70, base: 66, hitlag: 1.25)),
+                (frames: (18, 21), point: "mouth", offset: (8, 0), radius: 10, hit: (damage: 9, angle: 30, growth: 34, base: 50, hitlag: 1.3)),
+                (frames: (22, 26), point: "mouth", offset: (11, 0), radius: 13, hit: (damage: 6, angle: 30, growth: 24, base: 48, hitlag: 1.2, shieldstun: 1.3)),
             ],
+            follow_up: (next: "Answer", window: (19, 40), trigger: Special),
             events: [
                 (1, Air(gravity: 0.6, drift: 0.5)),
-                (9, Armor(frames: 12, armor: Damage(9))),
-                (18, Reflect(frames: 15, damage: 1.4, speed: 1.3)),
-                (21, Cue("bellow")),
-                (34, Air(gravity: 1, drift: 1)),
+                (5, Armor(frames: 11, armor: Damage(9))),
+                (12, Reflect(frames: 15, damage: 1.4, speed: 1.3)),
+                (15, Cue("bellow")),
+                (28, Air(gravity: 1, drift: 1)),
+            ],
+        ),
+        (
+            // Special again after the roar: he runs its echo through with the blade wide open.
+            id: "Answer", kind: Special, name: "The Answer", clip: "special_neutral_answer", total: 36, landing: Continue, ledge_from: 16,
+            hits: [(frames: (6, 10), point: "tip", to: "chest", radius: 3.4, hit: (damage: 11, angle: 42, growth: 84, base: 50, hitlag: 1.4, effect: Slash, direction: Forward))],
+            events: [
+                (1, Air(gravity: 0.3, drift: 0.1)),
+                (3, Cue("tear")),
+                (4, OnGround(Velocity(x: 3.6))),
+                (4, InAir(Velocity(x: 2.4, y: 0.6))),
+                (4, Traction(0)),
+                (11, Traction(1.6)),
+                (12, Air(gravity: 1, drift: 0.7)),
             ],
         ),
         (
             // Antlers first. Catching someone tosses them up for an aerial. Blocked or missed, he has to stop himself.
-            id: "SpecialSide", name: "Rut", clip: "special_side", total: 54, landing: Continue, once_per_air: true, ledge_from: 18,
-            hits: [(frames: (17, 32), point: "antlerLow", to: "chest", radius: 3.4, hit: (damage: 5, angle: 20, set: 22, hitlag: 1.2, sdi: 0.4, direction: Forward))],
-            follow_up: (next: "SpecialSideHit", window: (17, 34), trigger: Hit),
+            id: "SpecialSide", name: "Rut", clip: "special_side", total: 46, landing: Continue, once_per_air: true, ledge_from: 13,
+            hits: [(frames: (12, 27), point: "antlerLow", to: "chest", radius: 4, hit: (damage: 5, angle: 20, set: 22, hitlag: 1.5, sdi: 0.4, direction: Forward))],
+            follow_up: (next: "SpecialSideHit", window: (12, 29), trigger: Hit),
             events: [
                 (1, Air(gravity: 0.3, drift: 0.1)),
-                (8, Cue("scrape")),
-                (16, OnGround(Velocity(x: 2.7))),
-                (16, InAir(Velocity(x: 1.5, y: 0))),
-                (16, Traction(0)),
-                (16, Air(gravity: 0.1, drift: 0)),
-                (16, Cue("charge")),
-                (33, Velocity(x: 1)),
-                (33, Traction(1)),
-                (33, Air(gravity: 1, drift: 0.6)),
+                (5, Cue("scrape")),
+                (11, OnGround(Velocity(x: 3))),
+                (11, InAir(Velocity(x: 1.5, y: 0))),
+                (11, Traction(0)),
+                (11, Air(gravity: 0.1, drift: 0)),
+                (11, Cue("charge")),
+                (28, Velocity(x: 1)),
+                (28, Traction(1)),
+                (28, Air(gravity: 1, drift: 0.6)),
             ],
         ),
         (
-            id: "SpecialSideHit", kind: Special, name: "Tossed", clip: "special_side_hit", total: 38, landing: Continue, ledge_from: 20,
-            hits: [(frames: (5, 9), point: "antler", to: "head", radius: 6, hit: (damage: 9, angle: 80, growth: 52, base: 70, hitlag: 1.2, direction: Forward))],
+            id: "SpecialSideHit", kind: Special, name: "Tossed", clip: "special_side_hit", total: 30, landing: Continue, ledge_from: 20,
+            hits: [(frames: (5, 9), point: "antler", to: "head", radius: 6.5, hit: (damage: 10, angle: 82, growth: 50, base: 74, hitlag: 1.4, direction: Forward))],
             events: [
                 (1, Velocity(x: 1.6, y: 0)),
                 (1, Air(gravity: 0.1, drift: 0)),
@@ -191,13 +208,14 @@
             // Out of a shield, the first cut is his fastest answer. In the air, his way home.
             id: "SpecialUp", name: "First Growth", clip: "special_up", total: 50, helpless: true, landing_lag: 24, ledge_from: 14,
             hits: [
-                (frames: (8, 13), point: "tip", to: "near", radius: 3, hit: (damage: 7, angle: 367, base: 70, growth: 20, hitlag: 0.8, effect: Slash, sdi: 0.5)),
+                (frames: (8, 13), point: "tip", to: "near", radius: 3.4, hit: (damage: 8, angle: 367, base: 70, growth: 20, hitlag: 0.8, effect: Slash, sdi: 0.5)),
                 (frames: (8, 15), point: "chest", to: "hip", radius: 5, hit: (damage: 7, angle: 367, base: 70, growth: 20, hitlag: 0.8, effect: Slash, sdi: 0.5)),
-                (frames: (19, 23), point: "chest", to: "hip", radius: 5, group: 1, hit: (damage: 6, angle: 60, growth: 90, base: 56, hitlag: 1.3, effect: Slash)),
-                (frames: (19, 23), point: "tip", to: "near", radius: 3.4, group: 1, hit: (damage: 6, angle: 60, growth: 90, base: 56, hitlag: 1.3, effect: Slash)),
+                (frames: (19, 23), point: "chest", to: "hip", radius: 5.4, group: 1, hit: (damage: 8, angle: 56, growth: 92, base: 60, hitlag: 1.5, effect: Slash)),
+                (frames: (19, 23), point: "tip", to: "near", radius: 4, group: 1, hit: (damage: 8, angle: 56, growth: 92, base: 60, hitlag: 1.5, effect: Slash)),
             ],
             events: [
                 (1, Air(gravity: 0.3, drift: 0.05)),
+                (4, Intangible(5)),
                 (8, Aim(speed: 2.75, angle: 86, spread: 7)),
                 (8, Air(gravity: 0.83, drift: 0.05)),
                 (8, Cue("tear")),
@@ -208,8 +226,8 @@
             // Straight down, sword first. Over the edge it is a gamble: he goes with them.
             id: "SpecialDown", name: "The Oak Falls", clip: "special_down", total: 60, landing_lag: 22, once_per_air: true, ledge_from: 24, on_ground: Some("SpecialDownGround"),
             hits: [
-                (frames: (17, 20), point: "tip", to: "near", radius: 3, hit: (damage: 14, angle: 270, growth: 74, base: 34, hitlag: 1.3, effect: Slash)),
-                (frames: (21, 40), point: "tip", to: "near", radius: 2.8, hit: (damage: 9, angle: 60, growth: 60, base: 50, effect: Slash)),
+                (frames: (17, 20), point: "tip", to: "near", radius: 3.6, hit: (damage: 14, angle: 270, growth: 76, base: 36, hitlag: 1.3, effect: Slash)),
+                (frames: (21, 40), point: "tip", to: "near", radius: 3.4, hit: (damage: 10, angle: 60, growth: 62, base: 54, hitlag: 1.2, effect: Slash)),
             ],
             follow_up: (next: "SpecialDownLand", window: (12, 60), trigger: Land),
             events: [
@@ -224,14 +242,21 @@
         ),
         (
             id: "SpecialDownLand", kind: Special, name: "Roots", clip: "special_down_land", total: 38, landing: Continue,
-            hits: [(frames: (1, 5), point: "hip", offset: (-11, -7), reach: (26, 0), radius: 4, hit: (damage: 8, angle: 74, growth: 66, base: 62, target: Grounded))],
+            hits: [(frames: (1, 5), point: "hip", offset: (-11, -7), reach: (26, 0), radius: 4.6, hit: (damage: 8, angle: 74, growth: 66, base: 64, hitlag: 1.4, target: Grounded))],
             events: [(1, Velocity(x: 0)), (1, Cue("crack"))],
         ),
         (
-            // Roots burst from the ground on both sides of the blade. It breaks shields faster than anything he has.
-            id: "SpecialDownGround", kind: Special, name: "Planted", clip: "special_down_ground", total: 48, landing: Continue,
-            hits: [(frames: (17, 21), point: "tip", offset: (-10, 2), reach: (22, 0), radius: 4.4, hit: (damage: 12, angle: 80, growth: 64, base: 66, hitlag: 1.3, shield_damage: 10))],
-            events: [(17, Cue("crack"))],
+            // Roots burst from the ground on both sides of the blade. It breaks shields faster than anything he has,
+            // and pressing special again tears the sword out under whoever the roots threw up.
+            id: "SpecialDownGround", kind: Special, name: "Planted", clip: "special_down_ground", total: 44, landing: Continue,
+            hits: [(frames: (13, 17), point: "tip", offset: (-13, 2), reach: (28, 0), radius: 5, hit: (damage: 11, angle: 82, growth: 46, base: 64, hitlag: 1.3, shield_damage: 10))],
+            follow_up: (next: "Uprooted", window: (17, 34), trigger: Special),
+            events: [(13, Cue("crack"))],
+        ),
+        (
+            id: "Uprooted", kind: Special, name: "Uprooted", clip: "special_down_uproot", total: 34, landing: Continue,
+            hits: [(frames: (5, 9), point: "tip", to: "near", radius: 3.6, hit: (damage: 9, angle: 80, growth: 84, base: 54, hitlag: 1.4, effect: Slash, direction: Forward))],
+            events: [(3, Cue("tear"))],
         ),
         // ---------------------------------------------------------------- grabs
         (

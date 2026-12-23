@@ -75,6 +75,24 @@ fn steel(t: &mut Take, at: f32, pitch: f32, decay: f32, gain: f32) {
     t.ring(BLADE, Ring { at, pitch, decay, beat: 7.0, bright: 1.0, gain });
 }
 
+/// An edge through cloth and hide: a bright tear that opens at once and closes over `length`.
+fn slice(t: &mut Take, length: f32, gain: f32) {
+    let top = t.vary(7600.0, 0.1);
+    t.air(Air { path: [3000.0, top, 2600.0], q: 0.8, length, rise: 0.05, gain, ..AIR });
+    t.air(Air {
+        path: [1200.0, 3400.0, 1300.0],
+        q: 1.4,
+        length: length * 0.85,
+        rise: 0.05,
+        gain: gain * 1.1,
+        grain: (0.6, 280.0),
+        ..AIR
+    });
+    t.aside(|t| {
+        t.air(Air { path: [3200.0, 8400.0, 3400.0], q: 0.8, length: length * 1.5, rise: 0.1, gain: gain * 0.5, ..AIR })
+    });
+}
+
 /// Stone and roots that give way.
 fn quake(t: &mut Take, at: f32, length: f32, gain: f32) {
     t.air(Air {
@@ -249,16 +267,18 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
         }
         Sound::KingSwing => {
             let mut t = make(0.5);
-            sweep(&mut t, 0.0, 0.19 + 0.008 * n, 0.5, 1.0);
-            t.finish(-21.0)
+            sweep(&mut t, 0.0, 0.19 + 0.008 * n, 0.4, 1.0);
+            steel(&mut t, 0.03, D7, 0.7, 0.05);
+            t.finish(-19.5)
         }
         Sound::KingSwingHeavy => {
             // The pieces part, and the gold between them hums.
             let mut t = make(0.9);
-            sweep(&mut t, 0.0, 0.27 + 0.01 * n, 1.0, 1.0);
+            sweep(&mut t, 0.0, 0.27 + 0.01 * n, 0.7, 1.0);
+            steel(&mut t, 0.04, D6, 1.2, 0.09);
             glint(&mut t, 0.05, D6, 0.5, 0.07);
             glint(&mut t, 0.08, A6, 0.4, 0.04);
-            t.finish(-18.0)
+            t.finish(-16.5)
         }
         Sound::KingBlow => {
             // Antlers: bone on bone.
@@ -267,21 +287,29 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             t.drive(1.6);
             wood(&mut t, 0.0, 900.0 + 50.0 * n, 1.0);
             wood(&mut t, 0.012, 1240.0 + 60.0 * n, 0.6);
-            crack(&mut t, 0.0, 1500.0, 1.0);
-            t.finish(-16.0)
+            crack(&mut t, 0.0, 1500.0, 1.4);
+            crack(&mut t, 0.008, 2600.0, 0.9);
+            t.finish(-14.0)
         }
         Sound::KingEdge => {
-            // The cut, the weight behind it, and steel that answers in key.
+            // All cut: the body of the hit already brings the weight.
             let mut t = make(0.8);
-            let top = t.vary(6200.0, 0.1);
-            t.air(Air { path: [2100.0, top, 1900.0], q: 0.8, length: 0.085, rise: 0.04, gain: 1.0, ..AIR });
-            taiko(&mut t, 0.0, 124.0 + 4.0 * n, 0.05, 0.2, 0.7);
-            crack(&mut t, 0.0, 1900.0, 0.8);
-            steel(&mut t, 0.002, D7 * [1.0, 0.749, 0.891, 1.122][take % 4], 0.9, 0.12);
-            t.aside(|t| {
-                t.air(Air { path: [2600.0, 7000.0, 3000.0], q: 0.8, length: 0.15, rise: 0.1, gain: 0.45, ..AIR })
-            });
-            t.finish(-15.0)
+            slice(&mut t, 0.1, 1.0);
+            steel(&mut t, 0.002, D7 * [1.0, 0.749, 0.891, 1.122][take % 4], 1.0, 0.2);
+            t.finish(-14.0)
+        }
+        Sound::KingCleave => {
+            // The same edge going all the way through: it bites, tears, and the whole blade rings.
+            let mut t = make(1.3);
+            sub(&mut t, 0.0, 170.0, 70.0, 0.05, 0.08);
+            t.drive(1.5);
+            crack(&mut t, 0.0, 2300.0, 1.2);
+            slice(&mut t, 0.17, 1.5);
+            t.crackle(0.02, 0.16, 30, (1100.0, 5200.0), 0.7);
+            let pitch = D6 * [1.0, 0.749, 0.891, 1.122][take % 4];
+            steel(&mut t, 0.002, pitch, 1.8, 0.3);
+            steel(&mut t, 0.012, pitch * 2.0, 1.4, 0.2);
+            t.finish(-11.5)
         }
         // ---------------------------------------------------------------- moves
         Sound::KingCharge => {
@@ -312,7 +340,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             let mut t = make(1.8);
             roar(&mut t, 0.0, 0.62, [150.0, 212.0 + 6.0 * n, 96.0], 1.0, 0.9, 1.0);
             roar(&mut t, 0.012, 0.58, [101.0, 142.0 + 4.0 * n, 66.0], 0.9, 0.9, 0.7);
-            sub(&mut t, 0.0, 110.0, 46.0, 0.3, 0.6);
+            sub(&mut t, 0.0, 110.0, 52.0, 0.2, 0.22);
             t.drive(1.7);
             t.aside(|t| {
                 t.air(Air {
@@ -368,9 +396,9 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             // The blade enters the ground, and the roots leave it.
             let mut t = make(1.6);
             taiko(&mut t, 0.0, 66.0 + 2.0 * n, 0.15, 0.3, 1.2);
-            sub(&mut t, 0.0, 150.0, 42.0, 0.16, 0.6);
+            sub(&mut t, 0.0, 150.0, 50.0, 0.13, 0.35);
             t.drive(1.7);
-            crack(&mut t, 0.0, 1000.0, 1.3);
+            crack(&mut t, 0.0, 1300.0, 2.0);
             quake(&mut t, 0.01, 0.5, 0.9);
             steel(&mut t, 0.0, A5, 0.9, 0.14);
             t.finish(-14.0)

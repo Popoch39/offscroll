@@ -4,7 +4,7 @@
 // The mantle is a sheet of simulated cloth; ruff, ears, tabard, chain and pauldron are springs.
 
 const BK = .8; // his parts are painted larger than he stands
-const BRAME_LEN = { s1: 62, s2: 94, s3: 112, n1: 84, n2: 88, arm: 141, fore: 134, femur: 151, tibia: 150, cannon: 95, blade: 448 };
+const BRAME_LEN = { s1: 62, s2: 94, s3: 112, n1: 84, n2: 88, arm: 141, fore: 134, femur: 151, tibia: 150, cannon: 95, blade: 540, planted: 448 };
 
 // A sheet of cloth hung from its top row. Points live in world space (x along his facing), so it feels every move he makes.
 class Cloth {
@@ -59,11 +59,11 @@ class BrameRig {
     const C = frame(J.s3, a3), B = frame(P, a1); J.C = C; J.B = B;
     // sword and hands. The near arm carries the hilt; planted, the ground does and both arms follow.
     // Turned around him (az), blade and arm lose the length that points at us, and the near side of the turn looks lower.
-    let nA = q.nA, nR = q.nR, sA = q.sA, seen = 1;
+    let nA = q.nA, nR = q.nR, sA = q.sA, seen = 1, stuck = 0;
     if (q.az) { const n = Math.sin(q.az * D2R), x = Math.cos(q.az * D2R) * q.yaw / Math.max(.09, q.yaw * q.yaw), turn = (p, x) => { const c = Math.cos(p * D2R), v = [c * x, Math.sin(p * D2R) + c * n * .24]; return [Math.atan2(v[1], v[0]) / D2R, Math.hypot(v[0], v[1])]; }; let k; [nA, k] = turn(nA, clamp(x, -1, 1)); nR *= k; [sA, seen] = turn(sA, x); }
     J.beyond = Math.sin(q.az * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
     // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.
-    if (q.pl > 0) { const h = polar([q.plx, 0], q.sA + 180, L.blade - slide), k = clamp((Math.sin(q.sA * D2R) - .3) / .5); H0 = mix(H0, h, q.pl * k * k * (3 - 2 * k)); }
+    if (q.pl > 0) { const h = polar([q.plx, 0], q.sA + 180, L.planted - slide), k = clamp((Math.sin(q.sA * D2R) - .3) / .5); stuck = q.pl * k * k * (3 - 2 * k); H0 = mix(H0, h, stuck); }
     // shoulder blades glide towards what the hands reach for
     const glide = (s, h) => { const d = len(s, h), k = clamp((d - 215) * .55, -10, 40); return d > 1 ? polar(s, angOf(s, h), k) : s; };
     J.sN = glide(sN, H0); [J.eN, J.hN] = limbIK(J.sN, angOf(J.sN, H0), len(J.sN, H0) / (L.arm + L.fore), L.arm, L.fore, q.nB);
@@ -74,10 +74,10 @@ class BrameRig {
     const leg = (hip, x, y, a, bend) => { const s = R([x, y]), A = a + r, ft = polar(s, A - 90, 42 * BK), D = L.femur + L.tibia + L.cannon - 8, c = clamp(1 - len(hip, ft) / D), ca = -99 - 78 * c + a * .62 + r, hk = polar(ft, ca, L.cannon), [kn, h2] = footIK(hip, hk, L.femur, L.tibia, bend); return [kn, h2, ft, A]; };
     [J.kN, J.kkN, J.fN, J.aN] = leg(J.hipN, q.lx, q.ly, q.la, q.lb); [J.kF, J.kkF, J.fF, J.aF] = leg(J.hipF, q.rx, q.ry, q.ra, q.rb);
     // how much of the blade's length we see
-    const dip = Math.sin(J.sA * D2R) * (446 + q.sp * 118) * seen, room = -14 - J.grip[1]; J.fs = (q.gd > .5 && dip > room ? clamp(room / dip, .3, 1) : 1) * Math.max(.12, seen);
+    const dip = Math.sin(J.sA * D2R) * (L.blade + q.sp * 118) * seen, room = -14 - J.grip[1]; J.fs = (q.gd > .5 && dip > room ? clamp(room / dip, .3, 1) : 1) * Math.max(.12, seen) * lerp(1, L.planted / L.blade, stuck);
     return J;
   }
-  points(J) { const h = frame(J.head, J.hd, BK), S = J.grip, sp = J.q.sp * 118, at = d => polar(S, J.sA, d * J.fs); return { tip: at(446 + sp), blade: at(330 + sp * .7), mid: at(200 + sp * .4), tail: at(446 + sp), near: J.hN, far: J.hF, bell: h(170, 26), mouth: h(170, 26), antler: h(-40, -400), antlerLow: h(90, -230), body: J.s2, head: J.head, foot: J.fN, farFoot: J.fF, knee: J.kN, farKnee: J.kF, hip: J.P }; }
+  points(J) { const h = frame(J.head, J.hd, BK), S = J.grip, sp = J.q.sp * 118, at = d => polar(S, J.sA, d * J.fs); return { tip: at(BRAME_LEN.blade + sp), blade: at(400 + sp * .7), mid: at(242 + sp * .4), tail: at(BRAME_LEN.blade + sp), near: J.hN, far: J.hF, bell: h(170, 26), mouth: h(170, 26), antler: h(-40, -400), antlerLow: h(90, -230), body: J.s2, head: J.head, foot: J.fN, farFoot: J.fF, knee: J.kN, farKnee: J.kF, hip: J.P }; }
   low(J) { const h = frame(J.head, J.hd, BK); return [[J.s2, 84], [J.P, 74], [h(0, 0), 60], [h(120, 10), 30], [h(-40, -400), 8], [J.kN, 34], [J.kF, 34], [J.fN, 34], [J.fF, 34], [J.hN, 26], [J.hF, 26]]; }
   hurt(J) { const h = frame(J.head, J.hd, BK); return [[J.P, 84], [J.s2, 92], [J.s3, 78], [h(20, 0), 62], [h(110, 10), 34], [J.eN, 40], [J.kN, 46], [J.kkN, 32], [J.fN, 34], [J.kF, 46], [J.kkF, 32], [J.fF, 34]]; }
   step(q, J, h, c) {
@@ -102,9 +102,9 @@ class BrameRig {
     const leg = (hp, kn, hk, ft, a) => { bone('b.cannon', hk, ft, L.cannon); at('b.hoof', ft, a); bone('b.tibia', kn, hk, L.tibia); bone('b.femur', hp, kn, L.femur); };
     const arm = (s, e, w) => { bone('b.upperArm', s, e, L.arm); bone('b.forearm', e, w, L.fore); at('b.elbow', e, angOf(s, w)); };
     const sword = () => {
-      const S = J.grip, a = J.sA, u = q.sp, fs = J.fs, off = [.16, .52, 1].map(f => f * u * 118 * fs), g = i => polar(S, a, off[i]);
-      if (u > .01) { const p0 = polar(S, a, 50 * fs), p1 = polar(S, a, 400 * fs + off[2]), n = through(b, [p0, polar(mix(p0, p1, .33), a + 90, 6 * u), polar(mix(p0, p1, .66), a - 90, 7 * u), p1], 6); R.ribbon('b.vein', b, n, 0, 600, BK * (1.15 - u * .35)); }
-      R.sprite('b.hilt', S[0], S[1], a, BK * lerp(1, fs, .5), BK); for (let i = 2; i >= 0; i--) { const p = g(i); const s = polar(p, a + 90, [0, 5, -4][i] * u); R.sprite('b.shard' + i, s[0], s[1], a + [0, -2.4, 1.8][i] * u, BK * fs, BK); }
+      const S = J.grip, a = J.sA, u = q.sp, fs = J.fs, long = L.blade / 446, off = [.16, .52, 1].map(f => f * u * 118 * fs), g = i => polar(S, a, off[i]);
+      if (u > .01) { const p0 = polar(S, a, 50 * fs), p1 = polar(S, a, 400 * long * fs + off[2]), n = through(b, [p0, polar(mix(p0, p1, .33), a + 90, 6 * u), polar(mix(p0, p1, .66), a - 90, 7 * u), p1], 6); R.ribbon('b.vein', b, n, 0, 600, BK * (1.15 - u * .35)); }
+      R.sprite('b.hilt', S[0], S[1], a, BK * lerp(1, fs, .5), BK); for (let i = 2; i >= 0; i--) { const p = g(i); const s = polar(p, a + 90, [0, 5, -4][i] * u); R.sprite('b.shard' + i, s[0], s[1], a + [0, -2.4, 1.8][i] * u, BK * fs * long, BK); }
     };
     // ---- mantle
     { // drawn from its first pin, so the collar never leaves the shoulders between two steps
