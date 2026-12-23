@@ -15,6 +15,8 @@ pub struct Play {
     /// Means something while `paused`.
     pub pause: Pause
     pub training: Option<TrainingOptions> = .None
+    /// The combo to learn, in a training of its own: at most one.
+    pub trial: Vec<Trial> = []
     /// Player whose controller was unplugged.
     pub missing: Option<u64> = .None
     /// Ticks since the training partner was last in trouble.
@@ -126,7 +128,11 @@ pub fn Play.tick(mut p: Play, mut shared: Shared) -> bool needs { std.sys.Net, s
 }
 
 priv fn Play.tick_local(mut p: Play, mut shared: Shared) -> bool {
-    let running = p.bout.tick(shared.content.game, mut shared.devices, shared.store.settings.profiles)
+    let running = if p.trial.is_empty() {
+        p.bout.tick(shared.content.game, mut shared.devices, shared.store.settings.profiles)
+    } else {
+        p.tick_trial(mut shared)
+    }
     p.resting = !running
     if !running { return false }
     let start = std.perf.now_ns()
@@ -198,11 +204,18 @@ priv fn Play.refill(mut p: Play) {
     if options.hold && p.calm >= 40 { p.bout.state.fighters[1].percent = options.percent.to_f32() }
 }
 
-pub fn Play.restart(mut p: Play, mut shared: Shared) {
+pub fn Play.restart(mut p: Play, mut shared: Shared) { p.begin(mut shared, false) }
+
+/// Everyone back to their place. A trial can start again with its demonstration.
+fn Play.begin(mut p: Play, mut shared: Shared, demo: bool) {
     if p.online { return }
     shared.sound.silence()
+    if !p.trial.is_empty() { p.set_trial(shared, demo) }
     p.bout.restart(shared.content.game)
-    if p.training is .Some(options) { p.bout.state.fighters[1].percent = options.percent.to_f32() }
+    if !p.trial.is_empty() {
+        let choice = p.trial[0].choice
+        shared.content.routes[choice.fighter][choice.route].place(mut p.bout.state)
+    } else if p.training is .Some(options) { p.bout.state.fighters[1].percent = options.percent.to_f32() }
     p.view.reset(p.bout.state)
     p.slow = 0.0
     p.clock.restart()
@@ -512,6 +525,7 @@ pub fn Play.draw(mut p: Play, shared: Shared, mut list: draw.DrawList, canvas: C
     }
     p.view.frame(shared.content, p.alpha(), dt, canvas.size, shown, mut list)
     let ui = overlay_sheet(shared, mut list, canvas)
+    if !p.trial.is_empty() && !still { p.draw_trial(ui, mut list, shared) }
     p.banner(ui, mut list, shared)
     if p.paused { p.draw_pause(ui, mut list, shared) }
 }

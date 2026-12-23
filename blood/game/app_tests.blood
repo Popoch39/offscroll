@@ -118,7 +118,7 @@ test "a controller alone goes through every screen" {
         assert page_name(app.page) == "title"
         press(mut app, .South)
         assert page_name(app.page) == "menu"
-        let visits: [(u64, str); 4] = [(2, "online"), (3, "replays"), (4, "rules"), (5, "options")]
+        let visits: [(u64, str); 5] = [(2, "combos"), (3, "online"), (4, "replays"), (5, "rules"), (6, "options")]
         for visit in visits {
             for _ in 0..visit.0 { press(mut app, .DpadDown) }
             press(mut app, .South)

@@ -24,6 +24,9 @@ pub enum Go {
     /// A new lobby with the same people, after an online match.
     OnlineAgain,
     Replays,
+    /// The list of combo trials.
+    Combos,
+    Trial(RouteChoice),
     Quit,
 }
 
@@ -52,6 +55,8 @@ pub linear struct Shared {
     /// Where online matches are hosted.
     pub port: u16 = net.DEFAULT_PORT
     pub scenery: Scenery
+    /// The last combo trial.
+    pub trial: RouteChoice = RouteChoice {}
     pub last_lobby: Option<LastLobby> = .None
     /// Why the last online match stopped, for the online page.
     pub notice: Option<str> = .None
@@ -270,6 +275,16 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
             app.show(Page { scene: .Online, online: [page] }, music)
             // After the match has let go of the port.
             app.page.online[0].again(mut app.shared)
+        },
+        .Combos => {
+            let page = CombosPage.new(app.shared)
+            app.show(Page { scene: .Combos, combos: [page] }, music)
+        },
+        .Trial(choice) => {
+            app.shared.trial = choice
+            let page = Play.practise(app.shared, choice)
+            page.leave_menu(mut app.shared)
+            app.show(Page { scene: .Play, play: [page] }, .Some(.Battle))
         },
         .Replays => {
             let page = ReplaysPage.new(app.shared.replay_dir)

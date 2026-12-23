@@ -1,0 +1,206 @@
+/// The hand that plays a link: from the hit that has just landed to the next attack, with nothing but the inputs of a
+/// controller. What it cannot press, it does not find.
+namespace tool_combo_lab
+
+@derive(Copy, Eq, std.arena.Ordinal)
+enum Leap { None, Short, Full }
+
+/// What to press for the attack itself. Sideways ones aim at the victim, whichever way the fighter looks: the same press
+/// is a forward or a back air.
+@derive(Copy, Eq, std.arena.Ordinal)
+enum Strike {
+    Jab, TiltSide, TiltUp, TiltDown, SmashSide, SmashUp, SmashDown,
+    AirNeutral, AirSide, AirUp, AirDown,
+    SpecialNeutral, SpecialSide, SpecialUp, SpecialDown,
+    Grab, ThrowForward, ThrowBack, ThrowUp, ThrowDown, Pummel,
+}
+
+/// How to get from one hit to the next.
+@derive(Copy)
+struct Way {
+    /// Still in the air after a hit: comes down first, as fast as it can.
+    land: bool = false
+    /// Ticks of dash toward the victim.
+    chase: u16 = 0
+    /// Lets the dash go, to attack as if standing.
+    settle: bool = false
+    /// Turns its back to the victim right before the jump.
+    turn: bool = false
+    leap: Leap = Leap.None
+    /// Ticks in the air before the midair jump, if there is one.
+    second: Option<u16> = .None
+    /// Ticks to wait before the attack, once on the ground or in the air.
+    wait: u16 = 0
+    /// Stick held toward the victim in the air.
+    drift: f32 = 1.0
+    strike: Strike
+}
+
+/// What a player has to know of it, such as "Dash, short hop".
+fn Way.describe(w: Way, flies: bool) -> str {
+    let parts: Vec<str> = []
+    if w.land && flies { parts.push("land") }
+    if w.chase > 0 { parts.push(if w.settle { "dash, stop" } else { "dash" }) }
+    if w.turn { parts.push("turn around") }
+    match w.leap {
+        .None => {},
+        .Short => parts.push("short hop"),
+        .Full => parts.push("full hop"),
+    }
+    if w.second.is_some() { parts.push("double jump") }
+    std.text.join(parts, ", ")
+}
+
+/// Where the hand is in its way.
+@derive(Copy)
+struct Hand {
+    way: Way
+    chased: u16 = 0
+    turned: u16 = 0
+    jumped: bool = false
+    doubled: bool = false
+    airborne: u16 = 0
+    waited: u16 = 0
+    /// Ticks the attack has been held.
+    pressed: u16 = 0
+    /// Ticks spent idle before anything else, to measure how late the link can be.
+    late: u16 = 0
+}
+
+fn open_to_act(f: sim.Fighter) -> bool {
+    f.hitlag == 0 && f.action is .Idle | .Walk | .Dash | .Run | .RunStop | .Turn | .Crouch | .Air | .AirJump | .GrabHold
+}
+
+fn sign_of(x: f32) -> f32 { if x < 0.0 { -1.0 } else { 1.0 } }
+
+fn Hand.next(mut h: Hand, state: sim.MatchState) -> sim.Input {
+    let f = state.fighters[0]
+    let side = sign_of(state.fighters[1].pos.x - f.pos.x)
+    let grounded = f.grounded()
+    let toward = sim.Input.new(sim.vec2(side * h.way.drift, 0.0), 0)
+    if h.pressed > 0 {
+        // Two ticks on the button, then only the drift.
+        h.pressed += 1
+        if h.pressed == 2 { return press(h.way.strike, side, grounded, h.way.drift) }
+        return if grounded { sim.Input {} } else { toward }
+    }
+    if f.action == sim.Action.JumpSquat {
+        return if h.way.leap == Leap.Full { sim.Input { buttons: sim.button.JUMP, ..toward } } else { toward }
+    }
+    if h.way.land && !grounded && !h.jumped {
+        let falls = f.hitlag == 0 && f.vel.y < 0.0 && !f.fast_fall
+        // A flick needs a stick that comes back to the center in between.
+        if falls && state.tick % 2 == 0 { return sim.Input.new(sim.vec2(0.0, -1.0), 0) }
+        return if falls { sim.Input {} } else { toward }
+    }
+    if !open_to_act(f) { return if grounded { sim.Input {} } else { toward } }
+    if h.late > 0 {
+        h.late -= 1
+        return if grounded { sim.Input {} } else { toward }
+    }
+    if grounded {
+        if h.chased < h.way.chase {
+            h.chased += 1
+            return sim.Input.new(sim.vec2(side, 0.0), 0)
+        }
+        if h.way.settle && f.action is .Dash | .Run { return sim.Input {} }
+        if h.way.leap != Leap.None {
+            if h.way.turn && h.turned < 2 {
+                h.turned += 1
+                return sim.Input.new(sim.vec2(-side, 0.0), 0)
+            }
+            h.jumped = true
+            return sim.Input { buttons: sim.button.JUMP, ..toward }
+        }
+    } else if h.way.second is .Some(after) {
+        if !h.doubled {
+            h.airborne += 1
+            if h.airborne <= after { return toward }
+            h.doubled = true
+            return sim.Input { buttons: sim.button.JUMP, ..toward }
+        }
+    }
+    if h.waited < h.way.wait {
+        h.waited += 1
+        return if grounded { sim.Input {} } else { toward }
+    }
+    h.pressed = 1
+    press(h.way.strike, side, grounded, h.way.drift)
+}
+
+fn press(strike: Strike, side: f32, grounded: bool, drift: f32) -> sim.Input {
+    let hold = sim.vec2(if grounded { 0.0 } else { side * drift }, 0.0)
+    match strike {
+        .Jab | .Pummel => sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK),
+        .AirNeutral => sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK),
+        .TiltSide => sim.Input.new(sim.vec2(side * 0.5, 0.0), sim.button.ATTACK),
+        .TiltUp => sim.Input.new(sim.vec2(0.0, 0.5), sim.button.ATTACK),
+        .TiltDown => sim.Input.new(sim.vec2(0.0, -0.5), sim.button.ATTACK),
+        .SmashSide | .AirSide => sim.Input.new(hold, 0).with_cstick(sim.vec2(side, 0.0)),
+        .SmashUp | .AirUp => sim.Input.new(hold, 0).with_cstick(sim.vec2(0.0, 1.0)),
+        .SmashDown | .AirDown => sim.Input.new(hold, 0).with_cstick(sim.vec2(0.0, -1.0)),
+        .SpecialNeutral => sim.Input.new(sim.Vec2.ZERO, sim.button.SPECIAL),
+        .SpecialSide => sim.Input.new(sim.vec2(side, 0.0), sim.button.SPECIAL),
+        .SpecialUp => sim.Input.new(sim.vec2(0.0, 1.0), sim.button.SPECIAL),
+        .SpecialDown => sim.Input.new(sim.vec2(0.0, -1.0), sim.button.SPECIAL),
+        .Grab => sim.Input.new(sim.Vec2.ZERO, sim.button.GRAB),
+        .ThrowForward => sim.Input.new(sim.vec2(side, 0.0), 0),
+        .ThrowBack => sim.Input.new(sim.vec2(-side, 0.0), 0),
+        .ThrowUp => sim.Input.new(sim.vec2(0.0, 1.0), 0),
+        .ThrowDown => sim.Input.new(sim.vec2(0.0, -1.0), 0),
+    }
+}
+
+const GROUND: [Strike; 12] = [.Jab, .TiltSide, .TiltUp, .TiltDown, .SmashSide, .SmashUp, .SmashDown, .SpecialNeutral, .SpecialSide, .SpecialUp, .SpecialDown, .Grab]
+const AIR: [Strike; 8] = [.AirNeutral, .AirSide, .AirUp, .AirDown, .SpecialNeutral, .SpecialSide, .SpecialUp, .SpecialDown]
+
+fn is_special(s: Strike) -> bool { s is .SpecialNeutral | .SpecialSide | .SpecialUp | .SpecialDown }
+
+/// Every way worth a try from this state. `holding` is a victim in the hands, not yet thrown.
+fn ways(f: sim.Fighter, jumps: u8, holding: bool) -> Vec<Way> {
+    let out: Vec<Way> = []
+    if holding {
+        for strike in [Strike.ThrowForward, .ThrowBack, .ThrowUp, .ThrowDown] { out.push(Way { strike }) }
+        return out
+    }
+    let flies = !f.grounded()
+    if flies {
+        for strike in AIR {
+            for wait in [0u16, 2, 4, 7, 10, 14, 18] {
+                out.push(Way { wait, strike })
+                if is_special(strike) { continue }
+                out.push(Way { wait, drift: 0.0, strike })
+            }
+            if f.jumps_left == 0 { continue }
+            for after in [0u16, 4, 8, 13] {
+                for wait in [0u16, 3, 6, 10, 15, 21] { out.push(Way { second: .Some(after), wait, strike }) }
+            }
+        }
+    }
+    let land = flies
+    for strike in GROUND {
+        for wait in [0u16, 3, 6, 10, 15] { out.push(Way { land, wait, strike }) }
+        for chase in [1u16, 3, 5, 7, 9, 12, 15, 19, 24] {
+            out.push(Way { land, chase, strike })
+            if !is_special(strike) && !(strike is .Grab | .SmashUp) { out.push(Way { land, chase, settle: true, strike }) }
+        }
+    }
+    for strike in AIR {
+        for chase in [0u16, 3, 6, 9, 12, 16, 21] {
+            for wait in [0u16, 3, 6, 9, 12, 16] { out.push(Way { land, chase, leap: .Short, wait, strike }) }
+            for wait in [0u16, 3, 6, 9, 13, 17, 22, 28] { out.push(Way { land, chase, leap: .Full, wait, strike }) }
+            if strike == Strike.AirSide {
+                for wait in [0u16, 5, 10, 15] { out.push(Way { land, chase, turn: true, leap: .Short, wait, strike }) }
+                for wait in [0u16, 6, 13, 20] { out.push(Way { land, chase, turn: true, leap: .Full, wait, strike }) }
+            }
+        }
+        if jumps > 0 {
+            for chase in [0u16, 9] {
+                for after in [6u16, 11, 16, 22] {
+                    for wait in [0u16, 4, 8, 12, 17] { out.push(Way { land, chase, leap: .Full, second: .Some(after), wait, strike }) }
+                }
+            }
+        }
+    }
+    out
+}

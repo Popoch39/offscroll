@@ -1,0 +1,54 @@
+/// Follows someone who plays a route: which attack is next, and how it ended.
+namespace view
+
+@derive(Copy, Eq)
+pub enum Verdict {
+    /// Nothing has landed yet.
+    Waiting,
+    /// The combo holds.
+    Running,
+    /// Every attack landed in one true combo.
+    Cleared,
+    /// The victim got out before the next attack.
+    Dropped,
+    /// This move landed instead of the next one.
+    Wrong(u8),
+}
+
+pub fn Verdict.is_over(v: Verdict) -> bool { v is .Cleared | .Dropped | .Wrong(_) }
+
+/// One try, by the first fighter on the second.
+pub struct Attempt {
+    pub verdict: Verdict = Verdict.Waiting
+    /// Attacks landed so far.
+    pub done: u64 = 0
+    combos: Combos = Combos {}
+    landed: Landed = Landed {}
+}
+
+/// The combo so far. It goes on counting the last attack after the verdict.
+pub fn Attempt.combo(a: Attempt) -> Combo { a.combos.all()[1] }
+
+/// Call after each tick. Returns whether an attack of the route has just landed.
+pub fn Attempt.tick(mut a: Attempt, data: sim.GameData, steps: [content.RouteStep], before: sim.MatchState, state: sim.MatchState, events: [sim.Event]) -> bool {
+    a.combos.tick(before, state, events)
+    let hit = a.landed.tick(data, before, state, events, 0, 1)
+    if a.verdict.is_over() || a.done >= steps.len { return false }
+    if hit is .Some(mv) {
+        let def: view sim.FighterDef = data.fighters[state.fighters[0].def.to_u64()]
+        if !is_same_attack(def, mv, steps[a.done].mv) {
+            a.verdict = .Wrong(mv)
+            return false
+        }
+        a.done += 1
+        a.verdict = if a.done == steps.len { .Cleared } else { .Running }
+        return true
+    }
+    if a.done > 0 && !a.combo().running { a.verdict = .Dropped }
+    false
+}
+
+/// A grab is a grab, whether it is standing, dashing or turning: the hold that follows is the same.
+priv fn is_same_attack(def: sim.FighterDef, a: u8, b: u8) -> bool {
+    a == b || def.moves[a.to_u64()].kind == .Grab && def.moves[b.to_u64()].kind == .Grab
+}

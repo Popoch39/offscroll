@@ -1,0 +1,161 @@
+namespace game
+
+priv fn verdict(p: Play) -> view.Verdict { p.trial[0].attempt.verdict }
+
+test "every demonstration does what its route says" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for fighter in 0..app.shared.content.routes.len() {
+            for route in 0..app.shared.content.routes[fighter].len() {
+                let play = Play.practise(app.shared, RouteChoice { fighter: fighter.to_u8(), route })
+                play.begin(mut app.shared, true)
+                let ko = false
+                for _ in 0..1200 {
+                    if verdict(play).is_over() && !play.trial[0].attempt.combo().running { break }
+                    let ticked = try play.tick(mut app.shared)
+                    assert ticked is .Ok(true)
+                    for e in play.bout.events.as_slice() { if e is .Hit { lethal, victim, .. } { if lethal && victim == 1 { ko = true } } }
+                }
+                let wanted: view content.Route = app.shared.content.routes[fighter][route]
+                let combo = play.trial[0].attempt.combo()
+                if verdict(play) != view.Verdict.Cleared || combo.hits != wanted.hits { std.sys.Stdio.eprintln("${wanted.name}: ${play.trial[0].attempt.done} attacks, ${combo.hits} hits") }
+                assert verdict(play) == view.Verdict.Cleared
+                assert combo.hits == wanted.hits
+                assert (combo.damage - wanted.damage).abs() < 0.06
+                assert ko == wanted.ko
+                // Watching is not doing.
+                assert app.shared.store.settings.cleared.is_empty()
+            }
+        }
+        app.close()
+    }
+}
+
+/// The trials open for the device in hand.
+priv fn app_on_a_pad() -> App needs { System, Pump } fails { Failure } {
+    let app = test_app()?
+    press(mut app, .South)
+    app
+}
+
+/// Plays the first ticks of a demonstration on the real controller. Only for full tilts.
+priv fn play_by_hand(mut app: App, inputs: [sim.Input]) needs { System, Pump } {
+    for i in inputs {
+        app.shared.devices.axis(1, .LeftX, i.stick[0].to_i16() * 270)
+        app.shared.devices.axis(1, .LeftY, i.stick[1].to_i16() * -270)
+        app.shared.devices.axis(1, .RightX, i.cstick[0].to_i16() * 270)
+        app.shared.devices.axis(1, .RightY, i.cstick[1].to_i16() * -270)
+        app.shared.devices.button(1, .East, i.holds(sim.button.SPECIAL))
+        app.shared.devices.button(1, .West, i.holds(sim.button.JUMP))
+        app.shared.devices.button(1, .South, i.holds(sim.button.ATTACK))
+        frames(mut app, 1)
+    }
+}
+
+test "a combo landed on a controller is cleared and remembered" {
+    provide { TestWorld } {
+        let app = app_on_a_pad()?
+        let choice = RouteChoice { fighter: 1, route: 1 }
+        app.open(.Trial(choice))
+        let inputs = app.shared.content.routes[1][1].demo.clone()
+        play_by_hand(mut app, inputs)
+        frames(mut app, 3)
+        assert verdict(app.page.play[0]) == view.Verdict.Cleared
+        assert choice.is_cleared(app.shared)
+        // Then everyone goes back to their place.
+        frames(mut app, 200)
+        assert verdict(app.page.play[0]) == view.Verdict.Waiting
+        assert app.page.play[0].bout.state.fighters[1].percent == 50.0
+        app.close()
+    }
+}
+
+test "the combos page passes over a fighter without routes" {
+    provide { TestWorld } {
+        let app = app_on_a_pad()?
+        app.open(.Combos)
+        for _ in 0..app.shared.content.routes.len() + 1 {
+            press(mut app, .DpadRight)
+            assert !app.shared.content.routes[app.shared.trial.fighter].is_empty()
+        }
+        app.close()
+    }
+}
+
+test "a combo left there is dropped" {
+    provide { TestWorld } {
+        let app = app_on_a_pad()?
+        app.open(.Trial(RouteChoice { fighter: 1, route: 1 }))
+        // The line, and no smash.
+        let inputs = app.shared.content.routes[1][1].demo[..60].to_vec()
+        play_by_hand(mut app, inputs)
+        assert verdict(app.page.play[0]) == view.Verdict.Running
+        let dropped = false
+        for _ in 0..200 {
+            frames(mut app, 1)
+            if verdict(app.page.play[0]) == view.Verdict.Dropped { dropped = true }
+        }
+        assert dropped && app.shared.store.settings.cleared.is_empty()
+        app.close()
+    }
+}
+
+test "another attack fails the try, and it starts again" {
+    provide { TestWorld } {
+        let app = app_on_a_pad()?
+        // The first step of this one is a grab.
+        app.open(.Trial(RouteChoice { fighter: 0, route: 1 }))
+        app.shared.devices.axis(1, .LeftX, 32000)
+        frames(mut app, 4)
+        hold(mut app, .South, true)
+        frames(mut app, 2)
+        app.shared.devices.axis(1, .LeftX, 0)
+        hold(mut app, .South, false)
+        frames(mut app, 20)
+        assert verdict(app.page.play[0]) is .Wrong(_)
+        frames(mut app, 60)
+        assert verdict(app.page.play[0]) == view.Verdict.Waiting
+        assert app.page.play[0].state(app.shared).fighters[1].percent == 80.0
+        app.close()
+    }
+}
+
+test "taunt shows the demonstration and a button stops it" {
+    provide { TestWorld } {
+        let app = app_on_a_pad()?
+        app.open(.Trial(RouteChoice {}))
+        hold(mut app, .DpadUp, true)
+        frames(mut app, 3)
+        hold(mut app, .DpadUp, false)
+        frames(mut app, 40)
+        assert app.page.play[0].trial[0].demo.is_some()
+        hold(mut app, .South, true)
+        frames(mut app, 2)
+        assert app.page.play[0].trial[0].demo.is_none()
+        hold(mut app, .South, false)
+        app.close()
+    }
+}
+
+test "the trials are chosen, changed and left from a controller" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.open(.Combos)
+        press(mut app, .DpadRight)
+        press(mut app, .DpadDown)
+        press(mut app, .South)
+        assert page_name(app.page) == "match"
+        assert app.page.play[0].trial[0].choice == RouteChoice { fighter: 1, route: 1 }
+        press(mut app, .Start)
+        // Up from the first line: leave, the previous combo, the next one.
+        for _ in 0..3 { press(mut app, .DpadUp) }
+        press(mut app, .South)
+        assert app.page.play[0].trial[0].choice == RouteChoice { fighter: 1, route: 2 }
+        press(mut app, .Start)
+        press(mut app, .DpadUp)
+        press(mut app, .South)
+        assert page_name(app.page) == "combos"
+        assert app.page.combos[0].choice == RouteChoice { fighter: 1, route: 2 }
+        app.close()
+    }
+}

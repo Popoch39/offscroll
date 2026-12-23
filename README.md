@@ -34,6 +34,8 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
 - **Online with rollback**: host a match, or join one by address.
 - **A real training mode**: hitboxes and hurtboxes, startup, active and recovery frames, true combo counter, slow
   motion, frame advance, and a dummy that can crouch, shield, DI and tech.
+- **Combo trials**: twelve combos each for Zibel, Ghanta and Brame, from the first link to the wildest, with a
+  demonstration to watch and every step on screen.
 - **Replays** that check themselves, tick by tick, against the original match.
 - **Deep movement and defence**: dash dancing, short hops, fast falls, wavedashes, parries, directional influence, techs,
   ledge options and edgeguarding.

@@ -44,6 +44,10 @@ draw ─> render ─> platform ────────┴─> game
 - **Effects**: `tools/fx/film.sh` films each effect on a staged scene, and `tools/fx/index.html` (served by
   `tools/clips/serve.mjs`) plays the videos and reloads them. What a hit throws hangs while its fighters are frozen, then
   flies off with the victim: `view.Beat`.
+- **Combo trials**: `data/routes/<fighter>.ron`. Write the name, the level, the tip, the start, `ko` and the steps by hand, then
+  `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. Run it
+  again after a change of frame data: a test replays every demonstration. `explore <fighter index> <length>` searches for new
+  combos in real matches. `view.Attempt` judges a try. Routes are not in `sim.GameData`, so they do not change its fingerprint.
 - **HUD**: `blood run tool_hud_sheet.main --release -- <folder>`, from `blood/`, draws the damage plates and the timer at every stage of a match.
 
 ## Startup and what is kept

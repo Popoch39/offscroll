@@ -231,7 +231,7 @@ pub fn ControlsPage.draw(p: ControlsPage, shared: Shared, mut list: draw.DrawLis
 priv fn is_dpad(b: input.PadButton) -> bool { b is .DpadUp | .DpadDown | .DpadLeft | .DpadRight }
 
 /// Everything bound to an action. A stick direction without a button is the stick itself.
-priv fn bound_names(b: input.Bindings, action: input.Action, kind: u64, style: input.PadStyle, layout: input.Layout) -> Vec<str> {
+fn bound_names(b: input.Bindings, action: input.Action, kind: u64, style: input.PadStyle, layout: input.Layout) -> Vec<str> {
     let names: Vec<str> = []
     if kind == 0 {
         if b.pad.get_view(action) is .Some(bound) {

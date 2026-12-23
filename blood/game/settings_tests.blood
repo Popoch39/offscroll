@@ -9,6 +9,7 @@ test "saves and reads back" {
         let mine = input.Bindings.pad(.Xbox)
         mine.bind_button(.Jump, .RightShoulder)
         store.settings.profiles[2].pad = .Some(mine)
+        store.settings.cleared.push("Zibel/A \"quoted\" name")
         store.save()?
         assert Store.load("/config/game/settings.ron").settings == store.settings
     }
