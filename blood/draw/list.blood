@@ -181,6 +181,8 @@ pub fn DrawList.ribbon_cut(mut list: DrawList, atlas: Atlas, part: PartId, point
 struct Row {
     laid: bool = false
     corners: [Corner; 5] = [Corner {}; 5]
+    /// The same, through the transform of the list.
+    placed: [Corner; 5] = [Corner {}; 5]
 }
 
 priv fn bend(mut list: DrawList, p: Part, points: [[f32; 2]], u: [f32; 2], width: f32 -> f32, overhang: bool) {
@@ -199,7 +201,7 @@ priv fn bend(mut list: DrawList, p: Part, points: [[f32; 2]], u: [f32; 2], width
     let unit = line_scale * (if list.scale > 0.0 { list.scale } else { 1.0 })
     let reach = y0.abs().max(y1.abs()) * unit
     let sharpest: f32 = 0.0
-    for i in 1..n { sharpest = sharpest.max(turn(tangent_at(points, i - 1), tangent_at(points, i)).abs()) }
+    for i in 1..n { sharpest = sharpest.max(bend_angle(tangent_at(points, i - 1), tangent_at(points, i))) }
     // A quad is two triangles, so a bend skews the texture across it. Narrow strips hide that.
     let strips: u64 = if reach * width(0.5).abs().max(1.0) * sharpest > SKEW { STRIPS } else { 1 }
 
@@ -217,7 +219,7 @@ priv fn bend(mut list: DrawList, p: Part, points: [[f32; 2]], u: [f32; 2], width
             let t0 = tangent_at(points, i - 1)
             let length = distance(from, at)
             // Enough steps for the outer edge to pass for a curve.
-            let angle = turn(t0, t).abs()
+            let angle = bend_angle(t0, t)
             let sag = (length * unit + reach * width(done / total).abs() * angle) * angle / 8.0
             let steps = (sag / FLAT).sqrt().ceil().clamp(1.0, 8.0).to_u64()
             let j: u64 = 1
@@ -257,25 +259,15 @@ priv fn row(mut list: DrawList, mut before: Row, p: Part, strips: u64, line_scal
                 || (i > 0 && area(last, now[i - 1].at, now[i].at) * w < 0.0)
             if folds { now[i].at = last }
         }
-        let m = list.transform
-        for i in 0..strips {
-            let a = before.corners[i]
-            let b = now[i]
-            let c = before.corners[i + 1]
-            let d = now[i + 1]
-            atlas_quad(
-                mut list,
-                p.page,
-                [
-                    Corner { at: m.apply(a.at), uv: a.uv },
-                    Corner { at: m.apply(b.at), uv: b.uv },
-                    Corner { at: m.apply(c.at), uv: c.uv },
-                    Corner { at: m.apply(d.at), uv: d.uv },
-                ],
-            )
-        }
+    }
+    let m = list.transform
+    let placed: [Corner; 5] = [Corner {}; 5]
+    for i in 0..=strips { placed[i] = Corner { at: m.apply(now[i].at), uv: now[i].uv } }
+    if before.laid {
+        for i in 0..strips { atlas_quad(mut list, p.page, [before.placed[i], placed[i], before.placed[i + 1], placed[i + 1]]) }
     }
     before.corners = now
+    before.placed = placed
     before.laid = true
 }
 
@@ -459,16 +451,18 @@ priv fn atlas_quad(mut list: DrawList, page: u8, corners: [Corner; 4]) {
     quad(mut list, .Atlas, page, 0.0, corners, [params; 4])
 }
 
+@inline
 priv fn quad(mut list: DrawList, mode: Mode, page: u8, seed: f32, corners: [Corner; 4], params: [[f32; 4]; 4]) {
-    let lo: [f32; 2] = [std.f32.MAX; 2]
-    let hi: [f32; 2] = [std.f32.MIN; 2]
-    for c in corners {
-        if !(c.at[0].is_finite() && c.at[1].is_finite()) { return }
-        lo = [lo[0].min(c.at[0]), lo[1].min(c.at[1])]
-        hi = [hi[0].max(c.at[0]), hi[1].max(c.at[1])]
-    }
+    let a = corners[0].at
+    let b = corners[1].at
+    let c = corners[2].at
+    let d = corners[3].at
+    // Not a number, or infinite, as soon as one of them is.
+    let sum = (a[0] + b[0] + c[0] + d[0]) * 0.0 + (a[1] + b[1] + c[1] + d[1]) * 0.0
+    if sum != 0.0 || list.alpha <= 0.0 { return }
     let v = list.visible
-    if list.alpha <= 0.0 || hi[0] < v[0] || lo[0] > v[2] || hi[1] < v[1] || lo[1] > v[3] { return }
+    if (a[0] < v[0] && b[0] < v[0] && c[0] < v[0] && d[0] < v[0]) || (a[0] > v[2] && b[0] > v[2] && c[0] > v[2] && d[0] > v[2]) { return }
+    if (a[1] < v[1] && b[1] < v[1] && c[1] < v[1] && d[1] < v[1]) || (a[1] > v[3] && b[1] > v[3] && c[1] > v[3] && d[1] > v[3]) { return }
     let tag: [u8; 4] = [mode.index().to_u8(), std.num.min(list.pigment, 10), page, 0]
     for i in 0..4u64 {
         list.quads.push(Vertex { pos: corners[i].at, uv: corners[i].uv, params: params[i], seed, tag })
@@ -500,6 +494,16 @@ priv fn tangent_at(points: [[f32; 2]], i: u64) -> [f32; 2] {
 /// Twice the area of a triangle, positive when it turns clockwise on screen.
 priv fn area(a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> f32 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Angle between two unit vectors, in radians. Up to 60 degrees the chord gives it within half a percent, without the
+/// arctangent that ribbons would spend most of their time in.
+priv fn bend_angle(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let x = b[0] - a[0]
+    let y = b[1] - a[1]
+    let square = x * x + y * y
+    if square > 1.0 { return turn(a, b).abs() }
+    square.sqrt() * (1.0 + square / 24.0)
 }
 
 /// Signed angle from one unit vector to another, in radians.

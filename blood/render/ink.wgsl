@@ -381,7 +381,18 @@ fn fragment_part(in: Varyings) -> @location(0) vec4f {
     return part(in, globals.pigments[in.tag.y].rgb);
 }
 
-// Everything but the parts.
+// The two effects with the longest code, kept out of the way of the mist and the strokes.
+@fragment
+fn fragment_cloud(in: Varyings) -> @location(0) vec4f {
+    night = negative_at(in.clip.xy);
+    let absorption = globals.pigments[in.tag.y].rgb;
+    if in.tag.x == SPLAT {
+        return splat(in, absorption);
+    }
+    return smoke(in, absorption);
+}
+
+// Everything else.
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4f {
     night = negative_at(in.clip.xy);
@@ -391,8 +402,6 @@ fn fragment(in: Varyings) -> @location(0) vec4f {
         case DROP: { return drop(in, absorption); }
         case BLOOM: { return bloom(in, absorption); }
         case GLINT: { return glint(in, absorption); }
-        case SMOKE: { return smoke(in, absorption); }
-        case SPLAT: { return splat(in, absorption); }
         case SHOCK: { return shock(in, absorption); }
         case MIST: { return mist(in, absorption); }
         case SHEET: { return paint(1.0, 1.0, absorption, in.params.x); }

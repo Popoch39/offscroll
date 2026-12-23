@@ -13,10 +13,7 @@ pub struct Renderer {
     priv queue: u64
     priv target_format: u32
     priv pixels: [u32; 2]
-    /// Draws the painted parts, and `ink` everything else.
-    priv part: u64
-    priv ink: u64
-    priv sheet: u64
+    priv pipelines: Pipelines
     priv art: Art
     priv globals: u64
     priv vertices: u64
@@ -47,10 +44,7 @@ pub struct Studio {
     priv faults: u64
     priv globals: u64
     priv layout: u64
-    /// Draws the painted parts, and `ink` everything else.
-    priv part: u64
-    priv ink: u64
-    priv sheet: u64
+    priv pipelines: Pipelines
     priv sheets: Sheets
 }
 
@@ -95,7 +89,7 @@ priv fn Studio.bare(instance: Instance, surface: Option<Surface>) -> Studio need
     let queue = Gpu.queue(device)
     Gpu.device_sizes(device, mut sizes)
     let layout = bindings_layout(device)
-    let (part, ink, sheet) = pipelines(device, layout, target_format)
+    let pipelines = pipelines(device, layout, target_format)
     Studio {
         adapter,
         device,
@@ -105,9 +99,7 @@ priv fn Studio.bare(instance: Instance, surface: Option<Surface>) -> Studio need
         faults,
         globals: Gpu.buffer(device, c"globals", std.mem.size_of<Globals>(), BUFFER_UNIFORM | BUFFER_COPY_DST, 0),
         layout,
-        part,
-        ink,
-        sheet,
+        pipelines,
         sheets: Sheets { noise: 0, paper: 0 },
     }
 }
@@ -117,9 +109,7 @@ pub fn Studio.destroy(move s: Studio) needs { Gpu } {
     s.sheets.destroy()
     Gpu.release_buffer(s.globals)
     Gpu.release_layout(s.layout)
-    Gpu.release_pipeline(s.part)
-    Gpu.release_pipeline(s.ink)
-    Gpu.release_pipeline(s.sheet)
+    s.pipelines.destroy()
     Gpu.release_queue(s.queue)
     Gpu.release_device(s.device)
     Gpu.release_adapter(s.adapter)
@@ -141,7 +131,7 @@ pub fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> 
         studio.destroy()
         fail Error.Image("this GPU cannot hold $pages atlas pages of ${w}x$h")
     }
-    let Studio { adapter, device, queue, target_format, faults, globals, layout, part, ink, sheet, sheets, .. } = move studio
+    let Studio { adapter, device, queue, target_format, faults, globals, layout, pipelines, sheets, .. } = move studio
     let art = Art.new(device, queue, layout, globals, atlas, move sheets)
     Gpu.release_layout(layout)
     let (vertices, indices) = quad_buffers(device, draw.DrawList.FIRST_QUADS)
@@ -151,9 +141,7 @@ pub fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> 
         queue,
         target_format,
         pixels: [0, 0],
-        part,
-        ink,
-        sheet,
+        pipelines,
         art: move art,
         globals,
         vertices,
@@ -184,9 +172,7 @@ pub fn Renderer.destroy(move r: Renderer) needs { Gpu } {
     Gpu.release_buffer(r.globals)
     Gpu.release_buffer(r.vertices)
     Gpu.release_buffer(r.indices)
-    Gpu.release_pipeline(r.part)
-    Gpu.release_pipeline(r.ink)
-    Gpu.release_pipeline(r.sheet)
+    r.pipelines.destroy()
     Gpu.release_queue(r.queue)
     Gpu.release_device(r.device)
     Gpu.release_adapter(r.adapter)
@@ -290,18 +276,18 @@ pub fn Renderer.render(mut r: Renderer, list: draw.DrawList, target: u64) needs 
     if first < count {
         Gpu.set_vertices(pass, 0, r.vertices, 0, WHOLE)
         Gpu.set_indices(pass, r.indices, UINT32_INDICES, 0, WHOLE)
-        // Painter's order: the parts and the effects take turns.
+        // Painter's order: the pipelines take turns.
         let from = first
         while from < count {
-            let parts = is_part(vertices, from)
+            let brush = brush_of(vertices[from.to_u64() * 4])
             let to = from + 1
-            while to < count && is_part(vertices, to) == parts { to += 1 }
-            Gpu.set_pipeline(pass, if parts { r.part } else { r.ink })
+            while to < count && brush_of(vertices[to.to_u64() * 4]) == brush { to += 1 }
+            Gpu.set_pipeline(pass, r.pipelines.ink[brush])
             Gpu.draw_indexed(pass, (to - from) * 6, 1, from * 6, 0, 0)
             from = to
         }
     }
-    Gpu.set_pipeline(pass, r.sheet)
+    Gpu.set_pipeline(pass, r.pipelines.sheet)
     Gpu.draw(pass, 3, 1, 0, 0)
     Gpu.end_pass(pass)
     Gpu.release_pass(pass)
@@ -310,11 +296,6 @@ pub fn Renderer.render(mut r: Renderer, list: draw.DrawList, target: u64) needs 
     let index = Gpu.submit(r.queue, encoder)
     if slot is .Some(s) { r.timer.read_back(s) }
     r.submitted = [r.submitted[1], .Some(index)]
-}
-
-@inline
-priv fn is_part(vertices: [draw.Vertex], quad: u32) -> bool {
-    vertices[quad.to_u64() * 4].tag[0].to_u64() == draw.Mode.Atlas.index()
 }
 
 /// Blocks while the GPU is more than one frame behind. Frames piling up there are as many frames of input lag.
