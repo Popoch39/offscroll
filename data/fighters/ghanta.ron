@@ -42,10 +42,10 @@
             hit: (damage: 3, angle: 361, growth: 30, base: 55, shieldstun: 1.2, direction: Toward),
         ),
         (
-            // The sound itself, sent ahead by Toll. It widens as it goes.
+            // The sound itself, sent ahead by Toll. It widens as it goes, and draws in whoever it reaches.
             name: "wave", look: Echo, radius: 2.55, growth: 0.07, speed: 2.1, friction: 0.012, lifetime: 34,
             on_ground: Pass, reflectable: true, max_active: 1,
-            hit: (damage: 6, angle: 50, growth: 34, base: 44, effect: Toll),
+            hit: (damage: 6, angle: 50, growth: 34, base: 44, effect: Toll, direction: Toward),
         ),
     ],
     moves: [
@@ -110,27 +110,32 @@
         ),
         // ---------------------------------------------------------------- aerials
         (
-            id: "AirNeutral", name: "Eddy", clip: "air_neutral", total: 46, landing_lag: 10, autocancel: (4, 40),
+            // Pops up whoever it catches as it comes out, into her next blow.
+            id: "AirNeutral", name: "Eddy", clip: "air_neutral", total: 44, landing_lag: 10, autocancel: (4, 38),
             hits: [
-                (frames: (8, 12), point: "bell", to: "body", radius: 3, hit: (damage: 10, angle: 361, growth: 80, base: 34, effect: Toll)),
-                (frames: (13, 24), point: "bell", to: "body", radius: 2.55, hit: (damage: 7, angle: 361, growth: 74, base: 28, effect: Toll)),
+                (frames: (6, 10), point: "bell", to: "body", radius: 3, hit: (damage: 10, angle: 70, growth: 70, base: 46, effect: Toll)),
+                (frames: (11, 22), point: "bell", to: "body", radius: 2.55, hit: (damage: 7, angle: 361, growth: 74, base: 28, effect: Toll)),
             ],
         ),
         (
-            id: "AirForward", name: "Sluice", clip: "air_forward", total: 47, landing_lag: 13, autocancel: (4, 40),
+            id: "AirForward", name: "Sluice", clip: "air_forward", total: 46, landing_lag: 13, autocancel: (4, 39),
             hits: [
-                (frames: (13, 16), point: "bell", radius: 3.75, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward)),
+                (frames: (12, 15), point: "bell", radius: 3.75, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward)),
                 // Too close: the arm.
-                (frames: (13, 16), point: "bell", to: "body", radius: 2.55, hit: (damage: 9.5, angle: 361, growth: 76, base: 28, direction: Forward)),
+                (frames: (12, 15), point: "bell", to: "body", radius: 2.55, hit: (damage: 9.5, angle: 361, growth: 76, base: 28, direction: Forward)),
             ],
         ),
         (
-            id: "AirBack", name: "Rudder", clip: "air_back", total: 43, landing_lag: 12, autocancel: (4, 37),
-            hits: [(frames: (11, 14), point: "bell", radius: 3.6, hit: (damage: 14, angle: 361, growth: 90, base: 30, effect: Toll, direction: Backward))],
+            id: "AirBack", name: "Rudder", clip: "air_back", total: 41, landing_lag: 12, autocancel: (4, 35),
+            hits: [
+                (frames: (9, 12), point: "bell", radius: 4.2, hit: (damage: 14, angle: 361, growth: 98, base: 32, effect: Toll, direction: Backward)),
+                // Too close: the arm.
+                (frames: (9, 12), point: "bell", to: "body", radius: 2.55, hit: (damage: 9, angle: 361, growth: 78, base: 28, direction: Backward)),
+            ],
         ),
         (
-            id: "AirUp", name: "Half Moon", clip: "air_up", total: 43, landing_lag: 11, autocancel: (4, 37),
-            hits: [(frames: (10, 14), point: "horn", to: "hornN", radius: 2.85, hit: (damage: 12, angle: 85, growth: 100, base: 38))],
+            id: "AirUp", name: "Half Moon", clip: "air_up", total: 42, landing_lag: 11, autocancel: (4, 36),
+            hits: [(frames: (9, 13), point: "horn", to: "hornN", radius: 2.85, hit: (damage: 12, angle: 85, growth: 100, base: 38))],
         ),
         (
             // Rides the bell down. The spike is only there as the fall begins.
@@ -154,13 +159,13 @@
         ),
         // ---------------------------------------------------------------- specials
         (
-            // She strikes the bell like a gong. The blow crushes up close, sends projectiles back, and its sound travels.
-            id: "SpecialNeutral", name: "Toll", clip: "special_neutral", total: 50, landing: Continue,
-            hits: [(frames: (16, 19), point: "bell", radius: 5.63, hit: (damage: 13, angle: 42, growth: 76, base: 56, hitlag: 1.4, effect: Toll, clank: Transcendent, direction: Forward))],
+            // She strikes the bell like a gong. The blow crushes up close, sends projectiles back, and its sound draws in whoever is further.
+            id: "SpecialNeutral", name: "Toll", clip: "special_neutral", total: 47, landing: Continue,
+            hits: [(frames: (13, 16), point: "bell", radius: 5.63, hit: (damage: 13, angle: 42, growth: 76, base: 56, hitlag: 1.4, effect: Toll, clank: Transcendent, direction: Forward))],
             events: [
-                (10, Reflect(frames: 12, damage: 1.3, speed: 1.3)),
-                (16, Cue("toll")),
-                (17, Projectile(name: "wave", point: "bell", offset: (2.25, -2.25), angle: 0)),
+                (7, Reflect(frames: 12, damage: 1.3, speed: 1.3)),
+                (13, Cue("toll")),
+                (13, Projectile(name: "wave", point: "bell", offset: (2.25, -2.25), angle: 0)),
             ],
         ),
         (
@@ -190,7 +195,7 @@
         ),
         (
             // Caught on the ground: the same reel, then the bell crushes the body on the floor. It bounces up within reach.
-            id: "MooringSlam", kind: Throw, name: "Drop Anchor", clip: "mooring_slam", total: 50, landing: Continue,
+            id: "MooringSlam", kind: Throw, name: "Drop Anchor", clip: "mooring_slam", total: 53, landing: Continue,
             throw: (
                 release: 30,
                 holds: [
@@ -203,7 +208,7 @@
                 blows: [(28, (damage: 8, hitlag: 2, effect: Toll))],
                 choice: (window: (19, 24), back: ("MooringBack", 10), up: ("MooringUp", 8), down: ("ThrowDown", 3)),
                 // The same bounce for a light body and a heavy one, so that the follow-ups are learnt once.
-                hit: (damage: 4, angle: 79, growth: 40, base: 64, weight_independent: true),
+                hit: (damage: 4, angle: 80, growth: 40, base: 60, weight_independent: true),
             ),
             events: [(2, Cue("reel")), (24, Cue("hurl")), (28, Cue("slam")), (28, Cue("toll"))],
         ),
@@ -259,16 +264,18 @@
             ],
         ),
         (
-            // Walks through a weak blow: the bell circles her twice, gathers whoever is close, and comes down with everything.
+            // Walks through a weak blow: the bell circles her twice, hauls in whoever it reaches, and comes down with everything.
             id: "SpecialDown", name: "Maelstrom", clip: "special_down", total: 64, landing: Continue, once_per_air: true,
             hits: [
-                (frames: (9, 26), point: "bell", to: "near", radius: 3.45, rehit: 9, hit: (damage: 3, angle: 60, set: 34, hitlag: 0.7, sdi: 0.4, direction: Forward)),
+                // The rope hauls in whoever the bell catches at its end. Close to her, a lighter blow keeps them there.
+                (frames: (9, 26), point: "near", to: "body", radius: 4.5, rehit: 9, hit: (damage: 3, angle: 30, set: 20, hitlag: 0.7, sdi: 0.4, direction: Toward)),
+                (frames: (9, 26), point: "bell", radius: 5.6, rehit: 9, hit: (damage: 3, angle: 20, set: 44, hitlag: 0.7, sdi: 0.4, direction: Toward)),
                 (frames: (31, 34), point: "bell", to: "head", radius: 4.8, group: 1, hit: (damage: 18, angle: 42, growth: 82, base: 46, hitlag: 1.5, shield_damage: 8, effect: Toll)),
                 (frames: (31, 33), point: "bell", offset: (0, -1.5), reach: (-19.5, 0), radius: 2.25, group: 1, hit: (damage: 11, angle: 72, growth: 66, base: 60, hitlag: 1.2, target: Grounded)),
             ],
             events: [
                 (1, Air(gravity: 0.4, drift: 0.6)),
-                (6, Armor(frames: 25, armor: Damage(12))),
+                (3, Armor(frames: 28, armor: Damage(12))),
                 (8, Cue("whirl")),
                 (17, Cue("whirl")),
                 (29, InAir(Velocity(y: -2.4))),
