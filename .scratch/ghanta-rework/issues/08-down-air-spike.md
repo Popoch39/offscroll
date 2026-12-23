@@ -16,4 +16,4 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 - [x] The new sound plays once when the spike connects in the air, and not on the late hit, on a grounded victim or on a shield
 - [x] A spike that KOs still tolls the great bell
 - [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
