@@ -45,6 +45,20 @@ test "paper is neutral on average" {
     }
 }
 
+/// FNV-1a, to compare a texture with the one the Rust renderer computes.
+priv fn hash(bytes: [u8]) -> u64 {
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for b in bytes { h = (h ^ b.to_u64()).wrapping_mul(0x100_0000_01b3) }
+    h
+}
+
+test "the textures are the ones of the Rust renderer" {
+    provide { std.tasks.PoolTasks } {
+        assert hash(noise()) == 0xa736_fb4e_b2c7_d0a2
+        assert hash(paper()) == 0x832a_add9_7466_c913
+    }
+}
+
 /// WGPUTextureFormat_RGB10A2Unorm, which the renderer cannot use.
 priv const RGB10A2_UNORM: u32 = 0x1e
 

@@ -1,0 +1,80 @@
+/// Draws the test scene without a window and writes it as a PNG.
+///
+/// blood run tool_render_offscreen.main -- out.png [--size 2560x1440] [--time 1.5] [--negative] [--assets ../assets]
+namespace tool_render_offscreen
+
+const USAGE: str = "usage: offscreen out.png [--size 2560x1440] [--time 1.5] [--negative] [--assets ../assets]"
+
+struct Usage {}
+
+struct Options {
+    out: str = ""
+    size: [u32; 2] = [2560, 1440]
+    time: f32 = 1.5
+    negative: f32 = 0.0
+    assets: str = "../assets"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let options = parse(std.os.args()) catch {
+        Usage => {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        },
+    }
+    let outcome = provide { render.Gpu, std.tasks.PoolTasks } { try draw_scene(options) }
+    match outcome {
+        .Ok(quads) => std.sys.Stdio.write_out("${options.out}: $quads quads\n")?,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("${e.message()}")
+            return 1
+        },
+    }
+    0
+}
+
+priv fn parse(args: [str]) -> Options fails { Usage } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        match args[i] {
+            "--negative" => o.negative = 1.0,
+            "--size" | "--time" | "--assets" => {
+                if i + 1 == args.len() { fail Usage {} }
+                option(mut o, args[i], args[i + 1])?
+                i += 1
+            },
+            _ => o.out = args[i].clone(),
+        }
+        i += 1
+    }
+    if o.out.is_empty() { fail Usage {} }
+    o
+}
+
+priv fn option(mut o: Options, name: str, value: str) fails { Usage } {
+    match name {
+        "--time" => o.time = std.num.parse_f32(value) catch { _ => fail Usage {} },
+        "--assets" => o.assets = value.clone(),
+        _ => {
+            let sides: Vec<u32> = []
+            for side in value.split("x") { sides.push(std.num.parse_u32(side) catch { _ => fail Usage {} }) }
+            if sides.len() != 2 { fail Usage {} }
+            o.size = [sides[0], sides[1]]
+        },
+    }
+}
+
+priv fn draw_scene(o: Options) -> u64 needs { render.Gpu, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { render.Error } {
+    let instance = render.Instance.from_env()
+    let (atlas, renderer) = tool_render_scene.open(instance, o.assets, o.size)?
+    let list = draw.DrawList.new()
+    let scene = tool_render_scene.Scene.new(atlas)
+    scene.draw(atlas, mut list, [o.size[0].to_f32(), o.size[1].to_f32()], o.time)
+    list.negative = o.negative
+    let image = renderer.capture(list)?
+    image.write_png(o.out)?
+    renderer.destroy()
+    instance.destroy()
+    list.quads()
+}

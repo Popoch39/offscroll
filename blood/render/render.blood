@@ -14,6 +14,9 @@ pub enum Error {
     /// An image could not be read or written.
     Image(str)
     /// The device is gone, after a driver reset for example: build a new [[Renderer]].
+    ///
+    /// wgpu-native 29 aborts the process when a submit, a wait or an acquire is the first to notice, so this error only
+    /// comes when another command notices.
     DeviceLost
     /// The driver or wgpu refused a command.
     Gpu(str)

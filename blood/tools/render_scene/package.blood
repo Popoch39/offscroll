@@ -1,0 +1,4 @@
+Package {
+    name: "tool_render_scene"
+    deps: [Dep { name: "draw" }, Dep { name: "num" }, Dep { name: "render" }]
+}
