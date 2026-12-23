@@ -134,7 +134,7 @@ test "reading the devices allocates nothing" {
         let _ = d.read(TEST_PAD, profile)
         let _ = d.read(.Keys(.Left), profile)
         d.rumbles.clear()
-        d.rumble(TEST_PAD, 0.5, 100)
+        d.rumble(TEST_PAD, Feel { heavy: 0.5, sharp: 0.5, milliseconds: 100 })
     }
     assert std.perf.heap_allocs() == before
 }

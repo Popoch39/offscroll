@@ -30,7 +30,7 @@ priv fn style_of(kind: u32) -> input.PadStyle {
     }
 }
 
-/// Shakes both motors as hard, for a while. A controller without motors ignores it.
-pub fn Gamepad.rumble(g: Gamepad, motor: u16, milliseconds: u32) needs { Sdl } {
-    let _ = Sdl.rumble(g.handle, motor, motor, milliseconds)
+/// Shakes the heavy, slow motor and the light, sharp one for a while. A controller without motors ignores it.
+pub fn Gamepad.rumble(g: Gamepad, heavy: u16, sharp: u16, milliseconds: u32) needs { Sdl } {
+    let _ = Sdl.rumble(g.handle, heavy, sharp, milliseconds)
 }

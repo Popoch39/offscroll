@@ -49,7 +49,7 @@ priv fn close_pad(mut devices: Devices, id: u32) needs { platform.Sdl } {
 /// The motors a tick asked for.
 priv fn shake_pads(mut devices: Devices) needs { platform.Sdl } {
     for r in devices.rumbles {
-        for o in devices.opened { if o.id == r.pad { o.pad.rumble(r.motor, r.milliseconds) } }
+        for o in devices.opened { if o.id == r.pad { o.pad.rumble(r.heavy, r.sharp, r.milliseconds) } }
     }
     devices.rumbles.clear()
 }
