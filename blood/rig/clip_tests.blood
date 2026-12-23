@@ -93,7 +93,9 @@ test "poses and springs match the design" {
                     r.sample(id, tick, mut pose)
                     at = point_named(r, pose, point)?
                 }
-                if (at[0] - row[4].as_f32()?).abs().max((at[1] - row[5].as_f32()?).abs()) > 0.5 {
+                // Her bell now also tilts at the end of its rope, which the design's runtime does not know.
+                let slack: f32 = if fighter == "ghanta" && point == "bell" { 10.0 } else { 0.5 }
+                if (at[0] - row[4].as_f32()?).abs().max((at[1] - row[5].as_f32()?).abs()) > slack {
                     wrong.push("$fighter $clip $tick $point\n")
                 }
             }

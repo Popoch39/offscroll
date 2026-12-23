@@ -1,0 +1,158 @@
+/// The air around the stage: what hangs swings in it, what is light rises through it. Heavy blows stir it.
+namespace view
+
+/// Stirs the parts of the scenery that move. Never read by the simulation.
+@derive(Copy)
+pub struct Air {
+    pub time: f32 = 0.0
+    /// Share of the things that rise already let go, 0 to 1.
+    pub risen: f32 = 1.0
+    /// The gust of a blow: `at` in degrees, for something that hangs freely.
+    gust: Wobble = Wobble {}
+    /// 1 when a fighter has just been knocked out: every light flares.
+    flare: f32 = 0.0
+}
+
+/// Radians per second and decay of a lantern pushed by a gust.
+const GUST_PACE: f32 = 3.4
+const GUST_DECAY: f32 = 0.85
+/// Degrees per second a lantern can take at most.
+const GUST_MOST: f32 = 70.0
+/// How fast a flare goes out, per second.
+const FLARE_FADE: f32 = 0.9
+/// Cross-sections of a rope.
+const ROPE: u64 = 13
+
+pub fn Air.step(mut a: Air, dt: f32) {
+    a.time += dt
+    a.gust.step(GUST_PACE, GUST_DECAY, dt)
+    a.flare *= (-FLARE_FADE * dt).exp()
+}
+
+/// `push` is positive toward the right, 1 for a heavy blow.
+pub fn Air.blow(mut a: Air, push: f32) {
+    // Something that hangs swings the other way on screen: clockwise is to the left at the bottom.
+    a.gust.speed = (a.gust.speed - push * 34.0).clamp(-GUST_MOST, GUST_MOST)
+}
+
+pub fn Air.flare_up(mut a: Air) { a.flare = 1.0 }
+
+/// Settles at once, but keeps its time so that nothing jumps.
+pub fn Air.calm(mut a: Air) {
+    a.gust = Wobble {}
+    a.flare = 0.0
+}
+
+/// The light of a flame, around 1. `seed` keeps two of them from flickering together.
+fn Air.flame(a: Air, seed: f32) -> f32 {
+    let t = a.time + seed * 7.3
+    1.0 + 0.07 * (t * 2.1).sin() + 0.04 * (t * 5.3 + seed).sin() + 0.35 * a.flare
+}
+
+/// Degrees of something that hangs, for a full swing of `degrees` in `seconds`.
+fn Air.swing(a: Air, degrees: f32, seconds: f32, seed: f32) -> f32 {
+    let t = a.time * std.f32.TAU / seconds + seed * 2.4
+    let idle = t.sin() * 0.7 + (t * 0.61 + seed).sin() * 0.3
+    // What swings little is heavy, and the gust moves it as little.
+    degrees * idle + a.gust.at * (degrees / 4.0).min(1.0) * (0.75 + 0.25 * (seed * 5.1).sin())
+}
+
+/// Ticks of a whole evening when the match has no timer. It then goes back the way it came.
+const EVENING: u32 = 420 * sim.TICKS_PER_SECOND
+
+/// How far the match has come, 0 to 1. Read from the state alone, so a replay shows the same sky at the same moment.
+fn played(state: sim.MatchState) -> f32 {
+    if state.sudden_death { return 1.0 }
+    if state.rules.time > 0 && !state.rules.training {
+        let whole = state.rules.time.to_u32() * sim.TICKS_PER_SECOND
+        return (1.0 - state.time_left.to_f32() / whole.to_f32()).clamp(0.0, 1.0)
+    }
+    let turn = state.tick % (2 * EVENING)
+    std.num.min(turn, 2 * EVENING - turn).to_f32() / EVENING.to_f32()
+}
+
+fn draw_moving(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, air: Air) {
+    match sprite.motion {
+        .Still => draw_lit(mut list, atlas, sprite, sprite.at, sprite.angle, 1.0, air, 0.0),
+        .Swing { degrees, seconds } => {
+            let seed = sprite.at[0] * 0.013
+            let angle = sprite.angle + air.swing(degrees, seconds, seed)
+            draw_lit(mut list, atlas, sprite, sprite.at, angle, 1.0, air, seed)
+        }
+        .Garland { end, sag, count } => draw_garland(mut list, atlas, sprite, end, sag, count, air),
+        .Rise { count, size, seconds } => {
+            for i in 0..count.to_u64() {
+                let share = (air.risen * count.to_f32() - i.to_f32()).clamp(0.0, 1.0)
+                draw_riser(mut list, atlas, sprite, i, size, seconds, share, air)
+            }
+        }
+    }
+}
+
+/// One copy of a part, with its halo behind it. `size` scales both.
+fn draw_lit(
+    mut list: draw.DrawList,
+    atlas: draw.Atlas,
+    sprite: content.Sprite,
+    at: [f32; 2],
+    angle: f32,
+    size: f32,
+    air: Air,
+    seed: f32,
+) {
+    let alpha = list.alpha
+    if sprite.glow is .Some(g) {
+        let (s, c) = num.to_radians(angle).sin_cos()
+        let heart = [at[0] + (g.at[0] * c - g.at[1] * s) * size, at[1] + (g.at[0] * s + g.at[1] * c) * size]
+        let flame = air.flame(seed)
+        list.to_pigment = -1.0
+        list.alpha = (alpha * g.alpha * flame).min(1.0)
+        list.sprite(atlas, g.part, heart, 0.0, [g.scale * size * (0.8 + 0.2 * flame); 2])
+        list.to_pigment = 0.0
+        list.alpha = alpha
+    }
+    list.sprite(atlas, sprite.part, at, angle, [sprite.scale[0] * size, sprite.scale[1] * size])
+}
+
+fn draw_garland(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, end: [f32; 2], sag: f32, count: u8, air: Air) {
+    let seed = sprite.at[0] * 0.007 + sprite.at[1] * 0.011
+    // The whole rope breathes with the wind.
+    let drift = air.swing(1.6, 7.0, seed) * sag * -0.02
+    let from = sprite.at
+    let rows = [draw.StrokeRow {}; 13]
+    let walked: f32 = 0.0
+    for i in 0..ROPE {
+        let at = rope_at(from, end, sag, drift, i.to_f32() / (ROPE - 1).to_f32())
+        if i > 0 { walked += length(sub(at, rows[i - 1].at)) }
+        rows[i] = draw.StrokeRow { at, half_width: 1.3, dryness: 0.0, length: walked }
+    }
+    list.stroke(rows[0..ROPE], seed, 0.55)
+    let n = count.to_f32()
+    for i in 0..count.to_u64() {
+        let own = seed + i.to_f32() * 1.7
+        let at = rope_at(from, end, sag, drift, (i.to_f32() + 0.5) / n)
+        draw_lit(mut list, atlas, sprite, at, sprite.angle + air.swing(5.0, 3.1 + 0.4 * own.sin(), own), 1.0, air, own)
+    }
+}
+
+priv fn rope_at(from: [f32; 2], end: [f32; 2], sag: f32, drift: f32, u: f32) -> [f32; 2] {
+    let hang = 4.0 * u * (1.0 - u)
+    [lerp(from[0], end[0], u) + drift * hang, lerp(from[1], end[1], u) + sag * hang]
+}
+
+/// One of the copies that rise. Each has its own column, pace and size, and starts again from below, unseen.
+fn draw_riser(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, i: u64, size: [f32; 2], seconds: f32, share: f32, air: Air) {
+    // The golden ratio spreads any number of them evenly.
+    let k = i.to_f32()
+    let column = (k * 0.618034 + 0.31).fract() - 0.5
+    let pace = 0.8 + 0.4 * (k * 0.7548777 + 0.17).fract()
+    let u = (air.time * pace / seconds + (k * 0.5698403).fract()).fract()
+    let sway = (air.time * 0.45 * pace + k * 2.1).sin()
+    let at = [
+        sprite.at[0] + column * size[0] + sway * 26.0 * sprite.scale[0] - air.gust.at * 2.0,
+        sprite.at[1] + (0.5 - u) * size[1],
+    ]
+    list.alpha = share * smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.82, 1.0, u))
+    draw_lit(mut list, atlas, sprite, at, sway * 5.0, 0.7 + 0.6 * (k * 0.3819660 + 0.4).fract(), air, k)
+    list.alpha = 1.0
+}

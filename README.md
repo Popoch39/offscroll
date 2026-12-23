@@ -29,7 +29,8 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
 ## What is in the game
 
 - **Three complete fighters**, each with a full moveset, four throws, a Final Smash and eight palettes.
-- **Versus for two to four**, players or CPUs from level 1 to 9, on two stages.
+- **Versus for two to four**, players or CPUs from level 1 to 9, on three stages, each with its original layout and
+  three competitive forms: flat, 2 platforms, 3 platforms.
 - **Online with rollback**: host a match, or join one by address.
 - **A real training mode**: hitboxes and hurtboxes, startup, active and recovery frames, true combo counter, slow
   motion, frame advance, and a dummy that can crouch, shield, DI and tech.

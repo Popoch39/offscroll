@@ -18,6 +18,7 @@ pub struct OnlinePage {
     pub column: u64 = 0
     pub me: net.Player = net.Player {}
     pub stage: u8 = 0
+    pub form: content.Form = content.Form.Original
     pub pigments: Vec<[u8; 8]>
     pub message: Option<str>
 }
@@ -99,8 +100,9 @@ priv fn OnlinePage.enter(mut p: OnlinePage, mut shared: Shared, host: bool, me: 
             p.message = .None
             p.step = .Lobby
             p.me = me
-            p.list = List.new(4)
+            p.list = List.new(5)
             p.stage = shared.stage
+            p.form = shared.form
         },
         .Err(e) => { p.message = .Some("$e") },
     }
@@ -186,13 +188,16 @@ priv fn OnlinePage.gather(mut p: OnlinePage, mut shared: Shared, menu: input.Men
             moved = true
         } else if row == 2 && by != 0 && host {
             // One more than there are stages, for a random one.
-            p.stage = moved_by(p.stage.to_u64(), by, shared.content.stages.len() + 1).to_u8()
+            p.stage = moved_by(p.stage.to_u64(), by, shared.content.worlds() + 1).to_u8()
+            moved = true
+        } else if row == 3 && by != 0 && host {
+            p.form = content.Form.of(moved_by(p.form.index(), by, content.Form.COUNT))
             moved = true
         } else if confirm {
             if host && p.me.ready && all_ready(seats) && !clash(p.pigments, seats) {
                 let rules = shared.store.settings.rules.rules()
                 rules.players = seated_count(seats).to_u8()
-                let stage = shared.stage_for(p.stage)
+                let stage = shared.stage_for(p.stage, p.form)
                 // The lobby stays open after a refusal.
                 if (try shared.meeting[0].start(stage, rules)) is .Err(e) { p.message = .Some("$e") }
             } else {
@@ -312,16 +317,19 @@ priv fn OnlinePage.draw_lobby(p: OnlinePage, ui: Ui, mut list: draw.DrawList, sh
     let look = shared.content.fighters[p.me.fighter]
     let palette: view str = look.palettes[p.me.palette.to_u64() % look.palettes.len()].name
     let stage: view str = "Host's choice"
+    let form: view str = "Host's choice"
     if host {
+        form = p.form.title()
         stage = "Random"
-        if p.stage.to_u64() < shared.content.stages.len() { stage = shared.content.stages[p.stage].title }
+        if p.stage.to_u64() < shared.content.worlds() { stage = shared.content.stages[p.stage].title }
     }
     let go = if host && all_ready(seats) { "Start" } else if p.me.ready { "Not ready" } else { "Ready" }
     let rows = Rows { left: -1100.0, right: 60.0, top: -200.0, step: 150.0, size: 88.0, list: p.list }
     ui.row(mut list, rows, 0, "Fighter", .Some(fighter_name(shared.content, p.me.fighter)), !p.me.ready)
     ui.row(mut list, rows, 1, "Colour", .Some(palette), !p.me.ready)
     ui.row(mut list, rows, 2, "Stage", .Some(stage), host)
-    ui.row(mut list, rows, 3, go, .None, true)
+    ui.row(mut list, rows, 3, "Form", .Some(form), host)
+    ui.row(mut list, rows, 4, go, .None, true)
     for i in 0..PLAYERS {
         let y = -200.0 + 150.0 * i.to_f32()
         let _ = ui.text(mut list, "P${i + 1}", [260.0, y], 70.0, .Left, .Wash)

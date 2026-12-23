@@ -1,0 +1,75 @@
+/// A rope that has weight. Its two ends follow a hand and what hangs from it, and everything between them swings, bows
+/// behind a fast blow and sags when it is slack.
+///
+/// For drawing only: no hitbox is on the rope, and the bell at its end has springs of its own.
+namespace rig
+
+priv const KNOTS: u64 = 14
+/// Passes that bring the pieces back to their length.
+priv const PASSES: u64 = 10
+/// Paint units per second squared. More than real weight, or a slack rope floats at this size.
+priv const PULL: f32 = 5200.0
+/// Farthest an end moves in one substep before the rope is laid again: it was put there.
+priv const JUMP: f32 = 160.0
+
+@derive(Copy)
+struct Rope {
+    at: [[f32; 2]; 14] = [[0.0; 2]; 14]
+    /// One substep earlier.
+    before: [[f32; 2]; 14] = [[0.0; 2]; 14]
+}
+
+pub fn Rope.lay(mut r: Rope, from: [f32; 2], to: [f32; 2]) {
+    for i in 0..KNOTS {
+        r.at[i] = mix(from, to, i.to_f32() / (KNOTS - 1).to_f32())
+        r.before[i] = r.at[i]
+    }
+}
+
+pub fn Rope.step(mut r: Rope, from: [f32; 2], to: [f32; 2], length: f32, air: Air) {
+    let last = KNOTS - 1
+    if air.first || distance(from, r.at[0]) > JUMP || distance(to, r.at[last]) > JUMP {
+        r.lay(from, to)
+        return
+    }
+    let h = air.h
+    let kept = num.expf(-h * 5.0)
+    for i in 1..last {
+        let now = r.at[i]
+        // The body carries this space along, so standing air blows through it.
+        let vx = ((now[0] - r.before[i][0]) * kept - air.velocity[0] * h * h * 5.0).clamp(-JUMP, JUMP)
+        let vy = ((now[1] - r.before[i][1]) * kept - air.velocity[1] * h * h * 5.0).clamp(-JUMP, JUMP)
+        r.before[i] = now
+        r.at[i] = [now[0] + vx, now[1] + vy + PULL * h * h]
+    }
+    r.before[0] = r.at[0]
+    r.before[last] = r.at[last]
+    r.at[0] = from
+    r.at[last] = to
+    let piece = length.max(distance(from, to) * 1.012) / last.to_f32()
+    for _ in 0..PASSES {
+        for i in 0..last {
+            let a = r.at[i]
+            let b = r.at[i + 1]
+            let gap = distance(a, b)
+            // It cannot be stretched, but nothing stops it from folding.
+            if gap <= piece || gap == 0.0 { continue }
+            let share: f32 = if i == 0 || i + 1 == last { 1.0 } else { 0.5 }
+            let k = (gap - piece) / gap * share
+            let x = (b[0] - a[0]) * k
+            let y = (b[1] - a[1]) * k
+            if i > 0 { r.at[i] = [a[0] + x, a[1] + y] }
+            if i + 1 < last { r.at[i + 1] = [b[0] - x, b[1] - y] }
+        }
+    }
+    for i in 1..last {
+        if r.at[i][1] > air.floor && from[1] < air.floor { r.at[i][1] = air.floor }
+    }
+}
+
+/// Writes the points between the last two substeps, with the ends exactly where they are drawn.
+pub fn Rope.build(r: Rope, mut out: [[f32; 2]; 14], from: [f32; 2], to: [f32; 2], blend: f32) {
+    for i in 1..KNOTS - 1 { out[i] = mix(r.before[i], r.at[i], blend) }
+    out[0] = from
+    out[KNOTS - 1] = to
+}

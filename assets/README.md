@@ -4,7 +4,7 @@ Everything here is generated. Do not edit it by hand: change the source, then ru
 
 | File | What it is | Source |
 | --- | --- | --- |
-| `atlas-0.png`, `atlas-1.png` | Every painted part of the game, as ink masks | `design/living-ink/src/bake/*.js`, `tools/bake/glyphs.js`, `tools/bake/logo.js` |
+| `atlas-0.png`, `atlas-1.png`, `atlas-2.png` | Every painted part of the game, as ink masks | `design/living-ink/src/bake/*.js`, `tools/bake/glyphs.js`, `tools/bake/logo.js` |
 | `atlas.ron` | Where each part is, its scale, origin and, for a glyph, its advance | the same |
 
 ## Bake

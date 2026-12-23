@@ -7,7 +7,7 @@ const HORIZON: f32 = 3000.0
 const TRIM: f32 = 3.0
 
 /// Everything behind the plane of the fighters.
-pub fn draw_distance(mut list: draw.DrawList, atlas: draw.Atlas, stage: content.StageLook) {
+pub fn draw_distance(mut list: draw.DrawList, atlas: draw.Atlas, stage: content.StageLook, air: Air) {
     list.screen(draw.Mode.Paper, [-1.0, 1.0], 1.0, 0.0)
     let view = list.view()
     let (x, y) = (view.center[0], view.center[1])
@@ -27,7 +27,7 @@ pub fn draw_distance(mut list: draw.DrawList, atlas: draw.Atlas, stage: content.
         let half = view.half_extent()[0]
         let (first, last) = copies(atlas, sprite, [(x - half - origin[0]) / s, (x + half - origin[0]) / s])
         for k in first..=last {
-            draw_copy(mut list, atlas, sprite, k)
+            draw_copy(mut list, atlas, sprite, k, air)
         }
         draw_mist(mut list, sprite)
     }
@@ -45,10 +45,10 @@ priv fn nearest_horizon(atlas: draw.Atlas, stage: content.StageLook) -> Option<u
 }
 
 /// The floor and the platforms.
-pub fn draw_ground(mut list: draw.DrawList, atlas: draw.Atlas, stage: content.StageLook) {
+pub fn draw_ground(mut list: draw.DrawList, atlas: draw.Atlas, stage: content.StageLook, air: Air) {
     for sprite in stage.sprites {
         if sprite.depth.is_some() { continue }
-        draw_copy(mut list, atlas, sprite, 0)
+        draw_copy(mut list, atlas, sprite, 0, air)
         draw_mist(mut list, sprite)
     }
     list.reset()
@@ -79,11 +79,10 @@ fn copies(atlas: draw.Atlas, sprite: content.Sprite, seen: [f32; 2]) -> (i32, i3
 }
 
 /// Every second copy of a horizon is mirrored, so the hills meet at the seam.
-fn draw_copy(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, copy: i32) {
-    // The scenery's own colour: the first pigment slot no player uses.
-    list.pigment = SCENERY
+fn draw_copy(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, copy: i32, air: Air) {
+    list.pigment = slot_of(sprite.ink)
     if !is_horizon(atlas, sprite) {
-        list.sprite(atlas, sprite.part, sprite.at, sprite.angle, sprite.scale)
+        draw_moving(mut list, atlas, sprite, air)
         return
     }
     let edges = ends(atlas, sprite)
@@ -109,3 +108,16 @@ fn draw_mist(mut list: draw.DrawList, sprite: content.Sprite) {
 
 /// Pigment slot of the sun and other scenery. Slots 0 to 3 belong to the players.
 pub const SCENERY: u8 = 4
+/// Slots of the pigments a stage brings along. The plates use the ones before.
+pub const LIGHT: u8 = 8
+pub const DUSK: u8 = 9
+pub const SKY: u8 = 10
+
+fn slot_of(ink: content.Ink) -> u8 {
+    match ink {
+        .Scenery => SCENERY,
+        .Light => LIGHT,
+        .Dusk => DUSK,
+        .Sky => SKY,
+    }
+}

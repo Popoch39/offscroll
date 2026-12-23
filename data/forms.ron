@@ -1,0 +1,36 @@
+// The three competitive forms. Every stage can be played in each of them, over the same ground: only the paint changes.
+// Sizes from "KOs, stocks and respawn" in docs/mechanics.md.
+(
+    floor: (x0: -80, x1: 80, y: 0, soft: false),
+    solids: [[(-80, 0), (-78, -3), (-55, -11), (-12, -17), (12, -17), (55, -11), (78, -3), (80, 0)]],
+    ledges: [
+        (corner: (-80, 0), inward: 1, floor: 0),
+        (corner: (80, 0), inward: -1, floor: 0),
+    ],
+    spawns: [(-42, 0), (42, 0), (-14, 0), (14, 0)],
+    flat: (
+        platforms: [],
+        blast: (left: -240, right: 240, top: 180, bottom: -140),
+        camera: (left: -180, right: 180, top: 130, bottom: -60),
+        respawns: [(-22, 60), (22, 60), (-60, 55), (60, 55)],
+    ),
+    two: (
+        platforms: [
+            (x0: -59.4, x1: -24.8, y: 24.1, soft: true),
+            (x0: 24.8, x1: 59.4, y: 24.1, soft: true),
+        ],
+        blast: (left: -240, right: 240, top: 192, bottom: -140),
+        camera: (left: -170, right: 170, top: 130, bottom: -80),
+        respawns: [(-22, 70), (22, 70), (-60, 60), (60, 60)],
+    ),
+    three: (
+        platforms: [
+            (x0: -59.4, x1: -24.8, y: 24.1, soft: true),
+            (x0: 24.8, x1: 59.4, y: 24.1, soft: true),
+            (x0: -17.3, x1: 17.3, y: 47.2, soft: true),
+        ],
+        blast: (left: -240, right: 240, top: 192, bottom: -140),
+        camera: (left: -170, right: 170, top: 130, bottom: -80),
+        respawns: [(-22, 70), (22, 70), (-60, 60), (60, 60)],
+    ),
+)

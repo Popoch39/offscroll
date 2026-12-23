@@ -11,9 +11,16 @@ pub struct Content {
     pub atlas: draw.Atlas
     /// Indexed like `GameData.fighters`.
     pub fighters: Vec<FighterLook>
-    /// Indexed like `GameData.stages`.
+    /// Indexed like `GameData.stages`: every stage of the roster in its original form, then all of them again in each
+    /// competitive form.
     pub stages: Vec<StageLook>
 }
+
+/// How many stages the roster has, whatever their forms.
+pub fn Content.worlds(c: Content) -> u64 { c.stages.len() / Form.COUNT }
+
+/// Index of a stage of the roster in this form.
+pub fn Content.stage_in(c: Content, world: u64, form: Form) -> u8 { (world + c.worlds() * form.index()).to_u8() }
 
 pub struct FighterLook {
     pub rig: rig.Rig
@@ -120,12 +127,23 @@ pub fn load(root: str) -> Content needs { std.sys.Fs } fails { Error } {
         game.fighters.push(def)
         fighters.push(look)
     }
+    let files: Vec<StageFile> = []
     for id in roster.stages {
         let at = Report { file: std.path.join(root, "data/stages/$id.ron") }
-        let file: StageFile = parse(at)?
-        let (def, look) = build_stage(move file, atlas, at)?
+        files.push(parse(at)?)
+        let (def, look) = build_stage(files[files.len() - 1], atlas, at)?
         game.stages.push(def)
         stages.push(look)
+    }
+    let forms_at = Report { file: std.path.join(root, "data/forms.ron") }
+    let forms: FormsFile = parse(forms_at)?
+    for form in [Form.Flat, Form.Two, Form.Three] {
+        for i in 0..files.len() {
+            let at = Report { file: std.path.join(root, "data/stages/${roster.stages[i]}.ron") }
+            let (def, look) = build_form(files[i], forms, form, atlas, at, forms_at)?
+            game.stages.push(def)
+            stages.push(look)
+        }
     }
     let print = hash(game)
     Content { game, hash: print, atlas, fighters, stages }

@@ -20,6 +20,7 @@ priv fn run_move(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Even
             f.vel.x = -f.vel.x
         }
     }
+    if f.attack == Slot.SpecialUp.index().to_u8() && turns_up_special(f, first) { f.facing = -f.facing }
     if first.aim_down is .Some(aim) {
         if f.frame <= aim.until && !grounded && aims_down(f) { take_aim(mut f, def, aim.next) }
     }
@@ -56,6 +57,25 @@ priv fn run_move(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Even
         f.frame = entry.from
         run_move(mut f, mut ctx, def, mut events)
     }
+}
+
+/// The stick leans behind the fighter during the startup of an up special. A stick let go that springs back does not.
+priv fn turns_up_special(f: Fighter, mv: MoveDef) -> bool {
+    back(f) >= UP_SPECIAL_TURN_STICK && !f.input.springs_back() && f.frame <= comes_out(mv)
+}
+
+/// First frame on which a move strikes or sets off, 0 when it does neither.
+priv fn comes_out(mv: MoveDef) -> u16 {
+    let first: u16 = 0
+    for h in mv.hitboxes {
+        if first == 0 || h.frames.0 < first { first = h.frames.0 }
+    }
+    for e in mv.events {
+        if e.kind is .Velocity { .. } | .Aim { .. } {
+            if first == 0 || e.frame < first { first = e.frame }
+        }
+    }
+    first
 }
 
 /// The stick is held diagonally down, on the side the fighter faces.
