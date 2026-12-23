@@ -58,6 +58,7 @@ priv fn shake_pads(mut devices: Devices) needs { platform.Sdl } {
 pub bundle System = {
     std.sys.Fs,
     std.sys.FsSys,
+    std.os.Libc,
     std.sys.Env,
     std.sys.Stdio,
     std.sys.Clock,
@@ -104,6 +105,7 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
     let seed = std.sys.Clock.wall().ns.to_u64()
     let app = App.new(content, store, Devices.new(platform.layout()), move control, seed)
+    app.shared.program = program_path() ?? ""
     provide { Pump.Window } {
         let done = try {
             open_first(mut app, options)?

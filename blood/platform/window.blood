@@ -20,7 +20,7 @@ pub fn Window.open(title: str, size: [u32; 2], fullscreen: bool) -> Window needs
 }
 
 /// The surface that draws in the window has to go before it.
-pub fn Window.close(move w: Window) needs { Sdl } { Sdl.destroy_window(w.handle) }
+pub fn Window.close(move w: Window) needs { Sdl } { Sdl.close_window(w.handle) }
 
 /// A window manager may ignore it.
 pub fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Failed } {
@@ -54,5 +54,7 @@ pub fn Window.surface(w: Window, instance: render.Instance) -> render.Surface ne
     Sdl.handles(w.handle, mut h)
     if h.wayland_surface != 0 { return instance.wayland_surface(h.wayland_display, h.wayland_surface)? }
     if h.x11_window != 0 { return instance.xlib_surface(h.x11_display, h.x11_window)? }
-    fail render.Error.NoDevice("cannot draw in the window: neither Wayland nor X11 shows it")
+    if h.win32_window != 0 { return instance.win32_surface(h.win32_instance, h.win32_window)? }
+    if h.metal_layer != 0 { return instance.metal_surface(h.metal_layer)? }
+    fail render.Error.NoDevice("cannot draw in the window: its window system is unknown")
 }

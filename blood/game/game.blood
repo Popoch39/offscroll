@@ -2,7 +2,7 @@
 namespace game
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide { std.tasks.PoolTasks, platform.Sdl, render.Gpu, SoundThread, net.Names.Live, std.sys.FsSys } { start() }
+    provide { std.tasks.PoolTasks, platform.Sdl, render.Gpu, SoundThread, net.Names.Live, std.sys.FsSys, std.os.Libc } { start() }
 }
 
 priv fn start() -> u8 needs { System, platform.Sdl, render.Gpu, SoundThread } {

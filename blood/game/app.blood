@@ -61,6 +61,8 @@ pub linear struct Shared {
     pub video_changed: bool = false
     /// Luck of the next match.
     pub seed: u64
+    /// The file this game runs from, which tells its build apart in online play.
+    pub program: str = ""
     pub alert: Option<Alert> = .None
     /// The lobby of the online page: at most one. A list, because what is in an `Option` cannot be changed in place.
     pub meeting: Vec<net.Lobby>

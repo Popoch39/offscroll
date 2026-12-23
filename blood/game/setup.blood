@@ -4,7 +4,7 @@ namespace game
 /// Everything read from the disk.
 pub struct Loaded { pub content: content.Content, pub image: render.AtlasImage }
 
-pub fn load_all() -> Loaded needs { std.sys.Fs, std.sys.FsSys, std.tasks.Tasks } fails { Failure } {
+pub fn load_all() -> Loaded needs { std.sys.Fs, std.sys.FsSys, std.os.Libc, std.tasks.Tasks } fails { Failure } {
     let .Some(root) = content_root() else {
         fail Failure { why: "cannot find the data and assets folders next to the game" }
     }

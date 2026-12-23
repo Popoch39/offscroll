@@ -91,6 +91,7 @@ fn paint(ink: f32, pigment: f32, absorption: vec3f, alpha: f32) -> vec4f {
     return vec4f(color * alpha, alpha);
 }
 
+// DirectX refuses a function whose `discard` is not followed by a `return`: "not all control paths return a value".
 fn part(in: Varyings, absorption: vec3f) -> vec4f {
     // Two sharper looks at the part, each a quarter of a pixel off the centre: fine lines stay crisp when a part is drawn
     // small, without the staircase that a sharper mip level alone would give its edges.
@@ -100,6 +101,7 @@ fn part(in: Varyings, absorption: vec3f) -> vec4f {
     var alpha = texel.b;
     if alpha < 0.003 {
         discard;
+        return vec4f(0.0);
     }
     var ink = min(1.0, texel.r / alpha);
     var pigment = min(1.0, texel.g / alpha);
@@ -174,6 +176,7 @@ fn bloom(in: Varyings, absorption: vec3f) -> vec4f {
     let inside = in.params.z - length(q) - ragged;
     if inside < 0.0 {
         discard;
+        return vec4f(0.0);
     }
     // Pigment pools at the drying front.
     let density = (0.32 * smoothstep(0.0, 0.02, inside) * (0.55 + 0.9 * grain(q * 0.3 + seed * 4.0))
@@ -216,6 +219,7 @@ fn smoke(in: Varyings, absorption: vec3f) -> vec4f {
     let r = length(in.uv);
     if r > 1.0 {
         discard;
+        return vec4f(0.0);
     }
     let age = in.params.z;
     let seed = in.seed;
@@ -228,6 +232,7 @@ fn smoke(in: Varyings, absorption: vec3f) -> vec4f {
     let inside = (1.0 - r) * 1.15 + (billow - 0.5) * 0.95 - 0.16 - age * 0.62;
     if inside < 0.0 {
         discard;
+        return vec4f(0.0);
     }
     let body = smoothstep(0.0, 0.05 + 0.4 * age, inside) * falling(0.72, 1.0, r);
     let folds = 0.5 + 0.7 * grain(q * 0.2 + bend * 0.25 + seed * 3.0);
@@ -256,6 +261,7 @@ fn splat(in: Varyings, absorption: vec3f) -> vec4f {
     let r = length(q);
     if r > 1.05 {
         discard;
+        return vec4f(0.0);
     }
     const ARMS = 13.0;
     let turn = (atan2(q.y, q.x) / 6.2831853 + 0.5) * ARMS;
@@ -298,6 +304,7 @@ fn shock(in: Varyings, absorption: vec3f) -> vec4f {
     let r = length(in.uv);
     if r > 1.0 {
         discard;
+        return vec4f(0.0);
     }
     let age = in.params.z;
     let way = in.uv / max(r, 1e-3);
@@ -310,6 +317,7 @@ fn shock(in: Varyings, absorption: vec3f) -> vec4f {
     let depth = (edge - r) / max(thick, 1e-3);
     if depth < -0.2 || depth > 1.0 {
         discard;
+        return vec4f(0.0);
     }
     // Bristles run along the front, and it breaks up from behind.
     let bristles = grain(vec2f(depth * 0.16, 0.0) + way * 0.05 + in.seed) * 0.6

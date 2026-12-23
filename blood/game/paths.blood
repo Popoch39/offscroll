@@ -63,14 +63,21 @@ pub fn replay_dir() -> Option<str> needs { std.sys.Env } {
 priv const PLACES: [str; 3] = ["", "share/platform-fighter", "Resources"]
 
 /// The folder holding `data/` and `assets/`: around the executable, then above the current directory.
-pub fn content_root() -> Option<str> needs { std.sys.Fs, std.sys.FsSys } {
-    // The executable may be started through a link.
-    if (try std.sys.Fs.resolve("/proc/self/exe")) is .Ok(executable) {
+pub fn content_root() -> Option<str> needs { std.sys.Fs, std.sys.FsSys, std.os.Libc } {
+    if program_path() is .Some(executable) {
         if find_content(executable) is .Some(found) { return .Some(found.clone()) }
     }
-    if (try std.sys.cwd()) is .Ok(here) { return find_content(here) }
+    if (try std.sys.cwd()) is .Ok(here) { return find_content(with_slashes(here)) }
     .None
 }
+
+/// The running executable, even when it was started through a link.
+pub fn program_path() -> Option<str> needs { std.os.Libc } {
+    if (try std.os.self_path()) is .Ok(path) { .Some(with_slashes(path)) } else { .None }
+}
+
+/// Windows accepts both separators, and the functions above only know this one.
+priv fn with_slashes(path: str) -> str { if std.os.windows() { path.replace("\\", "/") } else { path.clone() } }
 
 priv fn is_folder(path: str) -> bool needs { std.sys.Fs } {
     // `stat` describes a link itself, and the folder may be one.

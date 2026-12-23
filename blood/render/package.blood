@@ -10,5 +10,20 @@ Package {
             libs: ["wgpu_native", "m"]
             lib_dirs: ["vendor/wgpu/lib"]
         }
+        macos: Link {
+            c_sources: ["shim_gpu.c"]
+            include_dirs: ["vendor/wgpu/include"]
+            c_flags: ["-std=c23"]
+            libs: ["wgpu_native"]
+            lib_dirs: ["vendor/wgpu/lib"]
+            frameworks: ["CoreFoundation", "CoreGraphics", "Foundation", "IOKit", "IOSurface", "Metal", "QuartzCore"]
+        }
+        windows: Link {
+            c_sources: ["shim_gpu.c"]
+            include_dirs: ["vendor/wgpu/include"]
+            c_flags: ["-std=c23"]
+            libs: ["wgpu_native.dll"]
+            lib_dirs: ["vendor/wgpu/lib"]
+        }
     } }
 }

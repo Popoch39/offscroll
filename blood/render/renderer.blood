@@ -119,6 +119,8 @@ pub fn Renderer.destroy(move r: Renderer) needs { Gpu } {
 }
 
 priv fn warm_up(mut r: Renderer) needs { Gpu } fails { Error } {
+    // wgpu panics when a frame uses a pipeline that the driver refused, so report the reason before drawing.
+    r.check()?
     r.resize([64, 64])
     let target = Target.new(r, render.texture_use.RENDER_ATTACHMENT | render.texture_use.COPY_SRC)
     let list = draw.DrawList.new()

@@ -1,0 +1,160 @@
+# Builds the game for Linux, macOS and Windows. A version tag publishes the three archives as a GitHub release.
+# It is not a CI: the checks and the tests run in tools/release.sh, before the tag exists.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  # A change to the packaging proves itself before the next release.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/build_windows.sh
+      - tools/package.sh
+      - tools/macos/**
+      - tools/windows/**
+      - blood/tools/fetch*.sh
+      - blood/**/package.blood
+      - blood/**/*.c
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    # The oldest system that players can have is this one: glibc 2.39.
+    runs-on: ubuntu-24.04
+    env:
+      BLOOD_CC: clang-19
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the tools and what SDL builds against
+        run: |
+          sudo apt-get update
+          # Clang 19 is the first with #embed. Mesa draws the picture of the last step without a GPU.
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 ninja-build patchelf mesa-vulkan-drivers \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev libibus-1.0-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libegl-dev libgl-dev \
+            libusb-1.0-0-dev
+      - name: Fetch the compiler and the libraries
+        working-directory: blood
+        run: |
+          tools/fetch_blood.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          tools/fetch_wgpu.sh
+          tools/fetch_sdl.sh linux
+          # Where the build looks for the package of the system, which Ubuntu does not have yet.
+          sudo cp -R platform/vendor/sdl/include/SDL3 /usr/include/
+          sudo cp platform/vendor/sdl/lib/* /usr/lib/x86_64-linux-gnu/
+      - name: Build
+        working-directory: blood
+        run: |
+          blood pkg fetch
+          blood build game.main -o out/game
+      - name: Package
+        run: tools/package.sh "${GITHUB_REF_NAME//\//-}" blood/out/game
+      - name: Take a picture with the packaged game
+        run: |
+          mkdir try && tar -xzf dist/*.tar.gz -C try
+          # Only the library of the archive may serve.
+          sudo rm /usr/lib/x86_64-linux-gnu/libSDL3.so*
+          cd try/*/ && ./offscroll --screenshot "$GITHUB_WORKSPACE/linux.png" --scene match --size 1280x720 --tick 900
+      - uses: actions/upload-artifact@v4
+        with: { name: game-linux, path: dist/*.tar.gz, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: picture-linux, path: linux.png }
+      # Blood has no compiler that runs on Windows, but this one can do all the work that needs it.
+      - name: Compile for Windows, up to what Clang takes
+        working-directory: blood
+        run: |
+          tools/fetch_wgpu.sh windows
+          rm -rf platform/vendor/sdl && tools/fetch_sdl.sh windows
+          blood build game.main --emit ir --target x86_64-pc-windows-msvc -o "$RUNNER_TEMP/ir"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-ir, path: '${{ runner.temp }}/ir', retention-days: 1 }
+
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    steps:
+      # The sources go into the build as they are: no CRLF.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows-ir, path: ir }
+      - name: Fetch the libraries
+        run: |
+          blood/tools/fetch_wgpu.sh
+          blood/tools/fetch_sdl.sh
+      - name: Build
+        run: tools/build_windows.sh ir blood/out/game.exe
+      - name: Package
+        run: tools/package.sh "${GITHUB_REF_NAME//\//-}" blood/out/game.exe
+      - name: Take a picture with the packaged game
+        run: |
+          mkdir try && 7z x -bso0 -otry dist/*.zip
+          cd try/*/ && ./offscroll.exe --screenshot "$(cygpath -m "$GITHUB_WORKSPACE")/windows.png" --scene match --size 1280x720 --tick 900
+          test -s "$GITHUB_WORKSPACE/windows.png"
+      - uses: actions/upload-artifact@v4
+        with: { name: game-windows, path: dist/*.zip, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: picture-windows, path: windows.png }
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the compiler and the libraries
+        working-directory: blood
+        run: |
+          tools/fetch_blood.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          tools/fetch_wgpu.sh
+          tools/fetch_sdl.sh
+      - name: Build
+        working-directory: blood
+        run: |
+          blood pkg fetch
+          blood build game.main -o out/game
+      - name: Package
+        run: tools/package.sh "${GITHUB_REF_NAME//\//-}" blood/out/game
+      - name: Take a picture with the packaged game
+        run: |
+          mkdir try && ditto -x -k dist/*.zip try
+          rm -rf blood/platform/vendor/sdl
+          cd try && Offscroll.app/Contents/MacOS/offscroll --screenshot "$GITHUB_WORKSPACE/macos.png" --scene match --size 1280x720 --tick 900
+      - uses: actions/upload-artifact@v4
+        with: { name: game-macos, path: dist/*.zip, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: picture-macos, path: macos.png }
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.ref }}' }
+      - uses: actions/download-artifact@v4
+        with: { pattern: game-*, path: dist, merge-multiple: true }
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum offscroll-* > SHA256SUMS.txt
+          # The checkout holds the commit of the tag, not its message.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-from-tag --title "Offscroll ${GITHUB_REF_NAME#v}" ./*

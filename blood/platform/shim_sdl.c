@@ -18,7 +18,30 @@ SDL_Window *platform_window(const char *title, int width, int height, uint64_t f
 typedef struct {
     void *wayland_display, *wayland_surface, *x11_display;
     uint64_t x11_window;
+    void *win32_instance, *win32_window, *metal_layer;
 } Handles;
+
+#ifdef SDL_PLATFORM_MACOS
+#define METAL_VIEW "offscroll.metal_view"
+
+// Metal draws on a view inside the window: made once, then kept with the window.
+static void *metal_layer(SDL_Window *window, SDL_PropertiesID p) {
+    SDL_MetalView view = SDL_GetPointerProperty(p, METAL_VIEW, NULL);
+    if (!view) {
+        view = SDL_Metal_CreateView(window);
+        SDL_SetPointerProperty(p, METAL_VIEW, view);
+    }
+    return view ? SDL_Metal_GetLayer(view) : NULL;
+}
+#endif
+
+void platform_close_window(SDL_Window *window) {
+#ifdef SDL_PLATFORM_MACOS
+    SDL_MetalView view = SDL_GetPointerProperty(SDL_GetWindowProperties(window), METAL_VIEW, NULL);
+    if (view) SDL_Metal_DestroyView(view);
+#endif
+    SDL_DestroyWindow(window);
+}
 
 // What the window system calls the window. A window has the handles of only one system.
 void platform_handles(SDL_Window *window, Handles *out) {
@@ -27,6 +50,11 @@ void platform_handles(SDL_Window *window, Handles *out) {
     out->wayland_surface = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
     out->x11_display = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
     out->x11_window = (uint64_t)SDL_GetNumberProperty(p, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    out->win32_instance = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_WIN32_INSTANCE_POINTER, NULL);
+    out->win32_window = SDL_GetPointerProperty(p, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+#ifdef SDL_PLATFORM_MACOS
+    out->metal_layer = metal_layer(window, p);
+#endif
 }
 
 // The members of SDL_Event that the game reads. `which` is a controller, `code` a scancode, a button or an axis.

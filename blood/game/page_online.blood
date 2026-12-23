@@ -78,7 +78,7 @@ pub fn OnlinePage.again(mut p: OnlinePage, mut shared: Shared) needs { std.sys.F
 /// version number would miss local changes.
 priv fn identity(shared: Shared) -> net.Identity needs { std.sys.Fs } {
     let hash: u64 = 0xcbf2_9ce4_8422_2325
-    if (try std.sys.Fs.read("/proc/self/exe")) is .Ok(program) {
+    if (try std.sys.Fs.read(shared.program)) is .Ok(program) {
         for byte in program { hash = (hash ^ byte.to_u64()).wrapping_mul(0x0100_0000_01b3) }
     }
     net.Identity.new("$hash", shared.content.hash, shared.content.game)

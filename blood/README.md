@@ -5,11 +5,11 @@ The whole game, in [Blood](https://github.com/anomalyco/blood) 0.0.19. It reads 
 
 ## Prerequisites
 
-Developed on Linux x86-64 only.
+Developed on Linux x86-64. A Mac with Apple silicon and macOS 15 works too. Windows only gets releases, because Blood
+0.0.19 publishes no compiler for it: see [Releases](#releases).
 
-- `blood` 0.0.19 and Clang 16 or later on the `PATH`
-- SDL 3 with its development files (`pkg-config --modversion sdl3`)
-- a Vulkan driver
+- `blood` 0.0.19 and Clang 19 or later on the `PATH` (Xcode 16.4 on a Mac)
+- on Linux, SDL 3 with its development files (`pkg-config --modversion sdl3`) and a Vulkan driver
 - `curl`, `unzip` and `sha256sum` for the next step
 
 Once per clone, download wgpu-native, the C library of the renderer. It is checked against a known hash, goes into
@@ -17,6 +17,7 @@ Once per clone, download wgpu-native, the C library of the renderer. It is check
 
 ```
 tools/fetch_wgpu.sh
+tools/fetch_sdl.sh      # on a Mac only
 blood pkg fetch         # the PNG reader, an official package
 ```
 
@@ -65,6 +66,21 @@ blood test --release --timeout 400            # everything
 
 Without `--release`, the tests that play whole matches exceed the default limit of 30 seconds. The online tests use the
 UDP ports 41001 to 41014 of the loopback address.
+
+## Releases
+
+`.github/workflows/release.yml` runs on every version tag, and publishes three archives that need nothing installed:
+
+| System | Built | Holds |
+|---|---|---|
+| Linux x86-64, glibc 2.39 or later | on Ubuntu 24.04, with an SDL3 built from its sources | `offscroll`, `lib/libSDL3.so.0` |
+| macOS 15, Apple silicon | on a Mac | `Offscroll.app`, signed without an identity |
+| Windows 10 or 11, x86-64 | LLVM IR written by Blood on Linux, then Clang on Windows (`tools/build_windows.sh`) | `offscroll.exe` and its DLLs |
+
+Each job then starts the packaged game to take a picture, and keeps it with the run. `tools/package.sh` makes the archives.
+The Windows game has no console: redirect its output to a file to read it.
+
+Two different executables cannot meet online, so players on different systems cannot either.
 
 ## Known gap
 

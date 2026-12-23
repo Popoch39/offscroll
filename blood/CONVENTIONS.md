@@ -9,7 +9,12 @@ from Rust, so types and functions keep the names of the former crates: `sim::sta
 - No heap allocation in a tick or a frame: reuse buffers (`.clear()`), and prove it with `std.perf.heap_allocs()` in a test.
 - Whatever feeds the simulation or the baked capsules takes its trigonometry from `num`, never from `std`: the same bits on
   every machine.
-- C stays in `render/shim_gpu.c` and `platform/shim_sdl.c`, and only flattens descriptors, callbacks and unions.
+- C stays in `render/shim_gpu.c`, `platform/shim_sdl.c` and `net/shim_names.c`. The first two only flatten descriptors,
+  callbacks and unions, the last one runs the system's resolver in a thread.
+- Everything builds for Linux, macOS and Windows: no `/proc`, no glibc extension, and a `Link` for each system in
+  `package.blood`. `blood build game.main --emit ir --target x86_64-pc-windows-msvc -o <folder>` (or
+  `aarch64-apple-darwin`) checks the Blood side from Linux. Only the release workflow compiles the C side.
+- A package that uses one with C sources needs `allow_ffi: true` on its `Dep`, otherwise the C is not linked.
 - An executable must be the `entry` of its own package, otherwise `blood build` answers `unsupported generics`. Tools live in
   `tools/<name>/` (package `tool_<name>`, function `tool_<name>.main`) and run from this directory.
 - Only `main` and tests can provide host services. Library functions declare `needs { .. }`.

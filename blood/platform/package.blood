@@ -4,5 +4,20 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["SDL_*", "platform_*"]
         linux: Link { c_sources: ["shim_sdl.c"], c_flags: ["-std=c23"], libs: ["SDL3"] }
+        // On these two, SDL3 comes from `tools/fetch_sdl.sh`.
+        macos: Link {
+            c_sources: ["shim_sdl.c"]
+            include_dirs: ["vendor/sdl/include"]
+            c_flags: ["-std=c23"]
+            libs: ["SDL3"]
+            lib_dirs: ["vendor/sdl/lib"]
+        }
+        windows: Link {
+            c_sources: ["shim_sdl.c"]
+            include_dirs: ["vendor/sdl/include"]
+            c_flags: ["-std=c23"]
+            libs: ["SDL3"]
+            lib_dirs: ["vendor/sdl/lib"]
+        }
     } }
 }
