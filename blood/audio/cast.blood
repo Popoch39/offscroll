@@ -30,7 +30,7 @@ pub struct Kit {
     /// What a limb and an edge add to the body of a hit.
     pub blow: Sound = Sound.Splat
     pub edge: Sound = Sound.Slash
-    /// What the edge adds instead to a strong blow.
+    /// What the strongest part of the blade adds instead: a sweetspot has to be heard.
     pub cleave: Option<Sound> = .None
     /// The same for a bell used as a hammer, held so it does not ring.
     pub clang: Sound = Sound.Splat

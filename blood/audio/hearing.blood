@@ -5,8 +5,6 @@ namespace audio
 const DASH_GAP: u32 = 30
 /// Ticks between two cries of pain of one fighter, so a multi-hit does not make it stutter.
 const PAIN_GAP: u32 = 22
-/// Power from which an edge cleaves.
-const CLEAVE: f32 = 0.5
 /// Level of the blows that a throw gives before it lets go: the release has the last word.
 const HELD: f32 = 0.8
 /// Reference for sizes: a middleweight sounds as recorded.
@@ -220,7 +218,7 @@ priv fn hear_shot(
         damage = data.fighters[d].projectiles[rank].hit.damage
     }
     let sound: Sound = match effect {
-        .Normal | .Slash => .Shot,
+        .Normal | .Slash | .Cleave => .Shot,
         .Electric => .ShotSpark,
         .Toll => .ShotToll,
     }
@@ -243,7 +241,7 @@ priv fn hear_chain(mut c: Control, hits: u16, pan: f32) {
 priv struct Touch {
     blow: Sound
     edge: Sound
-    /// What the edge adds instead to a strong blow.
+    /// What the strongest part of the blade adds instead.
     cleave: Sound
     clang: Sound
     /// Recorded for one body.
@@ -318,7 +316,8 @@ priv fn hear_hit(
     let layer: Sound = match effect {
         .Normal => touch.blow,
         .Toll => touch.clang,
-        .Slash => if power >= CLEAVE { touch.cleave } else { touch.edge },
+        .Slash => touch.edge,
+        .Cleave => touch.cleave,
         .Electric => .Spark,
     }
     emit(mut c, layer, Shape { gain: (0.5 + 0.6 * power) * room * shape.gain, pitch, ..shape })

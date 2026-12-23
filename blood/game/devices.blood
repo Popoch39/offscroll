@@ -307,7 +307,7 @@ pub fn prompt(d: Devices, source: Source, menu: input.Menu) -> str {
             let style = d.style(id)
             let swapped = style == input.PadStyle.Switch
             let button: input.PadButton = match menu {
-                .Confirm => if swapped { .East } else { .South },
+                .Confirm => style.confirm_button(),
                 .Cancel => if swapped { .South } else { .East },
                 .Previous => .LeftShoulder,
                 .Next => .RightShoulder,

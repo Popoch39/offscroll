@@ -372,13 +372,47 @@ test "a bound button is not a training shortcut" {
         frames(mut app, 4)
         // Back attacks, and resets nothing.
         assert attacks(app) && shown_state(app).tick > tick
-        assert help(app).contains("F4 reset")
+        assert help(app).contains("F4 or LB+RB+A reset")
         // Another controller, that nobody plays with, still resets.
         app.shared.devices.plug(2, "Other", .Xbox)
         app.shared.devices.button(2, .Back, true)
         frames(mut app, 3)
         assert shown_state(app).tick < 5
-        assert help(app).contains("F4 or View reset")
+        assert help(app).contains("F4 or View or LB+RB+A reset")
+        app.close()
+    }
+}
+
+test "both shoulders and attack reset the training" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let shoulders = [input.PadButton.LeftShoulder, input.PadButton.RightShoulder]
+        for training in [true, false] {
+            fight(mut app, training)
+            let tick = shown_state(app).tick
+            for button in shoulders { hold(mut app, button, true) }
+            frames(mut app, 4)
+            assert shown_state(app).tick > tick
+            hold(mut app, .South, true)
+            frames(mut app, 4)
+            assert (shown_state(app).tick < 5) == training
+            // Held, it resets only once, and the buttons do nothing in the match.
+            frames(mut app, 30)
+            assert shown_state(app).tick >= 30
+            for button in shoulders { hold(mut app, button, false) }
+            hold(mut app, .South, false)
+            frames(mut app, 2)
+        }
+        // Also in a frozen match, and on a Switch controller, where A is on the right.
+        app.shared.devices.unplug(1)
+        app.shared.devices.plug(1, "Pad", .Switch)
+        fight(mut app, true)
+        press_key(mut app, .F2)
+        for button in shoulders { hold(mut app, button, true) }
+        hold(mut app, .East, true)
+        frames(mut app, 4)
+        assert shown_state(app).tick == 0
+        assert help(app).contains("L+R+A reset")
         app.close()
     }
 }
@@ -397,7 +431,7 @@ test "a bound key is not a training shortcut" {
             press_key(mut app, key)
             assert shown_state(app).tick >= tick + 40
         }
-        assert help(app) == "F1 boxes · View reset · F5 speed · F6 frame data"
+        assert help(app) == "F1 boxes · View or LB+RB+A reset · F5 speed · F6 frame data"
         // The controller has no key bound.
         fight(mut app, true)
         press_key(mut app, .F4)

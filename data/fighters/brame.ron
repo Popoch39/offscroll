@@ -1,5 +1,6 @@
 // The middleweight swordfighter: even blades on tilts and aerials, and a sword mended with gold that opens on smashes.
-// A smash is strongest near the guard, where the steel is. The gold only lends it reach. Weak to anyone inside his
+// A smash is strongest near the guard, where the steel is. The gold only lends it reach. `effect: Cleave` marks the sweetspots,
+// which have a sound of their own. Weak to anyone inside his
 // swing, and to projectiles that he does not bellow back. Frames, damage and knockback follow the ranges of
 // docs/mechanics.md. Distances are game units.
 (
@@ -51,8 +52,8 @@
             // pushes them away.
             id: "Jab", name: "Oath", clip: "jab1", total: 22,
             hits: [
-                (frames: (5, 7), point: "chest", to: "near", radius: 2.6, hit: (damage: 7.5, angle: 69, growth: 40, base: 55, hitlag: 1.3, effect: Slash, direction: Forward)),
-                (frames: (5, 7), point: "mid", to: "near", radius: 2.6, hit: (damage: 7.5, angle: 69, growth: 40, base: 55, hitlag: 1.3, effect: Slash, direction: Forward)),
+                (frames: (5, 7), point: "chest", to: "near", radius: 2.6, hit: (damage: 7.5, angle: 69, growth: 40, base: 55, hitlag: 1.3, effect: Cleave, direction: Forward)),
+                (frames: (5, 7), point: "mid", to: "near", radius: 2.6, hit: (damage: 7.5, angle: 69, growth: 40, base: 55, hitlag: 1.3, effect: Cleave, direction: Forward)),
                 (frames: (5, 7), point: "tip", to: "mid", radius: 2.1, hit: (damage: 4.8, angle: 38, growth: 60, base: 32, hitlag: 0.7, effect: Slash, direction: Forward)),
             ],
         ),
@@ -82,7 +83,7 @@
             // The steel near the guard ends stocks. The gold at the end of the reach only pushes.
             id: "SmashForward", name: "Verdict", clip: "smash_forward", total: 48, charge: 6,
             hits: [
-                (frames: (13, 15), point: "mid", to: "near", radius: 3, hit: (damage: 19, angle: 361, growth: 90, base: 36, hitlag: 1.1, effect: Slash, direction: Forward)),
+                (frames: (13, 15), point: "mid", to: "near", radius: 3, hit: (damage: 19, angle: 361, growth: 90, base: 36, hitlag: 1.1, effect: Cleave, direction: Forward)),
                 (frames: (13, 15), point: "tip", to: "mid", radius: 2.55, hit: (damage: 14.5, angle: 361, growth: 82, base: 36, hitlag: 1.1, effect: Slash, direction: Forward)),
             ],
         ),
@@ -134,7 +135,7 @@
             // Only the bottom of the arc spikes.
             id: "AirDown", name: "Scythe", clip: "air_down", total: 52, landing_lag: 13, autocancel: (4, 45),
             hits: [
-                (frames: (11, 12), point: "tip", to: "near", radius: 2.55, hit: (damage: 14, angle: 270, growth: 86, base: 30, hitlag: 1.3, effect: Slash)),
+                (frames: (11, 12), point: "tip", to: "near", radius: 2.55, hit: (damage: 14, angle: 270, growth: 86, base: 30, hitlag: 1.3, effect: Cleave)),
                 (frames: (9, 10), point: "tip", to: "near", radius: 2.4, hit: (damage: 11.5, angle: 361, growth: 78, base: 36, hitlag: 1.15, effect: Slash, direction: Forward)),
                 (frames: (12, 13), point: "tip", to: "near", radius: 2.4, hit: (damage: 11.5, angle: 361, growth: 78, base: 36, hitlag: 1.15, effect: Slash, direction: Backward)),
             ],
@@ -222,7 +223,7 @@
             // Straight down, sword first. Over the edge it is a gamble: he goes with them.
             id: "SpecialDown", name: "The Oak Falls", clip: "special_down", total: 60, landing_lag: 22, once_per_air: true, ledge_from: 24, on_ground: Some("SpecialDownGround"),
             hits: [
-                (frames: (17, 20), point: "tip", to: "near", radius: 2.7, hit: (damage: 14, angle: 270, growth: 76, base: 36, hitlag: 1.3, effect: Slash)),
+                (frames: (17, 20), point: "tip", to: "near", radius: 2.7, hit: (damage: 14, angle: 270, growth: 76, base: 36, hitlag: 1.3, effect: Cleave)),
                 (frames: (21, 40), point: "tip", to: "near", radius: 2.55, hit: (damage: 10, angle: 60, growth: 62, base: 54, hitlag: 1.2, effect: Slash)),
             ],
             follow_up: (next: "SpecialDownLand", window: (12, 60), trigger: Land),

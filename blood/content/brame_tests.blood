@@ -54,6 +54,35 @@ test "the jab is a single cut that lifts up close" {
     }
 }
 
+/// The effect of the first hit of a move on a victim that stands `gap` away.
+priv fn cut(content: Content, victim: u64, slot: sim.Slot, gap: f32) -> Option<sim.Effect> {
+    let duel = Duel.new(content, arena(content, fighter_named(content, "Brame"), victim, 0.0, gap))
+    duel.start(0, id(slot))
+    for _ in 0..60 {
+        duel.tick(IDLE, IDLE)
+        for e in duel.events.as_slice() { if e is .Hit { effect, .. } { return .Some(effect) } }
+    }
+    .None
+}
+
+/// The sound of the sweetspot never comes from the end of the blade.
+test "the blade cleaves close and only cuts at the tip" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Brame")
+        for victim in 0..content.game.fighters.len() {
+            for slot in [sim.Slot.Jab, sim.Slot.SmashForward] {
+                let gap: f32 = 39.0
+                while gap > 10.0 && cut(content, victim, slot, gap).is_none() { gap -= 1.0 }
+                assert cut(content, victim, slot, gap) == .Some(.Slash)
+                assert cut(content, victim, slot, 10.0) == .Some(.Cleave)
+            }
+            assert cut(content, victim, .TiltForward, 10.0) == .Some(.Slash)
+        }
+        assert content.game.fighters[me].moves[sim.Slot.AirDown.index()].hitboxes[0].hit.effect == .Cleave
+    }
+}
+
 test "the bellow is stronger next to his mouth" {
     provide { std.sys.Host } {
         let content = shipped()?

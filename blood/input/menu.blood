@@ -53,7 +53,7 @@ pub fn MenuSet.from_pad(pad: PadState, style: PadStyle) -> MenuSet {
     add_item(mut set, .Down, pad.holds(.DpadDown))
     add_item(mut set, .Left, pad.holds(.DpadLeft))
     add_item(mut set, .Right, pad.holds(.DpadRight))
-    add_item(mut set, .Confirm, pad.holds(if switched { PadButton.East } else { PadButton.South }))
+    add_item(mut set, .Confirm, pad.holds(style.confirm_button()))
     add_item(mut set, .Cancel, pad.holds(if switched { PadButton.South } else { PadButton.East }))
     add_item(mut set, .Previous, pad.holds(.LeftShoulder))
     add_item(mut set, .Next, pad.holds(.RightShoulder))
