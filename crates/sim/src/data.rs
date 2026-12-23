@@ -521,6 +521,8 @@ pub enum Direction {
     Away,
     Forward,
     Backward,
+    /// Toward the attacker's current position, for a projectile too.
+    Toward,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

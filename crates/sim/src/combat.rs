@@ -98,7 +98,7 @@ pub fn resolve(data: &GameData, stage: &StageDef, state: &mut MatchState, events
     // Everything is gathered before anything is applied, so two attacks can trade.
     let mut hits = Hits { list: [None; MAX_HITS], len: 0 };
     gather_fighter_hits(data, state, &clashes, &mut hits);
-    gather_projectile_hits(data, state, &clashes, &mut hits, events);
+    gather_projectile_hits(data, stage, state, &clashes, &mut hits, events);
     let reaches = gather_grabs(data, state);
 
     let list = &mut hits.list[..hits.len];
@@ -437,9 +437,10 @@ fn gather_fighter_hits(data: &GameData, state: &mut MatchState, clashes: &Clashe
                 let mut direction = match h.hit.direction {
                     Direction::Forward => attacker.facing,
                     Direction::Backward => -attacker.facing,
-                    Direction::Away => {
+                    Direction::Away | Direction::Toward => {
                         let away = sign(victim.pos.x - attacker.pos.x);
-                        if away == 0.0 { attacker.facing } else { away }
+                        let away = if away == 0.0 { attacker.facing } else { away };
+                        if h.hit.direction == Direction::Toward { -away } else { away }
                     }
                 };
                 let mut hit_def = h.hit;
@@ -541,6 +542,7 @@ fn outcome(data: &GameData, victim: &Fighter, hit: &HitDef, shape: Capsule, swep
 
 fn gather_projectile_hits(
     data: &GameData,
+    stage: &StageDef,
     state: &mut MatchState,
     clashes: &Clashes,
     hits: &mut Hits,
@@ -567,6 +569,11 @@ fn gather_projectile_hits(
                 continue;
             }
             let Some((outcome, at)) = outcome(data, &victim, &def.hit, shape, swept) else { continue };
+            // Being drawn in must not save anyone from a launch that KOs.
+            if def.hit.direction == Direction::Toward && leaves(stage, &victim, &data.fighters[usize::from(victim.def)])
+            {
+                continue;
+            }
             let stale = stale_of(&state.fighters[usize::from(shot.owner)], shot.mv);
             let reflectable = def.reflectable && def.hit.damage * shot.power * stale <= REFLECT_MAX_DAMAGE;
             if victim.reflect_left > 0 && outcome != Outcome::Shield && reflectable {
@@ -575,7 +582,11 @@ fn gather_projectile_hits(
             }
             let along = sign(shot.vel.x);
             let away = sign(victim.pos.x - shot.pos.x);
+            let owner = &state.fighters[usize::from(shot.owner)];
+            let toward = sign(owner.pos.x - victim.pos.x);
             let direction = match def.hit.direction {
+                Direction::Toward if toward != 0.0 => toward,
+                Direction::Toward => -owner.facing,
                 Direction::Away if away != 0.0 => away,
                 Direction::Backward => -shot.facing,
                 _ if along != 0.0 => along,
@@ -641,6 +652,7 @@ fn apply(
             // Toward the attacker, wherever its hit launches. A shot may come from far behind its owner.
             let toward = match hit.source {
                 Source::Fighter(a) => sign(state.fighters[usize::from(a)].pos.x - state.fighters[v].pos.x),
+                Source::Projectile(_) if hit.def.direction == Direction::Toward => hit.direction,
                 Source::Projectile(_) => -hit.direction,
             };
             if let Some((multiplier, min, max, next)) = counter {
@@ -1026,15 +1038,20 @@ pub(crate) fn release_ties(state: &mut MatchState, i: usize) {
     }
 }
 
-/// Bell hits ring again after a delay.
+/// Bell hits ring again, a delay after the victim leaves hitlag.
 fn echo(data: &GameData, state: &mut MatchState, hit: &Hit) {
     if hit.def.effect != Effect::Toll || !matches!(hit.source, Source::Fighter(_)) {
         return;
     }
     let owner = state.fighters[usize::from(hit.owner)];
     if let Mechanic::Echo { projectile } = data.fighters[usize::from(owner.def)].mechanic {
-        projectile::spawn(data, state, hit.owner, projectile, hit.at, 0.0, Some(hit.mv));
+        projectile::spawn(data, state, hit.owner, projectile, hit.at, 0.0, Some(hit));
     }
+}
+
+/// About to be launched, or on its way to a blast line.
+fn leaves(stage: &StageDef, f: &Fighter, def: &FighterDef) -> bool {
+    f.action == Action::Hitstun && (f.hitlag > 0 && f.pending_di || will_die(stage, f, def))
 }
 
 /// Follows the launch without DI until it crosses a blast line, touches ground, or loses its speed.
@@ -1043,10 +1060,10 @@ fn will_die(stage: &StageDef, f: &Fighter, def: &FighterDef) -> bool {
         return false;
     }
     let a = &def.attributes;
-    let (mut pos, mut own, mut launch, mut clock) = (f.pos, 0.0f32, f.launch, f.clock);
+    let (mut pos, mut own, mut launch, mut clock) = (f.pos, f.vel.y, f.launch, f.clock);
     let (gravity, limit) =
         if f.vertical { (a.launch_gravity, VERTICAL_LAUNCH_FALL_SPEED) } else { (a.gravity, a.fall_speed) };
-    for _ in 0..f.length {
+    for _ in f.frame..f.length {
         let mut steps = clock.advance();
         while steps > 0.0 {
             let dt = steps.min(1.0);
@@ -1085,7 +1102,7 @@ fn hit_held(data: &GameData, state: &mut MatchState, by: u8, hitbox: u8) -> Opti
     // Everyone has moved since the last tick: the hit lands where the hands are now.
     place(data, state, usize::from(victim));
     let direction = match hit.direction {
-        Direction::Backward => -attacker.facing,
+        Direction::Backward | Direction::Toward => -attacker.facing,
         _ => attacker.facing,
     };
     Some(Hit {

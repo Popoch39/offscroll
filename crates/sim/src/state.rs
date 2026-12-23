@@ -369,6 +369,8 @@ state! {
         pub last_pos: Vec2 = Vec2::ZERO,
         pub vel: Vec2 = Vec2::ZERO,
         pub facing: f32 = 1.0,
+        /// Ticks before its age starts to count: the hitlag of the victim it follows.
+        pub wait: u16 = 0,
         pub age: u16 = 0,
         pub life: u16 = 0,
         pub hit_mask: u8 = 0,

@@ -23,7 +23,7 @@
             air_directional_total: (95, 88, 75, 67, 63),
         ),
     ),
-    // Every bell hit rings again where it landed.
+    // Every bell hit rings again where it landed, and draws in whoever is still there.
     mechanic: Echo(projectile: "echo"),
     palettes: [
         (name: "Malachite", pigment: "malachite"),
@@ -37,9 +37,9 @@
     ],
     projectiles: [
         (
-            name: "echo", look: Echo, radius: 3.75, growth: 0.83, speed: 0, delay: 30, lifetime: 6,
+            name: "echo", look: Echo, radius: 7.5, growth: 1.05, speed: 0, delay: 16, lifetime: 6,
             on_ground: Pass, pierces: true, reflectable: false, max_active: 3,
-            hit: (damage: 3, angle: 361, growth: 30, base: 36, shieldstun: 1.2),
+            hit: (damage: 3, angle: 361, growth: 30, base: 55, shieldstun: 1.2, direction: Toward),
         ),
         (
             // The sound itself, sent ahead by Toll. It widens as it goes.

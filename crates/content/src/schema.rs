@@ -436,7 +436,7 @@ remote_enum!(GripFile, "Grip", { Upright, Carried, Crushed });
 remote_enum!(HitKindFile, "HitKind", { Strike, Grab, Wind });
 remote_enum!(EffectFile, "Effect", { Normal, Slash, Electric, Toll });
 remote_enum!(ClankFile, "Clank", { Normal, Transcendent, Trample });
-remote_enum!(DirectionFile, "Direction", { Away, Forward, Backward });
+remote_enum!(DirectionFile, "Direction", { Away, Forward, Backward, Toward });
 remote_enum!(TargetFile, "Target", { Any, Grounded, Airborne });
 remote_enum!(TriggerFile, "Trigger", { Attack, Special, Hit, Always, Land });
 remote_enum!(ArmorFile, "Armor", { None, Super, Damage(f32), Knockback(f32) });

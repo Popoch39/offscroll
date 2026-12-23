@@ -12,12 +12,12 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Status:** ready-for-agent
 
-- [ ] The echo draws in from both sides, and when Ghanta has moved past her victim
-- [ ] The echo slides a shield toward her
-- [ ] An echo never leaves another echo
-- [ ] Every hit that KOs without an echo still KOs with it
-- [ ] The echo's sound starts with the wait and peaks when the echo rings; the ring closes in over the same time
-- [ ] Replays through save and restore give identical state hashes, new state included
+- [x] The echo draws in from both sides, and when Ghanta has moved past her victim
+- [x] The echo slides a shield toward her
+- [x] An echo never leaves another echo
+- [x] Every hit that KOs without an echo still KOs with it
+- [x] The echo's sound starts with the wait and peaks when the echo rings; the ring closes in over the same time
+- [x] Replays through save and restore give identical state hashes, new state included
 - [ ] Tick cost and 1% lows are reported before and after: tick under 0.5 ms, 144 fps held
-- [ ] The tick still allocates nothing
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+- [x] The tick still allocates nothing
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision

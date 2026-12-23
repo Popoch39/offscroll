@@ -54,6 +54,44 @@ fn side_special_reels_in_from_anywhere_and_through_shields() {
     }
 }
 
+/// From either side, and even once she has walked past her victim. A shield slides the same way.
+#[test]
+fn an_echo_draws_in_from_both_sides() {
+    let content = load();
+    let me = ghanta(&content);
+    let shield = Input::new(vec2(0.0, 0.0), button::SHIELD);
+    for victim in 0..content.game.fighters.len() {
+        for guard in [IDLE, shield] {
+            for owner in [-20.0, 20.0] {
+                let case = format!("victim {victim}, shield {}, her at {owner}", guard == shield);
+                let mut sim = Sim::new(&content, arena(&content, me, victim, -16.0, 16.0));
+                sim.start(0, Slot::TiltForward as u8);
+                while !sim.hit() {
+                    sim.tick(IDLE, IDLE);
+                }
+                while sim.state.fighters[1].hitlag > 0 {
+                    sim.tick(IDLE, IDLE);
+                }
+                // Back where it was struck, with her on the chosen side.
+                let mut placed = arena(&content, me, victim, owner, -owner);
+                placed.projectiles = sim.state.projectiles;
+                placed.fighters[1].facing = -1.0;
+                sim.state = placed;
+                let (mut struck, mut farthest) = (false, 0.0f32);
+                for _ in 0..60 {
+                    sim.tick(IDLE, guard);
+                    struck |= sim.hit()
+                        || sim.events.as_slice().iter().any(|e| matches!(e, Event::Shielded { victim: 1, .. }));
+                    farthest = farthest.max(sim.state.fighters[1].pos.x * owner.signum());
+                }
+                println!("{case}: {farthest:.1} closer");
+                assert!(struck, "{case}: no echo");
+                assert!(farthest > if guard == shield { 0.5 } else { 5.0 }, "{case}: only {farthest} closer");
+            }
+        }
+    }
+}
+
 /// The stick, held before the catch or pushed once the victim is in hand, chooses the throw. Forward by default.
 #[test]
 fn side_special_throws_where_the_stick_points() {

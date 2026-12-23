@@ -495,21 +495,21 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             t.finish(-12.0)
         }
         Sound::FerryEcho => {
-            // Water that closes in for as long as the echo waits, 29 ticks, then the wave that comes back.
+            // Water that closes in for as long as the echo waits, 16 ticks, then the wave that comes back.
             let mut t = make(2.6);
             t.air(Air {
                 path: [280.0, 520.0, 1500.0],
                 q: 3.0,
-                length: 0.49,
+                length: 0.272,
                 rise: 0.96,
                 fall: 1.0,
                 gain: 0.6,
                 grain: (0.3, 22.0),
                 ..AIR
             });
-            taiko(&mut t, 0.483, 96.0 + 3.0 * n, 0.09, 0.1, 0.8);
-            flood(&mut t, 0.483, 0.3, 0.6);
-            t.bubbles(0.483, 0.3, 8, (500.0, 1800.0), 0.12);
+            taiko(&mut t, 0.267, 96.0 + 3.0 * n, 0.09, 0.1, 0.8);
+            flood(&mut t, 0.267, 0.3, 0.6);
+            t.bubbles(0.267, 0.3, 8, (500.0, 1800.0), 0.12);
             t.finish(-22.0)
         }
         Sound::FerryTemple => {

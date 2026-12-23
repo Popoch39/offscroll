@@ -472,7 +472,9 @@ fn seated(f: &Fighter, slots: [usize; MAX_FIGHTERS]) -> Fighter {
 fn shots(state: &MatchState, owner: usize) -> Vec<sim::state::Projectile> {
     let active = state.projectiles.iter().filter(|p| p.active && usize::from(p.owner) == owner);
     let mut shots: Vec<_> = active.copied().collect();
-    shots.sort_by(|a, b| a.age.cmp(&b.age).then(a.pos.x.total_cmp(&b.pos.x)).then(a.pos.y.total_cmp(&b.pos.y)));
+    shots.sort_by(|a, b| {
+        (a.age, a.wait).cmp(&(b.age, b.wait)).then(a.pos.x.total_cmp(&b.pos.x)).then(a.pos.y.total_cmp(&b.pos.y))
+    });
     shots
 }
 
@@ -490,7 +492,8 @@ fn apart(state: &MatchState, twin: &MatchState, slots: [usize; MAX_FIGHTERS]) ->
         let got = &twin.fighters[slots[i]];
         expected.last_hit_tick = got.last_hit_tick;
         let same = |(a, b): (&sim::state::Projectile, &sim::state::Projectile)| {
-            (a.pos, a.vel, a.age, a.life, a.power, a.counted) == (b.pos, b.vel, b.age, b.life, b.power, b.counted)
+            (a.pos, a.vel, a.wait, a.age, a.life, a.power, a.counted)
+                == (b.pos, b.vel, b.wait, b.age, b.life, b.power, b.counted)
         };
         let (mine, theirs) = (shots(state, i), shots(twin, slots[i]));
         let equal = *got == expected && mine.len() == theirs.len() && mine.iter().zip(&theirs).all(same);

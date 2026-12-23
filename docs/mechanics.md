@@ -714,6 +714,16 @@ Sources: https://www.ssbwiki.com/Priority · Dragdown · Params
 
 Sources: https://www.ssbwiki.com/Reflection · https://www.ssbwiki.com/Counterattack · https://www.ssbwiki.com/Projectile · UFD (reflector table)
 
+### Echoes (our own rule)
+
+A bell hit leaves an echo at its point of impact.
+
+- The echo waits until its victim leaves the hitlag of that hit, then 16 frames more, and rings. Nothing shows or sounds during the hitlag. Counted from the hit, it would strike a victim still frozen in place and replace its launch.
+- It sends whoever is still there toward the current position of its owner, not toward where she stood at the hit. A shield slides the same way. On the exact same spot, it sends opposite to her facing.
+- **It never prevents a KO.** A hit that draws in passes over a fighter still frozen by the hit that launches it, and over one whose launch crosses a blast line before its hitstun ends.
+- Only a hit of the fighter leaves one, and only on a body: an echo, the wave of Toll and a blocked hit leave none.
+- An echo enters the stale queue with the hit it comes from, once.
+
 ## Armor and invulnerability
 
 | Type | Rule |

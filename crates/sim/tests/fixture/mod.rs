@@ -72,10 +72,10 @@ fn fighter() -> FighterDef {
             },
             // The echo of a bell: rings on the spot after a delay.
             ProjectileDef {
-                hit: hit(3.0, 60, 30.0, 30.0),
+                hit: HitDef { direction: Direction::Toward, ..hit(3.0, 60, 30.0, 30.0) },
                 radius: 6.0,
                 lifetime: 5,
-                delay: 30,
+                delay: 16,
                 on_ground: OnGround::Pass,
                 ..ProjectileDef::default()
             },

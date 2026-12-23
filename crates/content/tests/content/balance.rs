@@ -2,7 +2,7 @@
 
 use crate::common::{IDLE, Sim, arena, flat, load, press, reach};
 use content::Content;
-use sim::data::{Attributes, MoveKind, Slot};
+use sim::data::{Attributes, Effect, Mechanic, MoveKind, Slot};
 use sim::events::Knockout;
 use sim::input::button;
 use sim::math::Capsule;
@@ -154,6 +154,36 @@ fn kill_moves_kill_when_they_should() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The echo of a bell hit draws its victim back in: it must never do so to one that the hit alone KOs.
+#[test]
+fn an_echo_never_prevents_a_ko() {
+    let ringing = sweetspots(load());
+    let mut silent = sweetspots(load());
+    for def in &mut silent.game.fighters {
+        def.mechanic = Mechanic::None;
+    }
+    for (a, def) in ringing.game.fighters.iter().enumerate() {
+        if !matches!(def.mechanic, Mechanic::Echo { .. }) {
+            continue;
+        }
+        let tolls = |s: &&Slot| def.moves[**s as usize].hitboxes.iter().any(|h| h.hit.effect == Effect::Toll);
+        for slot in Slot::ALL.iter().filter(tolls) {
+            let kind = def.moves[*slot as usize].kind;
+            if matches!(kind, MoveKind::Pummel | MoveKind::Getup | MoveKind::LedgeAttack) {
+                continue;
+            }
+            for victim in 0..ringing.game.fighters.len() {
+                for x in [72.0, 0.0] {
+                    let [with, without] =
+                        [&ringing, &silent].map(|c| ko_percent(c, a, victim, *slot as u8, x).unwrap_or(u32::MAX));
+                    let name = &def.moves[*slot as usize].name;
+                    assert!(with <= without, "{name} on {victim} from {x}: {with}% with its echo, {without}% without");
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- recovery

@@ -1172,6 +1172,11 @@ mod tests {
     fn a_waiting_echo_is_heard_once_from_its_birth() {
         let (mut control, mut rx, data, mut state) = cast_match();
         state.projectiles[2] = sim::state::Projectile { active: true, owner: 1, source: 1, ..Default::default() };
+        // Silent during the hitlag of its victim.
+        (state.tick, state.projectiles[2].wait) = (99, 1);
+        control.events(&data, &state, &[]);
+        assert_eq!(heard(&mut rx), []);
+        state.projectiles[2].wait = 0;
         let mut sounds = Vec::new();
         for tick in [100, 101, 102, 100, 101, 102] {
             state.tick = tick;

@@ -69,19 +69,23 @@ fn a_bell_hit_rings_again() {
         // Standing in the echo hurts: put the victim back where it was struck.
         let mut sim = Sim::new(&content, arena(&content, a, a, 0.0, gap));
         sim.start(0, slot);
-        let mut second = None;
+        let (mut freed, mut second) = (first, None);
         for tick in 0..120u16 {
             sim.tick(IDLE, IDLE);
             if tick > first + 1 && sim.hit() {
                 second = Some(tick);
                 break;
             }
+            if sim.state.fighters[1].hitlag > 0 {
+                freed = tick + 1;
+            }
             if tick > first {
                 sim.lift(1, vec2(gap, 0.5));
             }
         }
         let second = second.expect("no echo");
-        assert!((delay..delay + 8).contains(&(second - first)), "the echo came {} frames later", second - first);
+        assert!(freed > first + 1, "a bell hit freezes its victim");
+        assert_eq!(second - freed, delay + 1, "the echo came {} frames after the hitlag", second - freed);
     }
 }
 
