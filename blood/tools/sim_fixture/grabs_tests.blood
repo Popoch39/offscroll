@@ -257,6 +257,35 @@ test "a blow hurts and freezes without letting go" {
     assert (g.f(1).grip, g.f(1).turn) == (sim.Grip.Upright, 0.0)
 }
 
+priv fn reel(at: [f32; 9]) -> Vec<sim.Carry> {
+    let carry: Vec<sim.Carry> = []
+    for x in at { carry.push(sim.Carry { at: sim.vec2(x, 0.0) }) }
+    carry
+}
+
+test "a command grab joins the throw of the ground where it caught its victim" {
+    let g = Game.new()
+    let hands: Vec<sim.HitboxDef> = g.data.fighters[0].moves[sim.Slot.Grab.index()].hitboxes.clone()
+    let up = sim.Slot.ThrowUp.index().to_u8()
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()] = sim.MoveDef {
+        kind: .Special,
+        total: 40,
+        hitboxes: move hands,
+        follow_up: .Some(sim.FollowUp { next: sim.Slot.ThrowForward.index().to_u8(), window: (1, 40), trigger: .Hit }),
+    }
+    // In the air the victim would be 10 units away on frame 2, on the ground on frame 6.
+    let forward = sim.Slot.ThrowForward.index()
+    g.data.fighters[0].moves[forward].carry = reel([14.0, 10.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0])
+    g.data.fighters[0].moves[forward].on_ground = .Some(up)
+    g.data.fighters[0].moves[up.to_u64()].carry = reel([30.0, 26.0, 22.0, 18.0, 14.0, 10.0, 6.0, 4.0, 4.0])
+    g.face_off()
+    let x = g.f(1).pos.x
+    assert x - g.f(0).pos.x == 10.0
+    g.start_move(0, sim.Slot.SpecialSide)
+    let _ = g.until_action(1, sim.Action.Grabbed)
+    assert (g.f(0).mv, g.f(0).frame, g.f(1).pos.x) == (up, 6, x)
+}
+
 test "a thrown fighter cannot be grabbed again at once" {
     let g = grabbed_at(0.0)
     g.tap(0, UP)

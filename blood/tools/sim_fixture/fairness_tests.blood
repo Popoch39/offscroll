@@ -104,6 +104,8 @@ priv fn shots_of(state: sim.MatchState, owner: u64) -> Vec<sim.Projectile> {
     shots.sort_by { a, b =>
         if a.age != b.age {
             a.age.cmp(b.age)
+        } else if a.wait != b.wait {
+            a.wait.cmp(b.wait)
         } else if a.pos.x != b.pos.x {
             num.total_order(a.pos.x).cmp(num.total_order(b.pos.x))
         } else {
@@ -124,7 +126,7 @@ priv fn same(state: sim.MatchState, twin: sim.MatchState, i: u64, slots: [u64; 4
     for k in 0..mine.len() {
         let a = mine[k]
         let b = theirs[k]
-        if (a.pos, a.vel, a.age) != (b.pos, b.vel, b.age) { return false }
+        if (a.pos, a.vel, a.wait, a.age) != (b.pos, b.vel, b.wait, b.age) { return false }
         if (a.life, a.power, a.counted) != (b.life, b.power, b.counted) { return false }
     }
     true

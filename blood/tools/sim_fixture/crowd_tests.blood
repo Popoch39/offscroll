@@ -191,7 +191,7 @@ test "a counter answers the stronger of two hits and faces it" {
 }
 
 test "a counter faces its attacker even when the hit launches backward" {
-    for direction in [sim.Direction.Forward, sim.Direction.Backward, sim.Direction.Away] {
+    for direction in [sim.Direction.Forward, sim.Direction.Backward, sim.Direction.Away, sim.Direction.Toward] {
         for facing in [1.0f32, -1.0] {
             let g = Game.new()
             g.face_off()

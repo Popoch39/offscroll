@@ -607,6 +607,28 @@ test "a meteor sends an airborne target down" {
     assert g.f(1).meteor && g.f(1).launch.y < -2.4 && !g.f(1).untechable
 }
 
+/// The bottom line is higher for a meteor: the hit must know it, or its KO passes for an ordinary blow.
+test "a meteor that KOs is announced as lethal" {
+    let kills: u64 = 0
+    for step in 0..21u64 {
+        let g = Game.new()
+        g.step()
+        g.float(0, 145.0, 0.0, 1.0)
+        g.float(1, 155.0, 0.0, -1.0)
+        g.state.fighters[1].percent = step.to_f32() * 10.0
+        g.start_move(0, sim.Slot.AirForward)
+        let event = g.until_hit()
+        assert g.f(1).meteor
+        assert event is .Hit { .. }
+        let announced = event is .Hit { lethal: true, .. }
+        while g.f(1).action is .Hitstun { g.step() }
+        let dies = g.f(1).action is .Dead
+        assert announced == dies
+        if dies { kills += 1 }
+    }
+    assert kills > 0 && kills < 21
+}
+
 test "a meteor bounces a grounded target that cannot tech" {
     let (g, event) = strike(sim.Slot.SmashDown, 60.0)
     let (_, knockback, _) = hit_values(event)
@@ -799,7 +821,125 @@ test "a bell rings again where it struck" {
     g.stand(1, at.x, 0.0, -1.0)
     let before = g.f(1).percent
     let again = g.until("the second ring", { now => now.f(1).percent > before })
-    assert 12 + 5 + again == 31
+    // After 12 frames of hitlag and a wait of 16.
+    assert 12 + 5 + again == 12 + 17
+}
+
+/// A bell hit whose victim is back where it was struck, a few ticks before the echo. Returns that place.
+priv fn before_the_echo(mut g: Game) -> f32 {
+    g.face_off()
+    g.start_move(0, sim.Slot.TiltForward)
+    let x = place_of(g.until_hit()).x
+    g.run(12 + 5)
+    g.stand(1, x, 0.0, -1.0)
+    x
+}
+
+test "an echo waits for the end of the hitlag" {
+    for hitlag in [0.5f32, 1.0, 2.0] {
+        let g = Game.with_fighters([2, 0])
+        g.data.fighters[2].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.hitlag = hitlag
+        g.face_off()
+        g.start_move(0, sim.Slot.TiltForward)
+        let x = place_of(g.until_hit()).x
+        let _ = g.until("the end of the hitlag", { now => now.f(1).hitlag == 0 })
+        g.stand(1, x, 0.0, -1.0)
+        let before = g.f(1).percent
+        assert g.until("the echo", { now => now.f(1).percent > before }) == 17
+    }
+}
+
+test "an echo draws toward where its owner is now" {
+    for (owner, facing) in [(-30.0f32, 1.0f32), (-30.0, -1.0), (30.0, 1.0), (30.0, -1.0)] {
+        let g = Game.with_fighters([2, 0])
+        let x = before_the_echo(mut g)
+        g.stand(0, owner, 0.0, facing)
+        let _ = g.until_hit()
+        assert g.f(1).launch.x * (owner - x) > 0.0
+        // It leaves nothing behind.
+        assert g.shots() == 0
+    }
+}
+
+test "an echo on its owner sends behind her" {
+    for facing in [1.0f32, -1.0] {
+        let g = Game.with_fighters([2, 0])
+        let x = before_the_echo(mut g)
+        // Too late for the bodies to push each other apart.
+        g.run(11)
+        g.stand(0, x, 0.0, facing)
+        g.state.fighters[0].pos = sim.vec2(x, 40.0)
+        g.state.fighters[0].leave_ground()
+        let _ = g.until_hit()
+        assert g.f(0).pos.x == g.f(1).pos.x
+        assert g.f(1).launch.x * facing < 0.0
+    }
+}
+
+test "an echo slides a shield toward its owner" {
+    for owner in [-30.0f32, 30.0] {
+        let g = Game.with_fighters([2, 0])
+        let x = before_the_echo(mut g)
+        g.stand(0, owner, 0.0, 1.0)
+        g.held[1] = SHIELD
+        assert g.until_hit() is .Shielded { attacker: 0, victim: 1, .. }
+        g.run(20)
+        assert (g.f(1).pos.x - x) * sim.sign(owner) > 0.5
+    }
+}
+
+test "a counter faces the owner of an echo" {
+    for owner in [-30.0f32, 30.0] {
+        let g = Game.with_fighters([2, 0])
+        let _ = before_the_echo(mut g)
+        g.stand(0, owner, 0.0, 1.0)
+        g.start_move(1, sim.Slot.SpecialDown)
+        let _ = g.until("the counter", { now => now.saw({ e => (e is .Countered { fighter: 1, .. }) }) })
+        assert g.f(1).facing == sim.sign(owner)
+    }
+}
+
+test "a bell hit on a shield and an echo leave no echo" {
+    let g = Game.with_fighters([2, 0])
+    g.data.fighters[2].projectiles[1].hit.effect = .Toll
+    let _ = before_the_echo(mut g)
+    let _ = g.until_hit()
+    assert g.shots() == 0
+
+    let blocked = Game.with_fighters([2, 0])
+    blocked.face_off()
+    blocked.held[1] = SHIELD
+    blocked.run(5)
+    blocked.start_move(0, sim.Slot.TiltForward)
+    assert blocked.until_hit() is .Shielded { .. }
+    assert blocked.shots() == 0
+}
+
+/// Whether a second hit, that many ticks into the wait of the echo of a first one, still KOs its victim.
+priv fn falls(rings: bool, wait: u64) -> bool {
+    let g = Game.with_fighters([2, 0])
+    if !rings { g.data.fighters[2].mechanic = .None }
+    let x = before_the_echo(mut g)
+    g.run(wait)
+    g.stand(0, x - 8.0, 0.0, 1.0)
+    g.stand(1, x, 0.0, -1.0)
+    g.state.fighters[1].percent = 200.0
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until("the second hit", { now => now.saw({ e => if e is .Hit { damage, .. } { damage > 5.0 } else { false } }) })
+    let stocks = g.f(1).stocks
+    for _ in 0..150 {
+        g.step()
+        if g.f(1).stocks < stocks { return true }
+    }
+    false
+}
+
+/// The echo of a first hit is still waiting when a second one launches its victim to a KO, on any tick of the wait.
+test "an echo never saves its victim from a KO" {
+    for wait in 0..12u64 {
+        assert falls(false, wait)
+        assert falls(true, wait)
+    }
 }
 
 /// Entries of the forward tilt in the stale queue of fighter 0.

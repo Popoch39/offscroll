@@ -104,6 +104,40 @@ test "the midair jump works once" {
     assert g.f(0).jumps_left == 1
 }
 
+/// The animation of a midair jump on the frame on which it leaves, and where it goes.
+priv fn jump_midair(facing: f32, stick: i8) -> (u64, f32, f32) {
+    let g = Game.new()
+    g.float(0, 0.0, 60.0, facing)
+    g.state.fighters[0].jumps_left = 1
+    g.held[0] = tilt(stick, 0)
+    g.tap(0, with(tilt(stick, 0), JUMP))
+    assert (g.f(0).action, g.f(0).frame, g.f(0).facing) == (sim.Action.AirJump, 1, facing)
+    let shown = sim.pose(g.f(0), g.data.fighters[0]).anim
+    g.run(10)
+    (shown, g.f(0).pos.x.abs(), g.f(0).pos.y)
+}
+
+test "a midair jump made backward is a backflip" {
+    for (facing, toward) in [(1.0f32, 120i8), (-1.0, -120)] {
+        let back = jump_midair(facing, -toward)
+        let forward = jump_midair(facing, toward)
+        assert back.0 == sim.Anim.AirJumpBack.index()
+        assert (forward.0, jump_midair(facing, 0).0) == (sim.Anim.AirJump.index(), sim.Anim.AirJump.index())
+        // Only the picture changes.
+        assert (back.1, back.2) == (forward.1, forward.2)
+    }
+}
+
+test "a jump forward after a backflip is not one" {
+    let g = Game.new()
+    g.float(0, 0.0, 170.0, 1.0)
+    g.state.fighters[0].jumps_left = 2
+    g.tap(0, with(LEFT, JUMP))
+    g.run(5)
+    g.tap(0, with(RIGHT, JUMP))
+    assert sim.pose(g.f(0), g.data.fighters[0]).anim == sim.Anim.AirJump.index()
+}
+
 test "a special during the rise of a full hop keeps a normal height" {
     let g = Game.new()
     g.held[0] = JUMP
