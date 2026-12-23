@@ -776,6 +776,14 @@ Reference stage bounds, origin at stage center on the ground:
 
 Battlefield platforms: two at height 24.1, x from 24.8 to 59.4 on each side; one at height 47.2, x from -17.3 to 17.3.
 
+Every stage has four forms: its original layout, and three competitive ones whose ground is the same everywhere (`data/forms.ron`).
+
+| Form | Platforms | Bounds |
+|---|---|---|
+| Flat | none | Final Destination |
+| 2 platforms | the two low ones of Battlefield | Battlefield |
+| 3 platforms | those of Battlefield | Battlefield |
+
 - Outside the camera: 1% per 60 frames, up to 150%.
 
 ### Star and screen KOs (top line)

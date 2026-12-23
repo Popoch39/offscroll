@@ -77,10 +77,11 @@ pub fn fighter_names(data: sim.GameData) -> Vec<str> {
     names
 }
 
-pub fn stage_names(data: sim.GameData) -> Vec<str> {
-    let names: Vec<str> = []
-    for s in data.stages { names.push(s.name.clone()) }
-    names
+/// One title for each stage of the roster, whatever its forms.
+pub fn stage_titles(content: content.Content) -> Vec<str> {
+    let titles: Vec<str> = []
+    for i in 0..content.worlds() { titles.push(content.stages[i].title.clone()) }
+    titles
 }
 
 /// Players without a CPU level get the controllers in order, then the keyboard.
@@ -110,7 +111,7 @@ pub fn plan_match(options: MatchOptions, shared: Shared) -> Plan fails { Failure
         plan.palettes[i] = f.palette ?? unused_palette(pigments, plan, fighter)
         plan.setup.entrants[i] = .Some(sim.Entrant { fighter, controls })
     }
-    if options.stage is .Some(stage) { plan.setup.stage = find_title(stage, stage_names(data), "stage")? }
+    if options.stage is .Some(stage) { plan.setup.stage = shared.content.stage_in(find_title(stage, stage_titles(shared.content), "stage")?.to_u64(), options.form) }
     let rules = sim.Rules {}
     rules.players = count.to_u8()
     rules.stocks = options.stocks ?? rules.stocks

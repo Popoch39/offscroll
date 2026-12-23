@@ -72,7 +72,7 @@ pub fn Versus.draw(mut p: Versus, shared: Shared, mut list: draw.DrawList, canva
         let _ = ui.text(mut list, player_tag(p.plan, i), [x, 645.0], 50.0, .Center, .Wash)
     }
     if p.plan.setup.stage.to_u64() < shared.content.stages.len() {
-        let _ = ui.text(mut list, shared.content.stages[p.plan.setup.stage].title, [-1160.0, -600.0], 80.0, .Left, .Wash)
+        let _ = ui.text(mut list, shared.content.game.stages[p.plan.setup.stage].name, [-1160.0, -600.0], 80.0, .Left, .Wash)
     }
     if count == 2 {
         let shown = ease_out((canvas.age - 0.25) / 0.2)

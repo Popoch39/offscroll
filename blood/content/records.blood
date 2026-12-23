@@ -372,6 +372,99 @@ priv struct StageFile {
     spawns: Vec<sim.Vec2>
     respawns: Vec<sim.Vec2>
     sprites: Vec<SpriteFile>
+    hours: Vec<HourFile>
+    forms: PaintFile
+}
+
+/// What the ground of a stage looks like in the competitive forms. The distant parts stay those of the stage.
+priv struct PaintFile {
+    behind: Vec<SpriteFile>
+    /// Around the middle of the top of a platform.
+    low: Vec<SpriteFile>
+    /// The same for a platform above the others.
+    high: Vec<SpriteFile>
+    front: Vec<SpriteFile>
+}
+
+impl Read for PaintFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("PaintFile", ["behind", "low", "high", "front"], ["low", "high"])?
+        PaintFile {
+            behind: opt(v, "behind", [])?,
+            low: need(v, "low")?,
+            high: need(v, "high")?,
+            front: opt(v, "front", [])?,
+        }
+    }
+}
+
+/// `data/forms.ron`: the ground that every stage shares in its competitive forms.
+priv struct FormsFile {
+    floor: sim.Floor
+    solids: Vec<Vec<sim.Vec2>>
+    ledges: Vec<sim.Ledge>
+    spawns: Vec<sim.Vec2>
+    flat: FormFile
+    two: FormFile
+    three: FormFile
+}
+
+priv struct FormFile {
+    platforms: Vec<sim.Floor>
+    blast: sim.Bounds
+    camera: sim.Bounds
+    respawns: Vec<sim.Vec2>
+}
+
+impl Read for FormsFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let fields: [str; 7] = ["floor", "solids", "ledges", "spawns", "flat", "two", "three"]
+        v.check_fields("FormsFile", fields, fields)?
+        FormsFile {
+            floor: need(v, "floor")?,
+            solids: need(v, "solids")?,
+            ledges: need(v, "ledges")?,
+            spawns: need(v, "spawns")?,
+            flat: need(v, "flat")?,
+            two: need(v, "two")?,
+            three: need(v, "three")?,
+        }
+    }
+}
+
+impl Read for FormFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let fields: [str; 4] = ["platforms", "blast", "camera", "respawns"]
+        v.check_fields("FormFile", fields, fields)?
+        FormFile {
+            platforms: need(v, "platforms")?,
+            blast: need(v, "blast")?,
+            camera: need(v, "camera")?,
+            respawns: need(v, "respawns")?,
+        }
+    }
+}
+
+/// See `Hour`.
+priv struct HourFile {
+    at: f32
+    sky: (f32, f32, f32)
+    light: (f32, f32, f32)
+    dusk: (f32, f32, f32)
+    risen: f32
+}
+
+impl Read for HourFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("HourFile", ["at", "sky", "light", "dusk", "risen"], ["at", "sky", "light", "dusk"])?
+        HourFile {
+            at: need(v, "at")?,
+            sky: need(v, "sky")?,
+            light: need(v, "light")?,
+            dusk: need(v, "dusk")?,
+            risen: opt(v, "risen", 1.0)?,
+        }
+    }
 }
 
 priv struct SpriteFile {
@@ -383,14 +476,27 @@ priv struct SpriteFile {
     depth: Option<(f32, f32)>
     /// (alpha, shape), see `Mist`.
     mist: Option<(f32, (f32, f32, f32, f32))>
+    ink: Ink
+    /// (part, place, scale, alpha), see `Glow`.
+    glow: Option<(str, (f32, f32), f32, f32)>
+    /// (degrees, seconds), see `Swing`.
+    swing: Option<(f32, f32)>
+    /// (end, sag, count), see `Garland`.
+    garland: Option<((f32, f32), f32, u8)>
+    /// (count, width, height, seconds), see `Rise`.
+    rise: Option<(u8, f32, f32, f32)>
+}
+
+impl Read for Ink {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "Ink", ["Scenery", "Light", "Dusk", "Sky"])? }
 }
 
 impl Read for StageFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         v.check_fields(
             "StageFile",
-            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites"],
-            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites"],
+            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "hours", "forms"],
+            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "forms"],
         )?
         StageFile {
             name: need(v, "name")?,
@@ -402,6 +508,8 @@ impl Read for StageFile {
             spawns: need(v, "spawns")?,
             respawns: need(v, "respawns")?,
             sprites: need(v, "sprites")?,
+            hours: opt(v, "hours", [])?,
+            forms: need(v, "forms")?,
         }
     }
 }
@@ -443,7 +551,11 @@ impl Read for sim.Bounds {
 
 impl Read for SpriteFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
-        v.check_fields("SpriteFile", ["part", "at", "angle", "scale", "depth", "mist"], ["part", "at", "scale"])?
+        v.check_fields(
+            "SpriteFile",
+            ["part", "at", "angle", "scale", "depth", "mist", "ink", "glow", "swing", "garland", "rise"],
+            ["part", "at", "scale"],
+        )?
         SpriteFile {
             part: need(v, "part")?,
             at: need(v, "at")?,
@@ -451,6 +563,11 @@ impl Read for SpriteFile {
             scale: need(v, "scale")?,
             depth: opt(v, "depth", .None)?,
             mist: opt(v, "mist", .None)?,
+            ink: opt(v, "ink", Ink.Scenery)?,
+            glow: opt(v, "glow", .None)?,
+            swing: opt(v, "swing", .None)?,
+            garland: opt(v, "garland", .None)?,
+            rise: opt(v, "rise", .None)?,
         }
     }
 }

@@ -47,6 +47,16 @@ impl<A: Read, B: Read> Read for (A, B) {
     }
 }
 
+impl<A: Read, B: Read, C: Read> Read for (A, B, C) {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let items = v.tuple_of(3)?
+        let a = A.read(items[0])?
+        let b = B.read(items[1])?
+        let c = C.read(items[2])?
+        (a, b, c)
+    }
+}
+
 impl<A: Read, B: Read, C: Read, D: Read> Read for (A, B, C, D) {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         let items = v.tuple_of(4)?

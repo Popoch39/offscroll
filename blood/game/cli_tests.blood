@@ -20,7 +20,7 @@ test "reads every mode" {
 }
 
 test "reads match options" {
-    let o = read_cli("--match zibel:2,ghanta:cpu7:3,1:cpu,stage=0,stocks=2,time=0,seed=9")?
+    let o = read_cli("--match zibel:2,ghanta:cpu7:3,1:cpu,stage=0,form=two,stocks=2,time=0,seed=9")?
     match o.mode {
         .Match(m) => {
             assert m.fighters.len() == 3
@@ -31,6 +31,7 @@ test "reads match options" {
             assert m.time == .Some(0)
             assert m.seed == 9
             assert m.stage == .Some("0")
+            assert m.form == .Two
         },
         _ => { assert false },
     }
@@ -49,6 +50,7 @@ test "refuses nonsense" {
         "--match a,b,c,d,e",
         "--match a:cpu12",
         "--match a,speed=9",
+        "--match a,form=four",
         "--bench 5 --replay x",
     ] {
         assert (try read_cli(line)) is .Err(_)
