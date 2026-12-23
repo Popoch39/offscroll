@@ -42,8 +42,8 @@ pub linear struct Shared {
     pub store: Store
     pub devices: Devices
     pub sound: audio.Control
-    /// Identifies the frame data, for replays and online play.
-    pub fingerprint: u64
+    /// Holds the [[fingerprint]] of the frame data once it is known.
+    priv print: std.sync.Channel<u64>
     pub lobby: Option<Lobby> = .None
     /// The last choice on the stage page, for [[Shared.stage_for]].
     pub stage: u8 = 0
@@ -166,10 +166,18 @@ pub linear struct App {
 
 priv const WIPE: f32 = 0.42
 
-pub fn App.new(move content: content.Content, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
+/// Identifies the frame data, for replays and online play. Waits for it in the first moments of the game.
+pub fn Shared.data_print(s: Shared) -> u64 {
+    let print = s.print.recv() catch { _ => return fingerprint(s.content.game) }
+    // Back for the next one who asks.
+    let _ = s.print.try_send(print)
+    print
+}
+
+/// `print` receives the [[fingerprint]] of the content, from any thread.
+pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
     for i in 0..content.fighters.len() { sound.cues(i, content.fighters[i].cues) }
     sound.volumes(store.settings.sound.volumes())
-    let print = fingerprint(content.game)
     let scenery = Scenery.find(content.atlas)
     let title = TitlePage.new(content)
     let shared = Shared {
@@ -177,7 +185,7 @@ pub fn App.new(move content: content.Content, move store: Store, move devices: D
         store: move store,
         devices: move devices,
         sound: move sound,
-        fingerprint: print,
+        print: move print,
         replay_dir: replay_dir(),
         scenery,
         seed,
@@ -190,7 +198,8 @@ pub fn App.new(move content: content.Content, move store: Store, move devices: D
 /// Ends the network and the sound.
 pub fn App.close(move app: App) needs { std.sys.Net, net.Names } {
     let App { shared, .. } = move app
-    let Shared { sound, meeting, session, .. } = move shared
+    let Shared { sound, meeting, session, print, .. } = move shared
+    (move print).release()
     (move sound).release()
     (move meeting).drain_with { move lobby => (move lobby).close() }
     (move session).drain_with { move s => (move s).leave() }

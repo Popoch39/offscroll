@@ -9,7 +9,7 @@ pub fn load_all(cache: Option<str>) -> Loaded needs { std.sys.Fs, std.sys.FsSys,
     let .Some(root) = content_root() else {
         fail Failure { why: "cannot find the data and assets folders next to the game" }
     }
-    let content = content.load(root) catch { e => fail Failure { why: "$e" } }
+    let content = content.load_together(root) catch { e => fail Failure { why: "$e" } }
     let image = load_atlas(content.atlas, root, cache)?
     Loaded { content: move content, image: move image, root }
 }

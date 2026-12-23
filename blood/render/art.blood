@@ -24,11 +24,11 @@ priv fn bindings_layout(device: u64) -> u64 needs { Gpu } {
 /// The noise and the grain of the sheet.
 struct Sheets { noise: u64, paper: u64 }
 
-pub fn Sheets.new(device: u64, queue: u64) -> Sheets needs { Gpu, std.tasks.Tasks } {
+pub fn Sheets.new(device: u64, queue: u64, noise: [u8], paper: [u8]) -> Sheets needs { Gpu } {
     let side = NOISE_SIZE.to_u32()
     Sheets {
-        noise: texture(device, queue, c"noise", [side, side], ilog2(side) + 1, noise()),
-        paper: texture(device, queue, c"paper", [PAPER_SIZE[0].to_u32(), PAPER_SIZE[1].to_u32()], 1, paper()),
+        noise: texture(device, queue, c"noise", [side, side], ilog2(side) + 1, noise),
+        paper: texture(device, queue, c"paper", [PAPER_SIZE[0].to_u32(), PAPER_SIZE[1].to_u32()], 1, paper),
     }
 }
 

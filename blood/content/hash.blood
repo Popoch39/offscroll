@@ -70,7 +70,7 @@ priv fn capsules(mut f: Fnv, before: str, list: [sim.Capsule]) {
 }
 
 /// Covers every field, bit for bit.
-priv fn hash(data: sim.GameData) -> u64 {
+priv fn data_hash(data: sim.GameData) -> u64 {
     let f = Fnv {}
     text(mut f, "GameData { fighters: [")
     for i in 0..data.fighters.len() {

@@ -34,7 +34,8 @@ pub fn scene_list(between: str) -> str {
 
 /// The game without a window or a sound device.
 priv fn start_app(move content: content.Content) -> App needs { std.sys.Env } {
-    App.new(content, Store.in_memory(), Devices.new(.Qwerty), mute_control(), 1)
+    let print = print_now(content.game)
+    App.new(content, move print, Store.in_memory(), Devices.new(.Qwerty), mute_control(), 1)
 }
 
 priv fn start_renderer(image: render.AtlasImage, size: [u32; 2]) -> (render.Instance, render.Renderer) needs { render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
@@ -148,7 +149,7 @@ priv fn stage_scene(mut app: App, mut list: draw.DrawList, scene: str, tick: Opt
 
 /// A match between CPUs, played to its end at once.
 pub fn played_out(app: App, plan: Plan) -> Outcome {
-    let bout = Bout.new(app.shared.content.game, plan, .Some(app.shared.fingerprint))
+    let bout = Bout.new(app.shared.content.game, plan, .Some(app.shared.data_print()))
     while bout.tick_with(app.shared.content.game, { _, _ => sim.Input {} }) {}
     let replay = bout.finished_replay()
     Outcome { plan: bout.plan, state: bout.state, replay, online: false }

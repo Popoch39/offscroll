@@ -52,6 +52,21 @@ pub struct Studio {
 
 /// Opens the graphics card and compiles every pipeline. Without a surface, the renderer only works offscreen.
 pub fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error } {
+    scope {
+        let noise = fork { noise() }
+        let paper = fork { paper() }
+        let opened = try Studio.bare(instance, surface)
+        let noise = std.tasks.Task.join_ok(move noise)
+        let paper = std.tasks.Task.join_ok(move paper)
+        let studio = (move opened)?
+        studio.sheets = Sheets.new(studio.device, studio.queue, noise, paper)
+        studio
+    }
+}
+
+/// Without its sheets.
+priv fn Studio.bare(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu } fails { Error } {
+
     let error: Vec<u8> = Vec.filled(MESSAGE_ROOM, 0u8)
     let length: u64 = 0
     let window = if surface is .Some(s) { s.handle } else { 0 }
@@ -88,7 +103,7 @@ pub fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs 
         layout,
         ink,
         sheet,
-        sheets: Sheets.new(device, queue),
+        sheets: Sheets { noise: 0, paper: 0 },
     }
 }
 

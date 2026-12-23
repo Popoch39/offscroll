@@ -111,11 +111,20 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     let audible = heard && bench.is_none()
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
     let seed = std.sys.Clock.wall().ns.to_u64()
-    let app = App.new(content, store, Devices.new(platform.layout()), move control, seed)
+    // The title page does without the fingerprint, which takes 40 ms. The task below cannot read what the app owns.
+    let data = content.game.clone()
+    let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
+    let printed = print.sink()
+    let app = App.new(content, move print, store, Devices.new(platform.layout()), move control, seed)
     app.shared.program = program_path() ?? ""
     scope {
         // Nobody waits for them: the first launch of a build is silent for half a second.
         let sounds = fork { fetch_sounds(ready.share(), folder) }
+        let hashing = fork {
+            let to = printed.share()
+            let _ = to.try_send(fingerprint(data))
+            to.release()
+        }
         provide { Pump.Window } {
             let done = try { 
                 // Its players are counted on the controllers.
@@ -133,6 +142,8 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
             while app.shared.devices.opened.try_pop() is .Some(o) { o.pad.close() }
             app.close()
             std.tasks.Task.join_ok(move sounds)
+            std.tasks.Task.join_ok(move hashing)
+            printed.release()
             ready.release()
             speaker.close()
             display.close()

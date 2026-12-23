@@ -6,8 +6,6 @@ pub const PALETTES: u64 = 8
 /// Everything a match needs, read-only. Fighters and stages keep the order of `data/roster.ron`.
 pub struct Content {
     pub game: sim.GameData
-    /// Fingerprint of `game`. Two players can only fight if theirs are equal.
-    pub hash: u64
     pub atlas: draw.Atlas
     /// Indexed like `GameData.fighters`.
     pub fighters: Vec<FighterLook>
@@ -15,6 +13,9 @@ pub struct Content {
     /// competitive form.
     pub stages: Vec<StageLook>
 }
+
+/// Fingerprint of `game`. Two players can only fight if theirs are equal. It takes 20 ms: ask when it is needed.
+pub fn Content.hash(c: Content) -> u64 { data_hash(c.game) }
 
 /// How many stages the roster has, whatever their forms.
 pub fn Content.worlds(c: Content) -> u64 { c.stages.len() / Form.COUNT }
@@ -108,6 +109,24 @@ priv fn check(r: Report, ok: bool, field: str, message: str) fails { Error } {
 
 /// Reads `data/` and `assets/` under `root`.
 pub fn load(root: str) -> Content needs { std.sys.Fs } fails { Error } {
+    let start = Start.read(root)?
+    let cast: Vec<(sim.FighterDef, FighterLook)> = []
+    for i in 0..start.roster.fighters.len() { cast.push(load_fighter(start, i)?) }
+    start.finish(move cast)?
+}
+
+/// Like [[load]], with the fighters read side by side.
+pub fn load_together(root: str) -> Content needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let start = Start.read(root)?
+    let cast: Vec<(sim.FighterDef, FighterLook)> = []
+    for built in move std.tasks.par_map_dynamic(start.entries(), 1, { e => try load_fighter(e.start, e.index) }) { cast.push((move built)?) }
+    start.finish(move cast)?
+}
+
+/// What has to be known before the first fighter.
+priv struct Start { root: str, roster: Roster, atlas: draw.Atlas, atlas_at: Report }
+
+priv fn Start.read(root: str) -> Start needs { std.sys.Fs } fails { Error } {
     let roster_at = Report { file: std.path.join(root, "data/roster.ron") }
     let roster: Roster = parse(roster_at)?
     check(roster_at, !roster.fighters.is_empty(), "fighters", "no fighter")?
@@ -116,39 +135,55 @@ pub fn load(root: str) -> Content needs { std.sys.Fs } fails { Error } {
     let atlas_at = Report { file: std.path.join(root, "assets/atlas.ron") }
     let atlas_text = read(atlas_at)?
     let atlas = draw.Atlas.parse(atlas_text) catch { draw.Bad { message } => fail error(atlas_at, "", message) }
+    Start { root: root.clone(), roster, atlas, atlas_at }
+}
 
+priv fn Start.entries(s: Start) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    for index in 0..s.roster.fighters.len() { out.push(Entry { start: s, index }) }
+    out
+}
+
+priv fn Start.finish(move s: Start, move cast: Vec<(sim.FighterDef, FighterLook)>) -> Content needs { std.sys.Fs } fails { Error } {
     let game = sim.GameData {}
     let fighters: Vec<FighterLook> = []
     let stages: Vec<StageLook> = []
-    for id in roster.fighters {
-        let at = Report { file: std.path.join(root, "data/fighters/$id.ron") }
-        let file: FighterFile = parse(at)?
-        let body = load_rig(root, file, at)?
-        body.check(atlas) catch { rig.Bad { message } => fail error(atlas_at, "parts", message) }
-        let (def, look) = build_fighter(move file, move body, atlas, at)?
-        game.fighters.push(def)
-        fighters.push(look)
+    for made in move cast {
+        let (def, look) = move made
+        game.fighters.push(move def)
+        fighters.push(move look)
     }
     let files: Vec<StageFile> = []
-    for id in roster.stages {
-        let at = Report { file: std.path.join(root, "data/stages/$id.ron") }
+    for id in s.roster.stages {
+        let at = Report { file: std.path.join(s.root, "data/stages/$id.ron") }
         files.push(parse(at)?)
-        let (def, look) = build_stage(files[files.len() - 1], atlas, at)?
+        let (def, look) = build_stage(files[files.len() - 1], s.atlas, at)?
         game.stages.push(def)
         stages.push(look)
     }
-    let forms_at = Report { file: std.path.join(root, "data/forms.ron") }
+    let forms_at = Report { file: std.path.join(s.root, "data/forms.ron") }
     let forms: FormsFile = parse(forms_at)?
     for form in [Form.Flat, Form.Two, Form.Three] {
         for i in 0..files.len() {
-            let at = Report { file: std.path.join(root, "data/stages/${roster.stages[i]}.ron") }
-            let (def, look) = build_form(files[i], forms, form, atlas, at, forms_at)?
+            let at = Report { file: std.path.join(s.root, "data/stages/${s.roster.stages[i]}.ron") }
+            let (def, look) = build_form(files[i], forms, form, s.atlas, at, forms_at)?
             game.stages.push(def)
             stages.push(look)
         }
     }
-    let print = hash(game)
-    Content { game, hash: print, atlas, fighters, stages }
+    Content { game, atlas: s.atlas, fighters, stages }
+}
+
+/// A fighter of the roster, to be loaded beside the others.
+priv struct Entry { start: view Start, index: u64 }
+
+priv fn load_fighter(s: Start, index: u64) -> (sim.FighterDef, FighterLook) needs { std.sys.Fs } fails { Error } {
+    let id: view str = s.roster.fighters[index]
+    let at = Report { file: std.path.join(s.root, "data/fighters/$id.ron") }
+    let file: FighterFile = parse(at)?
+    let body = load_rig(s.root, file, at)?
+    body.check(s.atlas) catch { rig.Bad { message } => fail error(s.atlas_at, "parts", message) }
+    build_fighter(move file, move body, s.atlas, at)?
 }
 
 priv fn load_rig(root: str, file: FighterFile, report: Report) -> rig.Rig needs { std.sys.Fs } fails { Error } {
