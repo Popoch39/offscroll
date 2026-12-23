@@ -1265,7 +1265,8 @@ fn seize(data: &GameData, state: &mut MatchState, events: &mut Events, a: usize,
     let follow_up = def.moves.get(usize::from(holder.mv)).and_then(|m| m.follow_up);
     if let Some(next) = follow_up.filter(|f| f.trigger == Trigger::Hit) {
         holder.chain_move(next.next, def, a, events);
-        holder.frame = def.moves.get(usize::from(next.next)).map_or(0, |throw| reeled_from(throw, apart));
+        // The one it goes on to can differ on the ground.
+        holder.frame = def.moves.get(usize::from(holder.mv)).map_or(0, |throw| reeled_from(throw, apart));
     } else {
         holder.start_late(Action::GrabHold, 0);
     }

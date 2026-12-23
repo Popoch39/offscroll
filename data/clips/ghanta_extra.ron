@@ -921,6 +921,22 @@
                 (60, (like: "stand", nA: 419, bA: 450)),
             ],
         ),
+        // The same hand over hand up to 18, then the far hand drives the body down and the bell lands on it.
+        "mooring_slam": (
+            len: 52, active: [(30, 30)], fx: [(4, "dust", 0.8), (10, "dust", 1), (27, "dust", 2.6), (27.1, "toll", 1)], trail: [(pt: "bell", t: (19, 29), w: 128, dry: 0.1), (pt: "far", t: (24, 28), w: 34, ink: true, rate: 4)],
+            keys: [
+                (0, (px: 30, py: -288, body: -36, nx: 96, ny: -84, headAng: 10, nA: -1, nR: 1.06, nB: 1, bp: 0, bA: 0, rl: 1250, fA: 70, fR: 0.5, fg: 0, lx: -250, rx: 236, cape: 20, tail: 172, face: "headGrit")),
+                (4, (px: -70, py: -300, body: -80, nA: 6, nR: 0.7, rl: 1000, bA: 2, cape: -20, face: "headRoar"), out),
+                (8, (px: -20, body: -56, nR: 0.98, rl: 640, bA: 0, cape: 10)),
+                (14, (px: -150, py: -304, body: -98, nx: 104, ny: -40, nA: 14, nR: 0.6, rl: 130, bA: 4, fA: 6, fR: 0.94, fH: 0, fh: "open", lx: -280, rx: 130, cape: -30, tail: 90), in2),
+                (18, (px: -120, py: -330, body: -92, fA: 10, fR: 0.96, nA: 90, nR: 0.8, bA: 110, rl: 90, cape: 10, face: "headGrit"), io),
+                (23, (px: -110, py: -380, body: -98, headAng: -14, nA: 250, nR: 1, bA: 256, rl: 90, fA: -24, fR: 1, rx: 120, ry: -80, ra: -10, sy: 1.07, cape: 16, tail: 70), out),
+                (27, (px: 48, py: -240, body: -26, nx: 112, ny: 24, headAng: 48, nA: 384, nR: 1.04, bA: 432, rl: 60, fA: 26, fR: 0.86, rx: 210, ry: -32, ra: 0, cape: 90, tail: 178, sy: 0.92, sx: 1.07, face: "headRoar"), in),
+                (32, (px: 44, py: -246, nA: 388, bA: 448, cape: 34, sy: 1, sx: 1), out),
+                (40, (px: -30, py: -300, body: -56, nA: 412, nR: 0.66, bp: 1, bA: 450, headAng: 28, fA: 50, fR: 0.7, rx: 120, lx: -200, cape: 8, face: "headGrit")),
+                (52, (like: "stand", nA: 419, bA: 450)),
+            ],
+        ),
         // Two turns of the bell all around her, then everything into the floor.
         "special_down": (
             len: 64, active: [(9, 26), (31, 34)], boxes: [("bell", 200)], fx: [(8, "dust", 1), (18, "dust", 1), (30, "dust", 2.6), (30.1, "toll", 1)], trail: [(pt: "bell", t: (6, 32), w: 120, dry: 0.12)],

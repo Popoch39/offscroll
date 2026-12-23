@@ -2,12 +2,51 @@
 
 use crate::common::{IDLE, Sim, arena, load, press};
 use content::Content;
-use sim::data::{Grip, Slot};
+use sim::data::{EventKind, Grip, MoveEvent, MoveKind, Slot};
 use sim::input::button;
 use sim::{Action, Event, Input, NONE, vec2};
 
 fn ghanta(content: &Content) -> usize {
     content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster")
+}
+
+fn move_named(content: &Content, name: &str) -> usize {
+    content.game.fighters[ghanta(content)].moves.iter().position(|m| m.name == name).expect("a move of hers")
+}
+
+/// First and last active frames of a move, or the blows and the release of a throw, and its total.
+fn frames(content: &Content, id: usize) -> (Vec<u16>, u16) {
+    let mv = &content.game.fighters[ghanta(content)].moves[id];
+    let acts = |e: &&MoveEvent| matches!(e.kind, EventKind::Blow(_) | EventKind::Release);
+    let frames = if mv.kind == MoveKind::Throw {
+        mv.events.iter().filter(acts).map(|e| e.frame).collect()
+    } else {
+        mv.hitboxes.iter().flat_map(|h| [h.frames.0, h.frames.1]).collect()
+    };
+    (frames, mv.total)
+}
+
+#[test]
+fn the_hook_and_its_endings_keep_their_frames() {
+    let content = load();
+    assert_eq!(frames(&content, Slot::SpecialSide as usize), (vec![15, 24], 58));
+    for (name, acts, total) in [
+        ("Dead Reckoning", [26, 27], 54),
+        ("Drop Anchor", [28, 30], 48),
+        ("Man Overboard", [34, 36], 58),
+        ("High Tide", [9, 34], 60),
+    ] {
+        assert_eq!(frames(&content, move_named(&content, name)), (acts.to_vec(), total), "{name}");
+    }
+    // As she plays it, from the press to the tick on which she can act again.
+    let mut sim = Sim::new(&content, arena(&content, ghanta(&content), 0, -30.0, 90.0));
+    sim.tick(press(Slot::SpecialSide), IDLE);
+    let mut busy = 1;
+    while sim.state.fighters[0].action == Action::Move {
+        sim.tick(IDLE, IDLE);
+        busy += 1;
+    }
+    assert_eq!(busy, 59);
 }
 
 fn grabbed(sim: &Sim) -> bool {
@@ -92,23 +131,26 @@ fn an_echo_draws_in_from_both_sides() {
     }
 }
 
-/// The stick, held before the catch or pushed once the victim is in hand, chooses the throw. Forward by default.
+/// The stick, held before the catch or pushed once the victim is in hand, chooses the throw. By default, a slam on the
+/// ground, and a forward throw in the air.
 #[test]
 fn side_special_throws_where_the_stick_points() {
     let content = load();
     let me = ghanta(&content);
-    let pull = content.game.fighters[me].moves.iter().position(|m| m.name == "Dead Reckoning").expect("her pull");
+    let [pull, slam, back, up] =
+        ["Dead Reckoning", "Drop Anchor", "Man Overboard", "High Tide"].map(|name| move_named(&content, name));
     let height_of = |victim: usize| content.game.fighters[victim].attributes.height;
     let throws = [
-        (IDLE, pull, vec2(1.0, 1.0)),
-        (press(Slot::ThrowForward), pull, vec2(1.0, 1.0)),
-        (press(Slot::ThrowBack), Slot::ThrowBack as usize, vec2(-1.0, 1.0)),
-        (press(Slot::ThrowUp), Slot::ThrowUp as usize, vec2(0.0, 1.0)),
+        (IDLE, slam, vec2(1.0, 1.0)),
+        (press(Slot::ThrowForward), slam, vec2(1.0, 1.0)),
+        (press(Slot::ThrowBack), back, vec2(-1.0, 1.0)),
+        (press(Slot::ThrowUp), up, vec2(0.0, 1.0)),
         (press(Slot::ThrowDown), Slot::ThrowDown as usize, vec2(1.0, 1.0)),
     ];
     for victim in 0..content.game.fighters.len() {
         for (aim, thrown_by, way) in throws {
             for (gap, height) in [(6.0, 0.0), (15.0, 0.0), (39.0, 0.0), (26.0, 60.0)] {
+                let thrown_by = if thrown_by == slam && height > 0.0 { pull } else { thrown_by };
                 for (facing, late) in [(1.0, false), (1.0, true), (-1.0, false), (-1.0, true)] {
                     let stick = aim.stick;
                     let case = format!("victim {victim} at {gap}, {height} up, stick {stick:?}, {facing}, {late}");
@@ -123,11 +165,16 @@ fn side_special_throws_where_the_stick_points() {
                     let (mut last, mut launched) = (None, None);
                     for tick in 0..130 {
                         let f = &sim.state.fighters[0];
-                        let ready = if late { usize::from(f.mv) == pull && f.frame >= 20 } else { tick > 12 };
+                        let ready =
+                            if late { [pull, slam].contains(&usize::from(f.mv)) && f.frame >= 20 } else { tick > 12 };
                         let held = sim.state.fighters[1].action == Action::Grabbed;
                         sim.tick(if ready && launched.is_none() { turned(aim) } else { IDLE }, IDLE);
                         let [holder, body, ..] = &sim.state.fighters;
                         if body.action == Action::Grabbed {
+                            let bottom = |c: sim::math::Capsule| c.a.y.min(c.b.y) - c.r;
+                            let lowest =
+                                sim::combat::hurtboxes(&content.game, body).map(bottom).fold(f32::MAX, f32::min);
+                            assert!(lowest > -1.5, "{case}: {lowest} into the floor on frame {}", holder.frame);
                             let middle = if body.grip == Grip::Carried { height_of(victim) * 0.5 } else { 0.0 };
                             let at = body.pos + vec2(0.0, middle) - holder.pos;
                             // The feet are no longer the held point when the grip changes.
@@ -168,6 +215,45 @@ fn side_special_misses_a_jump_and_pays_for_it() {
             assert!(!grabbed(&sim), "victim {victim} is caught in the air");
         }
         assert_eq!(sim.state.fighters[0].action, Action::Move, "she is still busy");
+    }
+}
+
+/// Whoever jumps over the bell toward her lands a blow before she can act again.
+#[test]
+fn a_missed_hook_is_punished_out_of_a_jump() {
+    let content = load();
+    let me = ghanta(&content);
+    for victim in 0..content.game.fighters.len() {
+        for gap in [20.0, 30.0, 40.0] {
+            let punishes = |(jump, wait): (u32, u32)| {
+                let mut state = arena(&content, me, victim, -30.0, gap);
+                state.fighters[1].facing = -1.0;
+                let mut sim = Sim::new(&content, state);
+                sim.tick(press(Slot::SpecialSide), IDLE);
+                for tick in 1.. {
+                    let [her, me, ..] = &sim.state.fighters;
+                    // Over to her, no further, then down.
+                    let apart = her.pos.x - me.pos.x;
+                    let drift = if apart.abs() > 6.0 { apart.signum() } else { 0.0 };
+                    let fall = if me.vel.y < 0.0 { -1.0 } else { 0.0 };
+                    let buttons = match tick {
+                        t if t >= jump + wait => button::ATTACK,
+                        t if t >= jump => button::JUMP,
+                        _ => 0,
+                    };
+                    let stick = if tick < jump { vec2(0.0, 0.0) } else { vec2(drift, fall) };
+                    sim.tick(IDLE, Input::new(stick, buttons));
+                    let struck = |e: &Event| matches!(e, Event::Hit { attacker: 1, victim: 0, .. });
+                    if grabbed(&sim) || sim.state.fighters[0].action != Action::Move {
+                        return sim.events.as_slice().iter().any(struck);
+                    }
+                }
+                false
+            };
+            let found = (2..=14).flat_map(|jump| (6..40).map(move |wait| (jump, wait))).find(|&p| punishes(p));
+            println!("victim {victim} at {gap}: jump and attack {found:?}");
+            assert!(found.is_some(), "victim {victim} at {gap} cannot punish");
+        }
     }
 }
 

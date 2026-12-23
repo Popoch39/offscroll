@@ -10,11 +10,11 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Status:** ready-for-agent
 
-- [ ] Startup, active and total frames of every changed move are asserted to the exact frame
-- [ ] The slam links into at least one move at 0, 20, 40 and 60% on every fighter, in the combo search
-- [ ] At 90 to 110%, a slam leads to a KO on a correct read, and the right DI escapes it
-- [ ] Back and up endings KO earlier than today; her normal back and up throws are unchanged
-- [ ] The hook still catches at every distance it does today, on a body or a shield, and the victim never jumps from one place to another
-- [ ] A missed hook is still punishable by every fighter after a jump
-- [ ] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+- [x] Startup, active and total frames of every changed move are asserted to the exact frame
+- [x] The slam links into at least one move at 0, 20, 40 and 60% on every fighter, in the combo search
+- [x] At 90 to 110%, a slam leads to a KO on a correct read, and the right DI escapes it
+- [x] Back and up endings KO earlier than today; her normal back and up throws are unchanged
+- [x] The hook still catches at every distance it does today, on a body or a shield, and the victim never jumps from one place to another
+- [x] A missed hook is still punishable by every fighter after a jump
+- [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision

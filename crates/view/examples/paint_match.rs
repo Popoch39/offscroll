@@ -149,7 +149,7 @@ fn special(name: &'static str, airborne: bool, stick: [f32; 2]) -> Scene {
 /// Ghanta uses a special on a victim that stands close, or at the end of her rope.
 fn ferry(name: &'static str, far: bool, stick: [f32; 2]) -> Scene {
     let prepare: fn(&mut MatchState) =
-        if far { |s| place(s, &[(-30.0, 1.0), (22.0, -1.0)]) } else { |s| place(s, &[(-12.0, 1.0), (6.0, -1.0)]) };
+        if far { |s| place(s, &[(-30.0, 1.0), (8.0, -1.0)]) } else { |s| place(s, &[(-12.0, 1.0), (6.0, -1.0)]) };
     Scene {
         script: vec![Hold(0, 3, 4, stick, SPECIAL)],
         shots: (4..=76).step_by(2).collect(),

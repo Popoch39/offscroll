@@ -3,6 +3,7 @@
 
 use std::thread;
 
+use crate::balance::survive;
 use crate::common::{IDLE, Sim, arena, load, press};
 use content::Content;
 use sim::data::{MoveKind, Slot};
@@ -265,6 +266,119 @@ fn everyone_has_a_throw_that_combos() {
             assert!(combos, "no throw of {attacker} leads to anything on {victim}");
         }
     }
+}
+
+/// Ghanta's hook, neutral on the stick, right after the slam lets go of its victim: caught close, halfway and far.
+fn slammed(content: &Content, a: usize, v: usize, x: f32, percent: f32) -> Vec<MatchState> {
+    [8.0, 20.0, 34.0]
+        .into_iter()
+        .map(|gap| {
+            let mut sim = Sim::new(content, arena(content, a, v, x, gap));
+            sim.state.fighters[1].percent = percent;
+            sim.start(0, Slot::SpecialSide as u8);
+            while sim.state.fighters[1].action != Action::Grabbed {
+                assert_eq!(sim.state.fighters[0].action, Action::Move, "misses from {gap}");
+                sim.tick(IDLE, IDLE);
+            }
+            released(content, sim.state)
+        })
+        .collect()
+}
+
+/// Whether the move itself landed, not an echo left by the one before.
+fn struck(state: &MatchState) -> bool {
+    state.fighters[0].connected
+}
+
+fn ferrywoman(content: &Content) -> usize {
+    content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster")
+}
+
+const AFTER_A_SLAM: [Slot; 7] =
+    [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::SmashUp, Slot::SpecialUp];
+
+#[test]
+fn a_slam_combos_at_low_and_mid_percent() {
+    let content = &load();
+    let a = ferrywoman(content);
+    let mut dropped = Vec::new();
+    for v in 0..content.game.fighters.len() {
+        for percent in [0.0, 20.0, 40.0, 60.0] {
+            let starts = slammed(content, a, v, 0.0, percent);
+            let links: Vec<_> = AFTER_A_SLAM
+                .into_iter()
+                .filter(|next| {
+                    let kind = content.game.fighters[a].moves[*next as usize].kind;
+                    // From any distance, whatever the victim holds.
+                    starts.iter().all(|&s| {
+                        defences().into_iter().all(|di| {
+                            let mut tries = plans(kind).into_iter();
+                            tries.any(|p| link(content, s, *next as u8, p, di).is_some_and(|s| struck(&s)))
+                        })
+                    })
+                })
+                .map(Slot::name)
+                .collect();
+            println!("  slam on {} at {percent}%: {links:?}", content.game.fighters[v].name);
+            if links.is_empty() {
+                dropped.push((v, percent));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "the slam leads to nothing: {dropped:?}");
+}
+
+/// Whether a victim that has just been struck, and holds `di` until it can recover, is lost.
+fn dies(content: &Content, from: MatchState, di: Input) -> bool {
+    let mut sim = Sim::new(content, from);
+    for _ in 0..300 {
+        let victim = &sim.state.fighters[1];
+        let input = if victim.hitlag > 0 { di } else { survive(victim) };
+        sim.tick(IDLE, input);
+        if sim.events.as_slice().iter().any(|e| matches!(e, Event::Knockout { fighter: 1, .. })) {
+            return true;
+        }
+    }
+    false
+}
+
+/// At high percent the slam is a guess: some way of holding the stick loses the stock, and another one saves it.
+#[test]
+fn a_slam_leads_to_a_ko_on_a_read_and_never_for_certain() {
+    let content = &load();
+    let a = ferrywoman(content);
+    let mut wrong = Vec::new();
+    for v in 0..content.game.fighters.len() {
+        for percent in [90.0, 100.0, 110.0] {
+            let mut read = false;
+            for x in [0.0, 30.0, 50.0, 60.0, 66.0] {
+                let start = slammed(content, a, v, x, percent)[1];
+                // For each way of holding the stick on the slam: is a KO possible, and does nothing prevent it?
+                let outcomes = defences().map(|di| {
+                    let (mut possible, mut certain) = (false, false);
+                    for next in AFTER_A_SLAM {
+                        let kind = content.game.fighters[a].moves[next as usize].kind;
+                        for hit in plans(kind).into_iter().filter_map(|p| link(content, start, next as u8, p, di)) {
+                            if struck(&hit) {
+                                possible |= dies(content, hit, di);
+                                certain |= defences().into_iter().all(|second| dies(content, hit, second));
+                            }
+                        }
+                    }
+                    (possible, certain)
+                });
+                println!("  slam on {v} at {percent}% from {x}, away, up, in: {outcomes:?}");
+                read |= outcomes.iter().any(|o| o.0);
+                if outcomes.iter().all(|o| o.1) {
+                    wrong.push(format!("{v} at {percent}% from {x}: certain"));
+                }
+            }
+            if !read {
+                wrong.push(format!("{v} at {percent}%: no KO"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

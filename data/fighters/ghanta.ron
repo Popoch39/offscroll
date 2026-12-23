@@ -163,14 +163,14 @@
         ),
         (
             // A command grab, the length of the rope: it goes through shields, and a miss leaves her open.
-            id: "SpecialSide", name: "Mooring Line", clip: "special_side", total: 66, landing_lag: 22, landing: Continue,
-            hits: [(frames: (18, 27), kind: Grab, point: "bell", to: "body", radius: 3.6)],
-            follow_up: (next: "MooringPull", window: (18, 27), trigger: Hit),
-            events: [(1, Air(gravity: 0.8, drift: 0.3)), (17, Cue("cast"))],
+            id: "SpecialSide", name: "Mooring Line", clip: "special_side", total: 58, landing_lag: 22, landing: Continue,
+            hits: [(frames: (15, 24), kind: Grab, point: "bell", to: "body", radius: 3.6)],
+            follow_up: (next: "MooringPull", window: (15, 24), trigger: Hit),
+            events: [(1, Air(gravity: 0.8, drift: 0.3)), (14, Cue("cast"))],
         ),
         (
             // Reeled in from wherever the bell caught it, held at arm's length, and rung.
-            id: "MooringPull", kind: Throw, name: "Dead Reckoning", clip: "mooring_pull", total: 54, landing: Continue,
+            id: "MooringPull", kind: Throw, name: "Dead Reckoning", clip: "mooring_pull", total: 54, landing: Continue, on_ground: "MooringSlam",
             throw: (
                 release: 27,
                 holds: [
@@ -181,10 +181,65 @@
                 ],
                 blows: [(26, (damage: 8, hitlag: 2, effect: Toll))],
                 // In her hand by then: the stick can still send it another way than forward.
-                choice: (window: (19, 24), back: ("ThrowBack", 10), up: ("ThrowUp", 8), down: ("ThrowDown", 3)),
+                choice: (window: (19, 24), back: ("MooringBack", 10), up: ("MooringUp", 8), down: ("ThrowDown", 3)),
                 hit: (damage: 6, angle: 40, growth: 78, base: 62),
             ),
             events: [(2, Cue("reel")), (26, Cue("toll")), (26, Cue("plant"))],
+        ),
+        (
+            // Caught on the ground: the same reel, then the bell crushes the body on the floor. It bounces up within reach.
+            id: "MooringSlam", kind: Throw, name: "Drop Anchor", clip: "mooring_slam", total: 48, landing: Continue,
+            throw: (
+                release: 30,
+                holds: [
+                    (1, (by: Some("bell"), offset: (2.25, 0), grip: Carried, turn: 340)),
+                    (15, (by: Some("bell"), offset: (2.25, 0), grip: Carried, turn: 372, ease: in2)),
+                    (19, (by: Some("far"), offset: (3, 0), grip: Carried, turn: 366, ease: out)),
+                    (24, (by: Some("far"), offset: (2.25, 1.5), grip: Carried, turn: 420)),
+                    (28, (offset: (9.38, 0), grip: Crushed, turn: 450, ease: in2)),
+                ],
+                blows: [(28, (damage: 8, hitlag: 2, effect: Toll))],
+                choice: (window: (19, 24), back: ("MooringBack", 10), up: ("MooringUp", 8), down: ("ThrowDown", 3)),
+                // The same bounce for a light body and a heavy one, so that the follow-ups are learnt once.
+                hit: (damage: 4, angle: 78, growth: 42, base: 58, weight_independent: true),
+            ),
+            events: [(2, Cue("reel")), (24, Cue("hurl")), (28, Cue("slam")), (28, Cue("toll"))],
+        ),
+        (
+            // Her back throw, out of the hook: harder.
+            id: "MooringBack", kind: Throw, name: "Man Overboard", clip: "throw_back", total: 58, landing: Continue,
+            throw: (
+                release: 36,
+                holds: [
+                    (1, (offset: (10.13, 0))),
+                    (9, (by: Some("far"), offset: (1.5, 0), grip: Carried, turn: 0, ease: out)),
+                    (20, (by: Some("far"), offset: (0, 3), grip: Carried, turn: -70, ease: out2)),
+                    (25, (by: Some("far"), offset: (-0.75, 3), grip: Carried, turn: -84)),
+                    (33, (offset: (-11.25, 5.25), grip: Carried, turn: -256, ease: in2)),
+                    (34, (offset: (-11.25, 0), grip: Crushed, turn: -270)),
+                ],
+                blows: [(34, (damage: 7, hitlag: 1.6))],
+                hit: (damage: 5, angle: 42, growth: 154, base: 52, direction: Backward),
+            ),
+            events: [(26, Cue("hurl")), (34, Cue("slam"))],
+        ),
+        (
+            // Her up throw, out of the hook: harder.
+            id: "MooringUp", kind: Throw, name: "High Tide", clip: "throw_up", total: 60, landing: Continue,
+            throw: (
+                release: 34,
+                holds: [
+                    (1, (offset: (10.13, 0))),
+                    (9, (by: Some("farKnee"), offset: (3, 1.5), grip: Carried, turn: -24, ease: out2)),
+                    (13, (by: Some("far"), offset: (1.5, 0.75), grip: Carried, turn: -10)),
+                    (18, (by: Some("far"), offset: (0.75, 3), grip: Carried, turn: 40, ease: in2)),
+                    (25, (offset: (6.75, 33), grip: Carried, turn: 170, ease: out2)),
+                    (34, (by: Some("bell"), offset: (0, 2.25), grip: Carried, turn: 330, ease: in2)),
+                ],
+                blows: [(9, (damage: 3, hitlag: 0.9))],
+                hit: (damage: 7, angle: 90, growth: 120, base: 62, effect: Toll),
+            ),
+            events: [(17, Cue("cast")), (29, Cue("hurl"))],
         ),
         (
             // High, but almost straight up: easy to wait for.

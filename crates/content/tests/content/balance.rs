@@ -48,7 +48,7 @@ fn every_attack_can_connect() {
 // ---------------------------------------------------------------- KO percents
 
 /// What a player does to survive: drift back, then spend the jump and the up special when too low.
-fn survive(f: &Fighter) -> Input {
+pub fn survive(f: &Fighter) -> Input {
     let toward = -f.pos.x.signum();
     let free = matches!(f.action, Action::Air | Action::AirJump | Action::Tumble);
     if free && f.pos.y < -10.0 && f.jumps_left > 0 {
@@ -73,6 +73,11 @@ fn sweetspots(mut content: Content) -> Content {
 
 /// Lowest percent at which a sweetspot sends a victim standing at `x` past a side or the top, without DI.
 fn ko_percent(content: &Content, attacker: usize, victim: usize, mv: u8, x: f32) -> Option<u32> {
+    ko_percent_from(content, attacker, victim, Slot::Grab, mv, x)
+}
+
+/// The same for a throw that comes out of `grab`, a normal grab or a command grab.
+fn ko_percent_from(content: &Content, attacker: usize, victim: usize, grab: Slot, mv: u8, x: f32) -> Option<u32> {
     let kind = content.game.fighters[attacker].moves[usize::from(mv)].kind;
     let slot = Slot::ALL[usize::from(mv)];
     let throw = kind == MoveKind::Throw;
@@ -89,11 +94,14 @@ fn ko_percent(content: &Content, attacker: usize, victim: usize, mv: u8, x: f32)
             sim.lift(0, vec2(x - gap, 20.0));
         }
         sim.state.fighters[0].facing = facing;
-        sim.start(0, if throw { Slot::Grab as u8 } else { mv });
+        sim.start(0, if throw { grab as u8 } else { mv });
         let mut hit = false;
         for _ in 0..300 {
             let mut input = IDLE;
-            if throw && sim.state.fighters[0].action == Action::GrabHold {
+            // A normal grab waits for the throw, a command grab takes the one asked for on its way.
+            let held = sim.state.fighters[0].action == Action::GrabHold
+                || (grab != Slot::Grab && sim.state.fighters[1].action == Action::Grabbed);
+            if throw && held {
                 input = press(slot);
                 input.stick[0] *= facing as i8;
             }
@@ -154,6 +162,20 @@ fn kill_moves_kill_when_they_should() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Pressed back or up, Ghanta's hook is a finisher: it KOs sooner than the throw it looks like.
+#[test]
+fn the_hook_throws_harder_than_a_grab() {
+    let mut content = sweetspots(load());
+    let ghanta = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    let middle = add_middleweight(&mut content);
+    for (slot, x, range) in [(Slot::ThrowBack, 72.0, 90..=105), (Slot::ThrowUp, 0.0, 120..=140)] {
+        let [normal, hook] = [Slot::Grab, Slot::SpecialSide]
+            .map(|grab| ko_percent_from(&content, ghanta, middle, grab, slot as u8, x).expect("it KOs"));
+        println!("{}: {normal}% out of a grab, {hook}% out of a hook", slot.name());
+        assert!(hook + 10 <= normal && range.contains(&hook), "{}: {hook}% against {normal}%", slot.name());
+    }
 }
 
 /// The echo of a bell hit draws its victim back in: it must never do so to one that the hit alone KOs.
