@@ -2,7 +2,7 @@
 
 use crate::common::{IDLE, Sim, arena, load, press};
 use content::Content;
-use sim::data::{Grip, Slot};
+use sim::data::{EventKind, Grip, Slot};
 use sim::input::button;
 use sim::{Action, Event, Input, NONE, vec2};
 
@@ -12,6 +12,58 @@ fn ghanta(content: &Content) -> usize {
 
 fn grabbed(sim: &Sim) -> bool {
     sim.events.as_slice().iter().any(|e| matches!(e, Event::Grabbed { attacker: 0, victim: 1, .. }))
+}
+
+/// Active frames of each hitbox, first and last, then the total.
+type Row = (Slot, &'static [(u16, u16)], u16);
+
+fn check_frames(content: &Content, rows: &[Row]) {
+    for &(slot, frames, total) in rows {
+        let mv = &content.game.fighters[ghanta(content)].moves[slot as usize];
+        let active: Vec<_> = mv.hitboxes.iter().map(|h| h.frames).collect();
+        assert_eq!((active.as_slice(), mv.total), (frames, total), "{}", mv.name);
+    }
+}
+
+#[test]
+fn ground_attacks_keep_their_frame_data() {
+    const ROWS: [Row; 5] = [
+        (Slot::Jab, &[(5, 6)], 23),
+        (Slot::DashAttack, &[(11, 14), (15, 20)], 40),
+        (Slot::TiltForward, &[(10, 12)], 36),
+        (Slot::TiltUp, &[(7, 11)], 30),
+        (Slot::TiltDown, &[(7, 9), (8, 9)], 25),
+    ];
+    let content = load();
+    check_frames(&content, &ROWS);
+    let throw = &content.game.fighters[ghanta(&content)].moves[Slot::ThrowDown as usize];
+    let acts = throw.events.iter().filter(|e| matches!(e.kind, EventKind::Blow(_) | EventKind::Release));
+    assert_eq!((acts.map(|e| e.frame).collect::<Vec<_>>(), throw.total), (vec![20, 36, 38], 52), "{}", throw.name);
+}
+
+/// Blocked, her two quick tilts leave her open for less time than the 12 and 16 frames they used to.
+#[test]
+fn down_tilt_and_up_tilt_are_safer_on_shield() {
+    let content = load();
+    let me = ghanta(&content);
+    let shield = Input::new(vec2(0.0, 0.0), button::SHIELD);
+    for victim in 0..content.game.fighters.len() {
+        for (slot, before) in [(Slot::TiltDown, 12), (Slot::TiltUp, 16)] {
+            let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, 7.0));
+            (0..10).for_each(|_| sim.tick(IDLE, shield));
+            sim.start(0, slot as u8);
+            let (mut blocked, mut open) = (false, 0);
+            while sim.state.fighters[0].action == Action::Move {
+                sim.tick(IDLE, shield);
+                let stunned = sim.state.fighters[1].action == Action::ShieldStun;
+                blocked |= stunned;
+                open += u32::from(blocked && !stunned);
+            }
+            println!("{} on {victim}: open for {open} frames", slot.name());
+            assert!(blocked, "{} on {victim} is not blocked", slot.name());
+            assert!(open < before, "{} on {victim}: open for {open} frames", slot.name());
+        }
+    }
 }
 
 /// From arm's length to the end of the rope, on a body or on a shield, and always with the same end.
@@ -238,20 +290,13 @@ fn forward_and_back_air_hit_all_along_the_arm_and_hardest_at_the_bell() {
 
 #[test]
 fn aerials_keep_their_frame_data() {
-    let content = load();
-    let me = ghanta(&content);
-    // First and last frame of each hitbox, then the last frame before she can act.
-    let expected: [(Slot, &[(u16, u16)], u16); 4] = [
+    const ROWS: [Row; 4] = [
         (Slot::AirNeutral, &[(6, 10), (11, 22)], 44),
         (Slot::AirForward, &[(12, 15), (12, 15)], 46),
         (Slot::AirBack, &[(9, 12), (9, 12)], 41),
         (Slot::AirUp, &[(9, 13)], 42),
     ];
-    for (slot, active, total) in expected {
-        let mv = &content.game.fighters[me].moves[slot as usize];
-        let frames: Vec<_> = mv.hitboxes.iter().map(|h| h.frames).collect();
-        assert_eq!((frames.as_slice(), mv.total), (active, total), "{}", mv.name);
-    }
+    check_frames(&load(), &ROWS);
 }
 
 /// Whoever stands in the whirl is still there when the bell comes down.
