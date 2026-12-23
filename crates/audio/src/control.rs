@@ -289,7 +289,7 @@ impl Control {
                 let held = knockback <= 0.0 && throwing(data, state, attacker);
                 let shape = Shape { gain: if held { HELD } else { 1.0 }, ..shape };
                 let power = (0.6 * damage / 18.0 + 0.4 * knockback / 130.0).clamp(0.0, 1.0);
-                let touch = touch(data, state, attacker);
+                let touch = touch(data, state, attacker, victim);
                 // The great bell is kept for the hit that will KO. On any other it would tire the ear and mean nothing.
                 let knell = lethal && (kit(attacker).knell || effect == Effect::Toll);
                 self.hit(shape, power, effect, lethal, touch, knell.then_some(attacker));
@@ -470,7 +470,7 @@ impl Control {
                 let edge = kit.cleave.filter(|_| power >= CLEAVE).unwrap_or(kit.edge);
                 (kit.blow, edge, kit.clang, kit.tailored)
             }
-            Touch::Shot(sound) => (sound, sound, sound, true),
+            Touch::Own(sound) => (sound, sound, sound, true),
         };
         if let Some(owner) = knell {
             // One note whatever the hit, in tune with the music, which almost stops to let it ring.
@@ -714,7 +714,8 @@ fn bell_group(fighter: u8) -> u8 {
 #[derive(Clone, Copy, Debug)]
 enum Touch {
     Body(&'static Kit),
-    Shot(Sound),
+    /// The same sound whatever the effect: a projectile, or a spike.
+    Own(Sound),
 }
 
 fn throwing(data: &GameData, state: &MatchState, fighter: u8) -> bool {
@@ -723,13 +724,17 @@ fn throwing(data: &GameData, state: &MatchState, fighter: u8) -> bool {
 }
 
 /// A limb stops when it connects. Its owner goes on moving when a projectile does.
-fn touch(data: &GameData, state: &MatchState, attacker: u8) -> Touch {
+fn touch(data: &GameData, state: &MatchState, attacker: u8, victim: u8) -> Touch {
     let kit = kit_of(data, state, attacker);
     let Some(f) = state.fighters.get(usize::from(attacker)) else { return Touch::Body(kit) };
-    match kit.shot_hit {
-        Some(sound) if f.hitlag == 0 && !throwing(data, state, attacker) => Touch::Shot(sound),
-        _ => Touch::Body(kit),
+    if let Some(sound) = kit.shot_hit
+        && f.hitlag == 0
+        && !throwing(data, state, attacker)
+    {
+        return Touch::Own(sound);
     }
+    let spiked = state.fighters.get(usize::from(victim)).is_some_and(|v| v.meteor);
+    kit.spike.filter(|_| spiked).map_or(Touch::Body(kit), Touch::Own)
 }
 
 /// The hitboxes a move has while its user is where it is: on the ground or in the air.
@@ -1157,6 +1162,46 @@ mod tests {
                 assert_eq!(strokes, usize::from(lethal && attacker == 1), "{kind:?} {effect:?} lethal: {lethal}");
             }
         }
+    }
+
+    /// Whoever she sends down through the air hears the bell from under water. Nothing else sounds like it.
+    #[test]
+    fn a_spike_has_its_own_sound_once() {
+        // Who hits, whether the victim is sent down through the air, whether the blow KOs, and whether it is a projectile.
+        for (attacker, meteor, lethal, shot) in [
+            (1, true, false, false),
+            (1, true, true, false),
+            (1, false, false, false),
+            (1, false, true, false),
+            (1, true, false, true),
+            (0, true, false, false),
+        ] {
+            let case = format!("by {attacker}, meteor: {meteor}, lethal: {lethal}, shot: {shot}");
+            let (mut control, mut rx, data, mut state) = moves_match(&[]);
+            let f = &mut state.fighters[usize::from(attacker)];
+            doing(f, Action::Move, Some(Slot::AirDown), 14);
+            f.hitlag = if shot { 0 } else { 5 };
+            state.fighters[usize::from(1 - attacker)].meteor = meteor;
+            let mut event = hit(15.0, Effect::Toll, lethal);
+            if let Event::Hit { attacker: a, victim, .. } = &mut event {
+                (*a, *victim) = (attacker, 1 - attacker);
+            }
+            // The same tick twice, as a rollback plays it.
+            let mut sounds = Vec::new();
+            for _ in 0..2 {
+                control.events(&data, &state, &[event]);
+                sounds.extend(heard(&mut rx));
+            }
+            let count = |sound| sounds.iter().filter(|s| **s == sound).count();
+            let spikes = attacker == 1 && meteor && !shot;
+            assert_eq!(count(Sound::FerrySpike), usize::from(spikes), "{case}: {sounds:?}");
+            assert_eq!(count(Sound::Knell), usize::from(lethal), "{case}: {sounds:?}");
+        }
+        let (mut control, mut rx, data, mut state) = moves_match(&[]);
+        doing(&mut state.fighters[1], Action::Move, Some(Slot::AirDown), 14);
+        let blocked = Event::Shielded { attacker: 1, victim: 0, at: vec2(0.0, 0.0), damage: 15.0 };
+        control.events(&data, &state, &[blocked]);
+        assert_eq!(heard(&mut rx), [Sound::Guard]);
     }
 
     #[test]

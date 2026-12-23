@@ -6,6 +6,7 @@ use crate::consts::*;
 use crate::data::*;
 use crate::events::{Event, Events};
 use crate::fighter::{self, body};
+use crate::flow::bottom_line;
 use crate::input::button;
 use crate::knockback::{self as kb, HitstunClock, KnockbackInput, ShieldClass};
 use crate::math::{Capsule, Vec2, angle_of, polar, sign, vec2};
@@ -1063,6 +1064,7 @@ fn will_die(stage: &StageDef, f: &Fighter, def: &FighterDef) -> bool {
     let (mut pos, mut own, mut launch, mut clock) = (f.pos, f.vel.y, f.launch, f.clock);
     let (gravity, limit) =
         if f.vertical { (a.launch_gravity, VERTICAL_LAUNCH_FALL_SPEED) } else { (a.gravity, a.fall_speed) };
+    let bottom = bottom_line(stage, f);
     for _ in f.frame..f.length {
         let mut steps = clock.advance();
         while steps > 0.0 {
@@ -1075,7 +1077,7 @@ fn will_die(stage: &StageDef, f: &Fighter, def: &FighterDef) -> bool {
             if pos.x < stage.blast.left || pos.x > stage.blast.right || pos.y > stage.blast.top {
                 return true;
             }
-            if pos.y < stage.blast.bottom {
+            if pos.y < bottom {
                 return true;
             }
             let lands = |fl: &Floor| from.y >= fl.y && pos.y < fl.y && pos.x > fl.x0 && pos.x < fl.x1;

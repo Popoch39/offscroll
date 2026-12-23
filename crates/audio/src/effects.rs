@@ -2,7 +2,7 @@
 //! Pitched material uses D and A, which belong to both music tracks.
 //!
 //! Only one sound rings like a bell: the knell, on a hit of the ferrywoman that will KO. The rest of the time her bell
-//! knocks, so the ear does not tire and the KO is recognised at once. What everyone hears is drums and strings: D F A D are the countdown, and played
+//! knocks, or sinks under water on a spike, so the ear does not tire and the KO is recognised at once. What everyone hears is drums and strings: D F A D are the countdown, and played
 //! backwards they end the match.
 
 use crate::sound::Sound;
