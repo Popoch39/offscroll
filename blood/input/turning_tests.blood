@@ -153,7 +153,8 @@ test "a wavedash slides whatever the order of shield and jump" {
             change(shield + 4, .L, false),
         ]
         let p = keyboard_plays(keys, 8)
-        assert p.state.fighters[0].action == .AirDodge
+        // The earliest dodges are already sliding on the ground.
+        assert p.state.fighters[0].action is .AirDodge | .Land
         while p.state.fighters[0].action == .AirDodge { p.run(1) }
         assert p.state.fighters[0].action == .Land
         assert p.state.fighters[0].length == 10
