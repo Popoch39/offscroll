@@ -20,7 +20,7 @@ params! {
     Px "px", Py "py", Body "body", Nx "nx", Ny "ny", HeadAng "headAng", Fg "fg",
     BA "bA", Rl "rl", Bx "bx", By "by", Bp "bp", Bo "bo", Cape "cape", Tail "tail",
     K1 "k1", K2 "k2", Jw "jw", Ear "ear", Br "br", Wd "wd",
-    SA "sA", Az "az", Sp "sp", Gp "gp", Fo "fo", Pl "pl", Plx "plx", Sb "sb", Gd "gd",
+    SA "sA", Az "az", Aw "aw", Sp "sp", Gp "gp", Fo "fo", Pl "pl", Plx "plx", Sb "sb", Gd "gd",
     Rot "rot", Sx "sx", Sy "sy", Yaw "yaw", Vis "vis", Mx "mx", My "my",
 }
 
@@ -55,6 +55,7 @@ impl P {
                 | K2
                 | SA
                 | Az
+                | Aw
         )
     }
 }

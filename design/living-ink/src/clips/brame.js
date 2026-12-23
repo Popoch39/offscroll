@@ -3,7 +3,7 @@
 //   px py: pelvis; a1 a2 a3: lumbar, middle and chest directions; k1 k2: neck; hd: skull tilt; jw: jaw (0 shut, 1 bellow); ear: 1 pinned back;
 //   tw: chest twist (1 opens towards us); br: breath; wd: wind on the mantle;
 //   nA nR nB: near arm (angle, reach, elbow side); fA fR fB fH: far arm when it is free, fg: how firmly it holds the hilt;
-//   sA: sword direction; az: turn of arm and sword around him (0 in front, 90 towards us, 180 behind, 270 away from us); sp: how far the gold lets its three pieces apart; gp: near hand from guard (0) to pommel (1); fo: far hand from the near one;
+//   sA: sword direction; az: turn of arm and sword around him (0 in front, 90 towards us, 180 behind, 270 away from us); aw: how much further the wrist turns the blade: it trails the hands, then overtakes them; sp: how far the gold lets its three pieces apart; gp: near hand from guard (0) to pommel (1); fo: far hand from the near one;
 //   gd: the sword stays above the ground; a swing that would dig into it comes towards us instead, so the blade shortens;
 //   pl: the point of the sword is stuck in the ground at plx, and both hands follow it; sb: sword drawn behind the body;
 //   lx ly la / rx ry ra: near and far sole and its pitch; lb rb: knee side; rot sx sy yaw mx my: whole body.
@@ -13,11 +13,11 @@ const BRAME_SIZE = .93;
 
 const BRAME_BASE = {
   px: -30, py: -354, a1: -90, a2: -84, a3: -74, k1: -59, k2: -49, hd: 15, jw: 0, ear: 0, tw: .1, br: 1, wd: 0, gd: 0,
-  nA: 46, nR: .94, nB: 1, fA: 40, fR: .7, fB: 1, fH: 0, fg: 1, sA: -50, az: 0, sp: 0, gp: 0, fo: -46, pl: 0, plx: 178, sb: 0,
+  nA: 46, nR: .94, nB: 1, fA: 40, fR: .7, fB: 1, fH: 0, fg: 1, sA: -50, az: 0, aw: 0, sp: 0, gp: 0, fo: -46, pl: 0, plx: 178, sb: 0,
   lx: 58, ly: 0, la: 0, lb: -1, rx: -104, ry: 0, ra: 0, rb: -1, rot: 0, sx: 1, sy: 1, yaw: 1, vis: 1, mx: 0, my: 0, face: 'head', fh: 'open',
 };
 // His guard, where every move starts and ends: both hands on the hilt, the point up at whoever faces him.
-const BRAME_REST = { px: -30, py: -354, a1: -90, a2: -84, a3: -74, k1: -59, k2: -49, hd: 15, jw: 0, ear: 0, tw: .1, br: 1, wd: 0, nA: 46, nR: .94, sA: -50, az: 0, sp: 0, gp: 0, fo: -46, pl: 0, fg: 1, lx: 58, ly: 0, la: 0, rx: -104, ry: 0, ra: 0, rot: 0, sx: 1, sy: 1, yaw: 1, face: 'head' };
+const BRAME_REST = { px: -30, py: -354, a1: -90, a2: -84, a3: -74, k1: -59, k2: -49, hd: 15, jw: 0, ear: 0, tw: .1, br: 1, wd: 0, nA: 46, nR: .94, sA: -50, az: 0, aw: 0, sp: 0, gp: 0, fo: -46, pl: 0, fg: 1, lx: 58, ly: 0, la: 0, rx: -104, ry: 0, ra: 0, rot: 0, sx: 1, sy: 1, yaw: 1, face: 'head' };
 // The same in the air, one hand on the hilt and the other free for balance.
 const BRAME_AIR = { px: -20, py: -380, a1: -84, a2: -74, a3: -64, k1: -50, k2: -42, hd: 16, tw: 0, sp: 0, jw: 0, pl: 0, gp: 0, fg: 0, nA: 48, nR: .82, sA: -46, fA: 40, fR: .7, lx: 48, ly: -34, la: 10, rx: -76, ry: -26, ra: 18 };
 const BRAME_AIM = { ...BRAME_AIR, py: -384, face: 'headHard', ear: .5, lx: 40, ly: -70, la: 26, rx: -60, ry: -50, ra: 44 };
@@ -105,51 +105,64 @@ const BRAME_CLIPS = {
 
   // forward tilt: one hand, one step, a clean rising diagonal
   ftilt: { len: 35, active: [[8, 11]], keys: [
-    [0, { gd: 1, sA: 306 }],
-    [4.5, { px: -56, py: -334, a1: -88, a2: -74, a3: -56, k1: -46, k2: -38, hd: 14, tw: -1.2, pl: 0, gp: 0, fg: 0, fA: 24, fR: .74, fH: 0, nA: 134, nR: .86, sA: 172, face: 'headHard', ear: .6 }, 'out'],
-    [8, { px: 34, py: -330, a1: -76, a2: -64, a3: -52, k1: -40, k2: -32, hd: 10, tw: .4, nA: 24, nR: 1.02, sA: 34, fA: 110, lx: 150, rx: -110, ra: 26 }, 'in2'],
-    [10.5, { px: 44, py: -338, a2: -70, a3: -62, tw: 1.1, nA: -28, nR: 1.02, sA: -40, fA: 150, fR: .92 }, 'lin'],
-    [15, { px: 42, a3: -70, nA: -62, nR: .95, sA: -96, fA: 160 }, 'out'],
-    [23, { px: 10, py: -350, a1: -86, a2: -78, a3: -70, k1: -54, nA: 4, nR: .8, sA: -72, fA: 90, fR: .75, tw: .3, lx: 100, ra: 8, fg: .4 }, 'io'],
+    [0, { gd: 1 }],
+    [4, { px: -62, py: -330, a1: -92, a2: -84, a3: -74, k1: -52, k2: -40, hd: 12, tw: -1.3, pl: 0, gp: 0, nA: 58, nR: .62, sA: 16, az: 128, aw: 34, lx: 70, rx: -128, face: 'headHard', ear: .6 }, 'out'],
+    [6, { px: -12, a1: -82, a2: -72, a3: -60, tw: -.6, nA: 50, nR: .82, sA: 8, az: 94, aw: 50, lx: 146, ly: -18 }],
+    [7, { ly: 0 }],
+    [8, { px: 38, py: -322, a1: -74, a2: -62, a3: -50, k1: -38, k2: -30, hd: 10, tw: .3, nA: 28, nR: 1, sA: 10, az: 26, aw: 16, lx: 150, rx: -110, ra: 26 }],
+    [9.5, { nA: 12, nR: 1.02, sA: -8, az: -8, aw: -6 }],
+    [11, { px: 46, py: -326, a3: -58, tw: 1.1, nA: -4, nR: .98, sA: -24, az: -34, aw: -20 }],
+    [14, { nA: -14, nR: .86, sA: -40, az: -56, aw: -44, tw: 1.3, k1: -46, hd: 14 }],
+    [19, { px: 40, nR: .78, sA: -44, az: -60, aw: -50 }],
+    [27, { px: 0, py: -346, a1: -87, a2: -79, a3: -70, k1: -54, k2: -44, nA: 22, nR: .74, sA: -58, az: -18, aw: -10, tw: .4, lx: 96, ra: 6 }],
     [35, { ...BRAME_REST }],
   ], trail: [{ pt: 'blade', t: [5.2, 12.4], w: 92, rate: 2.6 }], fx: [[8, 'dust', .6]] },
 
   // up tilt: the blade draws his own antlers, from in front of him to behind his back
   utilt: { len: 36, active: [[6, 12]], keys: [
     [0, { gd: 1 }],
-    [3.5, { px: -30, py: -316, a1: -84, a2: -68, a3: -52, k1: -44, k2: -36, hd: 18, tw: -.8, pl: 0, gp: 0, fg: 0, fA: 70, fR: .7, nA: 58, nR: .84, sA: 48, face: 'headHard', ear: .5 }, 'out'],
-    [6, { px: -14, py: -356, a1: -86, a2: -80, a3: -72, nA: -14, nR: .98, sA: -4, k1: -60, k2: -56, hd: -4, tw: .2, fA: 110 }, 'in2'],
-    [9, { px: -22, py: -384, a1: -92, a2: -94, a3: -94, k1: -76, k2: -74, hd: -22, nA: -88, nR: 1.02, sA: -92, tw: .7, fA: 130, fR: .9, la: 20, ra: 26, sy: 1.03 }, 'lin'],
-    [12, { px: -34, py: -374, a2: -100, a3: -106, k1: -84, nA: -142, nR: .98, sA: -178, tw: 1.1, hd: -18 }, 'lin'],
-    [16, { nA: -160, sA: -212, nR: .9, py: -358, la: 0, ra: 0, sy: 1 }, 'out'],
-    [25, { px: -30, py: -350, a1: -90, a2: -84, a3: -76, k1: -60, k2: -48, hd: 12, nA: -56, nR: .74, sA: -112, fA: 60, fR: .7, tw: .3 }, 'io'],
+    [3.5, { px: -34, py: -312, a1: -80, a2: -62, a3: -46, k1: -42, k2: -36, hd: 18, tw: -1, pl: 0, gp: 0, nA: 74, nR: .6, sA: 40, face: 'headHard', ear: .5 }, 'out'],
+    [5, { py: -330, a1: -84, a2: -72, a3: -60, nA: 32, nR: .8, sA: 40, tw: -.4 }],
+    [6, { px: -16, py: -356, a2: -80, a3: -72, k1: -58, k2: -54, hd: -2, nA: -4, nR: .95, sA: 12, tw: .1 }],
+    [7.5, { py: -376, nA: -48, nR: 1.02, sA: -44, sy: 1.03, la: 14, ra: 20 }],
+    [9, { px: -22, py: -384, a1: -92, a2: -94, a3: -94, k1: -76, k2: -74, hd: -22, tw: .7, nA: -82, nR: 1.02, sA: -94, la: 20, ra: 26 }],
+    [10.5, { nA: -104, nR: .98, sA: -138 }],
+    [12, { px: -32, py: -376, a2: -99, a3: -104, k1: -84, tw: 1.1, hd: -18, nA: -118, nR: .92, sA: -174 }],
+    [15, { py: -360, nA: -130, nR: .8, sA: -208, la: 0, ra: 0, sy: 1 }],
+    [18, { px: -34, py: -350, a2: -92, a3: -92, k1: -72, hd: -4, nA: -130, nR: .74, sA: -214 }],
+    [27, { px: -30, py: -348, a1: -90, a2: -83, a3: -75, k1: -60, k2: -48, hd: 13, nA: -46, nR: .62, sA: -128, tw: .3 }],
     [36, { ...BRAME_REST }],
   ], trail: [{ pt: 'blade', t: [4.2, 13], w: 96, rate: 2.4 }] },
 
   // down tilt: a low thrust under everything
   dtilt: { len: 25, active: [[7, 8]], keys: [
     [0, { gd: 1, py: -262, a1: -70, a2: -50, a3: -36, k1: -30, k2: -22, hd: 14, nA: 50, nR: .82, sA: -28, pl: 0, gp: 0, fg: 1, fo: -46, fA: 60, fR: .6, lx: 80, rx: -110, face: 'headHard' }],
-    [4, { px: -56, py: -250, a1: -74, a2: -54, a3: -40, tw: -1.2, nA: 128, nR: .7, sA: 12, fg: 0, fA: 20, fR: .8 }, 'out'],
-    [7, { px: 34, py: -236, a1: -52, a2: -34, a3: -20, k1: -20, k2: -14, hd: 10, tw: .8, nA: 38, nR: 1.02, sA: 12, fA: 170, fR: .9, lx: 170, rx: -130, ra: 34 }, 'in2'],
-    [10, { px: 38, nA: 40, sA: 14 }],
-    [17, { px: -14, py: -254, a1: -68, a2: -48, a3: -34, nA: 50, nR: .7, sA: 4, fA: 70, fR: .6, lx: 90, rx: -110, ra: 6, tw: 0 }, 'io'],
-    [25, { px: -30, py: -262, a1: -70, a2: -50, a3: -36, nA: 50, nR: .82, sA: -28, fg: 1 }],
+    [3.6, { px: -60, py: -254, a1: -78, a2: -60, a3: -46, k1: -36, k2: -26, tw: -1, nA: 112, nR: .5, sA: 2, rx: -126 }, 'out'],
+    [5.4, { px: -14, a1: -66, a2: -46, a3: -32, tw: -.3, nA: 92, nR: .6, sA: 6, lx: 150, ly: -14 }],
+    [7, { px: 40, py: -236, a1: -54, a2: -36, a3: -22, k1: -22, k2: -14, hd: 10, tw: .7, nA: 40, nR: 1.02, sA: 12, lx: 170, ly: 0, rx: -130, ra: 34 }],
+    [9.5, { px: 46, nA: 42, nR: 1, sA: 13 }],
+    [14, { px: 30, py: -242, nA: 58, nR: .8, sA: 6 }],
+    [25, { px: -30, py: -262, a1: -70, a2: -50, a3: -36, k1: -30, k2: -22, hd: 14, nA: 50, nR: .82, sA: -28, lx: 80, rx: -110, ra: 0, tw: 0 }],
   ], trail: [{ pt: 'tip', t: [4.8, 8.4], w: 36, rate: 3 }], fx: [[7, 'dust', .7]] },
 
 
   // forward smash: Verdict. A short wind-up over the shoulder, one great step, and everything he has goes into the edge
   fsmash: { len: 54, active: [[13, 15]], charge: [5, 7], keys: [
     [0, { gd: 1, sA: 306 }],
-    [5, { px: -84, py: -344, a1: -100, a2: -104, a3: -98, k1: -78, k2: -60, hd: 4, tw: 1.1, pl: 0, gp: 0, fo: -46, nA: -118, nR: .8, sA: 158, rx: -150, ra: 0, lx: 30, ly: -20, la: -8, face: 'headHard', ear: .7 }, 'out'],
-    [8, { px: -94, py: -336, a2: -108, a3: -104, nA: -124, sA: 150, hd: 0 }],
-    [10.6, { px: -30, py: -372, a1: -90, a2: -92, a3: -84, k1: -62, k2: -48, hd: 2, nA: -92, nR: .96, sA: 232, lx: 130, ly: -50, la: -14, jw: .5, sp: .2 }, 'in2'],
-    [13, { px: 62, py: -324, a1: -70, a2: -54, a3: -42, k1: -32, k2: -20, hd: 12, tw: -.2, nA: -22, nR: 1.02, sA: 338, sp: 1, lx: 226, ly: 0, la: 0, ra: 26, jw: 1 }, 'lin'],
-    [15, { px: 84, py: -298, a1: -62, a2: -42, a3: -26, k1: -20, k2: -8, hd: 18, tw: -1.1, nA: 34, nR: 1.02, sA: 402, sp: .8, ra: 34 }, 'lin'],
-    [19, { px: 90, py: -290, nA: 46, nR: .98, sA: 418, sp: 0, a3: -22, tw: -1.3, jw: .3 }, 'out'],
-    [30, { px: 84, py: -298, nA: 48, sA: 422, jw: 0 }],
-    [42, { px: 20, py: -346, a1: -86, a2: -76, a3: -66, k1: -50, k2: -42, hd: 16, tw: -.2, nA: 40, nR: .84, sA: 356, lx: 130, ly: -20, rx: -110, ra: 4 }, 'io'],
+    [5, { px: -86, py: -340, a1: -100, a2: -104, a3: -98, k1: -78, k2: -60, hd: 4, tw: 1.1, pl: 0, gp: 0, fo: -46, nA: -122, nR: .72, sA: 142, rx: -150, ra: 0, lx: 30, ly: -20, la: -8, face: 'headHard', ear: .7 }, 'out'],
+    [8, { px: -100, py: -330, a2: -110, a3: -108, nA: -128, nR: .66, sA: 128, hd: 0, ly: -34 }],
+    [10, { px: -46, py: -356, a1: -90, a2: -96, a3: -94, k1: -70, k2: -52, tw: .8, nA: -116, nR: .74, sA: 144, lx: 120, ly: -64, la: -16, jw: .4, sp: .1 }],
+    [11.5, { px: 12, py: -352, a1: -80, a2: -76, a3: -68, k1: -50, k2: -36, tw: .3, nA: -80, nR: .92, sA: 206, lx: 196, ly: -34 }],
+    [13, { px: 62, py: -324, a1: -70, a2: -56, a3: -44, k1: -32, k2: -20, hd: 10, tw: -.3, nA: -30, nR: 1.02, sA: 320, sp: 1, lx: 226, ly: 0, la: 0, ra: 26, jw: 1 }],
+    [14, { nA: 2, nR: 1.04, sA: 366 }],
+    [15, { px: 82, py: -300, a1: -62, a2: -43, a3: -28, k1: -20, k2: -8, hd: 18, tw: -1, nA: 28, nR: 1.02, sA: 396, sp: .8, ra: 34 }],
+    [17.5, { px: 92, py: -284, a1: -58, a2: -38, a3: -20, k1: -10, k2: 4, hd: 26, tw: -1.3, nA: 44, nR: .98, sA: 420, sp: .2, jw: .3 }],
+    [20.5, { py: -294, nA: 42, sA: 412, sp: 0, k1: -20, k2: -8, hd: 18 }],
+    [25, { px: 88, py: -290, nA: 44, sA: 417, jw: 0, k1: -17, k2: -5 }],
+    [31, { px: 80, py: -300, a1: -66, a2: -48, a3: -32, nA: 50, nR: .9, sA: 412, ra: 28 }],
+    [42, { px: 16, py: -344, a1: -86, a2: -76, a3: -66, k1: -50, k2: -42, hd: 16, tw: -.2, nA: 58, nR: .72, sA: 344, lx: 124, ly: -20, rx: -110, ra: 4 }],
     [47, { lx: 58, ly: 0 }],
-    [54, { ...BRAME_REST, sA: 306 }],
+    [54, { ...BRAME_REST, sA: 310 }],
   ], trail: [{ pt: 'blade', t: [9, 17], w: 128, dry: .06, rate: 1.8 }, { pt: 'tip', t: [10, 16.4], w: 34, ink: 1, rate: 2.2 }], fx: [[5, 'charge', 1], [13, 'dust', 1.6]] },
 
 
@@ -170,16 +183,18 @@ const BRAME_CLIPS = {
   // down smash: he mows in front, then behind, without ever turning his back to anyone
   dsmash: { len: 58, active: [[6, 7], [21, 23]], charge: [3, 4], keys: [
     [0, { gd: 1 }],
-    [3, { px: -46, py: -300, a1: -84, a2: -70, a3: -56, k1: -46, k2: -34, hd: 20, tw: -1, fg: 0, fA: 60, fR: .8, nA: 30, nR: .86, sA: 2, az: 152, face: 'headHard', ear: .8 }, 'out'],
-    [6, { px: 30, py: -268, a1: -64, a2: -46, a3: -32, k1: -26, k2: -14, hd: 24, tw: .2, nA: 44, nR: 1, sA: 14, az: 22, lx: 150, rx: -110, sp: .4 }, 'in2'],
-    [8.5, { px: 38, tw: 1, az: -52, sp: 0 }, 'out'],
-    [15, { px: 0, py: -282, a1: -80, a2: -70, a3: -60, k1: -46, k2: -34, hd: 18, nA: 40, nR: .84, az: -64, tw: .9, fA: 40 }],
-    [18, { px: -20, py: -270, az: 10, a3: -66, tw: .2 }, 'in2'],
-    [21, { px: -66, py: -262, a1: -98, a2: -106, a3: -108, k1: -96, k2: -80, hd: 10, tw: -1.2, nA: 44, nR: 1.02, sA: 10, az: 142, fA: 10, fR: .95, rx: -190, lx: 110, sp: .8, jw: .5 }, 'lin'],
-    [23, { az: 196, sp: .6 }, 'lin'],
-    [26, { az: 222, sp: 0 }, 'out'],
-    [34, { az: 226, jw: 0 }],
-    [47, { px: -34, py: -340, a1: -90, a2: -80, a3: -70, k1: -56, k2: -44, hd: 18, nA: 40, nR: .76, sA: -30, az: 340, fA: 50, fR: .7, tw: .2, rx: -110, lx: 60, fg: .5 }, 'io'],
+    [3, { px: -50, py: -296, a1: -86, a2: -74, a3: -62, k1: -46, k2: -34, hd: 20, tw: -1.2, nA: 34, nR: .68, sA: 2, az: 136, aw: 30, face: 'headHard', ear: .8 }, 'out'],
+    [4.6, { px: -8, a1: -76, a2: -60, a3: -46, tw: -.6, nR: .86, sA: 12, az: 92, aw: 44, lx: 140 }],
+    [6, { px: 30, py: -268, a1: -64, a2: -46, a3: -32, k1: -26, k2: -14, hd: 24, tw: .2, nA: 44, nR: 1, sA: 14, az: 26, aw: 10, lx: 150, rx: -110, sp: .4 }],
+    [8.5, { px: 40, tw: 1, nR: .96, az: -32, aw: -14, sp: 0 }],
+    [12, { px: 28, nR: .84, az: -40, aw: -14 }],
+    [16, { px: -8, py: -284, a1: -82, a2: -74, a3: -66, k1: -50, k2: -36, hd: 16, tw: .9, nA: 40, nR: .74, az: -30, aw: -20 }],
+    [19, { px: -40, py: -268, a1: -92, a2: -92, a3: -88, tw: -.1, nR: .9, az: 56, aw: -34 }],
+    [21, { px: -66, py: -262, a1: -98, a2: -106, a3: -108, k1: -96, k2: -80, hd: 10, tw: -1.2, nA: 44, nR: 1.02, sA: 10, az: 130, aw: -4, rx: -190, lx: 110, sp: .8, jw: .5 }],
+    [23, { az: 176, aw: 18, sp: .6 }],
+    [26, { px: -74, nR: .94, az: 198, aw: 28, sp: 0 }],
+    [34, { px: -70, nR: .88, az: 202, aw: 26, jw: 0 }],
+    [47, { px: -34, py: -340, a1: -90, a2: -80, a3: -70, k1: -56, k2: -44, hd: 18, nA: 40, nR: .74, sA: -30, az: 338, aw: 0, tw: .2, rx: -110, lx: 60 }],
     [58, { ...BRAME_REST, az: 360 }],
   ], trail: [{ pt: 'blade', t: [3.6, 9], w: 96, rate: 2.6 }, { pt: 'blade', t: [17.6, 25], w: 110, rate: 2.2 }], fx: [[3, 'charge', .7], [6, 'dust', 1], [21, 'dust', 1.3]] },
 
@@ -200,40 +215,44 @@ const BRAME_CLIPS = {
   // neutral air: Rings. A cut across the front carries him round, and the blade comes back in one full ring at arm's length
   nair: { len: 48, air: true, active: [[6, 7], [15, 20]], keys: [
     [0, { ...BRAME_AIM }],
-    [3.8, { px: -28, a1: -92, a2: -92, a3: -84, k1: -64, k2: -50, hd: 10, tw: -1, nA: 16, nR: .88, sA: -6, az: 156, fA: 24, fR: .8, ly: -110, ry: -60 }, 'out'],
-    [6, { px: 6, a1: -82, a2: -74, a3: -66, k1: -52, k2: -42, hd: 12, tw: .3, nR: 1, sA: 4, az: 24, fA: 150, fR: .9 }, 'in2'],
-    [8, { tw: 1, az: -58 }, 'lin'],
+    [3.8, { px: -28, a1: -92, a2: -92, a3: -84, k1: -64, k2: -50, hd: 10, tw: -1, nA: 16, nR: .7, sA: -6, az: 130, aw: 32, fA: 24, fR: .8, ly: -110, ry: -60 }, 'out'],
+    [6, { px: 6, a1: -82, a2: -74, a3: -66, k1: -52, k2: -42, hd: 12, tw: .3, nR: 1, sA: 4, az: 20, aw: 10, fA: 150, fR: .9 }],
+    [8, { tw: 1, nR: .98, az: -46, aw: -14 }],
     [9.2, { yaw: 1 }],
     [10.2, { yaw: .5, nA: 36 }, 'lin'],
     [10.8, { yaw: -.5 }, 'lin'],
-    [11.2, { yaw: -1, az: -150, a1: -88, a2: -84, a3: -80, lx: 64, ly: -130, la: 30, rx: -70, ry: -60, ra: 60, tw: -.6 }, 'lin'],
-    [12.8, { yaw: -1, az: -228, nA: 24 }, 'lin'],
+    [11.2, { yaw: -1, nR: .86, az: -158, aw: 6, a1: -88, a2: -84, a3: -80, lx: 64, ly: -130, la: 30, rx: -70, ry: -60, ra: 60, tw: -.6 }, 'lin'],
+    [12.8, { yaw: -1, az: -240, aw: 22, nA: 24 }, 'lin'],
     [13.3, { yaw: -.5 }, 'lin'],
     [13.8, { yaw: .5 }, 'lin'],
-    [14.8, { yaw: 1, az: -312, px: 4, a1: -82, a2: -74, a3: -68, tw: -.4, nR: 1.02, sA: 12, fA: 168, fR: .96 }, 'lin'],
-    [17, { yaw: 1, az: -388, tw: 1 }, 'lin'],
+    [14.8, { yaw: 1, az: -326, aw: 18, px: 4, a1: -82, a2: -74, a3: -68, tw: -.4, nR: 1.02, sA: 12, fA: 168, fR: .96 }, 'lin'],
+    [17, { yaw: 1, az: -392, aw: 4, tw: 1 }, 'lin'],
     [17.6, { yaw: 1 }, 'lin'],
     [18.2, { yaw: .5 }, 'lin'],
     [18.8, { yaw: -.5 }, 'lin'],
     [19.4, { yaw: -1, tw: -.6 }, 'lin'],
-    [20.2, { yaw: -1, az: -540 }, 'lin'],
+    [20.2, { yaw: -1, az: -536, aw: -4 }, 'lin'],
     [21.4, { yaw: -1 }, 'lin'],
     [22.2, { yaw: -.5 }, 'lin'],
     [22.8, { yaw: .5 }, 'lin'],
-    [23.4, { yaw: 1, az: -642, tw: -.6 }, 'lin'],
-    [28, { az: -724, nR: .96, sA: -4, tw: .5 }, 'out2'],
-    [34, { az: -720, sA: -14, nA: 28 }],
-    [48, { ...BRAME_AIR, az: -720 }],
+    [23.4, { yaw: 1, az: -642, aw: -12, tw: -.6 }, 'lin'],
+    [28, { az: -718, aw: -30, nR: .9, sA: -8, tw: .7 }, 'out2'],
+    [33, { az: -724, aw: -34, nR: .8, sA: -16, nA: 28 }],
+    [48, { ...BRAME_AIR, az: -720, aw: 0 }],
   ], trail: [{ pt: 'blade', t: [4.2, 9.4], w: 70, rate: 3 }, { pt: 'blade', t: [13.4, 24], w: 96, rate: 2 }] },
 
   // forward air: Canopy. A quick cut straight down the front
   fair: { len: 38, air: true, active: [[7, 9]], keys: [
     [0, { ...BRAME_AIM }],
-    [4.5, { px: -40, a1: -96, a2: -102, a3: -100, k1: -74, k2: -56, hd: 4, tw: 1, nA: -104, nR: .92, sA: -142, fA: 10, fR: .92, lx: 20, ly: -60, rx: -90, ry: -110, ra: 64 }, 'out'],
-    [7, { px: 14, a1: -78, a2: -64, a3: -50, k1: -40, k2: -28, hd: 12, tw: .1, nA: -26, nR: 1.02, sA: -28, fA: 120 }, 'in2'],
-    [9.4, { px: 30, a1: -68, a2: -50, a3: -34, k1: -26, k2: -16, hd: 22, tw: -1, nA: 34, sA: 46, fA: 172, fR: .96, lx: 70, ly: -150, rx: -60, ry: -140 }, 'lin'],
-    [14, { nA: 62, nR: .96, sA: 84, tw: -1.2 }, 'out'],
-    [19, { nA: 62, sA: 82 }],
+    [4, { px: -44, a1: -98, a2: -106, a3: -106, k1: -76, k2: -56, hd: 4, tw: 1.1, fg: 1, nA: -116, nR: .68, sA: -186, lx: 20, ly: -60, rx: -90, ry: -110, ra: 64 }, 'out'],
+    [5.6, { px: -14, a1: -90, a2: -90, a3: -84, k1: -62, k2: -46, tw: .7, nA: -92, nR: .84, sA: -168 }],
+    [7, { px: 14, a1: -78, a2: -66, a3: -54, k1: -42, k2: -30, hd: 10, tw: .1, nA: -42, nR: 1.02, sA: -66, lx: 50, ly: -130 }],
+    [8, { nA: -10, nR: 1.04, sA: -8 }],
+    [9, { px: 30, a1: -69, a2: -51, a3: -36, k1: -26, k2: -16, hd: 22, tw: -.9, nA: 16, nR: 1.02, sA: 36, lx: 70, ly: -150, rx: -60, ry: -140 }],
+    [11.5, { nA: 42, nR: .92, sA: 86, tw: -1.2, a3: -30, hd: 26 }],
+    [15, { px: 26, nA: 54, nR: .8, sA: 112 }],
+    [20, { nA: 54, nR: .76, sA: 106, fg: 1 }],
+    [29, { a1: -80, a2: -68, a3: -56, k1: -44, k2: -36, hd: 18, tw: -.3, nA: 50, nR: .72, sA: 28, fg: .3 }],
     [38, { ...BRAME_AIR }],
   ], trail: [{ pt: 'blade', t: [5.2, 11], w: 96, rate: 2.4 }] },
 
@@ -251,12 +270,16 @@ const BRAME_CLIPS = {
   // up air: a full rainbow over the antlers
   uair: { len: 44, air: true, active: [[5, 10]], keys: [
     [0, { ...BRAME_AIM }],
-    [3, { px: -24, a1: -84, a2: -68, a3: -56, k1: -48, k2: -44, hd: 0, tw: -.8, nA: 34, nR: .9, sA: 40 }, 'out'],
-    [5, { a1: -90, a2: -84, a3: -78, k1: -70, k2: -70, hd: -22, nA: -24, nR: 1, sA: -20, tw: .2, fA: 110, ly: -40, ry: -20, la: 50, ra: 60 }, 'in2'],
-    [7.5, { a2: -98, a3: -100, k1: -88, k2: -94, hd: -40, nA: -92, nR: 1.02, sA: -94, tw: .8, fA: 130, fR: .92 }, 'lin'],
-    [10, { a2: -106, a3: -114, k1: -98, nA: -148, sA: -170, tw: 1.2, lx: 80, ly: -110, rx: -10, ry: -60 }, 'lin'],
-    [15, { nA: -172, sA: -214, nR: .9, hd: -26 }, 'out'],
-    [27, { a1: -88, a2: -84, a3: -78, k1: -62, k2: -50, hd: 8, nA: -104, nR: .78, sA: -148, tw: .2, fA: 60, fR: .7 }, 'io'],
+    [2.6, { px: -26, a1: -80, a2: -62, a3: -50, k1: -46, k2: -44, hd: 0, tw: -1, fg: 1, nA: 54, nR: .62, sA: 66 }, 'out'],
+    [4, { a1: -86, a2: -74, a3: -64, k1: -58, nA: 18, nR: .82, sA: 50, tw: -.3 }],
+    [5, { a1: -90, a2: -84, a3: -78, k1: -70, k2: -70, hd: -22, nA: -14, nR: .97, sA: 8, tw: .2, ly: -40, ry: -20, la: 50, ra: 60 }],
+    [6.2, { nA: -52, nR: 1.02, sA: -44 }],
+    [7.5, { a2: -98, a3: -98, k1: -88, k2: -94, hd: -40, nA: -84, nR: 1.02, sA: -94, tw: .8 }],
+    [8.8, { nA: -108, nR: .99, sA: -138 }],
+    [10, { a2: -106, a3: -112, k1: -98, nA: -124, nR: .94, sA: -172, tw: 1.2, lx: 80, ly: -110, rx: -10, ry: -60 }],
+    [13, { nA: -138, nR: .82, sA: -208, hd: -28 }],
+    [17, { a2: -100, a3: -104, k1: -86, hd: -18, nA: -138, nR: .76, sA: -214, fg: 1 }],
+    [28, { a1: -88, a2: -82, a3: -74, k1: -60, k2: -50, hd: 8, nA: -52, nR: .62, sA: -128, tw: .2, fg: .4 }],
     [44, { ...BRAME_AIR }],
   ], trail: [{ pt: 'blade', t: [3.8, 11.4], w: 104, rate: 2.2 }] },
 
@@ -264,12 +287,16 @@ const BRAME_CLIPS = {
   // down air: a scythe under his hooves; the middle of the arc sends them down
   dair: { len: 54, air: true, active: [[9, 13]], keys: [
     [0, { ...BRAME_AIM }],
-    [5.5, { px: -10, py: -400, a1: -82, a2: -66, a3: -50, k1: -36, k2: -18, hd: 40, tw: 1, nA: -34, nR: .9, sA: -58, fA: 130, fR: .8, lx: 60, ly: -190, la: 60, rx: -40, ry: -190, ra: 70 }, 'out'],
-    [9, { px: -4, a1: -72, a2: -48, a3: -28, k1: -10, k2: 12, hd: 62, tw: .2, nA: 42, nR: 1, sA: 36, fA: 200, fR: .95, ly: -230, ry: -220 }, 'in2'],
-    [11, { nA: 88, nR: 1.02, sA: 92, sp: .6, tw: -.6 }, 'lin'],
-    [13, { px: -20, nA: 126, sA: 148, sp: .3, tw: -1.2, k2: 20 }, 'lin'],
-    [18, { nA: 146, nR: .94, sA: 184, sp: 0 }, 'out'],
-    [34, { px: -20, py: -386, a1: -82, a2: -66, a3: -54, k1: -42, k2: -30, hd: 24, nA: 104, nR: .84, sA: 232, tw: -.2, fA: 60, fR: .7, ly: -90, ry: -80, la: 24, ra: 34 }, 'io'],
+    [5, { px: -10, py: -400, a1: -84, a2: -72, a3: -58, k1: -40, k2: -20, hd: 38, tw: 1.1, fg: 1, nA: -52, nR: .7, sA: -112, lx: 60, ly: -190, la: 60, rx: -40, ry: -190, ra: 70 }, 'out'],
+    [7.4, { a1: -78, a2: -58, a3: -42, k1: -24, k2: -2, hd: 52, tw: .7, nA: -10, nR: .86, sA: -88 }],
+    [9, { px: -4, a1: -72, a2: -48, a3: -28, k1: -10, k2: 12, hd: 62, tw: .2, nA: 38, nR: 1, sA: 14, ly: -230, ry: -220 }],
+    [10, { nA: 62, nR: 1.02, sA: 56, sp: .5 }],
+    [11, { nA: 82, nR: 1.02, sA: 94, sp: .6, tw: -.6 }],
+    [12, { nA: 98, nR: 1.01, sA: 128 }],
+    [13, { px: -20, nA: 110, nR: .97, sA: 156, sp: .3, tw: -1.2, k2: 20 }],
+    [16, { nA: 124, nR: .86, sA: 196, sp: 0 }],
+    [20, { nA: 128, nR: .8, sA: 210, hd: 52, k2: 8 }],
+    [34, { px: -20, py: -386, a1: -82, a2: -66, a3: -54, k1: -42, k2: -30, hd: 24, nA: 96, nR: .72, sA: 258, tw: -.2, fg: .4, ly: -90, ry: -80, la: 24, ra: 34 }],
     [54, { ...BRAME_AIR, sA: 314 }],
   ], trail: [{ pt: 'blade', t: [7, 14.4], w: 112, rate: 2 }] },
 

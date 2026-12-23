@@ -6,7 +6,8 @@ use crate::math::*;
 use content::{Content, ProjectileLook};
 use sim::data::Grip;
 use sim::events::Knockout;
-use sim::{Event, MAX_FIGHTERS, TICKS_PER_SECOND};
+use sim::math::sign;
+use sim::{Action, Event, MAX_FIGHTERS, TICKS_PER_SECOND};
 
 /// 0 for a jab, 1 for a finishing smash.
 fn power(knockback: f32) -> f32 {
@@ -153,7 +154,9 @@ impl View {
                 self.effects.dash(paint(at), 0.8, lean);
             }
             Event::Skidded { fighter, at } => {
-                let lean = self.now.fighters[usize::from(fighter)].facing;
+                let f = &self.now.fighters[usize::from(fighter)];
+                // A wavedash slides either way, whichever side the fighter faces.
+                let lean = if f.action == Action::Land { sign(f.vel.x) } else { f.facing };
                 self.effects.kick(paint(at), 1.0, lean);
             }
             Event::Dodged { at, .. } => self.effects.kick(paint(at), 0.6, 0.0),

@@ -185,7 +185,8 @@ fn a_wavedash_slides_whatever_the_order_of_shield_and_jump() {
             (shield + 4, Key::L, false),
         ];
         let mut p = keyboard_plays(&keys, 8);
-        assert_eq!(p.fighter().action, Action::AirDodge, "shield at {shield}");
+        // The earliest dodges are already sliding on the ground.
+        assert!(matches!(p.fighter().action, Action::AirDodge | Action::Land), "shield at {shield}");
         while p.fighter().action == Action::AirDodge {
             p.run(1);
         }

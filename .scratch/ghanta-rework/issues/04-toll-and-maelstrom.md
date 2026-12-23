@@ -8,7 +8,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Blocked by:** 01 (The echo draws its victim toward Ghanta)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Startup, active and total frames of every changed move are asserted to the exact frame
 - [x] The wave moves its victim toward Ghanta, on a body and on a shield

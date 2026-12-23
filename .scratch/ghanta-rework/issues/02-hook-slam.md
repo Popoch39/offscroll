@@ -8,7 +8,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Startup, active and total frames of every changed move are asserted to the exact frame
 - [x] The slam links into at least one move at 0, 20, 40 and 60% on every fighter, in the combo search

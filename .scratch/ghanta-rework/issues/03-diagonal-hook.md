@@ -8,7 +8,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Blocked by:** 02 (The hook ends in a slam that starts combos)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Startup, active and total frames of every changed move are asserted to the exact frame
 - [x] From the air, the aimed hook catches a standing fighter of every size, on either side

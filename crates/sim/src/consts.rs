@@ -123,6 +123,9 @@ pub const AIR_DODGE_WINDUP: u16 = 3;
 pub const AIR_DODGE_WINDUP_SPEED: f32 = 0.25;
 /// Long enough for the first frame to stay under `MAX_AIR_SPEED`.
 pub const AIR_DODGE_BURST: u16 = 16;
+/// A directional air dodge aimed at least this far down (sine of the angle) skips its windup, so a wavedash leaves at
+/// once. The shallowest angle that passes slides the farthest.
+pub const WAVEDASH_AIM: f32 = 0.2;
 /// A directional air dodge that lands this early is a wavedash, with its own landing lag.
 pub const WAVEDASH_FRAMES: u16 = 8;
 pub const WAVEDASH_LANDING: u16 = 10;
@@ -240,9 +243,17 @@ pub const DASH_DANCE: u16 = 5;
 pub const DASH_REPEAT: u16 = 15;
 /// Longer by this much when it turns around.
 pub const DASH_REVERSE: u16 = 2;
+/// From this frame, down turns a dash into a crouch that slides. Later than the flick window of a smash.
+pub const DASH_SLIDE: u16 = 7;
+/// Frames of a dash dance reversal in which a smash is a pivot smash, and the share of the dash speed it slides with,
+/// in the direction of the dash before.
+pub const PIVOT_FRAMES: u16 = 3;
+pub const PIVOT_SLIDE: f32 = 0.75;
 /// Slowest run, as a share of the run speed.
 pub const RUN_MIN: f32 = 0.5;
 pub const RUN_STOP: u16 = 19;
+/// From this frame of a skid, a flick forward dashes again.
+pub const RUN_STOP_DASH: u16 = 5;
 pub const RUN_TURN: u16 = 20;
 /// From this frame a flick the other way dashes. Late enough to bring the stick back before the jump of a reverse
 /// aerial rush, and within the buffer of a flick made on any earlier frame.

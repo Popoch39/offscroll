@@ -225,6 +225,8 @@ state! {
 
         // Air
         pub jumps_left: u8 = 0,
+        /// The midair jump in progress was made with the stick held backward, so it is a backflip.
+        pub jumps_back: bool = false,
         pub jump_rise: u8 = 0,
         pub rise_speed: f32 = 0.0,
         pub rise_after: f32 = 0.0,
@@ -240,6 +242,8 @@ state! {
         pub no_drift: u8 = 0,
         /// Ticks left in which a jump makes this dash, which came out of a turnaround, a reverse aerial rush.
         pub late_rush: u8 = 0,
+        /// This dash is a dash dance reversal, whose first frames give a pivot smash.
+        pub pivots: bool = false,
         pub drop_floor: u8 = NONE,
         pub drop_ticks: u8 = 0,
         pub footstools: u8 = 0,

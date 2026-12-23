@@ -1,6 +1,7 @@
 use crate::harness::*;
-use sim::data::Slot;
+use sim::data::{Anim, Slot};
 use sim::input::button;
+use sim::pose::pose;
 use sim::*;
 
 /// Ticks spent in the air by a jump whose button is held for `hold` ticks.
@@ -112,6 +113,40 @@ fn the_midair_jump_works_once() {
     assert_eq!(g.f(0).action_serial, serial, "a second midair jump");
     g.until("landing", |g| g.f(0).grounded());
     assert_eq!(g.f(0).jumps_left, 1);
+}
+
+#[test]
+fn a_midair_jump_made_backward_is_a_backflip() {
+    // The frame on which it leaves, and where it goes, for each facing and stick.
+    let jump = |facing: f32, stick: i8| {
+        let mut g = Game::new();
+        g.float(0, 0.0, 60.0, facing);
+        g.f_mut(0).jumps_left = 1;
+        g.held[0] = tilt(stick, 0);
+        g.tap(0, with(tilt(stick, 0), JUMP));
+        assert_eq!((g.f(0).action, g.f(0).frame, g.f(0).facing), (Action::AirJump, 1, facing));
+        let shown = pose(g.f(0), &g.data.fighters[0]).anim;
+        g.run(10);
+        (shown, g.f(0).pos.x.abs(), g.f(0).pos.y)
+    };
+    let (flip, jumped) = (Anim::AirJumpBack as usize, Anim::AirJump as usize);
+    for facing in [1.0, -1.0] {
+        let toward = if facing > 0.0 { 120 } else { -120 };
+        let (back, forward) = (jump(facing, -toward), jump(facing, toward));
+        assert_eq!((back.0, forward.0, jump(facing, 0).0), (flip, jumped, jumped), "facing {facing}");
+        assert_eq!((back.1, back.2), (forward.1, forward.2), "only the picture changes");
+    }
+}
+
+#[test]
+fn a_jump_forward_after_a_backflip_is_not_one() {
+    let mut g = Game::new();
+    g.float(0, 0.0, 170.0, 1.0);
+    g.f_mut(0).jumps_left = 2;
+    g.tap(0, with(LEFT, JUMP));
+    g.run(5);
+    g.tap(0, with(RIGHT, JUMP));
+    assert_eq!(pose(g.f(0), &g.data.fighters[0]).anim, Anim::AirJump as usize);
 }
 
 #[test]

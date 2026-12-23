@@ -86,6 +86,7 @@ pub(crate) struct Joints {
     /// Pelvis, two vertebrae, base of the neck, middle of the neck, base of the skull.
     spine: [Vec2; 6],
     pelvis_angle: f32,
+    turn: f32,
     chest_angle: f32,
     neck_angle: [f32; 2],
     head: Vec2,
@@ -123,7 +124,7 @@ fn around(pitch: f32, across: f32, near: f32) -> (f32, f32) {
 
 /// The blade is on the far side of the body.
 fn is_beyond(q: &Pose) -> bool {
-    sin_cos(q.get(P::Az)).0 < -0.1
+    sin_cos(q.get(P::Az) + q.get(P::Aw)).0 < -0.1
 }
 
 impl Joints {
@@ -175,15 +176,19 @@ impl crate::skeleton::Body for Body {
 
         // The near arm carries the hilt. Planted, the ground does, and both arms follow.
         let (mut arm, mut reach, mut pitch, mut seen) = (q.get(P::NA), q.get(P::NR), q.get(P::SA), 1.0);
-        let turned_by = q.get(P::Az);
-        if turned_by != 0.0 {
+        let (arm_turn, wrist_turn) = (q.get(P::Az), q.get(P::Aw));
+        if arm_turn != 0.0 || wrist_turn != 0.0 {
             // The turn is measured in the picture, whichever way the body faces meanwhile.
-            let (near, along) = sin_cos(turned_by);
             let yaw = q.get(P::Yaw);
-            let across = along * yaw / (yaw * yaw).max(0.09);
+            let flat = |turn: f32| {
+                let (near, along) = sin_cos(turn);
+                (along * yaw / (yaw * yaw).max(0.09), near)
+            };
+            let (across, near) = flat(arm_turn);
             let share;
             (arm, share) = around(arm, across.clamp(-1.0, 1.0), near);
             reach *= share;
+            let (across, near) = flat(arm_turn + wrist_turn);
             (pitch, seen) = around(pitch, across, near);
         }
         let sword_angle = pitch + turn;
@@ -231,6 +236,7 @@ impl crate::skeleton::Body for Body {
         Joints {
             spine,
             pelvis_angle: a1,
+            turn,
             chest_angle: a3,
             neck_angle: [k1, k2],
             head: polar(spine[5], head_angle - 20.0, 22.0),
@@ -831,10 +837,12 @@ impl Parts {
     fn tunic(&self, b: &mut Brush<'_>, s: &Springs, j: &Joints, k: f32) {
         const DROP: f32 = 196.0;
         let sweep = s.hem.at(k);
-        let (near, far) = (j.near_leg.joints[1], j.far_leg.joints[1]);
+        // Worked out as if he stood upright, then turned over with him: the hem stays on the side of the hooves.
+        let upright = |p: Vec2| turned(j.spine[0], p, -j.turn);
+        let (near, far) = (upright(j.near_leg.joints[1]), upright(j.far_leg.joints[1]));
         let (back, front) = if near[0] < far[0] { (near, far) } else { (far, near) };
         let hips = Frame::new(j.spine[0], j.pelvis_angle);
-        let belt = [hips.at(22.0, -78.0), hips.at(22.0, 80.0)];
+        let belt = [hips.at(22.0, -78.0), hips.at(22.0, 80.0)].map(upright);
         // The cloth keeps its length whatever the knees do.
         let fit = |top: Vec2, hem: Vec2| {
             let length = distance(top, hem);
@@ -860,7 +868,8 @@ impl Parts {
             let (top, mut bottom) = (mix(belt[0], belt[1], x), mix(hem[0], hem[1], x));
             bottom[1] += 80.0 * inside * (1.0 - inside);
             let bow = wave(y.clamp(0.0, 1.0) * PI);
-            [lerp(top[0], bottom[0], y) + (x - 0.5) * 26.0 * bow - sweep * 0.2 * bow, lerp(top[1], bottom[1], y)]
+            let across = lerp(top[0], bottom[0], y) + (x - 0.5) * 26.0 * bow - sweep * 0.2 * bow;
+            turned(j.spine[0], [across, lerp(top[1], bottom[1], y)], j.turn)
         });
         let mut line = [[0.0; 2]; 7];
         s.tabard.build(&mut line, hips.at(18.0, 34.0), k, 1.0, s.floor);

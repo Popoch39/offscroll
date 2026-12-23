@@ -129,6 +129,24 @@
                 (28, (like: "apex", rot: 360)),
             ],
         ),
+        "air_jump_back": (
+            len: 28, air: true, fx: [(1, "puddle", 1)], trail: [(pt: "tail", t: (5.5, 20), w: 15, dry: 0.3, rate: 3)],
+            keys: [
+                // A backflip: she throws her arms up and looks back, folds into a ball that spins faster, then opens to stop it.
+                // Her tail comes round last and paints the circle.
+                (1, (hx: 0, hy: -257, rot: -4, a1: -70, a2: -32, a3: -44, hd: 14, nA: 112, nR: 0.85, nH: 0, fA: 128, fR: 0.85, fH: 0, lx: -52, ly: -60, la: 48, rx: 26, ry: -72, ra: 38, tA: 146, tB: 116, tC: 96, tD: 104, tk: 0.7, tf: 0, sy: 0.88, sx: 1.07, face: "headFocus")),
+                (4, (a1: -98, a2: -114, a3: -126, hd: -38, nA: -92, nR: 1, fA: -112, fR: 1, lx: -26, ly: -14, la: 72, rx: 34, ry: -24, ra: 66, tA: 118, tB: 96, tC: 84, tD: 96, sy: 1.1, sx: 0.95)),
+                (8.5, (a1: -80, a2: -18, a3: -16, hd: 2, nA: 66, nR: 0.62, fA: 56, fR: 0.66, lx: 58, ly: -232, la: 20, rx: 94, ry: -256, ra: 14, tA: 124, tB: 134, tC: 146, tD: 156, tk: 0.75, sy: 1, sx: 1)),
+                (14, (a1: -76, a2: -14, a3: -12, hd: 10, nA: 68, nR: 0.6, fA: 58, fR: 0.64, lx: 54, ly: -228, la: 24, rx: 90, ry: -252, ra: 16, tA: 146, tB: 172, tC: 200, tD: 222)),
+                (19, (a1: -88, a2: -68, a3: -82, hd: 12, nA: -34, nR: 1, nH: -10, fA: -74, fR: 1, lx: -70, ly: -66, la: 52, rx: 56, ry: -92, ra: 28, tA: 168, tB: 200, tC: 246, tD: 262, tk: 0.35)),
+                (28, (like: "apex", hx: 0, hy: -300, rot: -360)),
+                // The hips circle the middle of the body, which is what really turns over.
+                (2.5, (hx: 19, hy: -293, rot: -14)), (4, (hx: 50, hy: -336, rot: -33)), (5.5, (hx: 85, hy: -359, rot: -61)), (7, (hx: 103, hy: -399, rot: -96)),
+                (8.5, (hx: 85, hy: -451, rot: -136)), (10, (hx: 27, hy: -484, rot: -181)), (11.5, (hx: -33, hy: -471, rot: -221)), (13, (hx: -69, hy: -426, rot: -258)),
+                (14.5, (hx: -73, hy: -376, rot: -291)), (16, (hx: -57, hy: -340, rot: -316)), (17.5, (hx: -32, hy: -317, rot: -338)), (19, (hx: -12, hy: -307, rot: -352)),
+                (21, (hx: 4, hy: -302, rot: -363)), (23, (hx: 9, hy: -301, rot: -366)),
+            ],
+        ),
         "wall_jump": (
             len: 20, air: true, fx: [(5, "dust", 1.2)],
             keys: [

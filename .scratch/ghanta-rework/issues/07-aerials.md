@@ -8,7 +8,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Startup, active and total frames of every changed move are asserted to the exact frame
 - [x] Back air hits every fighter at every distance from her body to the bell, and hardest at the bell

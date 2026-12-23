@@ -157,6 +157,7 @@ anims! {
     Lying, GetupStand, GetupRoll, Tech, TechRoll, TechWall, Dizzy, GrabHold, Grabbed, GrabRelease,
     LedgeHang, LedgeGetup, LedgeRoll, LedgeJump, WallJump, Respawn, Taunt, Victory, Defeat, Trip,
     Launched, Spin, Carried, LedgeSnap, GetupRollBack, TechRollBack,
+    AirJumpBack,
 }
 
 /// Hurtboxes of one animation, sampled once per tick in the fighter's local space (facing right).

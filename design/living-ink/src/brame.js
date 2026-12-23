@@ -60,8 +60,8 @@ class BrameRig {
     // sword and hands. The near arm carries the hilt; planted, the ground does and both arms follow.
     // Turned around him (az), blade and arm lose the length that points at us, and the near side of the turn looks lower.
     let nA = q.nA, nR = q.nR, sA = q.sA, seen = 1, stuck = 0;
-    if (q.az) { const n = Math.sin(q.az * D2R), x = Math.cos(q.az * D2R) * q.yaw / Math.max(.09, q.yaw * q.yaw), turn = (p, x) => { const c = Math.cos(p * D2R), v = [c * x, Math.sin(p * D2R) + c * n * .24]; return [Math.atan2(v[1], v[0]) / D2R, Math.hypot(v[0], v[1])]; }; let k; [nA, k] = turn(nA, clamp(x, -1, 1)); nR *= k; [sA, seen] = turn(sA, x); }
-    J.beyond = Math.sin(q.az * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
+    if (q.az || q.aw) { const turn = (p, az, most) => { const n = Math.sin(az * D2R), x = clamp(Math.cos(az * D2R) * q.yaw / Math.max(.09, q.yaw * q.yaw), -most, most), c = Math.cos(p * D2R), v = [c * x, Math.sin(p * D2R) + c * n * .24]; return [Math.atan2(v[1], v[0]) / D2R, Math.hypot(v[0], v[1])]; }; let k; [nA, k] = turn(nA, q.az, 1); nR *= k; [sA, seen] = turn(sA, q.az + q.aw, 1e9); }
+    J.beyond = Math.sin((q.az + q.aw) * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
     // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.
     if (q.pl > 0) { const h = polar([q.plx, 0], q.sA + 180, L.planted - slide), k = clamp((Math.sin(q.sA * D2R) - .3) / .5); stuck = q.pl * k * k * (3 - 2 * k); H0 = mix(H0, h, stuck); }
     // shoulder blades glide towards what the hands reach for
@@ -118,8 +118,8 @@ class BrameRig {
     far(.8); arm(J.sF, J.eF, J.hF); if (J.fOpen) at('b.' + q.fh, J.hF, J.fAng); far(0);
     // ---- body
     leg(J.hipN, J.kN, J.kkN, J.fN, J.aN);
-    { const sw = lerp(this.hem[2], this.hem[0], k), n = J.kN, f = J.kF, bk = n[0] < f[0] ? n : f, fr = n[0] < f[0] ? f : n, t0 = J.B(22, -78), t1 = J.B(22, 80), down = angOf(J.P, mix(n, f, .5)), drop = 196, hB = [Math.min(bk[0] - 52, lerp(t0[0], bk[0], .9) - 26) + sw, bk[1] + 34], hF = [Math.max(fr[0] + 34, lerp(t1[0], fr[0], .8) + 14) + sw * .7, fr[1] + 26], fit = (t, h) => { const d = len(t, h); return d > drop * 1.12 ? mix(t, h, drop * 1.12 / d) : d < drop * .84 ? polar(t, angOf(t, h) || down, drop * .84) : h; }, B0 = fit(t0, hB), F0 = fit(t1, hF);
-      R.patch('b.tunic', 9, 7, [-16, 280, -22, 296], (u, v) => { const x = (u * 296 - 16) / 260, y = (v * 318 - 22) / 250, m = 4 * clamp(x) * (1 - clamp(x)), T0 = mix(t0, t1, x), H0 = mix(B0, F0, x); H0[1] += m * 20; const bow = Math.sin(clamp(y) * Math.PI); return [lerp(T0[0], H0[0], y) + (x - .5) * 26 * bow - sw * .2 * bow, lerp(T0[1], H0[1], y)]; });
+    { const sw = lerp(this.hem[2], this.hem[0], k), up = p => J.r ? polar(J.P, angOf(J.P, p) - J.r, len(J.P, p)) : p, over = p => J.r ? polar(J.P, angOf(J.P, p) + J.r, len(J.P, p)) : p, n = up(J.kN), f = up(J.kF), bk = n[0] < f[0] ? n : f, fr = n[0] < f[0] ? f : n, t0 = up(J.B(22, -78)), t1 = up(J.B(22, 80)), down = angOf(J.P, mix(n, f, .5)), drop = 196, hB = [Math.min(bk[0] - 52, lerp(t0[0], bk[0], .9) - 26) + sw, bk[1] + 34], hF = [Math.max(fr[0] + 34, lerp(t1[0], fr[0], .8) + 14) + sw * .7, fr[1] + 26], fit = (t, h) => { const d = len(t, h); return d > drop * 1.12 ? mix(t, h, drop * 1.12 / d) : d < drop * .84 ? polar(t, angOf(t, h) || down, drop * .84) : h; }, B0 = fit(t0, hB), F0 = fit(t1, hF);
+      R.patch('b.tunic', 9, 7, [-16, 280, -22, 296], (u, v) => { const x = (u * 296 - 16) / 260, y = (v * 318 - 22) / 250, m = 4 * clamp(x) * (1 - clamp(x)), T0 = mix(t0, t1, x), H0 = mix(B0, F0, x); H0[1] += m * 20; const bow = Math.sin(clamp(y) * Math.PI); return over([lerp(T0[0], H0[0], y) + (x - .5) * 26 * bow - sw * .2 * bow, lerp(T0[1], H0[1], y)]); });
       const o = J.B(18, 34); R.ribbon('b.tabard', this.tabard.build(o[0], o[1], k, 1, this.floor), 7, 0, 244, BK); }
     R.ribbon('b.torso', b, through(b, [polar(J.P, J.a1, -10), J.P, J.s1, J.s2, J.s3], 5), -12, 335, BK * q.br);
     // ---- neck, chain, ruff, head

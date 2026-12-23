@@ -6,7 +6,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Startup, active and total frames of every changed move are asserted to the exact frame
 - [x] Up smash KOs a middleweight near 80%; forward smash and down smash KO no later than today's 59% and 74% at the ledge

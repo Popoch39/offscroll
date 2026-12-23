@@ -394,8 +394,8 @@ One per airtime. Restored by landing, being hit, or grabbing the ledge. The figh
 - Neutral keeps current momentum and has no drift until it ends. Landing lag 10.
 - Landing ends the intangibility of the dodge, wavedashes included. So it does for a move that the ground cuts short.
 - A dodge cut short by a ledge or a tech becomes interruptible, for staling, when the snap or the tech ends.
-- Directional (stick >= 0.66): short reverse wind-up, then a burst of 20 units. Landing lag 11 to 19, longer the earlier the landing.
-- **Wavedash** (ours, freer than the reference): touching the ground during the burst keeps its horizontal speed, which traction then stops. Landing within the first 8 frames of the dodge costs 10 frames of lag. A diagonal air dodge lands on soft platforms even though the stick is down.
+- Directional (stick >= 0.66): short reverse wind-up, then a burst of 20 units. Aimed at least 11.5 degrees down (sine 0.2), it has no wind-up (ours). Landing lag 11 to 19, longer the earlier the landing.
+- **Wavedash** (ours, freer than the reference): touching the ground during the burst keeps its horizontal speed, which traction then stops. Landing within the first 8 frames of the dodge costs 10 frames of lag and does not stale dodges. A diagonal air dodge lands on soft platforms even though the stick is down.
 - Shield pressed up to 3 frames before the jump still air dodges at takeoff if the stick points down by then (ours).
 - Directional air dodges can grab the ledge from frame 24 on.
 - An air dodge used out of tumble that touches the ground within 15 frames of the press becomes a tech (`air_escape_passive_trigger_frame`).
@@ -579,11 +579,11 @@ Sources: https://www.ssbwiki.com/Meteor_smash · https://twitter.com/Ruben_dal/s
 | Initial dash | sets speed to dash speed at once; capped at 3 units per frame |
 | Initial dash length | 7 to 15 frames by fighter, typically 10; +2 when reversing |
 | Dash dance | reverse freely on frames 1-5 (UFD; SmashWiki counts 6); later reversals wait for the end of the dash |
-| Buffered turn | a full push back during a dash or a run turnaround is kept until the fighter can turn, even if the stick is let go; a newer push replaces it (ours). A flick let go during landing lag or a move is not kept, or air drift would turn into dashes |
+| Buffered turn | a full push back during a dash or a run turnaround is kept until the fighter can turn, even if the stick is let go; a newer push replaces it (ours). A flick let go in the air is not kept, or air drift would turn into dashes |
 | Same-direction re-dash | from frame 15 |
 | During initial dash | no shield, no tilt. Allowed: jump, dash attack, dash grab, up smash. On frames 1-6, the flick window, a smash input gives the smash attack and stops the dash (ours) |
 | Run | after the initial dash if held; shield, jump, dash attack, dash grab, up smash at once |
-| Run stop | starts when the stick is let go (x < 0.25). About 19 frames of skid. No shield. Any grounded attack at once (jab, tilts, smashes), never a dash attack, even on the tick the stick is let go. Pushing back (x >= 0.66) turns it into a run turnaround |
+| Run stop | starts when the stick is let go (x < 0.25). About 19 frames of skid. No shield. A flick forward dashes from frame 5 (ours). Any grounded attack at once (jab, tilts, smashes), never a dash attack, even on the tick the stick is let go. Pushing back (x >= 0.66) turns it into a run turnaround |
 | Run turnaround | can be cancelled into any grounded attack ("pivot cancel") or a jump, which keeps the speed of the run (reverse aerial rush) |
 | Turn and jump | a full push back in the last 9 frames that no turn has answered turns a dash or a run around before it jumps (ours) |
 | Late reverse aerial rush | a jump on frames 1-8 of a dash that came out of a run turnaround still leaves the ground facing back, with the speed of the dash (ours) |
@@ -592,7 +592,19 @@ Sources: https://www.ssbwiki.com/Meteor_smash · https://twitter.com/Ruben_dal/s
 | Crouch | stick y <= -0.66. Knockback * 0.85, hitlag * 0.67 |
 | Traction | speed lost per frame with no input |
 
-There is **no perfect pivot**: turning out of a dash does not give a sliding standing state. Pivot remains only as the pivot grab and the run-turnaround cancel.
+There is **no perfect pivot**: turning out of a dash does not give a sliding standing state, because a flick let go always becomes a dash. Its use lives on in the pivot smash below, the pivot grab and the run-turnaround cancel.
+
+### Movement techniques
+
+Ours, freer than the reference: they reward practice with speed and spacing, and none of them is needed to play. Each one is made of ordinary inputs.
+
+| Technique | Input | Result |
+|---|---|---|
+| Wavedash | jump, then an air dodge aimed at the ground | slides with 10 frames of lag, facing unchanged. Perfect, it lands on the tick it takes off: 14 frames in all. The shallower the angle, the longer the slide, but under 11.5 degrees the dodge winds up and is lost |
+| Waveland | the same dodge just above a floor or a platform | the same slide, without the jumpsquat. Sliding off an edge at more than 1 unit per frame cancels the rest of the lag |
+| Dash slide | down from frame 7 of a dash | a crouch that keeps the speed of the dash, with every standing option, shield included |
+| Pivot smash | dash, flick back, smash on frames 1-3 of the new dash | the smash faces back and slides the way of the first dash, at 0.75 of the dash speed |
+| Skid dash | flick forward from frame 5 of a run stop | a new dash, instead of waiting for the end of the skid |
 
 ### Soft platforms
 
@@ -798,6 +810,7 @@ Sources: https://www.ssbwiki.com/Blast_line · https://www.ssbwiki.com/Star_KO �
 |---|---|
 | Buffer | a press up to 9 frames before the fighter can act runs on the first actionable frame |
 | Held buffer | an input held into the 9-frame window also runs, however early it was pressed. A C-stick counts like a button |
+| Buffered flicks | a dash flicked on the ground during a move, landing lag or a dodge, and a roll or spot dodge (shield and flick together), are kept for the same 9 frames even if the stick is let go. A newer direction replaces the dash |
 | Not bufferable | full-hop aerial; neutral getup and drop from the ledge |
 | Buffer priority | special > shield > attack > jump > stick; on the ledge jump > attack > roll. Documented for the previous game's identical system **(unverified) [U18]** |
 | Jump and attack both buffered | a jump button pressed before the attack, or at most 2 frames after it, comes first; the aerial follows, however long the jump takes to leave the ground. Up flicked for an up smash still smashes when the attack came at most 3 frames after the jump, as it would unbuffered. In the air without a jump left, the attack comes out alone (ours) |
@@ -848,7 +861,7 @@ No source gives these values. They are ours: tune them by feel, here first, then
 |---|---|
 | Run turnaround | 20 frames. From frame 10, a flick the other way dashes; an earlier one is buffered until then |
 | Dash flick | 3 frames. The reference value is 2, but a real stick sampled 60 times per second often needs 3 |
-| Directional air dodge | 3 frames of windup, then 16 to cover its 20 units |
+| Directional air dodge | 3 frames of windup, none when aimed at the ground, then 16 to cover its 20 units |
 | Wall and ceiling tech | 6 frames before acting |
 | Jab lock, weak hit | 24 frames (38 when strong, see U9) |
 | Getup roll | intangible for 23 frames |
@@ -858,6 +871,7 @@ No source gives these values. They are ours: tune them by feel, here first, then
 | Signature | at most 16 strokes. Every hit of a chain counts as the move that started it |
 | Ground jump | keeps 0.85 of the ground speed, plus 0.25 * stick, limited to max(air speed, 0.85 * run speed). A squat that reaches an edge stops there and keeps the speed for the jump |
 | Air jump | horizontal speed 0.9 * air speed * stick. Keeps 0.5 of the speed with a neutral stick |
+| Backward air jump | stick held away from the facing: a backflip, with its own animation and hurtboxes. Same height, speed and facing as any air jump |
 | Recovery under a stage | a rising move that can grab the ledge follows a sloped underside outward at its full speed. A flat one stops it, like any other move |
 | Hitting a surface in tumble | freeze `2 + 2 * speed`, at most 20 frames. A knockdown keeps 0.4 of the speed |
 | Body height, for ceilings and footstools | 0.65 crouching, 0.35 lying |

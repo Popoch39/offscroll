@@ -18,3 +18,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 - [ ] Zibel and Brame are unchanged
 - [ ] Tick cost and 1% lows, before the rework and after: tick under 0.5 ms, 144 fps held at 2560x1440 with 4 fighters
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+
+## Comments
+
+Not tuned: the user asked to merge first. Measured with main's new movement at CPU level 9, 200 matches per direction: Ghanta wins 47% and 42% against Brame, 84% against Zibel. Brame also beats Zibel 70% of the time, so Zibel is the weak one. Before that merge, the CPU threw about 2.2 hooks and 1.1 slams per match. It never aims the hook down. The down air KOs off stage from 13%: judge it. Tick cost and 1% lows after the rework are not measured, for tickets 01 and 03 too.

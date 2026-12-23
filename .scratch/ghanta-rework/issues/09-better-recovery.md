@@ -8,7 +8,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] She gets back from about 155, 135, 115 and 80 units away at heights 0, -30, -50 and -70, from 130, 105, 90 and 80 today
 - [x] The test that heavier fighters recover from less far passes unchanged, apart from her expected reach

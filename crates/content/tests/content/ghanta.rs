@@ -359,9 +359,8 @@ fn a_missed_hook_is_punished_out_of_a_jump() {
                 }
                 false
             };
-            // Straight, she stays where she was. Down from the air, she lands, crouched under a blow that comes right over
-            // her: it takes one from the side.
-            let spots: &[f32] = if height > 0.0 { &[6.0, 12.0, 18.0] } else { &[6.0] };
+            // Right over her, or from further out for a blow that passes over her crouch or needs the length of a sword.
+            let spots = [6.0, 12.0, 18.0];
             let plans = spots
                 .iter()
                 .flat_map(|&near| (2..=14).flat_map(move |jump| (6..40).map(move |wait| (near, jump, wait))));

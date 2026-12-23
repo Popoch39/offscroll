@@ -10,7 +10,7 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The echo draws in from both sides, and when Ghanta has moved past her victim
 - [x] The echo slides a shield toward her
