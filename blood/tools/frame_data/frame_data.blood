@@ -1,0 +1,115 @@
+/// Prints the frame data of every fighter: `frame_data <root of the repository>`.
+namespace tool_frame_data
+
+/// Frames the attacker acts before (or after, when negative) the defender, if the first active frame is blocked.
+/// Aerials are counted as landing right after the hit.
+priv fn shield_advantage(mv: sim.MoveDef, h: sim.HitboxDef) -> i32 {
+    let class: sim.ShieldClass = match mv.kind {
+        .Smash => .Smash,
+        .Aerial => .Aerial,
+        _ => .Normal,
+    }
+    let stun = sim.shieldstun(h.hit.damage, class, h.hit.shieldstun).to_i32()
+    let lag = if mv.kind == .Aerial { mv.landing_lag } else { mv.total - h.frames.0 }
+    stun - lag.to_i32()
+}
+
+/// A number as short as it can be written: 361, not 361.0.
+priv fn plain(x: f32) -> str {
+    let t = ""
+    ron.push_f32(mut t, x)
+    if t.ends_with(".0") { t[..t.len() - 2].clone() } else { t }
+}
+
+priv fn right(mut line: str, t: str, width: u64) {
+    line.push(" ")
+    for _ in t.len()..std.num.max(width, t.len()) { line.push(" ") }
+    line.push(t)
+}
+
+/// Starts a line with a name.
+priv fn left(t: str, width: u64) -> str {
+    let line = t.clone()
+    // Characters, not bytes.
+    let shown: u64 = 0
+    for i in 0..t.len() { if t.is_char_boundary(i) { shown += 1 } }
+    for _ in shown..std.num.max(width, shown) { line.push(" ") }
+    line
+}
+
+priv const WIDTHS: [u64; 9] = [5, 7, 6, 5, 6, 6, 5, 8, 7]
+
+priv fn row(name: str, cells: [str]) -> str {
+    let line = left(name, 18)
+    for i in 0..cells.len() { right(mut line, cells[i], WIDTHS[i]) }
+    line
+}
+
+priv fn put_move(mut out: str, mv: sim.MoveDef) {
+    let land = if mv.landing_lag > 0 { "${mv.landing_lag}" } else { "-" }
+    let auto = if mv.kind == .Aerial { "${mv.autocancel.0 - 1}/${mv.autocancel.1}" } else { "-" }
+    let first = "-"
+    let release: Option<u16> = .None
+    for e in mv.events {
+        match e.kind {
+            .Projectile { .. } | .Counter { .. } | .Reflect { .. } => if first == "-" { first = "${e.frame}" },
+            .Release => if release.is_none() { release = .Some(e.frame) },
+            _ => (),
+        }
+    }
+    if mv.hitboxes.is_empty() {
+        let line = row(mv.name, ["${mv.total}", first])
+        right(mut line, land, 46)
+        out.push("$line\n")
+    }
+    for i in 0..mv.hitboxes.len() {
+        let h: view sim.HitboxDef = mv.hitboxes[i]
+        let state = match h.when {
+            .Any => "",
+            .Ground => " g",
+            .Air => " a",
+        }
+        let active = if release is .Some(frame) { "$frame" } else { "${h.frames.0}-${h.frames.1}$state" }
+        let held = h.kind == .Grab || mv.kind == .Throw || mv.kind == .Pummel
+        let on_shield = if held { "-" } else { "${shield_advantage(mv, h)}" }
+        let line = row(if i == 0 { mv.name } else { "" }, [
+            "${mv.total}",
+            active,
+            plain(h.hit.damage),
+            "${h.hit.angle}",
+            plain(h.hit.growth),
+            plain(h.hit.base),
+            land.clone(),
+            auto.clone(),
+            on_shield,
+        ])
+        out.push("$line\n")
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, content.Error } {
+    let args = std.os.args()
+    let root = if args.is_empty() { ".." } else { args[0] }
+    let all = content.load(root)?
+    let out = ""
+    for f in 0..all.fighters.len() {
+        let def: view sim.FighterDef = all.game.fighters[f]
+        out.push("\n${def.name}, ${all.fighters[f].title} (weight ${plain(def.attributes.weight)})\n")
+        let heads = row("move", ["total", "active", "damage", "angle", "growth", "base", "land", "autoc.", "shield"])
+        out.push("$heads\n")
+        for mv in def.moves { put_move(mut out, mv) }
+        for i in 0..def.projectiles.len() {
+            let p = def.projectiles[i]
+            let line = row("projectile ${left("$i", 7)}", [
+                "${p.lifetime}",
+                "${p.delay}",
+                plain(p.hit.damage),
+                "${p.hit.angle}",
+                plain(p.hit.growth),
+                plain(p.hit.base),
+            ])
+            out.push("$line\n")
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}

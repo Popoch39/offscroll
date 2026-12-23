@@ -1,0 +1,267 @@
+/// Ghanta's specials: what each of them is for, and what beats it.
+namespace content
+
+priv fn let_go(duel: Duel) -> bool {
+    duel.state.fighters[0].partner == sim.NONE && duel.state.fighters[1].partner == sim.NONE
+}
+
+/// From arm's length to the end of the rope, on a body or on a shield, and always with the same end.
+test "side special reels in from anywhere and through shields" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Ghanta")
+        let wrong = ""
+        for victim in 0..content.game.fighters.len() {
+            for guarded in [false, true] {
+                for gap in [6.0f32, 10.5, 15.0, 22.5, 30.0, 39.0] { reel_in(content, me, victim, guarded, gap, mut wrong) }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+priv fn reel_in(content: Content, me: u64, victim: u64, guarded: bool, gap: f32, mut wrong: str) {
+    let name = "victim $victim at $gap, shield $guarded"
+    let guard = if guarded { hold(sim.button.SHIELD) } else { IDLE }
+    let duel = Duel.new(content, arena(content, me, victim, -30.0, gap))
+    duel.tick(press(.SpecialSide), guard)
+    let caught = false
+    let hits: u64 = 0
+    let last: Option<f32> = .None
+    for _ in 0..110 {
+        duel.tick(IDLE, guard)
+        let x = duel.state.fighters[1].pos.x
+        if duel.caught() {
+            caught = true
+            // Taken where it stood: the throw joins in where the bell is that far.
+            let moved = (x - (-30.0 + gap)).abs()
+            if moved >= 7.0 { wrong.push("$name: jumps by $moved\n") }
+        }
+        if duel.state.fighters[1].action == .Grabbed {
+            let at = x - duel.state.fighters[0].pos.x
+            let step = (at - (last ?? at)).abs()
+            if step >= 9.0 { wrong.push("$name: moves $step in one tick\n") }
+            last = .Some(at)
+        }
+        if duel.hit() { hits += 1 }
+    }
+    if !caught { wrong.push("$name: misses\n") }
+    // The echo of the bell may still catch a large body on its way out.
+    if hits < 2 || hits > 3 { wrong.push("$name: the bell, then the launch, not $hits hits\n") }
+    let percent = duel.state.fighters[1].percent
+    if percent < 13.0 { wrong.push("$name: $percent%\n") }
+    if !let_go(duel) { wrong.push("$name: still partners\n") }
+}
+
+/// A stick, the move it chooses, and the way it launches.
+@derive(Copy)
+priv struct Aim { input: sim.Input, thrown_by: u64, way: f32 }
+
+/// How one throw is set up: the gap, the height above the floor, the facing, and whether the stick comes late.
+@derive(Copy)
+priv struct Setup { victim: u64, gap: f32, height: f32, facing: f32, late: bool }
+
+/// The stick, held before the catch or pushed once the victim is in hand, chooses the throw. Forward by default.
+test "side special throws where the stick points" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Ghanta")
+        let pull = move_named(content, me, "Dead Reckoning")
+        let throws: [Aim; 5] = [
+            Aim { input: IDLE, thrown_by: pull, way: 1.0 },
+            Aim { input: press(.ThrowForward), thrown_by: pull, way: 1.0 },
+            Aim { input: press(.ThrowBack), thrown_by: sim.Slot.ThrowBack.index(), way: -1.0 },
+            Aim { input: press(.ThrowUp), thrown_by: sim.Slot.ThrowUp.index(), way: 0.0 },
+            Aim { input: press(.ThrowDown), thrown_by: sim.Slot.ThrowDown.index(), way: 1.0 },
+        ]
+        let places: [(f32, f32); 4] = [(6.0, 0.0), (15.0, 0.0), (39.0, 0.0), (26.0, 60.0)]
+        let wrong = ""
+        for victim in 0..content.game.fighters.len() {
+            for aim in throws {
+                for p in places {
+                    for facing in [1.0f32, -1.0] {
+                        for late in [false, true] {
+                            let setup = Setup { victim, gap: p.0, height: p.1, facing, late }
+                            aimed_throw(content, me, pull, aim, setup, mut wrong)
+                        }
+                    }
+                }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+priv fn turned(i: sim.Input, facing: f32) -> sim.Input {
+    if facing > 0.0 { i } else { sim.Input { stick: [-i.stick[0], i.stick[1]], ..i } }
+}
+
+priv fn aimed_throw(content: Content, me: u64, pull: u64, aim: Aim, s: Setup, mut wrong: str) {
+    let name = "victim ${s.victim} at ${s.gap}, ${s.height} up, by ${aim.thrown_by}, ${s.facing}, ${s.late}"
+    let tall = content.game.fighters[s.victim].attributes.height
+    let duel = Duel.new(content, arena(content, me, s.victim, 0.0, s.gap * s.facing))
+    duel.state.fighters[0].facing = s.facing
+    if s.height > 0.0 {
+        duel.lift(0, sim.vec2(0.0, s.height))
+        duel.lift(1, sim.vec2(s.gap * s.facing, s.height))
+    }
+    duel.tick(turned(press(.SpecialSide), s.facing), IDLE)
+    let last: Option<(sim.Grip, sim.Vec2)> = .None
+    let launched: Option<(u64, sim.Vec2)> = .None
+    for tick in 0..130u64 {
+        let mv = duel.state.fighters[0].mv.to_u64()
+        let ready = if s.late { mv == pull && duel.state.fighters[0].frame >= 20 } else { tick > 12 }
+        let held = duel.state.fighters[1].action == .Grabbed
+        duel.tick(if ready && launched.is_none() { turned(aim.input, s.facing) } else { IDLE }, IDLE)
+        let grip = duel.state.fighters[1].grip
+        if duel.state.fighters[1].action == .Grabbed {
+            let middle: f32 = if grip == .Carried { tall * 0.5 } else { 0.0 }
+            let at = duel.state.fighters[1].pos.add(sim.vec2(0.0, middle)).sub(duel.state.fighters[0].pos)
+            // The feet are no longer the held point when the grip changes.
+            if last is .Some(l) {
+                let step = at.sub(l.1).length()
+                if l.0 == grip && step >= 14.0 { wrong.push("$name: moves $step on frame ${duel.state.fighters[0].frame}\n") }
+            }
+            last = .Some((grip, at))
+        } else if held && launched.is_none() {
+            launched = .Some((duel.state.fighters[0].mv.to_u64(), duel.state.fighters[1].launch))
+            if duel.state.fighters[0].attack != id(.SpecialSide) { wrong.push("$name: another attack\n") }
+        }
+    }
+    let .Some((mv, launch)) = launched else {
+        wrong.push("$name: never let go\n")
+        return
+    }
+    if mv != aim.thrown_by { wrong.push("$name: thrown by $mv\n") }
+    let along = launch.x * s.facing
+    let sideways = if aim.way == 0.0 { along.abs() < 0.1 } else { along * aim.way > 0.0 }
+    if !sideways || launch.y <= 0.0 { wrong.push("$name: launched ${launch.x} ${launch.y}\n") }
+    if !let_go(duel) { wrong.push("$name: still partners\n") }
+}
+
+/// It has to be a read: jumping over it leaves plenty of time to punish.
+test "side special misses a jump and pays for it" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Ghanta")
+        for victim in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, me, victim, -30.0, 40.0))
+            duel.tick(press(.SpecialSide), IDLE)
+            for tick in 0..45 {
+                duel.tick(IDLE, if tick >= 6 && tick < 14 { hold(sim.button.JUMP) } else { IDLE })
+                assert !duel.caught()
+            }
+            assert duel.state.fighters[0].action == .Move
+        }
+    }
+}
+
+test "side special works in the air and lets go of the sky" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = Duel.new(content, arena(content, fighter_named(content, "Ghanta"), 0, -30.0, 35.0))
+        duel.lift(0, sim.vec2(-30.0, 60.0))
+        duel.lift(1, sim.vec2(5.0, 60.0))
+        duel.tick(press(.SpecialSide), IDLE)
+        let caught = false
+        for _ in 0..200 {
+            duel.tick(IDLE, IDLE)
+            caught = caught || duel.caught()
+        }
+        assert caught
+        assert duel.state.fighters[0].grounded()
+    }
+}
+
+priv fn neutral_damage(content: Content, me: u64, victim: u64, gap: f32) -> f32 {
+    let duel = Duel.new(content, arena(content, me, victim, -40.0, gap))
+    duel.tick(press(.SpecialNeutral), IDLE)
+    duel.wait(60)
+    duel.state.fighters[1].percent
+}
+
+/// The blow up close, the sound further away.
+test "neutral special strikes near and carries far" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Ghanta")
+        for victim in 0..content.game.fighters.len() {
+            let near = neutral_damage(content, me, victim, 14.0)
+            let far = neutral_damage(content, me, victim, 60.0)
+            assert near >= 13.0
+            assert far >= 6.0 && far < near
+        }
+    }
+}
+
+/// The bell at the end of the rope is the sweetspot. The arm that swings it still hits, for less, down to her body.
+test "forward air hits all along the arm and hardest at the bell" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Ghanta")
+        for victim in 0..content.game.fighters.len() {
+            let blows: Vec<f32> = []
+            let reach: u64 = 0
+            for gap in 4..61u64 {
+                let duel = Duel.new(content, arena(content, me, victim, -30.0, 40.0))
+                duel.lift(0, sim.vec2(-30.0, 60.0))
+                duel.lift(1, sim.vec2(-30.0 + gap.to_f32() * 0.5, 60.0))
+                duel.tick(press(.AirForward), IDLE)
+                duel.wait(20)
+                blows.push(duel.state.fighters[1].percent)
+                if duel.state.fighters[1].percent > 0.0 { reach = blows.len() }
+            }
+            assert reach > 0
+            // No hole along the arm, and never weaker further out.
+            assert blows[0] > 0.0
+            for i in 1..reach { assert blows[i] > 0.0 && blows[i] >= blows[i - 1] }
+            // A sourspot next to her.
+            assert blows[0] < 0.8 * blows[reach - 1]
+        }
+    }
+}
+
+/// Whoever stands in the whirl is still there when the bell comes down.
+test "down special gathers then crushes" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = fighter_named(content, "Ghanta")
+        let dropped = ""
+        for victim in 0..content.game.fighters.len() {
+            for gap in [4.5f32, 7.5, 10.5, 13.5] {
+                for percent in [0.0f32, 60.0, 120.0] {
+                    let duel = Duel.new(content, arena(content, me, victim, 0.0, gap))
+                    duel.state.fighters[1].percent = percent
+                    duel.tick(press(.SpecialDown), IDLE)
+                    let crushed = false
+                    while duel.state.fighters[0].action == .Move {
+                        duel.tick(IDLE, IDLE)
+                        crushed = crushed || (duel.hit() && duel.state.fighters[0].frame >= 31)
+                    }
+                    if !crushed { dropped.push("victim $victim at $gap, $percent%\n") }
+                }
+            }
+        }
+        assert dropped == ""
+    }
+}
+
+test "down special goes through a weak blow" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = Duel.new(content, arena(content, fighter_named(content, "Ghanta"), 0, 0.0, 12.0))
+        duel.state.fighters[1].facing = -1.0
+        duel.tick(press(.SpecialDown), IDLE)
+        duel.wait(5)
+        duel.start(1, id(.Jab))
+        let armored = false
+        for _ in 0..12 {
+            duel.tick(IDLE, IDLE)
+            for e in duel.events.as_slice() {
+                if e is .Armored { victim, .. } { armored = armored || victim == 0 }
+            }
+        }
+        assert armored
+        assert duel.state.fighters[0].action == .Move
+    }
+}

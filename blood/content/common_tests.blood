@@ -1,0 +1,166 @@
+/// A match without a window: one attacker, one victim, inputs fed by hand.
+namespace content
+
+const IDLE: sim.Input = sim.Input { stick: [0, 0], cstick: [0, 0], buttons: 0 }
+
+/// The data of the repository. Tests run in the workspace, one folder below its root.
+fn shipped() -> Content needs { std.sys.Fs } fails { Error } { load("..")? }
+
+fn id(slot: sim.Slot) -> u8 { slot.index().to_u8() }
+
+fn hold(buttons: u16) -> sim.Input { sim.Input.new(sim.vec2(0.0, 0.0), buttons) }
+
+/// The stage without platforms.
+fn flat(content: Content) -> u8 {
+    let i: u64 = 0
+    while content.game.stages[i].floors.len() != 1 { i += 1 }
+    i.to_u8()
+}
+
+fn fighter_named(content: Content, name: str) -> u64 {
+    let i: u64 = 0
+    while content.game.fighters[i].name != name { i += 1 }
+    i
+}
+
+fn move_named(content: Content, fighter: u64, name: str) -> u64 {
+    let i: u64 = 0
+    while content.game.fighters[fighter].moves[i].name != name { i += 1 }
+    i
+}
+
+/// Training match on the flat stage, both fighters facing right and standing on the floor.
+fn arena(content: Content, attacker: u64, victim: u64, at: f32, gap: f32) -> sim.MatchState {
+    let setup = sim.MatchSetup {
+        stage: flat(content),
+        rules: sim.Rules { training: true },
+        entrants: [
+            .Some(sim.Entrant { fighter: attacker.to_u8() }),
+            .Some(sim.Entrant { fighter: victim.to_u8() }),
+            .None,
+            .None,
+        ],
+        seed: 7,
+    }
+    let state = sim.new_match(content.game, setup)
+    state.fighters[0].pos = sim.vec2(at, 0.0)
+    state.fighters[1].pos = sim.vec2(at + gap, 0.0)
+    for i in 0..4u64 {
+        if i < 2 {
+            state.fighters[i].last_pos = state.fighters[i].pos
+            state.fighters[i].facing = 1.0
+        }
+    }
+    state
+}
+
+struct Duel {
+    content: view Content
+    state: sim.MatchState
+    events: sim.Events = sim.Events {}
+}
+
+fn Duel.new(content: Content, state: sim.MatchState) -> Duel from { content } { Duel { content, state } }
+
+fn Duel.tick(mut d: Duel, attacker: sim.Input, victim: sim.Input) {
+    let inputs: [sim.Input; 4] = [attacker, victim, IDLE, IDLE]
+    sim.step(d.content.game, mut d.state, inputs, mut d.events)
+}
+
+fn Duel.wait(mut d: Duel, ticks: u64) {
+    for _ in 0..ticks { d.tick(IDLE, IDLE) }
+}
+
+/// Whether the first fighter hit the second one on this tick.
+fn Duel.hit(d: Duel) -> bool { d.count_hits() > 0 }
+
+fn Duel.count_hits(d: Duel) -> u64 {
+    let n: u64 = 0
+    for e in d.events.as_slice() {
+        if e is .Hit { victim, .. } { if victim == 1 { n += 1 } }
+    }
+    n
+}
+
+fn Duel.caught(d: Duel) -> bool {
+    for e in d.events.as_slice() {
+        if e is .Grabbed { attacker, .. } { if attacker == 0 { return true } }
+    }
+    false
+}
+
+/// Starts a move outright, whatever its input is.
+fn Duel.start(mut d: Duel, who: u64, mv: u8) {
+    let def: view sim.FighterDef = d.content.game.fighters[d.state.fighters[who].def.to_u64()]
+    d.state.fighters[who].start_move(mv, def, who, mut d.events)
+    d.state.fighters[who].frame = 0
+}
+
+/// Lifts a fighter off the floor, or moves it in the air.
+fn Duel.lift(mut d: Duel, who: u64, to: sim.Vec2) {
+    d.state.fighters[who].leave_ground()
+    d.state.fighters[who].start(.Air, 0)
+    d.state.fighters[who].pos = to
+    d.state.fighters[who].last_pos = to
+    let def = d.state.fighters[who].def.to_u64()
+    d.state.fighters[who].jumps_left = d.content.game.fighters[def].attributes.air_jumps
+}
+
+/// The input that asks for a move, for a fighter facing right.
+fn press(slot: sim.Slot) -> sim.Input {
+    let both = sim.button.ATTACK | sim.button.SPECIAL
+    let (x, y, buttons): (f32, f32, u16) = match slot {
+        .Jab | .AirNeutral | .DashAttack | .Pummel | .GetupAttack | .LedgeAttack => (0.0, 0.0, sim.button.ATTACK),
+        .TiltForward | .AirForward => (0.5, 0.0, sim.button.ATTACK),
+        .TiltUp | .AirUp => (0.0, 0.5, sim.button.ATTACK),
+        .TiltDown | .AirDown => (0.0, -0.5, sim.button.ATTACK),
+        .AirBack => (-0.5, 0.0, sim.button.ATTACK),
+        .SmashForward => (0.5, 0.0, both),
+        .SmashUp => (0.0, 0.5, both),
+        .SmashDown => (0.0, -0.5, both),
+        .SpecialNeutral | .FinalSmash => (0.0, 0.0, sim.button.SPECIAL),
+        .SpecialSide => (0.7, 0.0, sim.button.SPECIAL),
+        .SpecialUp => (0.0, 1.0, sim.button.SPECIAL),
+        .SpecialDown => (0.0, -1.0, sim.button.SPECIAL),
+        .Grab | .DashGrab | .PivotGrab => (0.0, 0.0, sim.button.GRAB),
+        .ThrowForward => (1.0, 0.0, 0),
+        .ThrowBack => (-1.0, 0.0, 0),
+        .ThrowUp => (0.0, 1.0, 0),
+        .ThrowDown => (0.0, -1.0, 0),
+    }
+    sim.Input.new(sim.vec2(x, y), buttons)
+}
+
+/// Whether a move connects from this gap, with a target `height` above it: 0 stands still.
+priv fn connects(content: Content, attacker: u64, victim: u64, mv: u8, gap: f32, height: f32) -> bool {
+    let duel = Duel.new(content, arena(content, attacker, victim, -10.0, gap))
+    if content.game.fighters[attacker].moves[mv.to_u64()].kind == .Aerial {
+        duel.lift(0, sim.vec2(-10.0, 30.0))
+        duel.lift(1, sim.vec2(-10.0 + gap, 30.0 + height))
+    } else if height > 0.0 {
+        duel.lift(1, sim.vec2(-10.0 + gap, height))
+    } else if height < 0.0 {
+        return false
+    }
+    duel.start(0, mv)
+    for _ in 0..90 {
+        duel.tick(IDLE, IDLE)
+        if duel.hit() || duel.caught() { return true }
+    }
+    false
+}
+
+/// Nearest and farthest gap at which a move connects with a target standing still or in the air.
+fn reach(content: Content, attacker: u64, victim: u64, mv: u8) -> Option<(f32, f32)> {
+    let found: Option<(f32, f32)> = .None
+    let heights: [f32; 3] = [0.0, 12.0, -14.0]
+    for i in 0..41u64 {
+        let gap = (i.to_f32() - 10.0) * 2.0
+        for height in heights {
+            if connects(content, attacker, victim, mv, gap, height) {
+                found = if found is .Some(f) { .Some((f.0.min(gap), f.1.max(gap))) } else { .Some((gap, gap)) }
+            }
+        }
+    }
+    found
+}

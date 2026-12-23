@@ -5,6 +5,7 @@
 /// of `sim` must be added here, at the same place as in Rust.
 namespace content
 
+@derive(Copy)
 priv struct Fnv { h: u64 = 0xcbf2_9ce4_8422_2325 }
 
 priv fn text(mut f: Fnv, t: str) {

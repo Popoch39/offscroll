@@ -1,0 +1,381 @@
+/// The parts of the fighters that only show in motion: signature mechanics, throws, counters, and long random matches.
+namespace content
+
+/// Hits, length of the dash, and length of the cut on its first active frame.
+priv fn dash_cut(content: Content, a: u64, mv: u8, gap: f32, airborne: bool) -> (u64, f32, f32) {
+    let duel = Duel.new(content, arena(content, a, a, 0.0, gap))
+    if airborne { duel.lift(0, sim.vec2(0.0, 60.0)) }
+    duel.start(0, mv)
+    let hits: u64 = 0
+    let cut: Option<(f32, f32)> = .None
+    for _ in 0..content.game.fighters[a].moves[mv.to_u64()].total {
+        if airborne && !duel.hit() && hits == 0 { duel.lift(1, sim.vec2(gap, duel.state.fighters[0].pos.y)) }
+        duel.tick(IDLE, IDLE)
+        if duel.hit() { hits += 1 }
+        for h in sim.visible_hitboxes(content.game, duel.state.fighters[0]) {
+            if cut.is_none() { cut = .Some((duel.state.fighters[0].pos.x, (h.shape.a.x - h.shape.b.x).abs())) }
+        }
+    }
+    let (dash, length) = cut ?? (0.0, 0.0)
+    (hits, dash, length)
+}
+
+/// A move with a ground version and an air version cuts what its dash crossed, once, and nothing before it.
+test "a dash cuts only where it passed" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let tried: u64 = 0
+        for a in 0..content.game.fighters.len() {
+            for i in 0..content.game.fighters[a].moves.len() {
+                if !content.game.fighters[a].moves[i].hitboxes.any({ h => h.when != .Any }) { continue }
+                for airborne in [false, true] {
+                    let mv = i.to_u8()
+                    let (_, dash, length) = dash_cut(content, a, mv, -60.0, airborne)
+                    assert length <= dash + 0.1 && length > dash * 0.8
+                    assert dash_cut(content, a, mv, dash * 0.5, airborne).0 == 1
+                    assert dash_cut(content, a, mv, -20.0, airborne).0 == 0
+                    tried += 1
+                }
+            }
+        }
+        assert tried > 0
+    }
+}
+
+test "a bell hit rings again" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for a in 0..content.game.fighters.len() {
+            if content.game.fighters[a].mechanic is .Echo { projectile } {
+                let slot = id(.TiltForward)
+                for h in content.game.fighters[a].moves[slot.to_u64()].hitboxes { assert h.hit.effect == .Toll }
+                let (_, gap) = reach(content, a, a, slot) ?? (0.0, 0.0)
+                let duel = Duel.new(content, arena(content, a, a, 0.0, gap))
+                duel.start(0, slot)
+                let first: Option<u16> = .None
+                for tick in 0..120u16 {
+                    duel.tick(IDLE, IDLE)
+                    if duel.hit() && first.is_none() { first = .Some(tick) }
+                }
+                assert first.is_some()
+                for p in duel.state.projectiles { assert !p.active }
+                let struck = first ?? 0
+                // Standing in the echo hurts: put the victim back where it was struck.
+                let after = echo_after(content, a, slot, gap, struck)
+                let delay = content.game.fighters[a].projectiles[projectile.to_u64()].delay
+                assert after >= delay && after < delay + 8
+            }
+        }
+    }
+}
+
+/// Frames between the bell and its echo, 0 without one.
+priv fn echo_after(content: Content, a: u64, slot: u8, gap: f32, first: u16) -> u16 {
+    let duel = Duel.new(content, arena(content, a, a, 0.0, gap))
+    duel.start(0, slot)
+    for tick in 0..120u16 {
+        duel.tick(IDLE, IDLE)
+        if tick > first + 1 && duel.hit() { return tick - first }
+        if tick > first { duel.lift(1, sim.vec2(gap, 0.5)) }
+    }
+    0
+}
+
+priv fn signed(duel: Duel) -> bool {
+    for e in duel.events.as_slice() {
+        if e is .Hit { signed: spent, .. } { if spent { return true } }
+    }
+    false
+}
+
+/// The victim once the move has landed on it, at the first distance where it does what `stamps` says.
+priv fn sign(content: Content, a: u64, slot: sim.Slot, painted: [u8; 16], by: u8, stamps: bool) -> Option<sim.Fighter> {
+    for gap in 2..31u64 {
+        let state = arena(content, a, a, 0.0, gap.to_f32())
+        state.fighters[1].strokes = painted
+        state.fighters[1].strokes_by = by
+        let duel = Duel.new(content, state)
+        duel.start(0, id(slot))
+        for _ in 0..60 {
+            if duel.hit() { continue }
+            duel.tick(IDLE, IDLE)
+            if !stamps { assert !signed(duel) }
+        }
+        if duel.hit() && signed(duel) == stamps { return .Some(duel.state.fighters[1]) }
+    }
+    .None
+}
+
+test "four different moves then a stamp" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for a in 0..content.game.fighters.len() {
+            if content.game.fighters[a].mechanic is .Signature { strokes, .. } {
+                let slots: [sim.Slot; 5] = [.Jab, .TiltForward, .TiltUp, .TiltDown, .SmashForward]
+                assert strokes.to_u64() + 1 == slots.len()
+                let painted: [u8; 16] = [0; 16]
+                let by = sim.NONE
+                for i in 0..slots.len() {
+                    // Same victim, moved to a distance at which this move connects.
+                    let .Some(victim) = sign(content, a, slots[i], painted, by, i == 4) else {
+                        fail bad("${slots[i].name()} never signs")
+                    }
+                    assert victim.stroke_count().to_u64() == (i + 1) % 5
+                    painted = victim.strokes
+                    by = victim.strokes_by
+                }
+            }
+        }
+    }
+}
+
+priv const THROWS: [sim.Slot; 4] = [.ThrowForward, .ThrowBack, .ThrowUp, .ThrowDown]
+
+/// At a ledge the held body hangs over the void, and is never pushed into the side of the stage.
+test "every throw works at a ledge" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let floor = content.game.stages[flat(content).to_u64()].floors[0]
+        let wrong = ""
+        for a in 0..3u64 {
+            for v in 0..3u64 {
+                for slot in THROWS {
+                    for at in [floor.x0 + 2.0, floor.x1 - 9.0] { throw_at_ledge(content, a, v, slot, at, floor, mut wrong) }
+                }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+priv fn throw_at_ledge(content: Content, a: u64, v: u64, slot: sim.Slot, at: f32, floor: sim.Floor, mut wrong: str) {
+    let name = "$a ${slot.name()} on $v from $at"
+    let duel = Duel.new(content, arena(content, a, v, at, 8.0))
+    duel.start(0, id(.Grab))
+    let held: u64 = 0
+    let thrown: u64 = 0
+    for _ in 0..120 {
+        let holding = duel.state.fighters[0].action == .GrabHold
+        let was_held = duel.state.fighters[1].action == .Grabbed
+        duel.tick(if holding { press(slot) } else { IDLE }, IDLE)
+        let action = duel.state.fighters[1].action
+        let pos = duel.state.fighters[1].pos
+        if was_held && action == .Hitstun { thrown += 1 }
+        if action == .Grabbed {
+            held += 1
+            let over = pos.x > floor.x0 && pos.x < floor.x1
+            if over && pos.y < floor.y - 8.0 { wrong.push("$name: at ${pos.x} ${pos.y}\n") }
+        }
+    }
+    if held == 0 || thrown != 1 { wrong.push("$name: held $held ticks, thrown $thrown times\n") }
+    if duel.state.fighters[1].action == .Grabbed { wrong.push("$name: never let go\n") }
+    if duel.state.fighters[0].partner != sim.NONE || duel.state.fighters[1].partner != sim.NONE {
+        wrong.push("$name: still partners\n")
+    }
+}
+
+priv fn lowest_hurtbox(content: Content, f: sim.Fighter) -> f32 {
+    let low = std.f32.MAX
+    for c in sim.hurtboxes(content.game, f) { low = low.min(c.a.y.min(c.b.y) - c.r) }
+    low
+}
+
+/// What a held body looked like on the tick before.
+@derive(Copy)
+priv struct Held { grip: sim.Grip, at: sim.Vec2, lowest: f32, height: f32 }
+
+priv fn throw_once(content: Content, a: u64, v: u64, slot: sim.Slot, mut wrong: str) {
+    let name = "${content.game.fighters[a].name} ${slot.name()} on ${content.game.fighters[v].name}"
+    let duel = Duel.new(content, arena(content, a, v, 0.0, 8.0))
+    duel.start(0, id(.Grab))
+    let caught = false
+    let hits: u64 = 0
+    let before: Option<Held> = .None
+    for _ in 0..200 {
+        let holding = duel.state.fighters[0].action == .GrabHold
+        duel.tick(if holding { press(slot) } else { IDLE }, IDLE)
+        caught = caught || duel.caught()
+        hits += duel.count_hits()
+        let victim = duel.state.fighters[1]
+        if victim.action != .Grabbed { continue }
+        let frame = duel.state.fighters[0].frame
+        let height = content.game.fighters[v].attributes.height
+        let middle: f32 = if victim.grip == .Carried { height * 0.5 } else { 0.0 }
+        let at = victim.pos.add(sim.vec2(0.0, middle)).sub(duel.state.fighters[0].pos)
+        // Held means close, even tossed up: the body never leaves the reach of the next blow.
+        if at.length() >= 48.0 { wrong.push("$name: held ${at.x} ${at.y} away on frame $frame\n") }
+        let lowest = lowest_hurtbox(content, victim)
+        if lowest <= -1.5 { wrong.push("$name: $lowest into the floor on frame $frame\n") }
+        if before is .Some(b) {
+            // The picture halfway to the slam still shows the carried body, on its way down.
+            if b.grip == .Carried && victim.grip == .Crushed {
+                let halfway = b.lowest + (victim.pos.y - b.height) * 0.5
+                if halfway <= -1.5 { wrong.push("$name: $halfway into the floor before frame $frame\n") }
+            }
+            // The feet are no longer the held point when the grip changes.
+            let step = at.sub(b.at).length()
+            if b.grip == victim.grip && step >= 14.0 { wrong.push("$name: moves $step on frame $frame\n") }
+        }
+        before = .Some(Held { grip: victim.grip, at, lowest, height: victim.pos.y })
+    }
+    if !caught { wrong.push("$name: no grab\n") }
+    // The blows, then the release. A bell that throws also rings.
+    let hitboxes = content.game.fighters[a].moves[slot.index()].hitboxes.view_of()
+    let rings: u64 = if hitboxes[0].hit.effect == .Toll { 1 } else { 0 }
+    if hits < hitboxes.len() || hits > hitboxes.len() + rings { wrong.push("$name: $hits hits\n") }
+    let damage: f32 = 0.0
+    for h in hitboxes { damage += h.hit.damage }
+    let percent = duel.state.fighters[1].percent
+    if percent < damage || percent >= damage * 1.5 { wrong.push("$name: $percent% for $damage\n") }
+}
+
+test "every throw launches the held fighter once" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let wrong = ""
+        for a in 0..content.game.fighters.len() {
+            for v in 0..content.game.fighters.len() {
+                for slot in THROWS { throw_once(content, a, v, slot, mut wrong) }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+/// Frame of the counter of a move, and what answers with it.
+priv fn counter_of(m: sim.MoveDef) -> Option<u16> {
+    for e in m.events {
+        if e.kind is .Counter { .. } { return .Some(e.frame) }
+    }
+    .None
+}
+
+test "counters answer a hit" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let wrong = ""
+        for a in 0..content.game.fighters.len() {
+            for i in 0..content.game.fighters[a].moves.len() {
+                if counter_of(content.game.fighters[a].moves[i]) is .Some(from) {
+                    try_counter(content, a, i.to_u8(), from, mut wrong)
+                }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+priv fn try_counter(content: Content, a: u64, mv: u8, from: u16, mut wrong: str) {
+    let name = "${content.game.fighters[a].name} ${content.game.fighters[a].moves[mv.to_u64()].name}"
+    // The victim swings into it: any forward tilt that is active once the counter is up.
+    let slot = id(.TiltForward)
+    let active = content.game.fighters[a].moves[slot.to_u64()].hitboxes[0].frames.0
+    let (_, gap) = reach(content, a, a, slot) ?? (0.0, 0.0)
+    let duel = Duel.new(content, arena(content, a, a, 0.0, gap * 0.8))
+    duel.state.fighters[1].facing = -1.0
+    let lead = from.to_i32() + 3 - active.to_i32()
+    let countered = false
+    let answered = false
+    for tick in 0..90i32 {
+        if tick == std.num.max(-lead, 0) { duel.start(0, mv) }
+        if tick == std.num.max(lead, 0) { duel.start(1, slot) }
+        duel.tick(IDLE, IDLE)
+        for e in duel.events.as_slice() {
+            if e is .Countered { fighter, .. } { countered = countered || fighter == 0 }
+        }
+        answered = answered || (countered && duel.hit())
+        if countered && !answered && duel.state.fighters[0].percent != 0.0 { wrong.push("$name is hurt\n") }
+    }
+    if !countered { wrong.push("$name never triggers\n") }
+    if !answered { wrong.push("$name misses the attacker\n") }
+}
+
+/// Buttons mashed by a player with no plan. Holds each input for a few frames so that every move comes out.
+@derive(Copy)
+struct Monkey { seed: u64, held: sim.Input = IDLE, left: u32 = 0 }
+
+fn Monkey.next(mut m: Monkey) -> u32 {
+    m.seed = m.seed ^ (m.seed << 13)
+    m.seed = m.seed ^ (m.seed >> 7)
+    m.seed = m.seed ^ (m.seed << 17)
+    (m.seed >> 32).to_u32()
+}
+
+fn Monkey.input(mut m: Monkey) -> sim.Input {
+    if m.left == 0 {
+        m.left = 1 + m.next() % 12
+        let x = (m.next() % 3).to_f32() - 1.0
+        let y = (m.next() % 3).to_f32() - 1.0
+        let strength: f32 = if m.next() % 2 == 0 { 0.5 } else { 1.0 }
+        let buttons: u16 = 0
+        if m.next() % 3 != 0 {
+            buttons = 1
+            for _ in 0..m.next() % 7 { buttons = buttons * 2 }
+        }
+        m.held = sim.Input.new(sim.vec2(x, y).scale(strength), buttons)
+    }
+    m.left -= 1
+    m.held
+}
+
+/// Hash of the state after two minutes, and how many hits landed.
+priv fn brawl(content: Content, stage: u8, seed: u64) -> (u64, u64) {
+    let count = content.game.fighters.len()
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..4u64 { entrants[i] = .Some(sim.Entrant { fighter: (i % count).to_u8() }) }
+    let rules = sim.Rules { stocks: 99, final_smash: true }
+    let state = sim.new_match(content.game, sim.MatchSetup { stage, rules, entrants, seed })
+    let events = sim.Events {}
+    let monkeys: [Monkey; 4] = [Monkey { seed: 1 }; 4]
+    for i in 0..4u64 { monkeys[i].seed = seed * 4 + i + 1 }
+    let bounds = content.game.stages[stage.to_u64()].blast
+    let hits: u64 = 0
+    for tick in 0..7200u64 {
+        let inputs: [sim.Input; 4] = [IDLE; 4]
+        for i in 0..4u64 {
+            let input = monkeys[i].input()
+            let x = state.fighters[i].pos.x
+            // Near the edge it at least wants to live, or the match is a series of falls.
+            inputs[i] = if x.abs() < 55.0 { input } else {
+                sim.Input.new(sim.vec2(-num.signum(x), 1.0), input.buttons)
+            }
+        }
+        // Going back and playing the same frames again must land on the same state.
+        if tick % 97 == 0 {
+            let again = state
+            sim.step(content.game, mut again, inputs, mut events)
+            sim.step(content.game, mut state, inputs, mut events)
+            assert again.hash() == state.hash()
+        } else {
+            sim.step(content.game, mut state, inputs, mut events)
+        }
+        for e in events.as_slice() {
+            if e is .Hit { .. } { hits += 1 }
+        }
+        for i in 0..4u64 {
+            let pos = state.fighters[i].pos
+            assert pos.is_finite() && state.fighters[i].percent.is_finite()
+            let near = pos.x.abs() < bounds.right * 2.0 && pos.y > bounds.bottom * 2.0 && pos.y < bounds.top * 3.0
+            assert near || !state.fighters[i].is_present()
+            let mv = state.fighters[i].mv
+            assert mv == sim.NONE || mv.to_u64() < content.game.fighters[state.fighters[i].def.to_u64()].moves.len()
+        }
+    }
+    (state.hash(), hits)
+}
+
+test "two minutes of random play stay sound and repeat exactly" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let total: u64 = 0
+        for stage in 0..content.game.stages.len() {
+            for seed in 1..5u64 {
+                let (state, hits) = brawl(content, stage.to_u8(), seed)
+                let (again, _) = brawl(content, stage.to_u8(), seed)
+                assert state == again
+                total += hits
+            }
+        }
+        assert total > 300
+    }
+}

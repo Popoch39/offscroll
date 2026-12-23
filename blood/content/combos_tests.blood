@@ -1,0 +1,307 @@
+/// Searches what links into what. The attacker here is better than any player: it dashes or jumps on the exact frame,
+/// and starts a ground move out of a run without stopping. What it cannot do, nobody can.
+namespace content
+
+/// Longest wait for a second hit.
+priv const PATIENCE: u64 = 90
+
+@derive(Copy)
+priv struct Jump { short: bool, wait: u32 }
+
+@derive(Copy)
+priv struct Plan {
+    /// Frames spent dashing at the victim.
+    chase: u32
+    /// Jump, and frames in the air before the attack.
+    jump: Option<Jump>
+}
+
+priv fn plans(kind: sim.MoveKind) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    let jumps: [(bool, u32); 7] = [(true, 0), (true, 5), (true, 10), (false, 0), (false, 6), (false, 12), (false, 20)]
+    for chase in [0u32, 3, 6, 10, 15, 21] {
+        if kind != .Aerial {
+            out.push(Plan { chase, jump: .None })
+            continue
+        }
+        for j in jumps { out.push(Plan { chase, jump: .Some(Jump { short: j.0, wait: j.1 }) }) }
+    }
+    out
+}
+
+priv fn free(action: sim.Action) -> bool {
+    action is .Idle | .Walk | .Dash | .Run | .RunStop | .Turn | .Crouch | .Air | .AirJump
+}
+
+/// Plays on from a hit, and returns the state right after `mv` connects while the victim is still in hitstun.
+priv fn link(content: Content, from: sim.MatchState, mv: u8, plan: Plan, di: sim.Input) -> Option<sim.MatchState> {
+    let duel = Duel.new(content, from)
+    let kind = content.game.fighters[from.fighters[0].def.to_u64()].moves[mv.to_u64()].kind
+    let chased: u32 = 0
+    let airborne: u32 = 0
+    let started = false
+    for _ in 0..PATIENCE {
+        // The victim can do something about the next hit.
+        if !(duel.state.fighters[1].action is .Hitstun | .Grabbed) { return .None }
+        let action = duel.state.fighters[0].action
+        let grounded = duel.state.fighters[0].grounded()
+        let side = num.signum(duel.state.fighters[1].pos.x - duel.state.fighters[0].pos.x)
+        let toward = sim.vec2(side, 0.0)
+        let input = sim.Input.new(toward, 0)
+        if started || !free(action) || duel.state.fighters[0].hitlag > 0 {
+            if plan.jump is .Some(j) {
+                if action == .JumpSquat && !j.short { input = sim.Input.new(toward, sim.button.JUMP) }
+            }
+        } else if plan.jump is .Some(j) {
+            if grounded {
+                if chased >= plan.chase { input = sim.Input.new(toward, sim.button.JUMP) }
+                chased += 1
+            } else {
+                airborne += 1
+                if airborne > j.wait {
+                    duel.state.fighters[0].facing = if mv == id(.AirBack) { -side } else { side }
+                    duel.start(0, mv)
+                    started = true
+                }
+            }
+        } else if grounded {
+            if chased >= plan.chase {
+                duel.state.fighters[0].facing = side
+                duel.start(0, mv)
+                started = true
+                if kind == .Smash { input = IDLE }
+            }
+            chased += 1
+        }
+        duel.tick(input, di)
+        if started && connected(duel) { return .Some(duel.state) }
+        if started && free(duel.state.fighters[0].action) { return .None }
+    }
+    .None
+}
+
+priv fn connected(duel: Duel) -> bool {
+    for e in duel.events.as_slice() {
+        match e {
+            .Hit { attacker, victim, .. } | .Grabbed { attacker, victim, .. } => {
+                if attacker == 0 && victim == 1 { return true }
+            },
+            _ => (),
+        }
+    }
+    false
+}
+
+/// First contact, at the best of a few distances, with the victim at `percent`.
+priv fn open(content: Content, a: u64, v: u64, mv: u8, percent: f32) -> Vec<sim.MatchState> {
+    let kind = content.game.fighters[a].moves[mv.to_u64()].kind
+    let found: Vec<sim.MatchState> = []
+    for distance in [4.0f32, 8.0, 12.0, 18.0, 26.0] {
+        let gap = if mv == id(.AirBack) { -distance } else { distance }
+        let duel = Duel.new(content, arena(content, a, v, -gap / 2.0, gap))
+        duel.state.fighters[1].percent = percent
+        if kind == .Aerial { duel.lift(0, sim.vec2(-gap / 2.0, 6.0)) }
+        duel.start(0, if kind == .Throw { id(.Grab) } else { mv })
+        for _ in 0..70 {
+            let holding = kind == .Throw && duel.state.fighters[0].action == .GrabHold
+            duel.tick(if holding { press(slot_at(mv.to_u64())) } else { IDLE }, IDLE)
+            if duel.hit() {
+                found.push(duel.state)
+                break
+            }
+        }
+    }
+    found
+}
+
+/// The state after the first plan that links, if one does.
+priv fn best_link(content: Content, from: sim.MatchState, mv: u8, ways: [Plan], di: sim.Input) -> Option<sim.MatchState> {
+    for plan in ways {
+        let next = link(content, from, mv, plan, di)
+        if next.is_some() { return next }
+    }
+    .None
+}
+
+/// How many times in a row a move connects with a victim that never gets to act.
+priv fn chain(content: Content, starts: [sim.MatchState], mv: u8, ways: [Plan], di: sim.Input, most: u64) -> u64 {
+    let best: u64 = 0
+    for i in 0..starts.len() {
+        let state = starts[i]
+        let length: u64 = 1
+        while length < most {
+            let .Some(next) = best_link(content, state, mv, ways, di) else { break }
+            state = next
+            length += 1
+        }
+        best = std.num.max(best, length)
+    }
+    best
+}
+
+/// Holding away, up, or in: the victim picks the best one.
+priv fn defences() -> [sim.Input; 3] {
+    [
+        sim.Input.new(sim.vec2(1.0, 0.0), 0),
+        sim.Input.new(sim.vec2(0.0, 1.0), 0),
+        sim.Input.new(sim.vec2(-1.0, 0.0), 0),
+    ]
+}
+
+/// Moves that hit this victim again and again, seven times in a row, whatever it holds.
+priv fn endless_on(content: Content, a: u64, v: u64) -> str {
+    let limit: u64 = 7
+    let found = ""
+    for i in 0..content.game.fighters[a].moves.len() {
+        let mv: view sim.MoveDef = content.game.fighters[a].moves[i]
+        if mv.kind is .Grab | .Pummel | .Throw | .Getup | .LedgeAttack { continue }
+        if mv.hitboxes.is_empty() { continue }
+        let ways = plans(mv.kind)
+        for percent in [0.0f32, 25.0, 50.0, 80.0, 120.0] {
+            let starts = open(content, a, v, i.to_u8(), percent)
+            let length = limit
+            for di in defences() {
+                // A victim that got out once does not need the other ways out.
+                if length < limit { continue }
+                length = chain(content, starts, i.to_u8(), ways, di, limit)
+            }
+            if length >= limit { found.push("${mv.name} on ${content.game.fighters[v].name} from $percent%\n") }
+        }
+    }
+    found
+}
+
+/// Against everyone, side by side: the search is long.
+priv fn endless(content: Content, a: u64) -> str needs { std.tasks.Tasks } {
+    assert content.game.fighters.len() == EVERYONE.len()
+    let all = ""
+    for found in std.tasks.par_map(EVERYONE, { v => endless_on(content, a, v) }) { all.push(found) }
+    all
+}
+
+test "no move of the first fighter is an infinite" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert endless(shipped()?, 0) == "" }
+}
+
+test "no move of the second fighter is an infinite" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert endless(shipped()?, 1) == "" }
+}
+
+test "no move of the third fighter is an infinite" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert endless(shipped()?, 2) == "" }
+}
+
+/// From the closest range to the middle of the first hits, whoever is caught takes the last and strongest one.
+test "a final smash never drops its victim" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let dropped = ""
+        for a in 0..content.game.fighters.len() {
+            let mv: view sim.MoveDef = content.game.fighters[a].moves[sim.Slot.FinalSmash.index()]
+            let strongest: f32 = 0.0
+            for h in mv.hitboxes { strongest = strongest.max(h.hit.damage) }
+            for v in 0..content.game.fighters.len() {
+                for gap in [0.0f32, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0] {
+                    let duel = Duel.new(content, arena(content, a, v, -20.0, gap))
+                    duel.start(0, id(.FinalSmash))
+                    let worst: f32 = 0.0
+                    for _ in 0..200 {
+                        let before = duel.state.fighters[1].percent
+                        duel.tick(IDLE, IDLE)
+                        worst = worst.max(duel.state.fighters[1].percent - before)
+                    }
+                    if worst < strongest {
+                        dropped.push("${mv.name} on ${content.game.fighters[v].name} at $gap\n")
+                    }
+                }
+            }
+        }
+        assert dropped == ""
+    }
+}
+
+test "a fresh shield covers its owner" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let covered: u64 = 0
+        for v in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, 0, v, -60.0, 60.0))
+            for tick in 1..19 {
+                duel.tick(IDLE, hold(sim.button.SHIELD))
+                // Past the first frames the body has settled into its guard.
+                if tick < 6 { continue }
+                let f = duel.state.fighters[1]
+                if sim.shield_shape(content.game, f) is .Some(shield) {
+                    for body in sim.hurtboxes(content.game, f) {
+                        let far = body.a.sub(shield.a).length().max(body.b.sub(shield.a).length()) + body.r
+                        assert far <= shield.r
+                        covered += 1
+                    }
+                }
+            }
+        }
+        assert covered > 0
+    }
+}
+
+/// Plays a throw on from its first blow until it lets go.
+priv fn released(content: Content, from: sim.MatchState) -> sim.MatchState {
+    let duel = Duel.new(content, from)
+    while duel.state.fighters[1].action == .Grabbed { duel.tick(IDLE, IDLE) }
+    duel.state
+}
+
+/// Whether one of these states links into `mv`, whatever the victim holds.
+priv fn always_links(content: Content, starts: [sim.MatchState], mv: u8, ways: [Plan]) -> bool {
+    for di in defences() {
+        let linked = false
+        for i in 0..starts.len() { linked = linked || best_link(content, starts[i], mv, ways, di).is_some() }
+        if !linked { return false }
+    }
+    true
+}
+
+test "everyone has a throw that combos" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let ways = plans(.Aerial)
+        let without = ""
+        for a in 0..content.game.fighters.len() {
+            for v in 0..content.game.fighters.len() {
+                let combos = false
+                for throw in THROWS {
+                    if combos { continue }
+                    let starts = open(content, a, v, id(throw), 10.0)
+                    for i in 0..starts.len() { starts[i] = released(content, starts[i]) }
+                    combos = always_links(content, starts, id(.AirNeutral), ways)
+                }
+                if !combos { without.push("${content.game.fighters[a].name} on ${content.game.fighters[v].name}\n") }
+            }
+        }
+        assert without == ""
+    }
+}
+
+test "everyone has a combo starter" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let starters: [sim.Slot; 7] = [.TiltUp, .TiltDown, .AirNeutral, .AirUp, .DashAttack, .ThrowDown, .ThrowUp]
+        let nexts: [sim.Slot; 6] = [.AirNeutral, .AirForward, .AirBack, .AirUp, .TiltUp, .Grab]
+        for a in 0..content.game.fighters.len() {
+            let found = false
+            let v = (a + 1) % content.game.fighters.len()
+            for starter in starters {
+                for percent in [0.0f32, 20.0, 40.0, 60.0] {
+                    // One is enough.
+                    if found { continue }
+                    let starts = open(content, a, v, id(starter), percent)
+                    for next in nexts {
+                        let ways = plans(content.game.fighters[a].moves[next.index()].kind)
+                        found = found || always_links(content, starts, id(next), ways)
+                    }
+                }
+            }
+            assert found
+        }
+    }
+}

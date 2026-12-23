@@ -89,6 +89,7 @@ priv struct HoldFile {
     ease: rig.Ease
 }
 
+@derive(Copy)
 priv struct BlowFile { damage: f32, hitlag: f32, effect: sim.Effect }
 
 priv struct HitboxFile {

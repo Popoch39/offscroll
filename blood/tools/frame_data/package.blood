@@ -1,0 +1,5 @@
+Package {
+    name: "tool_frame_data"
+    entry: "tool_frame_data.main"
+    deps: [Dep { name: "content" }, Dep { name: "ron" }, Dep { name: "sim" }]
+}

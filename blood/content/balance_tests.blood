@@ -1,0 +1,303 @@
+/// What the numbers in `data/fighters` are worth in a match.
+namespace content
+
+priv const EVERYONE: [u64; 3] = [0, 1, 2]
+
+test "every attack can connect" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let content = shipped()?
+        assert content.game.fighters.len() == EVERYONE.len()
+        for wrong in std.tasks.par_map(EVERYONE, { a => misses(content, a) }) { assert wrong == "" }
+    }
+}
+
+/// Attacks of this fighter that somebody is safe from.
+priv fn misses(content: Content, a: u64) -> str {
+    let wrong = ""
+    for i in 0..content.game.fighters[a].moves.len() {
+        let kind = content.game.fighters[a].moves[i].kind
+        if kind == .Throw || kind == .Pummel || counters(content.game.fighters[a].moves[i]) { continue }
+        for v in 0..content.game.fighters.len() { try_attack(content, a, v, i, mut wrong) }
+    }
+    wrong
+}
+
+priv fn counters(m: sim.MoveDef) -> bool {
+    for e in m.events {
+        if e.kind is .Counter { .. } { return true }
+    }
+    false
+}
+
+priv fn try_attack(content: Content, a: u64, v: u64, i: u64, mut wrong: str) {
+    let name = "${content.game.fighters[a].name} ${content.game.fighters[a].moves[i].name} on ${content.game.fighters[v].name}"
+    let .Some((nearest, _)) = reach(content, a, v, i.to_u8()) else {
+        wrong.push("$name never hits\n")
+        return
+    }
+    // Nobody is safe by standing against a big fighter.
+    let slots: [sim.Slot; 4] = [.Jab, .TiltForward, .SmashForward, .Grab]
+    let touching = content.game.fighters[a].attributes.half_width + content.game.fighters[v].attributes.half_width
+    for slot in slots {
+        if slot.index() == i && nearest > touching + 2.0 { wrong.push("$name only from $nearest\n") }
+    }
+}
+
+// ---------------------------------------------------------------- KO percents
+
+/// What a player does to survive: drift back, then spend the jump and the up special when too low.
+priv fn survive(f: sim.Fighter) -> sim.Input {
+    let toward = -num.signum(f.pos.x)
+    let free = f.action is .Air | .AirJump | .Tumble
+    if free && f.pos.y < -10.0 && f.jumps_left > 0 {
+        sim.Input.new(sim.vec2(toward, 0.0), sim.button.JUMP)
+    } else if free && f.pos.y < -30.0 && f.vel.y <= 0.0 {
+        sim.Input.new(sim.vec2(toward * 0.5, 1.0), sim.button.SPECIAL)
+    } else {
+        sim.Input.new(sim.vec2(toward, 0.0), 0)
+    }
+}
+
+/// Stretches every hitbox over whoever stands next to its owner: the first one listed, the sweetspot, always connects.
+priv fn stretch_hitboxes(mut content: Content) {
+    let wide = sim.Capsule { a: sim.vec2(0.0, 0.0), b: sim.vec2(0.0, 0.0), r: 60.0 }
+    for f in 0..content.game.fighters.len() {
+        for m in 0..content.game.fighters[f].moves.len() {
+            for h in 0..content.game.fighters[f].moves[m].hitboxes.len() {
+                for s in 0..content.game.fighters[f].moves[m].hitboxes[h].shapes.len() {
+                    content.game.fighters[f].moves[m].hitboxes[h].shapes[s] = wide
+                }
+            }
+        }
+    }
+}
+
+/// Whether a sweetspot sends a victim standing at `x` past a side or the top, without DI. `None` if it never connects.
+priv fn kos(content: Content, attacker: u64, victim: u64, slot: sim.Slot, x: f32, percent: u32) -> Option<bool> {
+    let kind = content.game.fighters[attacker].moves[slot.index()].kind
+    // Whichever way the move goes, it goes toward the near edge.
+    let gap: f32 = if slot == .ThrowBack { -10.0 } else { 10.0 }
+    let facing: f32 = if slot == .ThrowBack || slot == .AirBack { -1.0 } else { 1.0 }
+    let duel = Duel.new(content, arena(content, attacker, victim, x - gap, gap))
+    duel.state.fighters[1].percent = percent.to_f32()
+    if kind == .Aerial { duel.lift(0, sim.vec2(x - gap, 20.0)) }
+    duel.state.fighters[0].facing = facing
+    duel.start(0, id(if kind == .Throw { .Grab } else { slot }))
+    let hit = false
+    for _ in 0..300 {
+        let input = IDLE
+        if kind == .Throw && duel.state.fighters[0].action == .GrabHold {
+            input = press(slot)
+            if facing < 0.0 { input.stick[0] = -input.stick[0] }
+        }
+        duel.tick(input, if hit { survive(duel.state.fighters[1]) } else { IDLE })
+        hit = hit || duel.hit()
+        for e in duel.events.as_slice() {
+            if e is .Knockout { fighter, kind: way, .. } {
+                if fighter == 1 { return .Some(way != .Bottom) }
+            }
+        }
+    }
+    if hit { .Some(false) } else { .None }
+}
+
+/// Lowest percent that does it, up to 300.
+priv fn ko_percent(content: Content, attacker: u64, victim: u64, slot: sim.Slot, x: f32) -> u32 {
+    let first = kos(content, attacker, victim, slot, x, 300)
+    assert first.is_some()
+    if !(first ?? false) { return std.u32.MAX }
+    let low: u32 = 0
+    let high: u32 = 300
+    while low < high {
+        let middle = (low + high) / 2
+        let ko = kos(content, attacker, victim, slot, x, middle)
+        assert ko.is_some()
+        if ko ?? false { high = middle } else { low = middle + 1 }
+    }
+    high
+}
+
+/// Percents at which a move may start to kill at the ledge.
+priv fn expected(slot: sim.Slot) -> (u32, u32) {
+    match slot {
+        .SmashForward => (45, 105),
+        .SmashUp | .SmashDown => (60, 135),
+        .TiltForward | .AirBack | .AirForward => (75, 175),
+        // Combo tools must not close stocks early.
+        .Jab | .TiltDown | .ThrowDown => (150, std.u32.MAX),
+        _ => (40, std.u32.MAX),
+    }
+}
+
+test "kill moves kill when they should" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        stretch_hitboxes(mut content)
+        let fighters = content.game.fighters.len()
+        // A fighter with the middleweight attributes of the reference.
+        let dummy = content.game.fighters[0].clone()
+        dummy.attributes = sim.Attributes {}
+        content.game.fighters.push(dummy)
+        let wrong = ""
+        for a in 0..fighters {
+            for i in 0..sim.Slot.COUNT {
+                let slot = slot_at(i)
+                let mv: view sim.MoveDef = content.game.fighters[a].moves[i]
+                let damages = false
+                for h in mv.hitboxes { damages = damages || h.hit.damage > 0.0 }
+                if !damages || mv.kind is .Pummel | .Getup | .LedgeAttack { continue }
+                let percent = ko_percent(content, a, fighters, slot, 72.0)
+                // At the centre it only has to connect.
+                let _ = ko_percent(content, a, fighters, slot, 0.0)
+                let (least, most) = expected(slot)
+                if percent < least || percent > most {
+                    wrong.push("${mv.name} at the ledge: $percent%, expected $least to $most\n")
+                }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+// ---------------------------------------------------------------- recovery
+
+/// When a falling fighter spends its jump, its side special, if any, and its up special.
+@derive(Copy)
+priv struct Way { jump_at: u32, side_at: Option<u32>, up_after: u32 }
+
+priv fn gets_back(content: Content, fighter: u64, x: f32, y: f32, way: Way) -> bool {
+    let duel = Duel.new(content, arena(content, fighter, fighter, 0.0, -60.0))
+    duel.lift(0, sim.vec2(x, y))
+    duel.state.fighters[0].facing = -1.0
+    let toward = sim.vec2(-1.0, 0.0)
+    let jumped = false
+    let sided = way.side_at.is_none()
+    let up = false
+    let since: u32 = 0
+    for tick in 0..400u32 {
+        let free = duel.state.fighters[0].action is .Air | .AirJump
+        since = if jumped && free { since + 1 } else { 0 }
+        let input = sim.Input.new(toward, 0)
+        if !jumped && tick >= way.jump_at {
+            jumped = true
+            input = sim.Input.new(toward, sim.button.JUMP)
+        } else if jumped && !sided && free && since >= (way.side_at ?? 0) {
+            sided = true
+            input = sim.Input.new(toward, sim.button.SPECIAL)
+        } else if jumped && sided && !up && free && since > way.up_after {
+            up = true
+            input = sim.Input.new(sim.vec2(-0.5, 1.0), sim.button.SPECIAL)
+        }
+        duel.tick(input, IDLE)
+        if duel.state.fighters[0].action.is_on_ledge() || duel.state.fighters[0].grounded() { return true }
+        for e in duel.events.as_slice() {
+            if e is .Knockout { fighter: who, .. } { if who == 0 { return false } }
+        }
+    }
+    false
+}
+
+/// Whether a fighter that starts its fall there, right of the stage, gets back.
+priv fn recovers(content: Content, fighter: u64, x: f32, y: f32) -> bool {
+    let sides: [Option<u32>; 4] = [.None, .Some(2), .Some(14), .Some(28)]
+    for side_at in sides {
+        for jump_at in [0u32, 8, 16] {
+            for up_after in [0u32, 8, 16, 26, 38] {
+                if gets_back(content, fighter, x, y, Way { jump_at, side_at, up_after }) { return true }
+            }
+        }
+    }
+    false
+}
+
+/// How far from the ledge each fighter of the roster gets back, falling from heights 0, -30, -50 and -70. The Rust game
+/// measures the same.
+priv const REACHES: [[f32; 4]; 3] = [[185.0, 165.0, 150.0, 90.0], [130.0, 105.0, 90.0, 80.0], [165.0, 145.0, 130.0, 85.0]]
+
+/// The same as decided: launching anyone sideways must pay.
+priv const WANTED: [[f32; 4]; 3] = [[185.0, 165.0, 150.0, 90.0], [125.0, 105.0, 95.0, 80.0], [160.0, 140.0, 125.0, 85.0]]
+
+/// Lowest point, 40 units away from the ledge, from which each of them gets back.
+priv const DEPTHS: [f32; 3] = [-95.0, -90.0, -90.0]
+
+/// Lowest point, 40 units away from the ledge, from which a fighter gets back with its jump and specials.
+priv fn recovery_depth(content: Content, fighter: u64) -> f32 {
+    let deepest: f32 = 5.0
+    for i in 0..28u64 {
+        let y = i.to_f32() * -5.0
+        if !recovers(content, fighter, 120.0, y) { break }
+        deepest = y
+    }
+    deepest
+}
+
+/// Farthest distance from the ledge from which a fighter gets back, falling from this height.
+priv fn recovery_reach(content: Content, fighter: u64, y: f32) -> f32 {
+    let i: u64 = 60
+    while i > 0 && !recovers(content, fighter, 80.0 + i.to_f32() * 5.0, y) { i -= 1 }
+    i.to_f32() * 5.0
+}
+
+/// The side blast zones, 160 units from the ledge, would hide how far a fighter really gets.
+priv fn without_side_blast() -> Content needs { std.sys.Fs } fails { Error } {
+    let content = shipped()?
+    content.game.stages[flat(content).to_u64()].blast.right = 1000.0
+    content
+}
+
+/// Everyone at one height, side by side: the search takes a while.
+priv fn reaches_from(content: Content, y: f32) -> Vec<f32> needs { std.tasks.Tasks } {
+    std.tasks.par_map(EVERYONE, { fighter => recovery_reach(content, fighter, y) })
+}
+
+test "everyone recovers from the height of the ledge" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let found = reaches_from(without_side_blast()?, 0.0)
+        for i in 0..3u64 { assert found[i] == REACHES[i][0] }
+    }
+}
+
+test "everyone recovers from below the ledge" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let found = reaches_from(without_side_blast()?, -30.0)
+        for i in 0..3u64 { assert found[i] == REACHES[i][1] }
+    }
+}
+
+test "everyone recovers from far below the ledge" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let found = reaches_from(without_side_blast()?, -50.0)
+        for i in 0..3u64 { assert found[i] == REACHES[i][2] }
+    }
+}
+
+test "everyone recovers from the bottom" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let found = reaches_from(without_side_blast()?, -70.0)
+        for i in 0..3u64 { assert found[i] == REACHES[i][3] }
+    }
+}
+
+test "everyone recovers from deep next to the ledge" {
+    provide { std.sys.Host } {
+        let content = without_side_blast()?
+        assert content.game.fighters.len() == 3
+        for i in 0..3u64 { assert recovery_depth(content, i) == DEPTHS[i] }
+    }
+}
+
+/// On the numbers above, which the other tests hold to what the simulation does.
+test "the heavy recover less" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for i in 0..3u64 {
+            for k in 0..4u64 { assert (REACHES[i][k] - WANTED[i][k]).abs() <= 10.0 }
+            assert DEPTHS[i] >= -95.0 && DEPTHS[i] <= -35.0
+            for j in 0..3u64 {
+                if content.game.fighters[i].attributes.weight <= content.game.fighters[j].attributes.weight { continue }
+                for k in 0..4u64 { assert REACHES[i][k] < REACHES[j][k] }
+                assert DEPTHS[i] >= DEPTHS[j]
+            }
+        }
+    }
+}
