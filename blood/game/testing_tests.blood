@@ -39,7 +39,7 @@ pub fn busy_inputs(tick: u32) -> [sim.Input; 4] {
     inputs
 }
 
-test "the fingerprint is the one the Rust game computes" {
+test "the fingerprint of the same data never changes" {
     assert fingerprint(test_data()) == 0x3e27_4b65_67b0_9a10
 }
 
@@ -47,4 +47,42 @@ test "the fingerprint follows the frame data" {
     let tuned = test_data()
     tuned.fighters[0].moves[1].total += 1
     assert fingerprint(tuned) != fingerprint(test_data())
+}
+
+/// Name of the capture scene.
+priv fn page_name(p: Page) -> str {
+    match p.scene {
+        .Title => "title",
+        .Menu => "menu",
+        .Rules => "rules",
+        .Stages => "stages",
+        .Select => "select",
+        .Options => "options",
+        .Controls => "controls",
+        .Online => "online",
+        .Replays => "replays",
+        .Versus => "versus",
+        .Play => "match",
+        .Results => "results",
+    }
+}
+
+/// What the page tells the player at the bottom.
+priv fn page_message(p: Page) -> Option<str> {
+    match p.scene {
+        .Controls => p.controls[0].message.clone(),
+        .Online => p.online[0].message.clone(),
+        .Results => p.results[0].message.clone(),
+        _ => .None,
+    }
+}
+
+/// The moment on screen, in ticks.
+priv fn moment(p: Play, shared: Shared) -> f32 { p.state(shared).tick.to_f32() - 1.0 + p.alpha() }
+
+/// The open slots in order, as the simulation wants them: no holes.
+priv fn open_slots(l: Lobby) -> Vec<Seated> {
+    let open: Vec<Seated> = []
+    for i in 0..4u64 { if l.slots[i].is_open() { open.push(Seated { number: i, slot: l.slots[i] }) } }
+    open
 }

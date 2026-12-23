@@ -63,7 +63,7 @@ test "jump heights match the attributes" {
             g.step()
             top = top.max(g.f(0).pos.y)
         }
-        close(top, height, 0.1)
+        assert_close(top, height, 0.1)
     }
 }
 
@@ -71,7 +71,7 @@ test "a full hop does most of its climb in four frames" {
     let g = Game.new()
     g.held[0] = JUMP
     g.run(3 + 4)
-    close(g.f(0).pos.y, 0.55 * 36.33, 0.001)
+    assert_close(g.f(0).pos.y, 0.55 * 36.33, 0.001)
 }
 
 test "two jump buttons make a single short hop" {
@@ -96,7 +96,7 @@ test "the midair jump works once" {
         g.step()
         top = top.max(g.f(0).pos.y)
     }
-    close(top - start, 36.33, 0.1)
+    assert_close(top - start, 36.33, 0.1)
     let serial = g.f(0).action_serial
     g.tap(0, JUMP)
     assert g.f(0).action_serial == serial
@@ -172,7 +172,7 @@ test "falling stops at the fall speed" {
     let g = Game.new()
     g.float(0, 100.0, 100.0, 1.0)
     g.run(17)
-    close(g.f(0).vel.y, -17.0 * 0.087, 0.0001)
+    assert_close(g.f(0).vel.y, -17.0 * 0.087, 0.0001)
     g.run(10)
     assert g.f(0).vel.y == -1.5
 }
@@ -182,12 +182,12 @@ test "air drift and friction follow the attributes" {
     g.float(0, 0.0, 120.0, 1.0)
     g.held[0] = RIGHT
     g.step()
-    close(g.f(0).vel.x, 0.08, 0.00001)
+    assert_close(g.f(0).vel.x, 0.08, 0.00001)
     g.run(30)
-    close(g.f(0).vel.x, 1.208, 0.00001)
+    assert_close(g.f(0).vel.x, 1.208, 0.00001)
     g.held[0] = NEUTRAL
     g.step()
-    close(g.f(0).vel.x, 1.208 - 0.015, 0.00001)
+    assert_close(g.f(0).vel.x, 1.208 - 0.015, 0.00001)
 }
 
 test "soft and hard landings" {
@@ -213,7 +213,7 @@ test "a dash starts at full speed then becomes a run" {
     g.step()
     assert g.f(0).action == sim.Action.Run
     g.run(10)
-    close(g.f(0).vel.x, 1.76, 0.0001)
+    assert_close(g.f(0).vel.x, 1.76, 0.0001)
     g.held[0] = NEUTRAL
     g.step()
     assert (g.f(0).action, g.f(0).length) == (sim.Action.RunStop, 19)
@@ -280,7 +280,7 @@ test "walking follows the stick" {
     g.held[0] = tilt(60, 0)
     g.run(20)
     assert g.f(0).action == sim.Action.Walk
-    close(g.f(0).vel.x, 1.155 * 0.5, 0.0001)
+    assert_close(g.f(0).vel.x, 1.155 * 0.5, 0.0001)
 }
 
 test "no shield during a dash or a skid" {
@@ -300,9 +300,9 @@ test "a tap down drops through a platform" {
     g.held[0] = DOWN
     g.step()
     assert g.f(0).action == sim.Action.PlatformDrop
-    close(g.f(0).pos.y, 23.6, 0.0001)
+    assert_close(g.f(0).pos.y, 23.6, 0.0001)
     g.step()
-    close(g.f(0).pos.y, 23.1, 0.0001)
+    assert_close(g.f(0).pos.y, 23.1, 0.0001)
     g.step()
     assert g.f(0).action == sim.Action.Air
     assert !g.f(0).fast_fall
@@ -529,8 +529,8 @@ test "a wall jump leaps after five frames" {
     assert (g.f(0).frame, g.f(0).vel) == (5, sim.Vec2.ZERO)
     g.step()
     assert g.saw({ e => (e is .WallJumped { fighter: 0, .. }) })
-    close(g.f(0).vel.x, -1.3 + 0.015, 0.02)
-    close(g.f(0).vel.y, 2.3 - 0.087, 0.0001)
+    assert_close(g.f(0).vel.x, -1.3 + 0.015, 0.02)
+    assert_close(g.f(0).vel.y, 2.3 - 0.087, 0.0001)
     assert g.f(0).jumps_left == 1
 }
 

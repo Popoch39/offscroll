@@ -40,16 +40,15 @@ test "a perfect wavedash lands on the tick it takes off" {
 }
 
 test "a shallower wavedash goes farther" {
-    let last: Option<f32> = .None
+    let slides: Vec<f32> = []
     for degrees in [80.0f32, 60.0, 45.0, 30.0, 15.0] {
         let g = Game.new()
         g.stand(0, 0.0, 0.0, 1.0)
         let _ = wavedash(mut g, below(degrees, 1.0))
         g.run(60)
-        let slide = g.f(0).pos.x
-        if last is .Some(before) { assert before + 1.0 < slide }
-        last = .Some(slide)
+        slides.push(g.f(0).pos.x)
     }
+    for i in 1..slides.len() { assert slides[i - 1] + 1.0 < slides[i] }
 }
 
 test "a dodge aimed too flat still winds up" {
@@ -70,7 +69,7 @@ test "wavedashes in a row do not get shorter" {
         g.run(10)
         assert g.f(0).dodge_stale == 0
         let slide = g.f(0).pos.x
-        if first is .Some(expected) { close(slide, expected, 0.001) } else { first = .Some(slide) }
+        if first is .Some(expected) { assert_close(slide, expected, 0.001) } else { first = .Some(slide) }
         g.run(1)
     }
 }

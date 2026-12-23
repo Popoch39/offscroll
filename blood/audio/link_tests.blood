@@ -16,7 +16,7 @@ priv fn numbered(i: u64) -> Play {
 const COUNT: u64 = 100_000
 
 priv fn read_all(ends: std.sync.Channel<Receiver>) -> bool {
-    let rx = try { ends.recv()? } catch { _ => { return false } }
+    let rx = try { ends.recv()? } catch { std.sync.ChannelClosed => { return false } }
     let same = true
     for i in 0..COUNT {
         while true {

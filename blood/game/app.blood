@@ -168,7 +168,7 @@ priv const WIPE: f32 = 0.42
 
 /// Identifies the frame data, for replays and online play. Waits for it in the first moments of the game.
 pub fn Shared.data_print(s: Shared) -> u64 {
-    let print = s.print.recv() catch { _ => return fingerprint(s.content.game) }
+    let print = s.print.recv() catch { std.sync.ChannelClosed => return fingerprint(s.content.game) }
     // Back for the next one who asks.
     let _ = s.print.try_send(print)
     print

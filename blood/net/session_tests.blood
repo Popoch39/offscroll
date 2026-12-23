@@ -30,7 +30,7 @@ priv fn everyone(rules: sim.Rules, seed: u64) -> sim.MatchSetup {
     setup
 }
 
-/// What the Rust crate gives for the same players, weather and seeds.
+/// What the same players, weather and seeds must always give.
 @derive(Copy)
 priv struct Course {
     players: u64
@@ -48,9 +48,9 @@ priv struct Course {
     checked: u64
 }
 
-/// The hash and the event counts follow the rules of the game: they were taken again when up specials learned to turn
-/// around. Everything about the network is still the one of Rust.
-test "matches unfold exactly as in Rust" {
+/// The hash and the event counts follow the rules of the game: take them again after a change to the rules. The rest only
+/// depends on the network.
+test "matches always unfold the same way" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         for c in [
             Course {
@@ -107,7 +107,7 @@ test "matches unfold exactly as in Rust" {
     }
 }
 
-test "the test match is the one of Rust" {
+test "the test match never changes" {
     let data = net.fixture.game()
     let identity = Identity.new("test", 1, data)
     assert identity.build == 9784093123071286708

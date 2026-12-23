@@ -276,7 +276,7 @@ test "the audio thread never allocates" {
 }
 
 priv fn play_on_a_thread(ends: std.sync.Channel<Mixer>) -> f32 {
-    let mixer = try { ends.recv()? } catch { _ => { return 0.0 } }
+    let mixer = try { ends.recv()? } catch { std.sync.ChannelClosed => { return 0.0 } }
     let power = power_of(seconds(mut mixer, 1.0, 256))
     mixer.release()
     power

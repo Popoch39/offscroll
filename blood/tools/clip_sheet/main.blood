@@ -20,7 +20,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { con
     let first: Option<u32> = .None
     if args.len() > 3 {
         let frame = std.num.parse_u32(args[3]) catch {
-            _ => {
+            std.Malformed { .. } | std.Overflow { .. } => {
                 std.sys.Stdio.eprintln("the first frame is not a number")
                 return 2
             },

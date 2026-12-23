@@ -159,8 +159,8 @@ test "a quill that hits stays in the body and moves with it" {
     g.float(1, 40.0, 50.0, -1.0)
     g.step()
     let after = g.shot().pos.sub(g.f(1).pos)
-    close(after.x, before.x, 0.8)
-    close(after.y, before.y, 0.8)
+    assert_close(after.x, before.x, 0.8)
+    assert_close(after.y, before.y, 0.8)
     let life = RULES.body_life.to_u64()
     let _ = g.until("fallen out", { now => thread(now) == .Regrowing })
     assert g.shot().host == sim.NONE && life > 0

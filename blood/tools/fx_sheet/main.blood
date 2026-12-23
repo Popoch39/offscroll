@@ -17,7 +17,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { con
         return 2
     }
     // Every name contains the empty text.
-    let only = if args.len() > 1 { args[1].clone() } else { "".clone() }
+    let only = if args.len() > 1 { args[1].clone() } else { "" }
     provide { render.Gpu, std.tasks.PoolTasks } { run(args[0], only)? }
     0
 }

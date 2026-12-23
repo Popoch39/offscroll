@@ -14,7 +14,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { con
     let showings: u64 = 12
     if args.len() > 0 {
         showings = std.num.parse_u64(args[0]) catch {
-            _ => {
+            std.Malformed { .. } | std.Overflow { .. } => {
                 std.sys.Stdio.eprintln("usage: gpu_cost [showings]")
                 return 2
             },

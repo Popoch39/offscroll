@@ -4,7 +4,7 @@ An original platform fighter that plays like Super Smash Bros. Ultimate. Ultimat
 
 **Art direction: Living ink**, 2D, brush-painted. Sources and mock-ups are in `design/`. The game is called **Offscroll**: logo, font, colours and marketing art are in `design/brand/`.
 
-**The language is Blood, not Rust.** All the game code is in `blood/`, as `.blood` files, with thin C layers for SDL3 and the GPU. The Rust version was replaced in December 2026 and only lives in the git history: do not add Rust code, crates or `cargo` commands, and port to Blood anything that comes from an older Rust branch. Blood is young and unlike Rust in many places: do not guess its syntax, check it with `blood guide`, `blood map --sig 'std.x.*'` and `blood check`.
+**The language is Blood, not Rust.** All the game code is in `blood/`, as `.blood` files, with thin C layers for SDL3 and the GPU. The Rust version was replaced in December 2026 and only lives in the git history: do not add Rust code, crates or `cargo` commands, and port to Blood anything that comes from an older Rust branch. Blood is young and unlike Rust in many places: load the `blood` skill before reading or writing any `.blood` file, and do not guess its syntax, check it with `blood guide`, `blood map --sig 'std.x.*'` and `blood check`.
 
 **Engine: our own, in [Blood](https://github.com/anomalyco/blood) 0.0.19**, with wgpu-native for rendering, SDL3 for the window, audio device and gamepads, and our own port of GGRS for rollback. It targets PC first: development is on Linux x86-64, and releases also cover macOS (Apple silicon) and Windows x86-64. Only `platform` touches SDL3, and only `render` touches the GPU. `docs/architecture.md` describes the packages and their boundaries: read it before adding a file or a dependency between packages. `blood/CONVENTIONS.md` has the traps of the language: read it before writing Blood.
 
@@ -48,19 +48,7 @@ out/game --bench 20                         # only to measure frame times
 
 ## Mechanics
 
-`docs/mechanics.md` holds the formulas, constants and frame windows. Read it before implementing, tuning or testing any mechanic below, and change values there first.
-
-- **Damage and KOs**: percent instead of health, knockback that grows with percent and falls with weight, blast zones on four sides, stocks and timer, star and screen KOs, respawn platform with invincibility.
-- **Movement**: walk, initial dash, run, dash dance, run turnaround, crouch, short hop and full hop, double jump, fast fall, air drift, soft and hard landing, platform drop-through, wall jump for some fighters.
-- **Attacks**: jab, tilts, dash attack, chargeable **smash attacks**, five aerials with landing lag and autocancel windows, four specials, Final Smash. Sweetspots, sourspots, multi-hits, disjoints, projectiles, armor, reflectors, counters, clanking and priority.
-- **Meteor smashes (spikes)**: downward launch angles, stronger against airborne targets, bouncing grounded ones.
-- **Defence**: shrinking shield, shield stun and pushback, shield break, shield poke, **parry** (releasing shield as the hit lands), spot dodge, rolls, neutral and directional air dodge, dodge staling.
-- **Out of shield**: jump, grab, up smash and up special, straight from shield.
-- **Grabs**: standing, dash and pivot grabs, pummel, four throws, mash-out that scales with percent.
-- **Being hit**: hitlag, hitstun, tumble, directional influence (DI), launch speed influence (LSI), smash DI, techs on floor, wall and ceiling, missed techs, getup options, jab locks.
-- **Ledge**: snap, invincibility that depends on airtime and percent, regrab limit, trumping, two-framing, five getup options.
-- **Balance systems**: stale-move negation, rage, 1v1 damage multiplier, short-hop aerial damage reduction.
-- **Input**: buffer, tap jump toggle, C-stick for smashes or tilts, full remapping, controller first and keyboard supported.
+`docs/mechanics.md` holds the formulas, constants and frame windows of every mechanic, from damage to ledges, input and fighter attributes. Read its section before implementing, tuning or testing a mechanic, and change values there first.
 
 ## Feel
 

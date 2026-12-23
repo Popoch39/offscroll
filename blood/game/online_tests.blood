@@ -76,7 +76,7 @@ priv fn Pair.seats(mut p: Pair, players: u64, ready: u64) needs { System, Pump }
 }
 
 priv fn Pair.both_on(mut p: Pair, page: str) needs { System, Pump } {
-    p.until { host, guest => host.page.name() == page && guest.page.name() == page }
+    p.until { host, guest => page_name(host.page) == page && page_name(guest.page) == page }
 }
 
 priv fn Pair.start(mut p: Pair) needs { System, Pump } {
@@ -99,14 +99,14 @@ priv fn Pair.play_to_the_end(mut p: Pair) needs { System, Pump } {
 
 /// One player is alone again, knows why, and can open another match.
 priv fn stranded(mut app: App, why: str) needs { System, Pump } {
-    assert app.page.name() == "online"
-    assert (app.page.message() ?? "") == why
+    assert page_name(app.page) == "online"
+    assert (page_message(app.page) ?? "") == why
     press(mut app, .South)
     // Hosting works again.
     assert seats_of(app) == [1, 0]
     press(mut app, .East)
     press(mut app, .East)
-    assert app.page.name() == "menu"
+    assert page_name(app.page) == "menu"
 }
 
 /// Saves the replay of the match that just ended, and checks it. Returns the bytes of the file.
@@ -114,7 +114,7 @@ priv fn saved_replay(mut app: App, folder: str) -> Vec<u8> needs { System, Pump 
     app.shared.replay_dir = .Some(folder.clone())
     press(mut app, .DpadRight)
     press(mut app, .South)
-    assert app.page.message() == .Some("Replay saved")
+    assert page_message(app.page) == .Some("Replay saved")
     let listed = std.sys.Fs.list(folder) catch { e => fail Failure { why: "$e" } }
     assert listed.len() == 1
     let path = join_path(folder, listed[0].name)
@@ -152,9 +152,9 @@ test "an online rematch starts from a new lobby" {
         // The host goes home instead of playing a third time.
         for _ in 0..3u64 { press(mut pair.host, .DpadRight) }
         press(mut pair.host, .South)
-        assert pair.host.page.name() == "menu"
+        assert page_name(pair.host.page) == "menu"
         press(mut pair.guest, .South)
-        pair.until { _, guest => guest.page.message().is_some() }
+        pair.until { _, guest => page_message(guest.page).is_some() }
         stranded(mut pair.guest, "the host does not answer")
         pair.close()
     }
@@ -165,16 +165,16 @@ test "a player leaves the lobby" {
         let pair = Pair.meet(41_003)?
         press(mut pair.guest, .East)
         pair.until { host, _ => seats_of(host) == [1, 0] }
-        assert pair.host.page.message() == .Some("A player left the lobby")
+        assert page_message(pair.host.page) == .Some("A player left the lobby")
         // The lobby is still open: the guest comes back.
         press(mut pair.guest, .DpadDown)
         press(mut pair.guest, .South)
         press(mut pair.guest, .Start)
         pair.seats(2, 0)
-        assert pair.host.page.message().is_none()
+        assert page_message(pair.host.page).is_none()
         // Then the host closes it.
         press(mut pair.host, .East)
-        pair.until { _, guest => guest.page.message().is_some() }
+        pair.until { _, guest => page_message(guest.page).is_some() }
         stranded(mut pair.guest, "the connection to the host was lost")
         pair.close()
     }
@@ -196,7 +196,7 @@ test "a player leaves the match" {
 /// One side plays alone until its match is given up.
 priv fn play_alone(mut app: App) needs { System, Pump } {
     let end = std.perf.now_ns() + 20 * SECOND
-    while app.page.name() == "match" {
+    while page_name(app.page) == "match" {
         assert std.perf.now_ns() < end
         frames(mut app, 1)
         std.sys.Clock.sleep(std.time.millis(2))
@@ -214,13 +214,13 @@ test "a silent player is given up" {
         stranded(mut pair.host, "P2 was disconnected")
         // The one who froze finds out as soon as it is back.
         play_alone(mut pair.guest)
-        assert pair.guest.page.name() == "online"
-        assert pair.guest.page.message().is_some()
+        assert page_name(pair.guest.page) == "online"
+        assert page_message(pair.guest.page).is_some()
         pair.close()
     }
 }
 
-priv fn shown_moment(app: App) -> f32 { shown_play(app).moment(app.shared) }
+priv fn shown_moment(app: App) -> f32 { moment(shown_play(app), app.shared) }
 
 test "nothing shakes while an online match waits" {
     provide { TestWorld } {
@@ -268,7 +268,7 @@ test "a random stage works online and a refusal keeps the lobby" {
         press(mut pair.host, .South)
         pair.seats(2, 2)
         press(mut pair.host, .South)
-        assert pair.host.page.message() == .Some("the match cannot start with these players or rules")
+        assert page_message(pair.host.page) == .Some("the match cannot start with these players or rules")
         pair.run(30)
         pair.seats(2, 2)
         pair.host.shared.store.settings.rules.stocks = 1
@@ -320,7 +320,7 @@ test "cancel comes after what the network brought" {
         std.sys.Clock.sleep(std.time.millis(50))
         hold(mut other.guest, .East, true)
         frames(mut other.guest, 1)
-        assert other.guest.page.message() == .Some("the connection to the host was lost")
+        assert page_message(other.guest.page) == .Some("the connection to the host was lost")
         other.close()
     }
 }
@@ -349,9 +349,9 @@ test "a controller that takes over does not leave the online match" {
         frames(mut pair.host, 2)
         pair.host.shared.devices.plug(1, "Pad", .Xbox)
         press(mut pair.host, .South)
-        assert pair.host.page.name() == "match"
+        assert page_name(pair.host.page) == "match"
         press(mut pair.host, .South)
-        assert pair.host.page.name() == "online"
+        assert page_name(pair.host.page) == "online"
         pair.close()
     }
 }
@@ -415,7 +415,7 @@ test "four online players never share a pigment" {
             playing = 0
             for i in 0..4u64 {
                 frames(mut apps[i], 1)
-                if apps[i].page.name() == "match" { playing += 1 }
+                if page_name(apps[i].page) == "match" { playing += 1 }
             }
             std.sys.Clock.sleep(std.time.millis(2))
         }

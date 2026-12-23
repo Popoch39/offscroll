@@ -22,24 +22,6 @@ pub struct Page {
     pub results: Vec<ResultsPage> = []
 }
 
-/// Name of the capture scene.
-pub fn Page.name(p: Page) -> str {
-    match p.scene {
-        .Title => "title",
-        .Menu => "menu",
-        .Rules => "rules",
-        .Stages => "stages",
-        .Select => "select",
-        .Options => "options",
-        .Controls => "controls",
-        .Online => "online",
-        .Replays => "replays",
-        .Versus => "versus",
-        .Play => "match",
-        .Results => "results",
-    }
-}
-
 /// True when the page advances the devices itself, once per simulation tick.
 pub fn Page.reads_ticks(p: Page) -> bool {
     match p.scene {
@@ -93,16 +75,6 @@ pub fn Page.focus_lost(mut p: Page) {
         .Play => p.play[0].focus_lost(),
         .Versus => p.versus[0].focus_lost(),
         _ => {},
-    }
-}
-
-/// What the page tells the player at the bottom.
-pub fn Page.message(p: Page) -> Option<str> {
-    match p.scene {
-        .Controls => p.controls[0].message.clone(),
-        .Online => p.online[0].message.clone(),
-        .Results => p.results[0].message.clone(),
-        _ => .None,
     }
 }
 

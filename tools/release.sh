@@ -79,7 +79,7 @@ git diff --quiet HEAD || die "uncommitted changes"
 [[ $(git var GIT_COMMITTER_IDENT) == *@users.noreply.github.com\>* ]] ||
     die "git would publish a private email. Fix: git config user.email $(git log -1 --format=%ae)"
 
-(cd blood && blood check && blood build game.main -o out/game && blood test --release --timeout 400)
+(cd blood && blood check && blood lint && blood build game.main -o out/game && blood test --release --timeout 400)
 
 new=$(mktemp)
 trap 'rm -f "$new"' EXIT

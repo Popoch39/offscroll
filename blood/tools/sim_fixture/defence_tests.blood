@@ -24,11 +24,11 @@ test "a held shield shrinks and breaks after five and a half seconds" {
     g.step()
     assert (g.f(0).action, g.f(0).frame) == (sim.Action.Shield, 1)
     let full = shield_radius(g)
-    close(full, 9.7, 0.001)
+    assert_close(full, 9.7, 0.001)
     g.run(100)
-    close(g.f(0).shield, 35.0, 0.01)
+    assert_close(g.f(0).shield, 35.0, 0.01)
     let smaller = shield_radius(g)
-    close(smaller, 9.7 * (0.7 * 0.85 + 0.15), 0.01)
+    assert_close(smaller, 9.7 * (0.7 * 0.85 + 0.15), 0.01)
     let ticks = 101 + g.until_action(0, sim.Action.BreakLaunch)
     assert (ticks >= 333 && ticks < 336)
 }
@@ -47,7 +47,7 @@ test "a dropped shield takes eleven frames and comes back after ten" {
     g.run(9)
     assert g.f(0).shield == low
     g.step()
-    close(g.f(0).shield, low + 0.08, 0.0001)
+    assert_close(g.f(0).shield, low + 0.08, 0.0001)
     assert (g.f(0).action, g.f(0).frame) == (sim.Action.ShieldDrop, 11)
     g.step()
     assert g.f(0).action == sim.Action.Idle
@@ -68,8 +68,8 @@ test "a blocked hit follows the formulas" {
     g.run(8)
     assert (g.f(0).pos.x, g.f(1).pos.x) == (a, b)
     g.step()
-    close(g.f(1).pos.x - b, (0.8 * 10.5 + 3.0) * 0.09, 0.0001)
-    close(a - g.f(0).pos.x, 10.5 * 0.04 + 0.025, 0.0001)
+    assert_close(g.f(1).pos.x - b, (0.8 * 10.5 + 3.0) * 0.09, 0.0001)
+    assert_close(a - g.f(0).pos.x, 10.5 * 0.04 + 0.025, 0.0001)
     g.run(9)
     assert (g.f(1).action, g.f(1).shield) == (sim.Action.ShieldStun, shield)
     g.step()
@@ -229,7 +229,7 @@ test "a broken shield launches then stuns" {
         g.step()
         top = top.max(g.f(1).pos.y)
     }
-    close(top, 44.1, 0.1)
+    assert_close(top, 44.1, 0.1)
     assert (g.f(1).action, g.f(1).length) == (sim.Action.BreakStand, 49)
     assert g.until_action(1, sim.Action.Dizzy) == 50
     // 400 - percent frames, then 33 to recover.
@@ -252,7 +252,7 @@ test "mashing shortens the stun" {
         g.tap(1, ATTACK)
         g.run(2)
     }
-    close(g.f(1).hold, 300.0 - 30.0 - 54.0, 0.001)
+    assert_close(g.f(1).hold, 300.0 - 30.0 - 54.0, 0.001)
 }
 
 test "what comes straight out of a shield" {
@@ -316,7 +316,7 @@ test "holding special tilts the shield without dodging" {
     g.held[1] = with(LEFT, with(SHIELD, SPECIAL))
     g.run(20)
     assert g.f(1).action == sim.Action.Shield
-    close(g.f(1).shield_tilt.x, -1.0, 0.01)
+    assert_close(g.f(1).shield_tilt.x, -1.0, 0.01)
     g.held[1] = NEUTRAL
     g.run(12)
     assert g.f(1).action == sim.Action.Idle
@@ -330,7 +330,7 @@ test "shield sdi is shorter and has no cooldown" {
         g.held[1] = with(stick, SHIELD)
         g.step()
     }
-    close(g.f(1).pos.x - x, 2.0 * 2.0 * 0.66, 0.0001)
+    assert_close(g.f(1).pos.x - x, 2.0 * 2.0 * 0.66, 0.0001)
 }
 
 test "a long blocked string can be dodged out of" {
@@ -418,7 +418,7 @@ test "rolls travel their distance and the forward one turns around" {
         g.tap(0, with(input, SHIELD))
         g.held[0] = NEUTRAL
         let _ = g.until_action(0, sim.Action.Idle)
-        close(g.f(0).pos.x - x, distance, 0.01)
+        assert_close(g.f(0).pos.x - x, distance, 0.01)
         assert g.f(0).facing == facing
     }
 }
@@ -466,7 +466,7 @@ test "a neutral air dodge keeps momentum and does not drift" {
     probe.held = g.held
     assert protected_frames(mut probe, 0) == (3, 29, 52)
     g.run(20)
-    close(g.f(0).vel.x, 1.0 - 21.0 * 0.015, 0.0001)
+    assert_close(g.f(0).vel.x, 1.0 - 21.0 * 0.015, 0.0001)
     g.tap(0, with(RIGHT, SHIELD))
     let _ = g.until("the end", { now => now.f(0).action == sim.Action.Air })
     g.tap(0, SHIELD)
@@ -497,7 +497,7 @@ test "a directional air dodge travels twenty units" {
             assert g.f(0).frame == 3
             let start = g.f(0).pos
             g.run(16)
-            close((g.f(0).pos.sub(start)).length(), 20.0 * factor, 0.02)
+            assert_close((g.f(0).pos.sub(start)).length(), 20.0 * factor, 0.02)
         }
     }
 }

@@ -132,19 +132,19 @@ test "a move keeps the speed it sets in the air" {
     g.run(2)
     let start = g.f(0).pos.x
     g.step()
-    close(g.f(0).pos.x - start, 5.0 - friction(g), 0.001)
+    assert_close(g.f(0).pos.x - start, 5.0 - friction(g), 0.001)
     g.run(8)
     // 9 frames, each a little slower.
-    close(g.f(0).pos.x - start, 9.0 * 5.0 - 45.0 * friction(g), 0.01)
+    assert_close(g.f(0).pos.x - start, 9.0 * 5.0 - 45.0 * friction(g), 0.01)
     let before = g.f(0).pos.x
     g.step()
-    close(g.f(0).pos.x - before, 0.6 - friction(g), 0.001)
+    assert_close(g.f(0).pos.x - before, 0.6 - friction(g), 0.001)
 
     let g = rush([event_at(3, sim.EventKind.Aim { speed: 12.0, angle: 90.0, spread: 0.0 })])
     g.run(2)
     let start = g.f(0).pos.y
     g.step()
-    close(g.f(0).pos.y - start, 12.0, 0.001)
+    assert_close(g.f(0).pos.y - start, 12.0, 0.001)
 }
 
 test "the speed of a move ends with it" {

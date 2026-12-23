@@ -302,6 +302,7 @@ test "rolling back eight ticks changes nothing" {
         // The states before the last eight ticks and their inputs, each on the place of its tick.
         let states: [sim.MatchState; 8] = [state; 8]
         let played: [[sim.Input; 4]; 8] = [[NEUTRAL; 4]; 8]
+        let rollbacks = 0u64
         for tick in 0..2000u64 {
             let inputs = players.inputs(state)
             states[tick % 8] = state
@@ -311,8 +312,10 @@ test "rolling back eight ticks changes nothing" {
                 let again = states[(tick + 1) % 8]
                 for k in 1..9u64 { sim.step(data, mut again, played[(tick + k) % 8], mut events) }
                 assert again.hash() == state.hash()
+                rollbacks += 1
             }
         }
+        assert rollbacks == 1993
     }
 }
 

@@ -22,7 +22,7 @@ test "a late device does not play what it missed" {
         for _ in 0..100u64 { let _ = loudest(mut speaker) }
         assert std.perf.heap_allocs() == before
         control.release()
-        speaker.close_silent()
+        close_silent(move speaker)
     }
 }
 
@@ -46,4 +46,10 @@ test "a game that began without a device plays on the first that comes" {
         speaker.close()
         platform.quit()
     }
+}
+
+/// For a speaker that never played.
+priv fn close_silent(move s: Speaker) {
+    let Speaker { mixer, .. } = move s
+    release_mixer(mixer)
 }

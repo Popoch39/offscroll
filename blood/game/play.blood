@@ -227,9 +227,6 @@ pub fn Play.leave_menu(p: Play, mut shared: Shared) {
 /// Where the picture is between the last two ticks.
 pub fn Play.alpha(p: Play) -> f32 { if p.is_frozen() || p.resting { 1.0 } else { p.clock.alpha() } }
 
-/// The moment on screen, in ticks.
-pub fn Play.moment(p: Play, shared: Shared) -> f32 { p.state(shared).tick.to_f32() - 1.0 + p.alpha() }
-
 /// Whether nobody plays with this key: a training shortcut gives way to the player's own binding.
 priv fn Play.is_free_key(p: Play, shared: Shared, key: input.Key) -> bool {
     if p.online { return true }

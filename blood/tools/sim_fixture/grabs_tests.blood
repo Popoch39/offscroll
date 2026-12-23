@@ -40,14 +40,14 @@ test "mashing shortens a hold but never below nineteen frames" {
         g.tap(1, ATTACK)
         g.tap(1, NEUTRAL)
     }
-    close(before - g.f(1).hold, 6.0 + 3.0 * 14.4, 0.001)
+    assert_close(before - g.f(1).hold, 6.0 + 3.0 * 14.4, 0.001)
 
     let g = grabbed_at(100.0)
     let before = g.f(1).hold
     g.tap(1, ATTACK)
     g.tap(1, NEUTRAL)
     g.tap(1, SPECIAL)
-    close(before - g.f(1).hold, 3.0 + 14.4, 0.001)
+    assert_close(before - g.f(1).hold, 3.0 + 14.4, 0.001)
 
     let g = grabbed_at(100.0)
     let before = g.f(1).hold
@@ -55,7 +55,7 @@ test "mashing shortens a hold but never below nineteen frames" {
     for stick in [LEFT, NEUTRAL, tilt(-100, 100), LEFT] {
         g.tap(1, stick)
     }
-    close(before - g.f(1).hold, 4.0 + 16.0, 0.001)
+    assert_close(before - g.f(1).hold, 4.0 + 16.0, 0.001)
 
     let g = grabbed_at(0.0)
     let ticks: u64 = 1
@@ -77,7 +77,7 @@ test "a pummel hurts without letting go" {
     let g = grabbed_at(0.0)
     g.tap(0, ATTACK)
     let percent = g.f(1).percent
-    close(percent, 1.3 * 1.05 * 1.2, 0.0001)
+    assert_close(percent, 1.3 * 1.05 * 1.2, 0.0001)
     assert (g.f(0).mv, g.f(1).action) == (sim.Slot.Pummel.index().to_u8(), sim.Action.Grabbed)
     assert g.f(0).hitlag > 0 && g.f(0).hitlag == g.f(1).hitlag
     assert g.f(0).stale[0].mv == sim.Slot.Pummel.index().to_u8()
@@ -101,7 +101,7 @@ test "four throws" {
             g.step()
         }
         assert g.f(0).frame == 10
-        close(g.f(1).percent, 20.0 + 8.0 * 1.05 * 1.2, 0.001)
+        assert_close(g.f(1).percent, 20.0 + 8.0 * 1.05 * 1.2, 0.001)
         assert (g.f(1).action, g.f(1).hitlag, g.f(0).hitlag) == (sim.Action.Hitstun, 0, 0)
         assert (g.f(0).partner, g.f(1).partner) == (sim.NONE, sim.NONE)
         let launch = g.f(1).launch
@@ -163,7 +163,7 @@ test "a grab reaches airborne fighters with half its radius" {
     let standing = grab_range(0.0)
     let airborne = grab_range(2.0)
     // The grab of the fixture is a circle of radius 4, level with the chest.
-    close(standing - airborne, 2.0, 0.02)
+    assert_close(standing - airborne, 2.0, 0.02)
 }
 
 test "a held fighter set on the floor has landed" {
@@ -242,7 +242,7 @@ test "a blow hurts and freezes without letting go" {
     let g = slam()
     g.run(7)
     assert g.f(0).frame == 8
-    close(g.f(1).percent, 20.0 + 5.0 * 1.05 * 1.2, 0.001)
+    assert_close(g.f(1).percent, 20.0 + 5.0 * 1.05 * 1.2, 0.001)
     let lag = g.f(0).hitlag
     assert lag > 0 && lag == g.f(1).hitlag
     assert (g.f(1).action, g.f(0).partner, g.f(1).partner) == (sim.Action.Grabbed, 1, 0)
@@ -252,7 +252,7 @@ test "a blow hurts and freezes without letting go" {
     g.run(2)
     assert (g.f(0).frame, g.f(1).action) == (10, sim.Action.Hitstun)
     // Both hits, once each, and one entry in the stale queue.
-    close(g.f(1).percent, 20.0 + 13.0 * 1.05 * 1.2, 0.001)
+    assert_close(g.f(1).percent, 20.0 + 13.0 * 1.05 * 1.2, 0.001)
     assert (g.f(0).stale[0].mv, g.f(0).stale[1].mv) == (sim.Slot.ThrowForward.index().to_u8(), sim.NONE)
     assert (g.f(1).grip, g.f(1).turn) == (sim.Grip.Upright, 0.0)
 }
@@ -306,7 +306,7 @@ test "an attack beats a grab and takes three percent" {
     g.state.fighters[0].trip_lock = 100
     g.run(5)
     assert (g.f(0).action, g.f(1).action) == (sim.Action.Hitstun, sim.Action.Move)
-    close(g.f(0).percent, 12.6, 0.0001)
+    assert_close(g.f(0).percent, 12.6, 0.0001)
     assert g.f(1).percent == 3.0
 }
 

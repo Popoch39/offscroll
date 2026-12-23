@@ -115,30 +115,30 @@ fn test_folder(name: str) -> str needs { std.sys.Clock } { "/tmp/offscroll-${nam
 test "a controller alone goes through every screen" {
     provide { TestWorld } {
         let app = test_app()?
-        assert app.page.name() == "title"
+        assert page_name(app.page) == "title"
         press(mut app, .South)
-        assert app.page.name() == "menu"
+        assert page_name(app.page) == "menu"
         let visits: [(u64, str); 4] = [(2, "online"), (3, "replays"), (4, "rules"), (5, "options")]
         for visit in visits {
             for _ in 0..visit.0 { press(mut app, .DpadDown) }
             press(mut app, .South)
-            assert app.page.name() == visit.1
+            assert page_name(app.page) == visit.1
             press(mut app, .East)
-            assert app.page.name() == "menu"
+            assert page_name(app.page) == "menu"
         }
         press(mut app, .South)
-        assert app.page.name() == "select"
+        assert page_name(app.page) == "select"
         press(mut app, .South)
         press(mut app, .Start)
-        assert app.page.name() == "stages"
+        assert page_name(app.page) == "stages"
         press(mut app, .South)
-        assert app.page.name() == "versus"
+        assert page_name(app.page) == "versus"
         frames(mut app, 120)
         press(mut app, .Start)
         // Paused: down to the last line, which leaves.
         press(mut app, .DpadUp)
         press(mut app, .South)
-        assert app.page.name() == "menu"
+        assert page_name(app.page) == "menu"
         press(mut app, .East)
         press(mut app, .East)
         assert app.quit
@@ -153,16 +153,16 @@ test "a match ends on the results and starts again" {
         plan.setup.rules.time = 3
         app.open(.Watch(std.Box.new(recorded(app, plan))))
         frames(mut app, 60 * 20)
-        assert app.page.name() == "replays"
+        assert page_name(app.page) == "replays"
         app.open(.Fight(plan))
         let left: u64 = 60 * 60
-        while app.page.name() == "versus" && left > 0 {
+        while page_name(app.page) == "versus" && left > 0 {
             frames(mut app, 1)
             left -= 1
         }
-        assert app.page.name() == "results"
+        assert page_name(app.page) == "results"
         press(mut app, .South)
-        assert app.page.name() == "versus"
+        assert page_name(app.page) == "versus"
         app.close()
     }
 }
@@ -204,10 +204,10 @@ test "a saved replay can be watched" {
         app.open(.Results(std.Box.new(outcome)))
         press(mut app, .DpadRight)
         press(mut app, .South)
-        assert app.page.message() == .Some("Replay saved")
+        assert page_message(app.page) == .Some("Replay saved")
         app.open(.Replays)
         press(mut app, .South)
-        assert app.page.name() == "match"
+        assert page_name(app.page) == "match"
         app.close()
         std.sys.Fs.remove_tree(folder)?
     }
@@ -279,7 +279,7 @@ test "a focus lost before the match pauses it" {
             frames(mut app, 3)
             app.focus_lost()
             frames(mut app, 200)
-            assert app.page.name() == "versus" && !app.page.reads_ticks()
+            assert page_name(app.page) == "versus" && !app.page.reads_ticks()
             assert shown_state(app).tick == 0
             app.close()
         }
@@ -316,10 +316,10 @@ test "a pause does not move the picture" {
         let app = test_app()?
         fight(mut app, false)
         app.update(9_000_000)
-        let before = shown_play(app).moment(app.shared)
+        let before = moment(shown_play(app), app.shared)
         app.focus_lost()
         frames(mut app, 5)
-        assert shown_play(app).moment(app.shared) == before
+        assert moment(shown_play(app), app.shared) == before
         app.close()
     }
 }
@@ -489,9 +489,9 @@ test "escape goes back from a split keyboard" {
         press_key(mut app, .Escape)
         let ready = if app.shared.lobby is .Some(lobby) { lobby.slots[0].ready } else { true }
         assert !ready
-        assert app.page.name() == "select"
+        assert page_name(app.page) == "select"
         press_key(mut app, .Escape)
-        assert app.page.name() == "menu"
+        assert page_name(app.page) == "menu"
         app.close()
     }
 }
@@ -511,10 +511,10 @@ test "a controller that takes over chooses nothing" {
             app.shared.devices.plug(2, "Pad", .Xbox)
             frames(mut app, 2)
             press_on(mut app, 2, .South)
-            assert app.page.name() == "match" && !app.page.reads_ticks()
+            assert page_name(app.page) == "match" && !app.page.reads_ticks()
             assert shown_state(app).tick == tick
             press_on(mut app, 2, .South)
-            assert app.page.name() == choice.1
+            assert page_name(app.page) == choice.1
             app.close()
         }
     }
@@ -564,16 +564,16 @@ test "controls without a jump are refused with a reason" {
         press(mut app, .DpadDown)
         press(mut app, .South)
         press(mut app, .West)
-        assert app.page.message().is_none()
+        assert page_message(app.page).is_none()
         press(mut app, .DpadDown)
         press(mut app, .South)
         press(mut app, .North)
-        assert app.page.message().is_none()
+        assert page_message(app.page).is_none()
         let before = app.shared.store.settings.to_ron()
         assert app.shared.store.settings.profiles[0].pad.is_some()
         for _ in 0..15u64 { press(mut app, .DpadDown) }
         press(mut app, .South)
-        assert app.page.message() == .Some("Not changed: nothing would be left for Jump")
+        assert page_message(app.page) == .Some("Not changed: nothing would be left for Jump")
         assert app.shared.store.settings.to_ron() == before
         app.close()
     }
@@ -592,7 +592,7 @@ test "a failed save is announced and loses nothing" {
         app.shared.store.settings.sound.music = 3
         app.open(.Options)
         press(mut app, .East)
-        assert app.page.name() == "menu"
+        assert page_name(app.page) == "menu"
         assert app.shared.alert.is_some()
         frames(mut app, 60 * 7)
         assert app.shared.alert.is_none()

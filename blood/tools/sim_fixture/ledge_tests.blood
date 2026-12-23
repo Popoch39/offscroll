@@ -111,7 +111,7 @@ test "five ways off the ledge" {
             assert g.f(0).vel.y > 2.0
         } else {
             assert g.f(0).action == sim.Action.Idle
-            close(g.f(0).pos.x, -80.0 + distance, 0.001)
+            assert_close(g.f(0).pos.x, -80.0 + distance, 0.001)
             assert g.f(0).grounded()
         }
     }
@@ -237,7 +237,7 @@ test "grabbing an occupied ledge throws the holder off" {
     g.step()
     assert (g.f(1).action, g.f(1).ledge) == (sim.Action.LedgeSnap, 0)
     assert (g.f(0).action, g.f(0).ledge, g.f(0).intangible) == (sim.Action.LedgeTrumped, sim.NONE, 0)
-    close(g.f(0).vel.x, -0.9, 0.00001)
+    assert_close(g.f(0).vel.x, -0.9, 0.00001)
     g.held[0] = JUMP
     assert g.until_action(0, sim.Action.AirJump) == 29
     // No protection on the next grab before landing.
