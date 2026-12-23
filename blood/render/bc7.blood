@@ -1,0 +1,305 @@
+/// BC7, the compressed texels that every desktop graphics card reads: 16 bytes for 4x4 texels.
+///
+/// Only two of its eight modes are written. Mode 6 puts the block on one line between two colours, which suits a stroke of
+/// ink on its own. Mode 1 cuts the block in two, each with its line, for where ink meets pigment. Alpha is never read, so
+/// it is left out of every choice.
+namespace render
+
+/// Bytes of a block.
+const BLOCK_BYTES: u64 = 16
+/// First byte of a block of zeros. The others are 0.
+const EMPTY_BLOCK: u8 = 64
+
+/// Sum of the squared errors of a block above which a second line is worth trying: about 1.5 levels per value.
+priv const GOOD: f32 = 110.0
+/// Cuts tried in full, after a quick look at all of them.
+priv const TRIED: u64 = 3
+
+priv const WEIGHTS_8: [u32; 8] = [0, 9, 18, 27, 37, 46, 55, 64]
+priv const WEIGHTS_16: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
+
+/// The first 32 cuts of the format: a bit for each texel of the second part.
+priv const CUTS: [u32; 32] = [
+    0xcccc, 0x8888, 0xeeee, 0xecc8, 0xc880, 0xfeec, 0xfec8, 0xec80,
+    0xc800, 0xffec, 0xfe80, 0xe800, 0xffe8, 0xff00, 0xfff0, 0xf000,
+    0xf710, 0x008e, 0x7100, 0x08ce, 0x008c, 0x7310, 0x3100, 0x8cce,
+    0x088c, 0x3110, 0x6666, 0x366c, 0x17e8, 0x0ff0, 0x718e, 0x399c,
+]
+/// The texel of the second part whose index is one bit short.
+priv const ANCHORS: [u64; 32] =
+    [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 2, 8, 2, 2, 8, 8, 15, 2, 8, 2, 2, 8, 8, 2, 2]
+
+/// Sums over some texels, enough to find the line nearest to them.
+@derive(Copy)
+priv struct Sums {
+    n: f32 = 0.0
+    /// r, g, b, rr, gg, bb, rg, rb, gb.
+    s: [f32; 9] = [0.0; 9]
+}
+
+priv struct Line { middle: [f32; 3], way: [f32; 3], left: f32 }
+
+/// Two ends, as the block stores them, and what they cost.
+@derive(Copy)
+priv struct Ends {
+    /// Without their last bit.
+    a: [u32; 3] = [0; 3]
+    b: [u32; 3] = [0; 3]
+    last_a: u32 = 0
+    last_b: u32 = 0
+    index: [u32; 16] = [0; 16]
+    cost: f32 = std.f32.MAX
+}
+
+/// Bits from the lowest.
+@derive(Copy)
+priv struct Bits { low: u64 = 0, high: u64 = 0, at: u32 = 0 }
+
+priv fn put(mut b: Bits, value: u32, count: u32) {
+    let v = value.to_u64()
+    if b.at >= 64 {
+        b.high = b.high | v << (b.at - 64)
+    } else {
+        b.low = b.low | v << b.at
+        if b.at + count > 64 { b.high = b.high | v >> (64 - b.at) }
+    }
+    b.at += count
+}
+
+/// Compresses 16 texels, row by row.
+fn compress(texels: [[f32; 3]; 16], mut out: [u8]) {
+    let bits = Bits {}
+    let one = fit(texels, 0xffff, 16)
+    if one.cost > GOOD {
+        let (cut, first, second) = fit_two(texels)
+        if first.cost + second.cost < one.cost { write_two(mut bits, cut, first, second) } else { write_one(mut bits, one) }
+    } else {
+        write_one(mut bits, one)
+    }
+    std.bytes.store_u64_le_slice(mut out, 0, bits.low)
+    std.bytes.store_u64_le_slice(mut out, 8, bits.high)
+}
+
+priv fn write_one(mut bits: Bits, ends: Ends) {
+    let e = if ends.index[0] >= 8 { flipped(ends, 15) } else { ends }
+    put(mut bits, 64, 7)
+    for c in 0..3u64 {
+        put(mut bits, e.a[c], 7)
+        put(mut bits, e.b[c], 7)
+    }
+    put(mut bits, 127, 7)
+    put(mut bits, 127, 7)
+    put(mut bits, e.last_a, 1)
+    put(mut bits, e.last_b, 1)
+    for i in 0..16u64 { put(mut bits, e.index[i], if i == 0 { 3 } else { 4 }) }
+}
+
+priv fn write_two(mut bits: Bits, cut: u64, first: Ends, second: Ends) {
+    let anchor = ANCHORS[cut]
+    let p = if first.index[0] >= 4 { flipped(first, 7) } else { first }
+    let q = if second.index[anchor] >= 4 { flipped(second, 7) } else { second }
+    put(mut bits, 2, 2)
+    put(mut bits, cut.to_u32(), 6)
+    for c in 0..3u64 { for v in [p.a[c], p.b[c], q.a[c], q.b[c]] { put(mut bits, v, 6) } }
+    put(mut bits, p.last_a, 1)
+    put(mut bits, q.last_a, 1)
+    for i in 0..16u64 {
+        let index = if CUTS[cut] >> i.to_u32() & 1 == 1 { q.index[i] } else { p.index[i] }
+        put(mut bits, index, if i == 0 || i == anchor { 2 } else { 3 })
+    }
+}
+
+priv fn flipped(e: Ends, top: u32) -> Ends {
+    let out = Ends { a: e.b, b: e.a, last_a: e.last_b, last_b: e.last_a, cost: e.cost }
+    for i in 0..16u64 { if e.index[i] <= top { out.index[i] = top - e.index[i] } }
+    out
+}
+
+/// The best cut found, and the lines of its two parts.
+priv fn fit_two(texels: [[f32; 3]; 16]) -> (u64, Ends, Ends) {
+    let all = sums_of(texels, 0xffff)
+    let costs: [f32; 32] = [0.0; 32]
+    for i in 0..32u64 {
+        let second = sums_of(texels, CUTS[i])
+        let first = Sums { n: all.n - second.n }
+        for k in 0..9u64 { first.s[k] = all.s[k] - second.s[k] }
+        costs[i] = line_of(first).left + line_of(second).left
+    }
+    let best: u64 = 0
+    let best_first = Ends {}
+    let best_second = Ends {}
+    let least = std.f32.MAX
+    for _ in 0..TRIED {
+        let cut: u64 = 0
+        for i in 1..32u64 { if costs[i] < costs[cut] { cut = i } }
+        costs[cut] = std.f32.MAX
+        let first = fit(texels, CUTS[cut] ^ 0xffff, 8)
+        let second = fit(texels, CUTS[cut], 8)
+        if first.cost + second.cost < least {
+            least = first.cost + second.cost
+            best = cut
+            best_first = first
+            best_second = second
+        }
+    }
+    (best, best_first, best_second)
+}
+
+priv fn sums_of(texels: [[f32; 3]; 16], mask: u32) -> Sums {
+    let out = Sums {}
+    for i in 0..16u64 {
+        if mask >> i.to_u32() & 1 == 0 { continue }
+        let r = texels[i][0]
+        let g = texels[i][1]
+        let b = texels[i][2]
+        out.n += 1.0
+        let add: [f32; 9] = [r, g, b, r * r, g * g, b * b, r * g, r * b, g * b]
+        for k in 0..9u64 { out.s[k] += add[k] }
+    }
+    out
+}
+
+/// The line nearest to the texels, and the squared distance that is left.
+priv fn line_of(s: Sums) -> Line {
+    let n = s.n.max(1.0)
+    let middle: [f32; 3] = [s.s[0] / n, s.s[1] / n, s.s[2] / n]
+    let rr = s.s[3] - s.s[0] * middle[0]
+    let gg = s.s[4] - s.s[1] * middle[1]
+    let bb = s.s[5] - s.s[2] * middle[2]
+    let rg = s.s[6] - s.s[0] * middle[1]
+    let rb = s.s[7] - s.s[0] * middle[2]
+    let gb = s.s[8] - s.s[1] * middle[2]
+    // The longest direction grows the fastest. Start from the channel that changes the most.
+    let way: [f32; 3] = if rr >= gg && rr >= bb { [rr, rg, rb] } else if gg >= bb { [rg, gg, gb] } else { [rb, gb, bb] }
+    let long: f32 = 0.0
+    for _ in 0..4u64 {
+        let size = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt()
+        if size < 0.000001 { return Line { middle, way: [0.577, 0.577, 0.577], left: (rr + gg + bb).max(0.0) } }
+        let v: [f32; 3] = [way[0] / size, way[1] / size, way[2] / size]
+        way = [rr * v[0] + rg * v[1] + rb * v[2], rg * v[0] + gg * v[1] + gb * v[2], rb * v[0] + gb * v[1] + bb * v[2]]
+        long = way[0] * v[0] + way[1] * v[1] + way[2] * v[2]
+    }
+    let size = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt().max(0.000001)
+    Line { middle, way: [way[0] / size, way[1] / size, way[2] / size], left: (rr + gg + bb - long).max(0.0) }
+}
+
+/// Ends and indices for the texels of `mask`, with `steps` colours from one end to the other: 16 in mode 6, 8 in mode 1.
+priv fn fit(texels: [[f32; 3]; 16], mask: u32, steps: u32) -> Ends {
+    let line = line_of(sums_of(texels, mask))
+    let near = std.f32.MAX
+    let far = -std.f32.MAX
+    for i in 0..16u64 {
+        if mask >> i.to_u32() & 1 == 0 { continue }
+        let t = (texels[i][0] - line.middle[0]) * line.way[0] + (texels[i][1] - line.middle[1]) * line.way[1]
+            + (texels[i][2] - line.middle[2]) * line.way[2]
+        near = near.min(t)
+        far = far.max(t)
+    }
+    let a: [f32; 3] = [0.0; 3]
+    let b: [f32; 3] = [0.0; 3]
+    for c in 0..3u64 {
+        a[c] = line.middle[c] + line.way[c] * near
+        b[c] = line.middle[c] + line.way[c] * far
+    }
+    let best = try_ends(texels, mask, steps, a, b)
+    // The indices say which ends would have suited them best.
+    for _ in 0..2u64 {
+        if best.cost < 4.0 { break }
+        let (moved, c, d) = better_ends(texels, mask, steps, best)
+        if !moved { break }
+        let next = try_ends(texels, mask, steps, c, d)
+        if next.cost >= best.cost { break }
+        best = next
+    }
+    best
+}
+
+priv fn weight(steps: u32, index: u32) -> f32 {
+    (if steps == 16 { WEIGHTS_16[index.to_u64()] } else { WEIGHTS_8[index.to_u64()] }).to_f32() / 64.0
+}
+
+/// Least squares: the ends that fit the texels best with these indices.
+priv fn better_ends(texels: [[f32; 3]; 16], mask: u32, steps: u32, e: Ends) -> (bool, [f32; 3], [f32; 3]) {
+    let aa: f32 = 0.0
+    let ab: f32 = 0.0
+    let bb: f32 = 0.0
+    let ax: [f32; 3] = [0.0; 3]
+    let bx: [f32; 3] = [0.0; 3]
+    for i in 0..16u64 {
+        if mask >> i.to_u32() & 1 == 0 { continue }
+        let v = weight(steps, e.index[i])
+        let u = 1.0 - v
+        aa += u * u
+        ab += u * v
+        bb += v * v
+        for c in 0..3u64 {
+            ax[c] += u * texels[i][c]
+            bx[c] += v * texels[i][c]
+        }
+    }
+    let det = aa * bb - ab * ab
+    if det.abs() < 0.0001 { return (false, ax, bx) }
+    let a: [f32; 3] = [0.0; 3]
+    let b: [f32; 3] = [0.0; 3]
+    for c in 0..3u64 {
+        a[c] = (ax[c] * bb - bx[c] * ab) / det
+        b[c] = (bx[c] * aa - ax[c] * ab) / det
+    }
+    (true, a, b)
+}
+
+/// Rounds two ends to what a block can store, whichever last bits are best, and picks the indices.
+priv fn try_ends(texels: [[f32; 3]; 16], mask: u32, steps: u32, a: [f32; 3], b: [f32; 3]) -> Ends {
+    let best = Ends {}
+    for last in 0..4u32 {
+        let last_a = last & 1
+        let last_b = last >> 1
+        // In mode 1 both ends share the bit.
+        if steps == 8 && last_a != last_b { continue }
+        let e = Ends { last_a, last_b }
+        let from: [f32; 3] = [0.0; 3]
+        let to: [f32; 3] = [0.0; 3]
+        for c in 0..3u64 {
+            let (p, x) = rounded(a[c], last_a, steps)
+            let (q, y) = rounded(b[c], last_b, steps)
+            e.a[c] = p
+            e.b[c] = q
+            from[c] = x
+            to[c] = y
+        }
+        choose(texels, mask, steps, from, to, mut e)
+        if e.cost < best.cost { best = e }
+    }
+    best
+}
+
+/// The stored value nearest to `x` with this last bit, and what it reads back as.
+priv fn rounded(x: f32, last: u32, steps: u32) -> (u32, f32) {
+    if steps == 16 {
+        let v = ((x - last.to_f32()) * 0.5).round().clamp(0.0, 127.0).to_u32()
+        return (v, (v * 2 + last).to_f32())
+    }
+    let v = ((x * (127.0 / 255.0) - last.to_f32()) * 0.5).round().clamp(0.0, 63.0).to_u32()
+    let seven = v * 2 + last
+    (v, (seven << 1 | seven >> 6).to_f32())
+}
+
+priv fn choose(texels: [[f32; 3]; 16], mask: u32, steps: u32, from: [f32; 3], to: [f32; 3], mut e: Ends) {
+    let way: [f32; 3] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
+    let length = way[0] * way[0] + way[1] * way[1] + way[2] * way[2]
+    let scale = if length > 0.0 { (steps - 1).to_f32() / length } else { 0.0 }
+    let cost: f32 = 0.0
+    for i in 0..16u64 {
+        if mask >> i.to_u32() & 1 == 0 { continue }
+        let t = texels[i]
+        let along = ((t[0] - from[0]) * way[0] + (t[1] - from[1]) * way[1] + (t[2] - from[2]) * way[2]) * scale
+        let index = along.round().clamp(0.0, (steps - 1).to_f32()).to_u32()
+        let w = weight(steps, index)
+        for c in 0..3u64 {
+            let miss = (from[c] + way[c] * w + 0.5).floor() - t[c]
+            cost += miss * miss
+        }
+        e.index[i] = index
+    }
+    e.cost = cost
+}

@@ -1,11 +1,28 @@
 namespace render
 
-/// The pages of an atlas, decoded and ready to upload.
+/// Texels on each side of a tile. Most of the pages is empty, and an empty tile is neither kept nor sent to the GPU.
+const TILE: u32 = 64
+const TILE_BYTES: u64 = 4096
+
+/// "INKATLAS".
+priv const MAGIC: u64 = 0x5341_4c54_414b_4e49
+/// Change it with anything here or in `bc7.blood` that gives other bytes.
+priv const VERSION: u64 = 1
+/// Words before the table of tiles.
+priv const HEAD: u64 = 7
+
+/// The pages of an atlas with their smaller levels, compressed and ready to upload.
 pub struct AtlasImage {
     priv texels: [u32; 2]
-    priv pad: u32
-    priv layers: Vec<Vec<u8>>
+    priv layers: u32
+    priv levels: u32
+    /// Where each tile goes: level, page, row and column of tiles, 16 bits each from the highest.
+    priv places: Vec<u64>
+    /// The tiles, in the same order.
+    priv blocks: Vec<u8>
 }
+
+priv struct PageFile { path: str, bytes: Vec<u8> }
 
 /// Reads the pages an atlas file lists, from the directory it sits in.
 pub fn AtlasImage.load(atlas: draw.Atlas, directory: str) -> AtlasImage needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
@@ -22,29 +39,161 @@ pub fn AtlasImage.load(atlas: draw.Atlas, directory: str) -> AtlasImage needs { 
     AtlasImage.from_pages(atlas, move pages)?
 }
 
-priv struct PageFile { path: str, bytes: Vec<u8> }
-
-pub fn AtlasImage.from_pages(atlas: draw.Atlas, move pages: Vec<Image>) -> AtlasImage fails { Error } {
-    if pages.is_empty() { fail Error.Image("the atlas has no page") }
-    let size = atlas.size()
-    let layers: Vec<Vec<u8>> = []
-    for page in move pages {
-        if page.size != size || page.rgba.len() != size[0].to_u64() * size[1].to_u64() * 4 {
-            fail Error.Image("atlas page ${layers.len()} is [${page.size[0]}, ${page.size[1]}], the atlas says [${size[0]}, ${size[1]}]")
-        }
-        layers.push(move page.rgba)
+/// Like `load`, but compresses only once: `kept` is a file for the result, made again when the pages change.
+pub fn AtlasImage.load_kept(atlas: draw.Atlas, directory: str, kept: str) -> AtlasImage needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let key = pages_key(atlas, directory)
+    if (try std.sys.Fs.read(kept)) is .Ok(bytes) { if unpack(atlas, key, bytes) is .Some(image) { return image } }
+    let image = AtlasImage.load(atlas, directory)?
+    if (try std.sys.Fs.write_atomic(kept, pack(image, key))) is .Err(_) {
+        // The next launch compresses again.
     }
-    AtlasImage { texels: size, pad: atlas.padding(), layers: move layers }
+    image
 }
 
-pub fn AtlasImage.size(a: AtlasImage) -> [u32; 2] { a.texels }
-pub fn AtlasImage.pages(a: AtlasImage) -> [Vec<u8>] from { a } { a.layers.view_of() }
+/// Changes when a page is written again.
+priv fn pages_key(atlas: draw.Atlas, directory: str) -> u64 needs { std.sys.Fs } {
+    let key: u64 = 0xcbf2_9ce4_8422_2325
+    for name in atlas.pages() {
+        if (try std.sys.Fs.stat(std.path.join(directory, name))) is .Ok(s) {
+            for word in [s.len, s.modified.ns.to_u64()] {
+                key = (key ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29)
+            }
+        }
+    }
+    key
+}
+
+priv fn head_of(a: AtlasImage, key: u64) -> [u64; 7] {
+    [MAGIC, VERSION, key, a.texels[0].to_u64() << 32 | a.texels[1].to_u64(), a.layers.to_u64(), a.levels.to_u64(), a.places.len()]
+}
+
+priv fn pack(a: AtlasImage, key: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity((HEAD + a.places.len()) * 8 + a.blocks.len())
+    for word in head_of(a, key) { out.push_u64_le(word) }
+    for place in a.places { out.push_u64_le(place) }
+    out.append_copy(a.blocks)
+    out
+}
+
+/// `.None` for a file that `pack` did not make from these pages.
+priv fn unpack(atlas: draw.Atlas, key: u64, bytes: [u8]) -> Option<AtlasImage> {
+    if bytes.len() < HEAD * 8 { return .None }
+    let count = std.bytes.load_u64_le(bytes, (HEAD - 1) * 8)
+    if count > bytes.len() / TILE_BYTES { return .None }
+    let blocks = (HEAD + count) * 8
+    if bytes.len() != blocks + count * TILE_BYTES { return .None }
+    let out = AtlasImage {
+        texels: atlas.size(),
+        layers: atlas.pages().len().to_u32(),
+        levels: mip_levels(atlas),
+        places: Vec.with_capacity(count),
+        blocks: bytes[blocks..].to_vec(),
+    }
+    for i in 0..count { out.places.push(std.bytes.load_u64_le(bytes, (HEAD + i) * 8)) }
+    let head = head_of(out, key)
+    for i in 0..HEAD { if std.bytes.load_u64_le(bytes, i * 8) != head[i] { return .None } }
+    .Some(out)
+}
+
+/// One page at one level.
+struct Level { size: [u32; 2], rgba: Vec<u8> }
+
+struct Tile { from: view Level, place: u64, column: u32, row: u32 }
+
+pub fn AtlasImage.from_pages(atlas: draw.Atlas, move pages: Vec<Image>) -> AtlasImage needs { std.tasks.Tasks } fails { Error } {
+    if pages.is_empty() { fail Error.Image("the atlas has no page") }
+    let size = atlas.size()
+    if size[0] % 4 != 0 || size[1] % 4 != 0 { fail Error.Image("the sides of an atlas page must be multiples of 4") }
+    for i in 0..pages.len() {
+        let page: view Image = pages[i]
+        if page.size != size || page.rgba.len() != size[0].to_u64() * size[1].to_u64() * 4 {
+            fail Error.Image("atlas page $i is [${page.size[0]}, ${page.size[1]}], the atlas says [${size[0]}, ${size[1]}]")
+        }
+    }
+    let out = AtlasImage { texels: size, layers: pages.len().to_u32(), levels: mip_levels(atlas), places: [], blocks: [] }
+    let level: Vec<Level> = []
+    for page in move pages { level.push(Level { size: page.size, rgba: move page.rgba }) }
+    for l in 0..out.levels {
+        if l > 0 { level = std.tasks.par_map(level.view_of(), { from => halved(from) }) }
+        let tiles: Vec<Tile> = []
+        for layer in 0..level.len() {
+            let from: view Level = level[layer]
+            for row in 0..(from.size[1] + TILE - 1) / TILE {
+                for column in 0..(from.size[0] + TILE - 1) / TILE {
+                    let place = l.to_u64() << 48 | layer << 32 | row.to_u64() << 16 | column.to_u64()
+                    tiles.push(Tile { from, place, column, row })
+                }
+            }
+        }
+        let done = std.tasks.par_map_dynamic(tiles, 8, { t => compressed(t) })
+        for i in 0..done.len() {
+            if done[i].is_empty() { continue }
+            out.places.push(tiles[i].place)
+            out.blocks.append_copy(done[i])
+        }
+    }
+    out
+}
+
+/// Half as large on each side, each texel the mean of four.
+priv fn halved(from: Level) -> Level {
+    let w = std.num.max(from.size[0] / 2, 1)
+    let h = std.num.max(from.size[1] / 2, 1)
+    let out: Vec<u8> = Vec.filled(w.to_u64() * h.to_u64() * 4, 0u8)
+    let row = from.size[0].to_u64() * 4
+    for y in 0..h.to_u64() {
+        let above: [u8] = from.rgba.view_of()[y * 2 * row..(y * 2 + 1) * row]
+        let below: [u8] = from.rgba.view_of()[(y * 2 + 1) * row..(y * 2 + 2) * row]
+        for x in 0..w.to_u64() {
+            let i = x * 8
+            for c in 0..3u64 {
+                let sum = above[i + c].to_u32() + above[i + 4 + c].to_u32() + below[i + c].to_u32() + below[i + 4 + c].to_u32()
+                out[(y * w.to_u64() + x) * 4 + c] = ((sum + 2) / 4).to_u8()
+            }
+        }
+    }
+    Level { size: [w, h], rgba: move out }
+}
+
+/// Nothing for an empty tile.
+priv fn compressed(t: Tile) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let from: view Level = t.from
+    let w = from.size[0]
+    let h = from.size[1]
+    let rgba: [u8] = from.rgba.view_of()
+    let across = TILE / 4
+    for by in 0..across {
+        for bx in 0..across {
+            let texels: [[f32; 3]; 16] = [[0.0; 3]; 16]
+            let painted = false
+            for i in 0..16u32 {
+                let x = t.column * TILE + bx * 4 + i % 4
+                let y = t.row * TILE + by * 4 + i / 4
+                if x >= w || y >= h { continue }
+                let at = (y.to_u64() * w.to_u64() + x.to_u64()) * 4
+                for c in 0..3u64 { texels[i.to_u64()][c] = rgba[at + c].to_f32() }
+                if rgba[at] != 0 || rgba[at + 1] != 0 || rgba[at + 2] != 0 { painted = true }
+            }
+            if !painted { continue }
+            if out.is_empty() {
+                out = Vec.filled(TILE_BYTES, 0u8)
+                // An empty block is a block too.
+                for i in 0..TILE_BYTES / BLOCK_BYTES { out[i * BLOCK_BYTES] = EMPTY_BLOCK }
+            }
+            let at = (by * across + bx).to_u64() * BLOCK_BYTES
+            compress(texels, mut out[at..at + BLOCK_BYTES])
+        }
+    }
+    out
+}
 
 /// How many mip levels keep neighbours apart. Parts are 2 * padding texels from each other, a quad may reach one
 /// pixel out of its part, and filtering reads up to one and a half texels further.
-pub fn AtlasImage.mip_levels(a: AtlasImage) -> u32 {
-    let widest = (a.pad.to_f32() * 2.0 / 2.5).max(1.0)
-    let possible = ilog2(std.num.max(std.num.min(a.texels[0], a.texels[1]), 1))
+priv fn mip_levels(atlas: draw.Atlas) -> u32 {
+    let size = atlas.size()
+    let widest = (atlas.padding().to_f32() * 2.0 / 2.5).max(1.0)
+    let possible = ilog2(std.num.max(std.num.min(size[0], size[1]), 1))
     1 + std.num.min(widest.log2().to_u32(), possible)
 }
 

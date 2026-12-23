@@ -53,6 +53,7 @@ pub extern service Gpu {
     fn view(texture: u64, format: u32, dimension: u32, level: u32, levels: u32, layer: u32, layers: u32) -> u64 = "gpu_view"
     fn release_view(view: u64) = "wgpuTextureViewRelease"
     fn write_texture(queue: u64, texture: u64, layer: u32, texels: [u8], bytes_per_row: u32, width: u32, height: u32) = "gpu_write_texture"
+    fn write_tiles(device: u64, queue: u64, texture: u64, side: u32, places: [u64], blocks: [u8]) -> bool = "gpu_write_tiles"
     fn copy_texture(encoder: u64, texture: u64, buffer: u64, bytes_per_row: u32, width: u32, height: u32) = "gpu_copy_texture"
     fn sampler(device: u64, label: std.ffi.CStr, address: u32, filter: u32, mips: u32, anisotropy: u32) -> u64 = "gpu_sampler"
     fn release_sampler(sampler: u64) = "wgpuSamplerRelease"
@@ -141,6 +142,7 @@ priv const DEFAULT_FLAGS: u64 = 0x100_0000
 priv const FLAGS_WITH_ENV: u64 = 0x800_0000
 priv const HIGH_PERFORMANCE: u32 = 2
 priv const TIMESTAMP_QUERY: u32 = 9
+priv const TEXTURE_COMPRESSION_BC: u32 = 4
 priv const ALL: u32 = 0xffff_ffff
 priv const WHOLE: u64 = 0xffff_ffff_ffff_ffff
 
@@ -149,6 +151,7 @@ pub const render.format.RGBA8_UNORM: u32 = 0x16
 pub const render.format.RGBA8_UNORM_SRGB: u32 = 0x17
 pub const render.format.BGRA8_UNORM: u32 = 0x1b
 pub const render.format.BGRA8_UNORM_SRGB: u32 = 0x1c
+pub const render.format.BC7_UNORM: u32 = 0x3e
 
 priv const BUFFER_MAP_READ: u64 = 0x001
 priv const BUFFER_COPY_SRC: u64 = 0x004

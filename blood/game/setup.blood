@@ -4,13 +4,24 @@ namespace game
 /// Everything read from the disk.
 pub struct Loaded { pub content: content.Content, pub image: render.AtlasImage }
 
-pub fn load_all() -> Loaded needs { std.sys.Fs, std.sys.FsSys, std.os.Libc, std.tasks.Tasks } fails { Failure } {
+pub fn load_all() -> Loaded needs { std.sys.Fs, std.sys.FsSys, std.os.Libc, std.sys.Env, std.tasks.Tasks } fails { Failure } {
     let .Some(root) = content_root() else {
         fail Failure { why: "cannot find the data and assets folders next to the game" }
     }
     let content = content.load(root) catch { e => fail Failure { why: "$e" } }
-    let image = render.AtlasImage.load(content.atlas, join_path(root, "assets")) catch { e => fail Failure { why: e.message() } }
+    let image = load_atlas(content.atlas, root)?
     Loaded { content: move content, image: move image }
+}
+
+/// The painted parts. The first launch compresses them, the next ones find them in the cache.
+priv fn load_atlas(atlas: draw.Atlas, root: str) -> render.AtlasImage needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { Failure } {
+    let folder = join_path(root, "assets")
+    let .Some(dir) = cache_dir() else {
+        return render.AtlasImage.load(atlas, folder) catch { e => fail Failure { why: e.message() } }
+    }
+    // Without the folder nothing is kept, and the next launch compresses again.
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    render.AtlasImage.load_kept(atlas, folder, join_path(dir, "atlas.bin")) catch { e => fail Failure { why: e.message() } }
 }
 
 /// A number, or a title whatever its case.
