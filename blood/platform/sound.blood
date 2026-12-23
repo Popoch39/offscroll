@@ -4,7 +4,7 @@ namespace platform
 priv const DEFAULT_DEVICE: u32 = 0xffff_ffff
 
 /// A sound device that plays until stopped.
-pub struct Playing { priv handle: u64 }
+pub linear struct Playing { priv handle: u64 }
 
 /// Plays 32-bit floats in stereo on a device, the default one for `.None`.
 ///
@@ -21,7 +21,10 @@ pub fn Playing.open(device: Option<u32>, rate: u32, fill: std.ffi.CFn<fn(u64, mu
 }
 
 /// Once this returns, the fill function does not run and will not be called again, so what it reads can go.
-pub fn Playing.stop(move p: Playing) needs { Sdl } { Sdl.stop(p.handle) }
+pub fn Playing.stop(move p: Playing) needs { Sdl } {
+    let Playing { handle } = move p
+    Sdl.stop(handle)
+}
 
 /// Devices to try when there is no default one. SDL does not always learn that a device just plugged in is now the
 /// default.

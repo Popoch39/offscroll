@@ -41,11 +41,12 @@ pub struct Asked {
 }
 
 /// An open controller, which sends events and shakes.
-pub struct OpenPad { pub id: u32, pub pad: platform.Gamepad }
+pub linear struct OpenPad { pub id: u32, pub pad: platform.Gamepad }
 
-pub struct Devices {
+/// Give it back with `close`.
+pub linear struct Devices {
     pub asked: Asked = Asked {}
-    pub opened: Vec<OpenPad> = []
+    pub opened: Vec<OpenPad>
     pub keys: input.KeyState = input.KeyState {}
     pub pads: Vec<Pad> = []
     pub layout: input.Layout = input.Layout.Qwerty
@@ -129,11 +130,22 @@ pub fn Leftover.hide(mut l: Leftover, input: sim.Input) -> sim.Input {
 }
 
 pub fn Devices.new(layout: input.Layout) -> Devices {
-    let d = Devices { layout, cursors: Vec.with_capacity(CURSORS), rumbles: Vec.with_capacity(CURSORS) }
+    let d = Devices { opened: Vec.new_linear(), layout, cursors: Vec.with_capacity(CURSORS), rumbles: Vec.with_capacity(CURSORS) }
     d.cursors.push(Cursor { source: .Keys(.Alone) })
     d.cursors.push(Cursor { source: .Keys(.Left) })
     d.cursors.push(Cursor { source: .Keys(.Right) })
     d
+}
+
+/// Closes the controllers.
+pub fn Devices.close(move d: Devices) needs { platform.Sdl } {
+    let Devices { opened, .. } = move d
+    (move opened).drain_with { move o => (move o).close() }
+}
+
+pub fn OpenPad.close(move o: OpenPad) needs { platform.Sdl } {
+    let OpenPad { pad, .. } = move o
+    pad.close()
 }
 
 /// A key by its scancode.

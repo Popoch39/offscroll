@@ -191,7 +191,7 @@ priv const BLEND_ONE_MINUS_SRC_ALPHA: u32 = 6
 priv const BLEND_DST: u32 = 7
 
 /// The connection to the graphics drivers. Surfaces are made from it, and so is the [[Renderer]].
-pub struct Instance { pub handle: u64 }
+pub linear struct Instance { pub handle: u64 }
 
 /// Obeys the same variables as the Rust build: `WGPU_BACKEND` picks the backends, the other `WGPU_*` the debug flags.
 pub fn Instance.from_env() -> Instance needs { Gpu, std.sys.Env } {
@@ -206,7 +206,10 @@ pub fn Instance.lean() -> Option<Instance> needs { Gpu, std.sys.Env } {
     .Some(Instance { handle: Gpu.instance(VULKAN, DEFAULT_FLAGS | FLAGS_WITH_ENV) })
 }
 
-pub fn Instance.destroy(move i: Instance) needs { Gpu } { Gpu.release_instance(i.handle) }
+pub fn Instance.destroy(move i: Instance) needs { Gpu } {
+    let Instance { handle } = move i
+    Gpu.release_instance(handle)
+}
 
 /// A comma-separated list, as wgpu reads it. 0 stands for every backend.
 priv fn backends(names: str) -> u64 {
@@ -226,8 +229,7 @@ priv fn backends(names: str) -> u64 {
 }
 
 /// A window as the graphics drivers see it. The [[Screen]] that takes it releases it.
-@derive(Copy, Eq)
-pub struct Surface { pub handle: u64 }
+pub linear struct Surface { pub handle: u64 }
 
 /// `display` and `surface` are the `wl_display` and the `wl_surface` of a window, which must outlive the surface.
 pub fn Instance.wayland_surface(i: Instance, display: u64, surface: u64) -> Surface needs { Gpu } fails { Error } {

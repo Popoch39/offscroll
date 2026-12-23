@@ -26,7 +26,9 @@ from Rust, so types and functions keep the names of the former crates: `sim::sta
   view, as in `current_move(..).hitboxes[i]`. Bind a view first: `let mv: view MoveDef = ..`.
 - One file that does not parse blocks the check and the tests of the whole workspace.
 - Test files share the namespace of their package, so private names collide.
-- `Lobby`, `Session`, `Control`, `Mixer`, `Renderer`, `Screen` and `Window` must be closed explicitly, also after an error.
+- A type that owns a C handle, a thread or a socket is a `linear struct`, like `Window`, `Renderer` or `Lobby`: `blood check`
+  then refuses every path that forgets to close it, also after an error. Write `defer (move x).close()` right after opening
+  it, or `errdefer` when the function returns it.
 
 ## From Rust to Blood 0.0.19
 

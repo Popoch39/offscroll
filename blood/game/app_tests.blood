@@ -2,7 +2,7 @@
 namespace game
 
 /// The real system, without a window: nobody presses anything but the test.
-bundle TestWorld = { std.sys.Host, std.sys.FsSys, std.os.Libc, std.tasks.PoolTasks, Pump.Silent, net.Names.Live }
+bundle TestWorld = { std.sys.Host, std.sys.FsSys, std.os.Libc, std.tasks.PoolTasks, Pump.Silent, net.Names.Live, platform.Sdl }
 
 priv const TEST_FRAME: u64 = 16_666_667
 

@@ -1,13 +1,14 @@
 /// The window and the GPU behind it.
 namespace game
 
-pub struct Display {
+/// Give it back with `close`.
+pub linear struct Display {
     /// Empty only while the GPU starts again. A list, because what is in an `Option` cannot be changed in place.
-    pub gpu: Vec<Graphics> = []
+    pub gpu: Vec<Graphics>
     pub window: platform.Window
 }
 
-pub struct Graphics {
+pub linear struct Graphics {
     pub screen: render.Screen
     pub renderer: render.Renderer
     pub instance: render.Instance
@@ -22,31 +23,43 @@ pub fn open_window(title: str, size: [u32; 2], fullscreen: bool) -> platform.Win
 }
 
 /// The GPU behind the window, before the painted parts are there.
-pub struct Easel { priv instance: render.Instance, priv surface: render.Surface, priv studio: render.Studio }
+pub linear struct Easel { priv instance: render.Instance, priv surface: render.Surface, priv studio: render.Studio }
 
 /// Opening the graphics card takes about as long as reading the data files, so both can be done at once.
 pub fn Easel.new(window: platform.Window) -> Easel needs { platform.Sdl, render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
     if move render.Instance.lean() is .Some(instance) {
-        if (try Easel.on(window, instance)) is .Ok(easel) { return easel }
-        instance.destroy()
+        match move (try Easel.on(window, move instance)) {
+            .Ok(easel) => return easel,
+            .Err(_) => {},
+        }
     }
-    Easel.on(window, render.Instance.from_env()) catch { e => fail Failure { why: e.message() } }
+    Easel.on(window, move render.Instance.from_env()) catch { e => fail Failure { why: e.message() } }
 }
 
-priv fn Easel.on(window: platform.Window, instance: render.Instance) -> Easel needs { platform.Sdl, render.Gpu, std.tasks.Tasks } fails { render.Error } {
+/// Destroys `instance` if it fails.
+priv fn Easel.on(window: platform.Window, move instance: render.Instance) -> Easel needs { platform.Sdl, render.Gpu, std.tasks.Tasks } fails { render.Error } {
+    errdefer (move instance).destroy()
     let surface = window.surface(instance)?
-    let studio = render.Studio.new(instance, .Some(surface)) catch { e => {
-        surface.destroy()
-        fail e
-    } }
-    Easel { instance: instance.clone(), surface, studio }
+    errdefer (move surface).destroy()
+    let studio = render.Studio.new(instance, .Some(surface))?
+    Easel { instance: move instance, surface: move surface, studio: move studio }
+}
+
+/// For an easel that no display took.
+pub fn Easel.destroy(move e: Easel) needs { render.Gpu } {
+    let Easel { instance, surface, studio } = move e
+    studio.destroy()
+    surface.destroy()
+    instance.destroy()
 }
 
 priv fn Easel.paint(move e: Easel, size: [u32; 2], atlas: render.AtlasImage, vsync: VSync) -> Graphics needs { render.Gpu } fails { Failure } {
     let Easel { instance, surface, studio } = move e
+    errdefer (move instance).destroy()
+    errdefer (move surface).destroy()
     let renderer = render.Renderer.open(move studio, size, atlas) catch { e => fail Failure { why: e.message() } }
-    let screen = render.Screen.new(renderer, surface, size, mode_of(vsync))
-    Graphics { screen, renderer, instance }
+    let screen = render.Screen.new(renderer, move surface, size, mode_of(vsync))
+    Graphics { screen: move screen, renderer: move renderer, instance: move instance }
 }
 
 priv fn Graphics.stop(move g: Graphics) needs { render.Gpu } {
@@ -56,11 +69,12 @@ priv fn Graphics.stop(move g: Graphics) needs { render.Gpu } {
     instance.destroy()
 }
 
-pub fn Display.new(move window: platform.Window) -> Display { Display { window: move window } }
+pub fn Display.new(move window: platform.Window) -> Display { Display { gpu: Vec.new_linear(), window: move window } }
 
 /// Shows the painted parts on the GPU.
 pub fn Display.start(mut d: Display, move easel: Easel, atlas: render.AtlasImage, vsync: VSync) needs { platform.Sdl, render.Gpu } fails { Failure } {
-    d.gpu.push((move easel).paint(d.window.pixels(), atlas, vsync)?)
+    let gpu = (move easel).paint(d.window.pixels(), atlas, vsync)?
+    d.gpu.push_linear(move gpu)
 }
 
 /// Starts the GPU again in the same window after its device was lost.
@@ -74,8 +88,8 @@ priv fn Display.stop(mut d: Display) needs { render.Gpu } { while d.gpu.try_pop(
 
 /// The surface has to go before the window it draws on.
 pub fn Display.close(move d: Display) needs { platform.Sdl, render.Gpu } {
-    d.stop()
-    let Display { window, .. } = move d
+    let Display { gpu, window } = move d
+    (move gpu).drain_with { move g => (move g).stop() }
     window.close()
 }
 
@@ -83,8 +97,8 @@ pub fn Display.close(move d: Display) needs { platform.Sdl, render.Gpu } {
 pub fn Display.acquire(mut d: Display) -> bool needs { platform.Sdl, render.Gpu, std.sys.Stdio } fails { render.Error } {
     d.gpu[0].screen.resize(d.window.pixels())
     if d.gpu[0].screen.is_lost() {
-        match (try d.window.surface(d.gpu[0].instance)) {
-            .Ok(surface) => d.gpu[0].replace(surface),
+        match move (try d.window.surface(d.gpu[0].instance)) {
+            .Ok(surface) => d.gpu[0].replace(move surface),
             .Err(e) => {
                 std.sys.Stdio.eprintln(e.message())
                 return false
@@ -94,7 +108,7 @@ pub fn Display.acquire(mut d: Display) -> bool needs { platform.Sdl, render.Gpu,
     d.gpu[0].acquire()?
 }
 
-priv fn Graphics.replace(mut g: Graphics, surface: render.Surface) needs { render.Gpu } { g.screen.replace(g.renderer, surface) }
+priv fn Graphics.replace(mut g: Graphics, move surface: render.Surface) needs { render.Gpu } { g.screen.replace(g.renderer, move surface) }
 
 priv fn Graphics.acquire(mut g: Graphics) -> bool needs { render.Gpu } fails { render.Error } {
     g.screen.acquire(mut g.renderer)? is .Ready

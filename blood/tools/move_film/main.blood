@@ -45,7 +45,9 @@ priv fn run(
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
     let pages = render.AtlasImage.load(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
+    defer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    defer (move renderer).destroy()
     for i in 0..data.game.fighters[fighter].moves.len() {
         let name = folder_name(data.game.fighters[fighter].moves[i].name, i)
         if !only.is_empty() && !(only.any { o => o == name }) { continue }
@@ -53,8 +55,6 @@ priv fn run(
         renderer.check()?
         std.sys.Stdio.write_out("$name\n")?
     }
-    renderer.destroy()
-    instance.destroy()
 }
 
 priv fn film(

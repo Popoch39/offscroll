@@ -37,13 +37,14 @@ pub fn scene_list(between: str) -> str {
 /// The game without a window or a sound device.
 priv fn start_app(move content: content.Content) -> App needs { std.sys.Env } {
     let print = print_now(content.game)
-    App.new(content, move print, Store.in_memory(), Devices.new(.Qwerty), mute_control(), 1)
+    App.new(content, move print, Store.in_memory(), move Devices.new(.Qwerty), mute_control(), 1)
 }
 
 priv fn start_renderer(image: render.AtlasImage, size: [u32; 2]) -> (render.Instance, render.Renderer) needs { render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
     let instance = render.Instance.from_env()
+    errdefer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, size, image) catch { e => fail Failure { why: e.message() } }
-    (instance, renderer)
+    (move instance, move renderer)
 }
 
 priv fn demo(app: App, lineup: Option<MatchOptions>, fighters: u64, stocks: u8, time: u16) -> Plan fails { Failure } {
@@ -74,7 +75,7 @@ priv fn play_page(mut app: App, mut page: Play, mut list: draw.DrawList, size: [
     }
 }
 
-pub fn screenshot(path: str, scene: str, tick: Option<u32>, lineup: Option<MatchOptions>, size: [u32; 2]) needs { System, render.Gpu } fails { Failure } {
+pub fn screenshot(path: str, scene: str, tick: Option<u32>, lineup: Option<MatchOptions>, size: [u32; 2]) needs { System, platform.Sdl, render.Gpu } fails { Failure } {
     let known = false
     for s in SCENES { if s == scene { known = true } }
     if !known { fail Failure { why: "unknown scene ${scene}: there are ${scene_list(", ")}" } }
@@ -168,7 +169,7 @@ pub fn played_out(app: App, plan: Plan) -> Outcome {
 }
 
 /// Four CPUs, drawn as fast as the GPU allows, at a steady 144 simulated frames per second.
-pub fn bench_offscreen(seconds: u32, size: [u32; 2]) needs { System, render.Gpu } fails { Failure } {
+pub fn bench_offscreen(seconds: u32, size: [u32; 2]) needs { System, platform.Sdl, render.Gpu } fails { Failure } {
     let Loaded { content, image, .. } = load_all(cache_dir())?
     let (instance, renderer) = start_renderer(image, size)?
     let app = start_app(content)

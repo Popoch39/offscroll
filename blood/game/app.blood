@@ -38,8 +38,8 @@ pub struct Alert { pub text: str, pub left: f32 }
 @derive(Copy)
 pub struct LastLobby { pub hosted: bool, pub player: net.Player }
 
-/// What every page can read and change. The ends of the network and of the sound are linear: `App.close` gives them
-/// back.
+/// What every page can read and change. The controllers and the ends of the network and of the sound are linear:
+/// `App.close` gives them back.
 pub linear struct Shared {
     pub content: content.Content
     pub store: Store
@@ -200,10 +200,11 @@ pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>,
     App { shared: move shared, page: Page { scene: .Title, title: [title] } }
 }
 
-/// Ends the network and the sound.
-pub fn App.close(move app: App) needs { std.sys.Net, net.Names } {
+/// Ends the network and the sound, and closes the controllers.
+pub fn App.close(move app: App) needs { std.sys.Net, net.Names, platform.Sdl } {
     let App { shared, .. } = move app
-    let Shared { sound, meeting, session, print, .. } = move shared
+    let Shared { devices, sound, meeting, session, print, .. } = move shared
+    (move devices).close()
     (move print).release()
     (move sound).release()
     (move meeting).drain_with { move lobby => (move lobby).close() }

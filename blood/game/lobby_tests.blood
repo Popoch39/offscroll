@@ -180,12 +180,16 @@ test "two players share a keyboard" {
 }
 
 test "an unplugged pad leaves the match" {
-    let l = new_lobby()
-    let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
-    let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
-    l.drop_missing(Devices.new(.Qwerty))
-    assert l.slots[2].seat == Seat.Closed
-    assert l.hands.len() == 1
+    provide { platform.Sdl } {
+        let l = new_lobby()
+        let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
+        let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
+        let none = Devices.new(.Qwerty)
+        defer (move none).close()
+        l.drop_missing(none)
+        assert l.slots[2].seat == Seat.Closed
+        assert l.hands.len() == 1
+    }
 }
 
 test "training keeps one player and one dummy" {

@@ -3,8 +3,8 @@
 /// Colours are blended as sRGB-encoded values, not in linear light: the art was painted and tuned that way. So the
 /// target must be a view in a plain `Unorm` format ([[Renderer.format]]), never an `UnormSrgb` one.
 ///
-/// Every call needs [[Gpu]]. An entry provides it: `provide { render.Gpu } { .. }`. What owns GPU objects has a
-/// `destroy`, because Blood has no destructor to release C handles.
+/// Every call needs [[Gpu]]. An entry provides it: `provide { render.Gpu } { .. }`. What owns GPU objects is
+/// `linear` and has a `destroy`: Blood has no destructor to release C handles, but refuses a path that forgets one.
 namespace render
 
 @derive(Eq)

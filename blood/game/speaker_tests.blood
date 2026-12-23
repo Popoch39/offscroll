@@ -9,7 +9,7 @@ priv fn loudest(mut s: Speaker) -> f32 {
 }
 
 test "a late device does not play what it missed" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, platform.Sdl } {
         let (control, speaker, ready) = open_speaker()
         audio.deliver(move ready, audio.Bank.new(audio.playing_rate(SAMPLE_RATE)))
         for _ in 0..50u64 { control.play(.MenuConfirm) }
@@ -22,7 +22,7 @@ test "a late device does not play what it missed" {
         for _ in 0..100u64 { let _ = loudest(mut speaker) }
         assert std.perf.heap_allocs() == before
         control.release()
-        close_silent(move speaker)
+        speaker.close()
     }
 }
 
@@ -46,10 +46,4 @@ test "a game that began without a device plays on the first that comes" {
         speaker.close()
         platform.quit()
     }
-}
-
-/// For a speaker that never played.
-priv fn close_silent(move s: Speaker) {
-    let Speaker { mixer, .. } = move s
-    release_mixer(mixer)
 }
