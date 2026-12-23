@@ -100,29 +100,38 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     let Loaded { content, image } = load_all()?
     let display = Display.new(window)
     display.start(image, video.vsync)?
-    let (control, speaker) = open_speaker()
+    let (control, speaker, ready) = open_speaker()
     let audible = heard && bench.is_none()
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
     let seed = std.sys.Clock.wall().ns.to_u64()
     let app = App.new(content, store, Devices.new(platform.layout()), move control, seed)
     app.shared.program = program_path() ?? ""
-    provide { Pump.Window } {
-        let done = try {
-            open_first(mut app, options)?
-            display.window.show()
-            std.sys.Stdio.eprintln("ready in ${(std.perf.now_ns() - started) / 1000000} ms")
-            loop_window(mut app, mut display, mut speaker, image, audible, bench)?
-            if bench.is_none() {
-                if forced { app.shared.store.settings.video.fullscreen = true }
-                // Nothing is drawn any more, so the caller shows this one.
-                app.shared.store.save() catch { e => fail Failure { why: "The settings could not be saved: ${e}" } }
+    let folder = cache_dir()
+    scope {
+        // Nobody waits for them: the first launch of a build is silent for half a second.
+        let sounds = fork { fetch_sounds(ready.share(), folder) }
+        provide { Pump.Window } {
+            let done = try { 
+                // Its players are counted on the controllers.
+                if options.mode is .Match(_) { platform.finish_gamepads() }
+                open_first(mut app, options)?
+                display.window.show()
+                std.sys.Stdio.eprintln("ready in ${(std.perf.now_ns() - started) / 1000000} ms")
+                loop_window(mut app, mut display, mut speaker, image, audible, bench)?
+                if bench.is_none() {
+                    if forced { app.shared.store.settings.video.fullscreen = true }
+                    // Nothing is drawn any more, so the caller shows this one.
+                    app.shared.store.save() catch { e => fail Failure { why: "The settings could not be saved: ${e}" } }
+                }
             }
+            while app.shared.devices.opened.try_pop() is .Some(o) { o.pad.close() }
+            app.close()
+            std.tasks.Task.join_ok(move sounds)
+            ready.release()
+            speaker.close()
+            display.close()
+            done?
         }
-        while app.shared.devices.opened.try_pop() is .Some(o) { o.pad.close() }
-        app.close()
-        speaker.close()
-        display.close()
-        done?
     }
 }
 

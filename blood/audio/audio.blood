@@ -1,6 +1,6 @@
 /// Sound synthesis, music and mixing, without any device code.
 ///
-/// Every sound is synthesised when the mixer is created. After that, `Control` lives on the main thread and
+/// Every sound is synthesised once, into a [[Bank]]. `Control` lives on the main thread and
 /// `Mixer` on the audio thread, and only atomics connect them.
 namespace audio
 
@@ -19,12 +19,31 @@ pub struct Volumes {
     pub interface: f32 = 1.0
 }
 
-/// Renders every sound on all cores, so call it once, during a loading screen. The two ends can then go to
-/// different threads.
+/// Both ends, with every sound recorded first, on all cores. The two can then go to different threads.
 ///
 /// Both ends share memory, so both are linear: give them back with `Control.release` and `Mixer.release`. A `fork`
 /// cannot take a linear value from outside: hand the mixer to the audio thread through a `std.sync.Channel<Mixer>`.
 pub fn mixer(sample_rate: u32) -> (Control, Mixer) needs { std.tasks.Tasks } {
+    let (control, mixer, ready) = silent_mixer(sample_rate)
+    deliver(move ready, Bank.new(playing_rate(sample_rate)))
+    mixer.take_recordings()
+    (move control, move mixer)
+}
+
+/// Both ends, silent until `deliver` gives the recordings, from any thread.
+pub fn silent_mixer(sample_rate: u32) -> (Control, Mixer, std.sync.Sink<Bank>) {
     let (sender, receiver) = link()
-    (Control.new(move sender), Mixer.new(move receiver, sample_rate))
+    let ready: std.sync.Channel<Bank> = std.sync.Channel.new(1)
+    let sink = ready.sink()
+    (Control.new(move sender), Mixer.new(move receiver, move ready, sample_rate), move sink)
+}
+
+pub fn deliver(move ready: std.sync.Sink<Bank>, move bank: Bank) {
+    match move ready.try_send(move bank) {
+        .Ok(_) => (),
+        // The mixer is gone.
+        .Err(.Full { item }) => item.release(),
+        .Err(.Closed { item }) => item.release(),
+    }
+    ready.release()
 }

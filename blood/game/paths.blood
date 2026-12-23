@@ -49,6 +49,12 @@ pub fn config_dir() -> Option<str> needs { std.sys.Env } {
     user_dir("XDG_CONFIG_HOME", if std.os.macos() { "Library/Application Support" } else { ".config" })
 }
 
+/// What can be made again.
+pub fn cache_dir() -> Option<str> needs { std.sys.Env } {
+    if std.os.windows() { return user_dir("LOCALAPPDATA", "AppData/Local") }
+    user_dir("XDG_CACHE_HOME", if std.os.macos() { "Library/Caches" } else { ".cache" })
+}
+
 pub fn replay_dir() -> Option<str> needs { std.sys.Env } {
     let base = if std.os.windows() || std.os.macos() {
         config_dir()

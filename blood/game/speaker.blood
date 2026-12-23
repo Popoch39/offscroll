@@ -49,9 +49,10 @@ pub linear struct Speaker {
     pub wait: u64 = 0
 }
 
-/// Without a device the game is silent, so the control always works.
-pub fn open_speaker() -> (audio.Control, Speaker) needs { std.tasks.Tasks } {
-    let (control, mixer) = audio.mixer(SAMPLE_RATE)
+/// Without a device the game is silent, so the control always works. The last value awaits the recordings, which
+/// `fetch_sounds` gives.
+pub fn open_speaker() -> (audio.Control, Speaker, std.sync.Sink<audio.Bank>) {
+    let (control, mixer, ready) = audio.silent_mixer(SAMPLE_RATE)
     let handle: u64 = match move std.hot.try_box_new_shared<audio.Mixer>(move mixer) {
         .Ok(raw) => raw,
         // No room for the box: nothing will play.
@@ -60,7 +61,37 @@ pub fn open_speaker() -> (audio.Control, Speaker) needs { std.tasks.Tasks } {
             0
         },
     }
-    (move control, Speaker { mixer: handle })
+    (move control, Speaker { mixer: handle }, move ready)
+}
+
+/// Gives the mixer its recordings. They come from the file of an earlier launch, or are made and kept for the next one:
+/// that takes half a second on all cores, so it runs beside the game. `folder` is `cache_dir()`: a worker cannot ask.
+pub fn fetch_sounds(move ready: std.sync.Sink<audio.Bank>, folder: Option<str>) needs { std.sys.Fs, std.tasks.Tasks } {
+    let rate = audio.playing_rate(SAMPLE_RATE)
+    let key = build_key()
+    let path = if folder is .Some(dir) && key != 0 { join_path(dir, "sounds.bin") } else { "" }
+    if move open_sounds(path, rate, key) is .Some(bank) { return audio.deliver(move ready, move bank) }
+    let made = audio.record_all(rate, key)
+    if !path.is_empty() && (try write_file(path, made)) is .Ok(_) {
+        if move open_sounds(path, rate, key) is .Some(bank) { return audio.deliver(move ready, move bank) }
+    }
+    audio.deliver(move ready, audio.Bank.read(std.ReadMap.from_bytes(move made), rate, key) ?? audio.Bank.empty())
+}
+
+priv fn open_sounds(path: str, rate: f32, key: u64) -> Option<audio.Bank> needs { std.sys.Fs } {
+    if path.is_empty() { return .None }
+    let .Ok(file) = move (try std.sys.Fs.mmap_ro_os(std.path.OsPath.from_bytes(path))) else { return .None }
+    audio.Bank.read(move file, rate, key)
+}
+
+/// Another build may make other sounds. 0 when this one cannot be told from others.
+priv fn build_key() -> u64 needs { std.sys.Fs } {
+    let .Ok(path) = (try std.sys.Fs.resolve("/proc/self/exe")) else { return 0 }
+    let .Ok(s) = (try std.sys.Fs.stat(path)) else { return 0 }
+    let h = sim.Digester {}
+    h.write(s.len)
+    h.write(s.modified.ns.to_u64())
+    h.finish()
 }
 
 fn Speaker.stop(mut s: Speaker) needs { platform.Sdl } {
@@ -71,6 +102,14 @@ pub fn Speaker.close(move s: Speaker) needs { platform.Sdl } {
     s.stop()
     let Speaker { mixer, .. } = move s
     release_mixer(mixer)
+}
+
+/// For a game that nobody hears.
+pub fn mute_control() -> audio.Control {
+    let (control, mixer, ready) = audio.silent_mixer(SAMPLE_RATE)
+    ready.release()
+    mixer.release()
+    control
 }
 
 /// For a speaker that never played.
