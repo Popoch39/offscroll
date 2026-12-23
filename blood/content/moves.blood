@@ -85,6 +85,10 @@ priv fn build_move(m: MoveFile, baker: Baker, names: Names, mut cues: Vec<str>) 
     }
     let on_ground: Option<u8> = .None
     if m.on_ground is .Some(next) { on_ground = .Some(names.mv(next, m.field("on_ground"))?) }
+    let aim_down: Option<sim.AimDown> = .None
+    if m.aim_down is .Some(aim) {
+        aim_down = .Some(sim.AimDown { next: names.mv(aim.0, m.field("aim_down"))?, until: aim.1 })
+    }
     let def = sim.MoveDef {
         name: m.name.clone(),
         kind,
@@ -102,6 +106,7 @@ priv fn build_move(m: MoveFile, baker: Baker, names: Names, mut cues: Vec<str>) 
         choice,
         once_per_air: m.once_per_air,
         on_ground,
+        aim_down,
     }
     check_move(def, m, report)?
     def

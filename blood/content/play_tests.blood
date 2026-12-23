@@ -61,24 +61,27 @@ test "a bell hit rings again" {
                 for p in duel.state.projectiles { assert !p.active }
                 let struck = first ?? 0
                 // Standing in the echo hurts: put the victim back where it was struck.
-                let after = echo_after(content, a, slot, gap, struck)
-                let delay = content.game.fighters[a].projectiles[projectile.to_u64()].delay
-                assert after >= delay && after < delay + 8
+                let (freed, second) = echo_after(content, a, slot, gap, struck)
+                // A bell hit freezes its victim, and the echo counts from there.
+                assert freed > struck + 1
+                assert second == freed + content.game.fighters[a].projectiles[projectile.to_u64()].delay + 1
             }
         }
     }
 }
 
-/// Frames between the bell and its echo, 0 without one.
-priv fn echo_after(content: Content, a: u64, slot: u8, gap: f32, first: u16) -> u16 {
+/// The ticks on which the victim leaves the hitlag of the bell, and on which the echo strikes, 0 without one.
+priv fn echo_after(content: Content, a: u64, slot: u8, gap: f32, first: u16) -> (u16, u16) {
     let duel = Duel.new(content, arena(content, a, a, 0.0, gap))
     duel.start(0, slot)
+    let freed = first
     for tick in 0..120u16 {
         duel.tick(IDLE, IDLE)
-        if tick > first + 1 && duel.hit() { return tick - first }
+        if tick > first + 1 && duel.hit() { return (freed, tick) }
+        if duel.state.fighters[1].hitlag > 0 { freed = tick + 1 }
         if tick > first { duel.lift(1, sim.vec2(gap, 0.5)) }
     }
-    0
+    (freed, 0)
 }
 
 priv fn signed(duel: Duel) -> bool {

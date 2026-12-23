@@ -33,16 +33,40 @@ priv fn free(action: sim.Action) -> bool {
     action is .Idle | .Walk | .Dash | .Run | .RunStop | .Turn | .Crouch | .Air | .AirJump
 }
 
+/// What the victim does between two hits.
+@derive(Copy)
+priv enum Reply {
+    /// Holds a direction, and is out as soon as it can do something about the next hit.
+    Holds(sim.Input)
+    /// The same, then jumps as soon as it can.
+    Jumps(sim.Input)
+}
+
+/// Its input, or nothing once it is out.
+priv fn Reply.answer(r: Reply, victim: sim.Fighter) -> Option<sim.Input> {
+    match r {
+        .Holds(di) => if victim.action is .Hitstun | .Grabbed { .Some(di) } else { .None },
+        .Jumps(di) => {
+            let ready = victim.action is .Tumble | .Air && victim.jumps_left > 0
+            .Some(if ready { sim.Input { buttons: sim.button.JUMP, ..di } } else { di })
+        },
+    }
+}
+
 /// Plays on from a hit, and returns the state right after `mv` connects while the victim is still in hitstun.
 priv fn link(content: Content, from: sim.MatchState, mv: u8, plan: Plan, di: sim.Input) -> Option<sim.MatchState> {
+    chase(content, from, mv, plan, .Holds(di))
+}
+
+/// The same against a victim that answers with `reply`, for as long as it gives one.
+priv fn chase(content: Content, from: sim.MatchState, mv: u8, plan: Plan, reply: Reply) -> Option<sim.MatchState> {
     let duel = Duel.new(content, from)
     let kind = content.game.fighters[from.fighters[0].def.to_u64()].moves[mv.to_u64()].kind
     let chased: u32 = 0
     let airborne: u32 = 0
     let started = false
     for _ in 0..PATIENCE {
-        // The victim can do something about the next hit.
-        if !(duel.state.fighters[1].action is .Hitstun | .Grabbed) { return .None }
+        let .Some(di) = reply.answer(duel.state.fighters[1]) else { return .None }
         let action = duel.state.fighters[0].action
         let grounded = duel.state.fighters[0].grounded()
         let side = num.signum(duel.state.fighters[1].pos.x - duel.state.fighters[0].pos.x)
@@ -282,23 +306,193 @@ test "everyone has a throw that combos" {
     }
 }
 
+/// Ghanta's hook, neutral on the stick, right after the slam lets go of its victim: caught close, halfway and far.
+priv fn slammed(content: Content, a: u64, v: u64, x: f32, percent: f32) -> Vec<sim.MatchState> {
+    let states: Vec<sim.MatchState> = []
+    for gap in [8.0f32, 20.0, 34.0] {
+        let duel = Duel.new(content, arena(content, a, v, x, gap))
+        duel.state.fighters[1].percent = percent
+        duel.start(0, id(.SpecialSide))
+        while duel.state.fighters[1].action != .Grabbed {
+            assert duel.state.fighters[0].action == .Move
+            duel.tick(IDLE, IDLE)
+        }
+        states.push(released(content, duel.state))
+    }
+    states
+}
+
+/// Whether the move itself landed, not an echo left by the one before.
+priv fn landed(state: sim.MatchState) -> bool { state.fighters[0].connected }
+
+priv const AFTER_A_SLAM: [sim.Slot; 7] =
+    [.AirNeutral, .AirForward, .AirBack, .AirUp, .TiltUp, .SmashUp, .SpecialUp]
+
+/// From any distance, whatever the victim holds.
+priv fn follows_slam(content: Content, starts: [sim.MatchState], mv: u8, ways: [Plan]) -> bool {
+    for i in 0..starts.len() {
+        for di in defences() {
+            let linked = false
+            for plan in ways {
+                if linked { continue }
+                if link(content, starts[i], mv, plan, di) is .Some(next) { linked = landed(next) }
+            }
+            if !linked { return false }
+        }
+    }
+    true
+}
+
+test "a slam combos at low and mid percent" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let a = ghanta(content)
+        let dropped = ""
+        for v in 0..content.game.fighters.len() {
+            for percent in [0.0f32, 20.0, 40.0, 60.0] {
+                let starts = slammed(content, a, v, 0.0, percent)
+                let found = false
+                for next in AFTER_A_SLAM {
+                    // One is enough.
+                    if found { continue }
+                    let ways = plans(content.game.fighters[a].moves[next.index()].kind)
+                    found = follows_slam(content, starts, id(next), ways)
+                }
+                if !found { dropped.push("${content.game.fighters[v].name} at $percent%\n") }
+            }
+        }
+        assert dropped == ""
+    }
+}
+
+/// Whether a victim that has just been struck, and holds `di` until it can recover, is lost.
+priv fn dies(content: Content, from: sim.MatchState, di: sim.Input) -> bool {
+    let duel = Duel.new(content, from)
+    for _ in 0..300 {
+        duel.tick(IDLE, if duel.state.fighters[1].hitlag > 0 { di } else { survive(duel.state.fighters[1]) })
+        for e in duel.events.as_slice() {
+            if e is .Knockout { fighter, .. } { if fighter == 1 { return true } }
+        }
+    }
+    false
+}
+
+/// Whether something after the slam KOs a victim that holds `di`, whatever it holds after the second hit.
+priv fn sure_ko(content: Content, start: sim.MatchState, a: u64, di: sim.Input) -> bool {
+    for next in AFTER_A_SLAM {
+        for plan in plans(content.game.fighters[a].moves[next.index()].kind) {
+            let .Some(hit) = link(content, start, id(next), plan, di) else { continue }
+            if !landed(hit) { continue }
+            let lost = true
+            for second in defences() { lost = lost && dies(content, hit, second) }
+            if lost { return true }
+        }
+    }
+    false
+}
+
+/// Whether something after the slam KOs a victim that holds `di`, then jumps as soon as it can.
+priv fn read_ko(content: Content, start: sim.MatchState, a: u64, di: sim.Input) -> bool {
+    for next in AFTER_A_SLAM {
+        for plan in plans(content.game.fighters[a].moves[next.index()].kind) {
+            let .Some(hit) = chase(content, start, id(next), plan, .Jumps(di)) else { continue }
+            if landed(hit) && dies(content, hit, di) { return true }
+        }
+    }
+    false
+}
+
+/// What is wrong with the slam on this victim at high percent.
+priv fn slam_guess(content: Content, a: u64, v: u64) -> str {
+    let wrong = ""
+    for percent in [90.0f32, 100.0, 110.0] {
+        let reads: u64 = 0
+        for x in [0.0f32, 20.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0] {
+            let starts = slammed(content, a, v, x, percent)
+            let certain = true
+            let read = false
+            for di in defences() {
+                certain = certain && sure_ko(content, starts[1], a, di)
+                read = read || read_ko(content, starts[1], a, di)
+            }
+            if read { reads += 1 }
+            if certain { wrong.push("$v at $percent% from $x: certain\n") }
+        }
+        if reads == 0 { wrong.push("$v at $percent%: no KO\n") }
+    }
+    wrong
+}
+
+/// At high percent the slam is a guess. Nothing after it KOs for certain: a victim that holds the right way survives, or
+/// is out of reach before she gets there. But one whose escape she guesses, here a jump as soon as it can, is lost.
+test "a slam leads to a ko on a read and never for certain" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let content = shipped()?
+        let a = ghanta(content)
+        assert content.game.fighters.len() == EVERYONE.len()
+        for wrong in std.tasks.par_map(EVERYONE, { v => slam_guess(content, a, v) }) { assert wrong == "" }
+    }
+}
+
+/// Whether a starter leads to something at a percent, whichever way the victim holds.
+priv fn leads_on(content: Content, a: u64, v: u64, starter: sim.Slot, percent: f32) -> bool {
+    let nexts: [sim.Slot; 6] = [.AirNeutral, .AirForward, .AirBack, .AirUp, .TiltUp, .Grab]
+    let starts = open(content, a, v, id(starter), percent)
+    for next in nexts {
+        let ways = plans(content.game.fighters[a].moves[next.index()].kind)
+        if always_links(content, starts, id(next), ways) { return true }
+    }
+    false
+}
+
+test "the neutral air of ghanta starts combos on everyone" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = ghanta(content)
+        let dropped = ""
+        for v in 0..content.game.fighters.len() {
+            for percent in [0.0f32, 20.0, 40.0] {
+                if !leads_on(content, me, v, .AirNeutral, percent) {
+                    dropped.push("${content.game.fighters[v].name} at $percent%\n")
+                }
+            }
+        }
+        assert dropped == ""
+    }
+}
+
+/// Her answers up close, on every fighter and not only on the next one of the roster.
+test "ghanta starts combos from the ground" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let a = ghanta(content)
+        // Before her rework, up tilt led to something at 0% only, and down tilt at two of these percents at most.
+        let starters: [(sim.Slot, u64); 3] = [(.ThrowDown, 4), (.TiltUp, 2), (.TiltDown, 3)]
+        let wrong = ""
+        for v in 0..content.game.fighters.len() {
+            for s in starters {
+                let linked: u64 = 0
+                for percent in [0.0f32, 20.0, 40.0, 60.0] {
+                    if leads_on(content, a, v, s.0, percent) { linked += 1 }
+                }
+                if linked < s.1 { wrong.push("${s.0.name()} on ${content.game.fighters[v].name}: $linked of 4\n") }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
 test "everyone has a combo starter" {
     provide { std.sys.Host } {
         let content = shipped()?
         let starters: [sim.Slot; 7] = [.TiltUp, .TiltDown, .AirNeutral, .AirUp, .DashAttack, .ThrowDown, .ThrowUp]
-        let nexts: [sim.Slot; 6] = [.AirNeutral, .AirForward, .AirBack, .AirUp, .TiltUp, .Grab]
         for a in 0..content.game.fighters.len() {
             let found = false
             let v = (a + 1) % content.game.fighters.len()
             for starter in starters {
                 for percent in [0.0f32, 20.0, 40.0, 60.0] {
                     // One is enough.
-                    if found { continue }
-                    let starts = open(content, a, v, id(starter), percent)
-                    for next in nexts {
-                        let ways = plans(content.game.fighters[a].moves[next.index()].kind)
-                        found = found || always_links(content, starts, id(next), ways)
-                    }
+                    found = found || leads_on(content, a, v, starter, percent)
                 }
             }
             assert found

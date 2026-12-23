@@ -234,7 +234,15 @@ priv fn put_move(mut f: Fnv, m: sim.MoveDef) {
     text(mut f, ", on_ground: ")
     if m.on_ground is .Some(next) {
         whole(mut f, "Some(", next.to_u64())
-        text(mut f, ") }")
+        text(mut f, ")")
+    } else {
+        text(mut f, "None")
+    }
+    text(mut f, ", aim_down: ")
+    if m.aim_down is .Some(aim) {
+        whole(mut f, "Some(AimDown { next: ", aim.next.to_u64())
+        whole(mut f, ", until: ", aim.until.to_u64())
+        text(mut f, " }) }")
     } else {
         text(mut f, "None }")
     }

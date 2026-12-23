@@ -59,6 +59,8 @@ struct MoveFile {
     once_per_air: bool
     /// The move played instead when it starts on the ground.
     on_ground: Option<str>
+    /// The move that this one becomes while the stick is held diagonally down in the air, and the last frame to do so.
+    aim_down: Option<(str, u16)>
     /// Throws only: what the released fighter takes.
     throw: Option<ThrowFile>
 }
@@ -148,7 +150,7 @@ priv const GRIPS: [str; 3] = ["Upright", "Carried", "Crushed"]
 priv const HIT_KINDS: [str; 3] = ["Strike", "Grab", "Wind"]
 priv const EFFECTS: [str; 4] = ["Normal", "Slash", "Electric", "Toll"]
 priv const CLANKS: [str; 3] = ["Normal", "Transcendent", "Trample"]
-priv const DIRECTIONS: [str; 3] = ["Away", "Forward", "Backward"]
+priv const DIRECTIONS: [str; 4] = ["Away", "Forward", "Backward", "Toward"]
 priv const TARGETS: [str; 3] = ["Any", "Grounded", "Airborne"]
 priv const TRIGGERS: [str; 5] = ["Attack", "Special", "Hit", "Always", "Land"]
 priv const ON_GROUNDS: [str; 5] = ["Vanish", "Stick", "Slide", "Bounce", "Pass"]

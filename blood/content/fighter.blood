@@ -99,6 +99,13 @@ priv fn check_links(defs: [sim.MoveDef], names: Names, report: Report) fails { E
         let throws = false
         if defs[i].follow_up is .Some(f) { throws = defs[f.next.to_u64()].kind == .Throw }
         check(report, !grabs || throws, "moves.$id.follow_up", "a command grab must lead to a throw")?
+        if defs[i].aim_down is .Some(aim) {
+            let next: view sim.MoveDef = defs[aim.next.to_u64()]
+            let first = std.num.min(first_active(defs[i]), first_active(next))
+            let sound = aim.until >= 1 && aim.until < first && next.kind == defs[i].kind
+            let message = "must lead to a move of its kind, before the first hit of either"
+            check(report, sound, "moves.$id.aim_down", message)?
+        }
         if defs[i].choice is .Some(c) {
             let field = "moves.$id.throw.choice"
             let (first, last) = c.window
@@ -113,6 +120,13 @@ priv fn check_links(defs: [sim.MoveDef], names: Names, report: Report) fails { E
             }
         }
     }
+}
+
+/// First active frame of a move, 0 without a hitbox.
+priv fn first_active(m: sim.MoveDef) -> u16 {
+    let first: u16 = if m.hitboxes.is_empty() { 0 } else { 0xffff }
+    for h in m.hitboxes { first = std.num.min(first, h.frames.0) }
+    first
 }
 
 /// First frame on which a throw does something to its victim.

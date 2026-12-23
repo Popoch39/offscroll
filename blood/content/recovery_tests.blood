@@ -10,6 +10,7 @@ test "a recovery under the stage slides to the ledge" {
         let starts: [(f32, f32); 5] = [(4.0, 0.0), (4.0, 1.0), (10.0, 0.0), (10.0, 1.0), (20.0, 1.0)]
         let failed = ""
         for i in 0..content.game.fighters.len() {
+            let held_from = aims_on(content.game.fighters[i].moves[sim.Slot.SpecialUp.index()])
             for side in [-1.0f32, 1.0] {
                 for s in starts {
                     let (under, lean) = s
@@ -20,7 +21,8 @@ test "a recovery under the stage slides to the ledge" {
                     let caught = false
                     for _ in 0..60 {
                         if caught { continue }
-                        duel.tick(sim.Input.new(sim.vec2(side * lean, 0.0), 0), IDLE)
+                        let held = duel.state.fighters[0].frame >= held_from
+                        duel.tick(if held { sim.Input.new(sim.vec2(side * lean, 0.0), 0) } else { IDLE }, IDLE)
                         caught = duel.state.fighters[0].action == .LedgeSnap
                     }
                     if !caught {
@@ -31,6 +33,15 @@ test "a recovery under the stage slides to the ledge" {
         }
         assert failed == ""
     }
+}
+
+/// The frame on which a recovery that turns far takes its angle from the stick, 0 for the others. Held before, the stick
+/// would aim it straight out, past the ledge.
+priv fn aims_on(m: sim.MoveDef) -> u16 {
+    for e in m.events {
+        if e.kind is .Aim { spread, .. } { if spread > 20.0 { return e.frame } }
+    }
+    0
 }
 
 /// Whoever is caught in a rise stays in it when the underside turns it into a slide.
