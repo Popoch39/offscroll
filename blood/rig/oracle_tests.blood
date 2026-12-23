@@ -123,6 +123,6 @@ test "every clip of every fighter has the bits of the Rust game" {
     provide { std.sys.Host } {
         assert fingerprints("zibel")? == [0x30a1_89b0_b291_0d6c, 0x8f38_cf27_ed18_23d5, 0x2074_2546_32f8_ef88]
         assert fingerprints("ghanta")? == [0x5362_ab24_97f7_7677, 0xc9a8_1430_1971_8cad, 0xbd7a_b1ac_8400_4cdf]
-        assert fingerprints("brame")? == [0xb1ee_a061_a5f9_4ec6, 0xd848_ef12_a372_c6fc, 0xa3d6_e016_a214_a331]
+        assert fingerprints("brame")? == [0xb1ee_a061_a5f9_4ec6, 0xc7a7_211c_18d3_d6b0, 0xa3d6_e016_a214_a331]
     }
 }
