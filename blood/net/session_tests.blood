@@ -318,8 +318,6 @@ priv fn meet_for_real(data: sim.GameData, rules: sim.Rules) -> Vec<Session> need
             // Refused once the match has started.
             let _ = try lobbies[0].start(0, rules)
         }
-        // The one who is in tells the other that they can start.
-        if sessions.len_linear() == 1 { let _ = sessions[0].advance(data, sim.Input {}, { _, _ => })? }
         std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
     }
     if early == .Some(1) { sessions.swap(0, 1) }
