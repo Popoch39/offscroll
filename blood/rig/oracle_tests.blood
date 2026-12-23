@@ -120,8 +120,8 @@ priv fn fingerprints(fighter: str) -> [u64; 3] needs { std.sys.Fs } fails { Bad 
 @timeout(ms: 300000)
 test "every clip of every fighter has the bits of the Rust game" {
     provide { std.sys.Host } {
-        assert fingerprints("zibel")? == [0x5c03_2984_5c20_d437, 0x689b_313a_b5a1_db31, 0x8842_d514_4803_d53c]
-        assert fingerprints("ghanta")? == [0xad88_e31f_7c57_d8a0, 0x7143_2bbc_876e_493a, 0x1c9a_17f7_d770_71b3]
-        assert fingerprints("brame")? == [0x1a49_a454_5e94_2889, 0xfb75_623d_a0fa_f0d7, 0x6edb_8a2d_5352_0f35]
+        assert fingerprints("zibel")? == [0x30a1_89b0_b291_0d6c, 0x8f38_cf27_ed18_23d5, 0x2074_2546_32f8_ef88]
+        assert fingerprints("ghanta")? == [0xba11_c942_7566_7ffd, 0x86fb_54d4_2c1e_e90a, 0xe172_a2d2_2623_fb7b]
+        assert fingerprints("brame")? == [0xd326_dd69_3281_8c0a, 0x66ab_2f80_10f9_606c, 0xe209_eaee_42e3_ac9f]
     }
 }

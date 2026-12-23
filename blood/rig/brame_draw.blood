@@ -157,11 +157,15 @@ priv fn fit(top: [f32; 2], hem: [f32; 2]) -> [f32; 2] {
 
 priv fn draw_tunic(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, j: BrameJoints, k: f32, mut list: draw.DrawList) {
     let sweep = s.hem.at(k)
-    let near = j.near_leg.joints[1]
-    let far = j.far_leg.joints[1]
+    // Worked out as if he stood upright, then turned over with him: the hem stays on the side of the hooves.
+    let near = turned(j.spine[0], j.near_leg.joints[1], -j.turn)
+    let far = turned(j.spine[0], j.far_leg.joints[1], -j.turn)
     let (back, front) = if near[0] < far[0] { (near, far) } else { (far, near) }
     let hips = Frame.new(j.spine[0], j.pelvis_angle)
-    let belt: [[f32; 2]; 2] = [hips.at(22.0, -78.0), hips.at(22.0, 80.0)]
+    let belt: [[f32; 2]; 2] = [
+        turned(j.spine[0], hips.at(22.0, -78.0), -j.turn),
+        turned(j.spine[0], hips.at(22.0, 80.0), -j.turn),
+    ]
     let hem: [[f32; 2]; 2] = [
         fit(belt[0], [(back[0] - 52.0).min(lerp(belt[0][0], back[0], 0.9) - 26.0) + sweep, back[1] + 34.0]),
         fit(belt[1], [(front[0] + 34.0).max(lerp(belt[1][0], front[0], 0.8) + 14.0) + sweep * 0.7, front[1] + 26.0]),
@@ -174,7 +178,8 @@ priv fn draw_tunic(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, j: BrameJo
         let bottom = mix(hem[0], hem[1], x)
         bottom[1] += 80.0 * within_cloth * (1.0 - within_cloth)
         let bow = wave(y.clamp(0.0, 1.0) * std.f32.PI)
-        [lerp(top[0], bottom[0], y) + (x - 0.5) * 26.0 * bow - sweep * 0.2 * bow, lerp(top[1], bottom[1], y)]
+        let across = lerp(top[0], bottom[0], y) + (x - 0.5) * 26.0 * bow - sweep * 0.2 * bow
+        turned(j.spine[0], [across, lerp(top[1], bottom[1], y)], j.turn)
     }
     let line: [[f32; 2]; 7] = [[0.0; 2]; 7]
     s.tabard.build(mut line, hips.at(18.0, 34.0), k, 1.0, s.floor)

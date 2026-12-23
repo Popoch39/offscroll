@@ -41,6 +41,7 @@ struct BrameJoints {
     /// Pelvis, two vertebrae, base of the neck, middle of the neck, base of the skull.
     spine: [[f32; 2]; 6]
     pelvis_angle: f32
+    turn: f32
     chest_angle: f32
     neck_angle: [f32; 2]
     head: [f32; 2]
@@ -195,6 +196,7 @@ priv fn brame_joints(q: Pose) -> BrameJoints {
     BrameJoints {
         spine,
         pelvis_angle: a1,
+        turn,
         chest_angle: a3,
         neck_angle: [k1, k2],
         head: polar(spine[5], head_angle - 20.0, 22.0),

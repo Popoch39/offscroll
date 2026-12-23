@@ -119,14 +119,19 @@ priv const SASH: [[f32; 2]; 4] = [[74.0, -184.0], [46.0, -60.0], [50.0, 80.0], [
 
 /// Belt to hem. The hem follows the knees and swings late.
 priv fn draw_skirt(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, j: GhantaJoints, k: f32, mut list: draw.DrawList) {
-    let near = j.near_leg[1]
-    let far = j.far_leg[1]
+    // Worked out as if she stood upright, then turned over with her: the hem stays on the side of the hooves.
+    let hip = j.body.at(0.0, 0.0)
+    let near = turned(hip, j.near_leg[1], -j.turn)
+    let far = turned(hip, j.far_leg[1], -j.turn)
     let (back, front) = if near[0] < far[0] { (near, far) } else { (far, near) }
     let sweep = lerp(s.hem[2], s.hem[0], k)
     let hem: [[f32; 2]; 2] = [[back[0] - 104.0 + sweep, back[1] + 38.0], [front[0] + 74.0 + sweep * 0.7, front[1] + 30.0]]
-    let belt: [[f32; 2]; 2] = [j.body.at(54.0, -186.0), j.body.at(68.0, 216.0)]
+    let belt: [[f32; 2]; 2] = [
+        turned(hip, j.body.at(54.0, -186.0), -j.turn),
+        turned(hip, j.body.at(68.0, 216.0), -j.turn),
+    ]
     let low = hem[0][1].max(hem[1][1]) + 10.0
-    let (_, lean) = sin_cos(j.body_angle)
+    let (_, lean) = sin_cos(j.body_angle - j.turn)
     patch(mut list, atlas, p.skirt, [8, 5], [-14.0, -10.0, 414.0, 262.0]) { u, v =>
         let x = ((u * 428.0 - 14.0) / 400.0).clamp(-0.03, 1.03)
         let y = (v * 272.0 - 10.0) / 250.0
@@ -137,7 +142,8 @@ priv fn draw_skirt(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, j: Ghant
         top[0] -= lean * middle * 14.0
         let bow = wave(y.clamp(0.0, 1.0) * std.f32.PI)
         let out = (x - 0.5) * 34.0 * bow
-        [lerp(top[0], bottom[0], y) + out - sweep * 0.22 * bow, lerp(top[1], bottom[1], y)]
+        let cloth: [f32; 2] = [lerp(top[0], bottom[0], y) + out - sweep * 0.22 * bow, lerp(top[1], bottom[1], y)]
+        turned(hip, cloth, j.turn)
     }
     let around: [[f32; 2]; 4] = SASH
     for i in 0..4u64 { around[i] = j.body.at(SASH[i][0], SASH[i][1]) }
