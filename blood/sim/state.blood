@@ -330,6 +330,35 @@ pub struct Fighter {
     /// per stroke, the move id plus one, so no two ids can be confused.
     pub strokes: [u8; 16] = [0; 16]
     pub strokes_by: u8 = NONE
+
+    // Rows of scales, see `Mechanic.Downhill`
+    pub rows: u8 = 0
+    /// Frames rolled toward the next row, and frames since the last roll or the last row.
+    pub row_clock: u8 = 0
+    pub row_fade: u8 = 0
+    /// Rows taken by the move in progress.
+    pub spent: u8 = 0
+    /// This jump squat came out of a roll, and keeps its speed.
+    pub leaps: bool = false
+    /// Falling with a victim, see `EventKind.Drop`.
+    pub dropping: bool = false
+    /// Last blow of each fighter that a closed body has stopped.
+    pub stopped: [u32; 4] = [0; 4]
+}
+
+/// Nothing is written for a fighter who has never used them, so matches without rows keep their fingerprint.
+priv fn digest_rows(s: Fighter, mut h: Digester) {
+    let blows = s.stopped[0] | s.stopped[1] | s.stopped[2] | s.stopped[3]
+    let clocks = s.rows | s.row_clock | s.row_fade | s.spent
+    if clocks == 0 && blows == 0 && !s.leaps && !s.dropping { return }
+    h.write(0x726f_7773)
+    h.write(s.rows.to_u64())
+    h.write(s.row_clock.to_u64())
+    h.write(s.row_fade.to_u64())
+    h.write(s.spent.to_u64())
+    h.flag(s.leaps)
+    h.flag(s.dropping)
+    for x in s.stopped { h.write(x.to_u64()) }
 }
 
 pub fn Fighter.digest(s: Fighter, mut h: Digester) {
@@ -455,6 +484,7 @@ pub fn Fighter.digest(s: Fighter, mut h: Digester) {
     h.write(s.offscreen.to_u64())
     h.bytes16(s.strokes)
     h.write(s.strokes_by.to_u64())
+    digest_rows(s, mut h)
 }
 
 /// Where a quill is in its life, see `Mechanic.Threads`.

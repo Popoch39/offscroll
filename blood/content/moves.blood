@@ -280,6 +280,14 @@ priv fn build_event(
         .Counter { multiplier, min, max, .. } => factor(multiplier) && factor(min) && factor(max),
         .Projectile { angle, spread, .. } => angle.is_finite() && factor(spread),
         .Haul { reach, .. } => factor(reach),
+        .Roll { rules: r, .. } => {
+            speed(r.from) && speed(r.to) && speed(r.air) && speed(r.rebound) && r.over > 0 && r.lasts > 0
+        },
+        .Shell { rules: s, .. } => factor(s.takes) && s.takes <= 1.0 && s.least <= s.lasts,
+        .Spend(s) => s.first >= frame && s.first <= s.last,
+        .Climb(c) => factor(c.height) && factor(c.row) && c.frames > 0,
+        .Escort(c) => factor(c.distance) && factor(c.row) && factor(c.lean) && c.lean < 1.0 && c.frames > 0,
+        .Drop(v) => speed(v) && v > 0.0,
         _ => true,
     }
     check(report, sound, field, "has a number out of range (speeds go up to ${plain(FASTEST)})")?
@@ -305,6 +313,18 @@ priv fn build_event(
             .Haul { frames, reach }
         },
         .Shed(frames) => .Shed(frames),
+        .Roll { rules, punch, slam, brake, bounce } => .Roll(sim.RollDef {
+            punch: names.mv(punch, "$field.punch")?,
+            slam: names.mv(slam, "$field.slam")?,
+            brake: names.mv(brake, "$field.brake")?,
+            bounce: names.mv(bounce, "$field.bounce")?,
+            ..rules
+        }),
+        .Shell { rules, next } => .Shell(sim.ShellDef { next: names.mv(next, "$field.next")?, ..rules }),
+        .Spend(s) => .Spend(s),
+        .Climb(c) => .Climb(c),
+        .Escort(c) => .Escort(c),
+        .Drop(v) => .Drop(v),
         .Flip => .Flip,
         .Cue(name) => {
             let index: u64 = 0

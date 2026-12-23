@@ -768,6 +768,29 @@ Istra carries five quills in her crest, each tied to her hand by a thread. A thr
 - The point of Lancet and the second stitch of Cross-Stitch leave a quill in their victim. The rest of the arm does not.
 - Quills vanish with their owner, and their threads snap. A quill in a fighter who is KO'd goes back to growing.
 
+### Rows of scales (our own rule)
+
+Kawara's rolling lights his scales one row at a time, from the tail to the shoulders. His next heavy blow spends every lit row. Speed is what he threatens with, and both players can read it on his back.
+
+| Rule | Value |
+|---|---|
+| Rows | 3 at most |
+| Lit by | 16 frames of roll on the ground, in one roll or several; a blow or a shot stopped while closed |
+| Goes out | one row after 70 frames without rolling, then one more every 70 |
+| Spent by | the three smashes and Ridge Punch, all at once on frame 1. Chimney spends them for height |
+| Each row adds | 7% damage, 4% knockback, 3 units of slide during the startup |
+| With three rows | the startup ignores the knockback of hits up to 8%, the charge included |
+| All lost | when he is grabbed, and with the stock |
+
+- Tilts, aerials, grabs and throws spend nothing.
+- **Roll** (Rooffall): the ball goes from 1.5 to 2.6 units per frame in 33 frames, for 90 frames at most, and cannot turn round. Attack unrolls it into Ridge Punch, down (with or without attack) into Ridge Slam, jump leaves it with all of its speed, and letting go brakes for 18 frames.
+- A shield stops the ball and sends it back at 1.2 units per frame, open for 20 frames. An attack of 9% or more, or a blade of any strength, goes through the ball. A weaker one clanks with it, which stops it. A shot hits it: a ball has nothing to parry with.
+- Past an edge the ball falls, without lighting anything. It can still be left by all four ways. Out of the air it starts at 1 unit per frame.
+- **Closed** (Storm Shutters): from frame 6, for 12 to 60 frames. He takes 40% of the damage and no knockback, shots break on him, and each attack or shot lights one row however many times it hits. He cannot walk, jump or shield. A grab beats it like any other stance.
+- **Climb** (Chimney): 46 units straight up in 13 frames, plus 4 for each row.
+- **Travelling with a victim** (Under the Eaves): 28 units along the ground in 26 frames, plus 4 for each row, which stay lit. The stick of the victim adds or takes away up to a third. It stops at an edge.
+- In the air, attacker and victim fall at 4 units per frame. They open on the first floor or, past the edge, at the height of the nearest ledge. Caught lower than that, they open on the spot.
+
 ## Armor and invulnerability
 
 | Type | Rule |

@@ -297,6 +297,10 @@ priv fn identity(event: sim.Event) -> u32 {
         .Planted { owner, host, .. } => event_id(30, owner, host),
         .Pulled { fighter, .. } => event_id(31, fighter, 0),
         .Caught { fighter, .. } => event_id(32, fighter, 0),
+        .RowLit { fighter, rows, .. } => event_id(33, fighter, rows),
+        .RowFaded { fighter, rows, .. } => event_id(34, fighter, rows),
+        .RowsSpent { fighter, .. } => event_id(35, fighter, 0),
+        .Stopped { fighter, .. } => event_id(36, fighter, 0),
     }
 }
 

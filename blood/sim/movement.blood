@@ -44,6 +44,8 @@ priv fn move_on_ground(mut f: Fighter, ctx: Ctx, def: FighterDef) {
         .RunTurn => {
             f.vel.x = approach(f.vel.x, f.facing * a.run_speed * RUN_TURN_SPEED, a.traction * RUN_TURN_BRAKE)
         }
+        // A jump out of a roll keeps all of its speed.
+        .JumpSquat if f.leaps => {}
         _ => {
             f.vel.x = approach(f.vel.x, 0.0, a.traction)
             falls_off = f.action is .Land | .RunStop && f.vel.x.abs() > SLIDE_OFF_SPEED
@@ -120,7 +122,7 @@ priv fn move_in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: E
     let a: view Attributes = def.attributes
     if f.action is .Grabbed | .TechWall { return }
     f.airtime = f.airtime.saturating_add(1)
-    if f.action is .GrabHold || f.partner != NONE {
+    if (f.action is .GrabHold || f.partner != NONE) && !f.dropping {
         f.vel = Vec2.ZERO
         return
     }
@@ -129,6 +131,7 @@ priv fn move_in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: E
         .AirDodge => f.dodge_direction != Vec2.ZERO && f.frame <= dodge_windup(f) + AIR_DODGE_BURST,
         .WallJump => f.frame <= WALL_JUMP_STARTUP,
         .PlatformDrop => true,
+        .Move => f.dropping,
         _ => false,
     }
     if !weightless { steer_air(mut f, a) }

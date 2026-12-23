@@ -79,6 +79,15 @@ priv fn clank_fighters(data: GameData, state: MatchState, mut events: Events, mu
             let strongest = da.max(db)
             events.push(.Clanked { at: m.at, damage: strongest })
             let players = state.players()
+            // A ball gives way to a strong blow or a blade, which goes on into it.
+            if breaks_ball(data, state.fighters[i], m.b, db) {
+                clashes.fighters[i] = clashes.fighters[i] | mask_of(j)
+                continue
+            }
+            if breaks_ball(data, state.fighters[j], m.a, da) {
+                clashes.fighters[j] = clashes.fighters[j] | mask_of(i)
+                continue
+            }
             clashes.fighters[i] = clashes.fighters[i] | mask_of(j)
             if da - db <= CLANK_DIFFERENCE {
                 clashes.spent[i] = clashes.spent[i] | mask_of(j)

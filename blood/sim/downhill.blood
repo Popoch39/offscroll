@@ -1,0 +1,293 @@
+/// Kawara's rows of scales: lit by rolling and by blows stopped while closed, spent by the next heavy blow. The roll, the
+/// closed ball and the two ways of travelling with a victim are here too. What a move does is written in its events: these
+/// functions only read, on every frame, the event that has begun.
+namespace sim
+
+/// The rules of the rows of a fighter, if it has any.
+pub fn rows_of(def: FighterDef) -> Option<DownhillDef> { if def.mechanic is .Downhill(rules) { .Some(rules) } else { .None } }
+
+/// The roll in progress, and how many frames ago the ball came out.
+pub fn rolling(def: FighterDef, f: Fighter) -> Option<(RollDef, u16)> {
+    if !(f.action is .Move) { return .None }
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return .None }
+    for e in mv.events {
+        if e.kind is .Roll(r) { if f.frame >= e.frame && f.frame < e.frame + r.lasts { return .Some((r, f.frame - e.frame)) } }
+    }
+    .None
+}
+
+/// The closed stance in progress, and for how many frames.
+pub fn closed(def: FighterDef, f: Fighter) -> Option<(ShellDef, u16)> {
+    if !(f.action is .Move) { return .None }
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return .None }
+    for e in mv.events {
+        if e.kind is .Shell(s) { if f.frame >= e.frame && f.frame < e.frame + s.lasts { return .Some((s, f.frame - e.frame)) } }
+    }
+    .None
+}
+
+/// Speed of the ball, `age` frames after it came out.
+pub fn RollDef.speed(r: RollDef, age: u16) -> f32 {
+    r.from + (r.to - r.from) * (age.to_f32() / std.num.max(r.over, 1).to_f32()).min(1.0)
+}
+
+/// How far a victim is carried, before it leans.
+pub fn EscortDef.reach(e: EscortDef, rows: u8) -> f32 { e.distance + e.row * rows.to_f32() }
+
+priv fn light_row(mut f: Fighter, rules: DownhillDef, me: u8, mut events: Events) {
+    f.row_fade = 0
+    if f.rows >= rules.rows { return }
+    f.rows += 1
+    events.push(.RowLit { fighter: me, rows: f.rows, at: f.pos })
+}
+
+/// All the rows at once, for whatever pays for something with them.
+priv fn spend_rows(mut f: Fighter, me: u8, mut events: Events) -> u8 {
+    let rows = f.rows
+    if rows == 0 { return 0 }
+    f.rows = 0
+    f.row_clock = 0
+    f.row_fade = 0
+    events.push(.RowsSpent { fighter: me, rows, at: f.pos })
+    rows
+}
+
+/// Rows fade one after the other away from a roll. Runs on every tick that hitlag does not hold.
+priv fn tend_rows(mut f: Fighter, def: FighterDef, me: u8, mut events: Events) {
+    let .Some(rules) = rows_of(def) else { return }
+    if f.rows == 0 { return }
+    f.row_fade += 1
+    if f.row_fade < rules.fade { return }
+    f.row_fade = 0
+    f.rows -= 1
+    events.push(.RowFaded { fighter: me, rows: f.rows, at: f.pos })
+}
+
+/// The startup paid with every row does not flinch. Runs while a smash is held too.
+priv fn brace(mut f: Fighter, def: FighterDef) {
+    if f.spent == 0 { return }
+    let .Some(rules) = rows_of(def) else { return }
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return }
+    for e in mv.events {
+        if e.kind is .Spend(s) {
+            if f.spent >= rules.rows && f.frame <= s.last {
+                f.armor = .Damage(rules.armor)
+                f.armor_left = 1
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- events
+
+/// The next blow takes every row: more damage, more knockback, and a slide that brings it closer.
+priv fn begin_spend(mut f: Fighter, def: FighterDef, me: u8, mut events: Events) {
+    let .Some(rules) = rows_of(def) else { return }
+    f.spent = spend_rows(mut f, me, mut events)
+    let n = f.spent.to_f32()
+    f.power = 1.0 + rules.damage * n
+    f.power_knockback = 1.0 + rules.knockback * n
+}
+
+/// Straight up, to the exact height, over the given frames.
+priv fn rise(mut f: Fighter, def: FighterDef, me: u8, mut events: Events, c: ClimbDef) {
+    let height = c.height + c.row * spend_rows(mut f, me, mut events).to_f32()
+    let n = std.num.max(c.frames, 1).to_f32()
+    let slows = 2.0 * height / (n * (n + 1.0))
+    f.move_gravity = slows / def.attributes.gravity
+    f.vel = vec2(f.vel.x, slows * (n + 1.0))
+    f.move_speed.y = f.vel.y
+    f.fast_fall = false
+    f.jump_rise = 0
+    if f.grounded() { f.leave_ground() }
+}
+
+/// What the event in progress asks on every frame. True when it went on to another action.
+priv fn ride(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    if rows_of(def).is_none() { return false }
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return false }
+    for e in mv.events {
+        if f.frame < e.frame { continue }
+        let age = f.frame - e.frame
+        match e.kind {
+            .Roll(r) => return roll_on(mut f, mut ctx, def, mut events, r, age),
+            .Shell(s) => return stay_closed(mut f, mut ctx, def, mut events, s, age),
+            .Escort(c) => escort(mut f, ctx, c, age),
+            .Spend(s) => slide(mut f, def, s),
+            _ => (),
+        }
+    }
+    false
+}
+
+/// Goes on to another move, which has its first frame on this very tick.
+priv fn turn_into(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, next: u8) -> bool {
+    f.chain_move(next, def, ctx.me, mut events)
+    run_move(mut f, mut ctx, def, mut events)
+    true
+}
+
+/// The ball: faster and faster on the ground, until one of its ways out.
+priv fn roll_on(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, r: RollDef, age: u16) -> bool {
+    if age >= r.lasts { return turn_into(mut f, mut ctx, def, mut events, r.brake) }
+    if age > 0 {
+        let attacks = f.input.wants(.Attack)
+        let aim = if attacks { f.input.peek(.Attack).stick } else { f.input.stick }
+        if aim.y <= CROUCH_STICK && aim.y.abs() > aim.x.abs() {
+            f.input.consume(.Attack)
+            return turn_into(mut f, mut ctx, def, mut events, r.slam)
+        }
+        if attacks {
+            f.input.consume(.Attack)
+            return turn_into(mut f, mut ctx, def, mut events, r.punch)
+        }
+        if f.input.wants(.Jump) {
+            if f.grounded() {
+                f.input.consume(.Jump)
+                f.start(.JumpSquat, JUMPSQUAT)
+                f.leaps = true
+                return true
+            }
+            if jump_in_air(mut f, mut ctx, def, mut events) { return true }
+        }
+        if age >= r.least && !f.input.holds(button.SPECIAL) {
+            return turn_into(mut f, mut ctx, def, mut events, r.brake)
+        }
+    }
+    f.move_drift = 0.0
+    if !f.grounded() {
+        // Out of the air it is a stone that somebody threw: no engine, no scales against a floor.
+        if age == 0 { f.vel.x = r.air * f.facing }
+        f.move_speed.x = f.vel.x.abs()
+        return false
+    }
+    f.move_traction = 0.0
+    f.vel.x = r.speed(age) * f.facing
+    f.move_speed.x = f.vel.x.abs()
+    if rows_of(def) is .Some(rules) {
+        f.row_fade = 0
+        f.row_clock += 1
+        if f.row_clock >= rules.every {
+            f.row_clock = 0
+            light_row(mut f, rules, ctx.id(), mut events)
+        }
+    }
+    false
+}
+
+/// Shut for as long as the button is held.
+priv fn stay_closed(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, s: ShellDef, age: u16) -> bool {
+    let lets_go = age >= s.least && !f.input.holds(button.SPECIAL)
+    if lets_go || age >= s.lasts { return turn_into(mut f, mut ctx, def, mut events, s.next) }
+    false
+}
+
+/// Attacker and victim travel together. The victim's stick feeds the roll, or brakes it.
+priv fn escort(mut f: Fighter, ctx: Ctx, c: EscortDef, age: u16) {
+    if age > c.frames { return }
+    f.row_fade = 0
+    if age == c.frames || f.partner.to_u64() >= MAX_FIGHTERS {
+        f.vel.x = 0.0
+        f.move_traction = 1.0
+        return
+    }
+    let lean = ctx.others[f.partner.to_u64()].input.stick.x * f.facing
+    f.move_traction = 0.0
+    f.vel.x = c.reach(f.rows) / std.num.max(c.frames, 1).to_f32() * (1.0 + c.lean * lean.clamp(-1.0, 1.0)) * f.facing
+}
+
+/// The ground covered by a blow paid with rows, on top of its own speed.
+priv fn slide(mut f: Fighter, def: FighterDef, s: SpendDef) {
+    if f.spent == 0 || f.frame < s.first || f.frame > s.last + 1 { return }
+    let .Some(rules) = rows_of(def) else { return }
+    let frames = (s.last - s.first + 1).to_f32()
+    f.push = if f.frame > s.last { 0.0 } else { rules.slide * f.spent.to_f32() / frames * f.facing }
+}
+
+// ---------------------------------------------------------------- falling with a victim
+
+/// Height at which a fall with a victim ends when no floor does it first: the one of the nearest ledge.
+priv fn ledge_height(stage: StageDef, x: f32) -> f32 {
+    let height: f32 = 0.0
+    let nearest = std.f32.INFINITY
+    for l in stage.ledges {
+        let away = (l.corner.x - x).abs()
+        if away < nearest {
+            nearest = away
+            height = l.corner.y
+        }
+    }
+    height
+}
+
+priv fn over_floor(stage: StageDef, p: Vec2) -> bool {
+    for fl in stage.floors { if p.x >= fl.x0 && p.x <= fl.x1 && fl.y <= p.y { return true } }
+    false
+}
+
+/// Still falling with a victim, on this tick. The frame of the move waits for the end of it.
+priv fn drops(mut f: Fighter, ctx: Ctx) -> bool {
+    if !f.dropping { return false }
+    f.dropping = !f.grounded() && f.partner != NONE
+    if f.dropping && !over_floor(ctx.stage, f.pos) {
+        let left = (f.pos.y - ledge_height(ctx.stage, f.pos.x)).max(0.0)
+        f.dropping = left > 0.0
+        f.vel.y = f.vel.y.max(-left)
+    }
+    if !f.dropping { f.vel = Vec2.ZERO }
+    f.dropping
+}
+
+// ---------------------------------------------------------------- hits
+
+/// The attack or the shot behind a hit, so that a multi-hit move is only counted once.
+priv fn blow_id(state: MatchState, hit: Hit) -> u32 {
+    match hit.source {
+        .Fighter(a) => 0x1_0000 + state.fighters[a.to_u64()].action_serial.to_u32(),
+        .Projectile(p) => 0x2_0000 + state.projectiles[p.to_u64()].serial.to_u32(),
+    }
+}
+
+/// A closed body takes a share of the damage, stays where it is, and turns the blow into a row.
+priv fn stop_on_shell(data: GameData, mut state: MatchState, mut events: Events, hit: Hit, damage: f32) {
+    let v = hit.victim.to_u64()
+    let o = hit.owner.to_u64()
+    let players = state.players()
+    let rules = state.rules
+    let tick = state.tick
+    let id = blow_id(state, hit)
+    credit(mut state, hit, true)
+    let def: view FighterDef = data.fighters[state.fighters[v].def.to_u64()]
+    let share: f32 = if closed(def, state.fighters[v]) is .Some(c) { c.0.takes } else { 1.0 }
+    let bonus: f32 = if players == 2 && !rules.training { ONE_VS_ONE_DAMAGE } else { 1.0 }
+    let dealt = damage * share * bonus
+    state.fighters[o].stats.dealt += dealt
+    gain_meter(mut state.fighters[o], rules, dealt * METER_DEALT)
+    take_damage(mut state.fighters[v], hit.owner, dealt, rules, tick)
+    let lag = hitlag(damage, hit.def.hitlag, hit.def.effect == .Electric, false, false, players)
+    if lag > state.fighters[v].hitlag {
+        state.fighters[v].hitlag = lag
+        state.fighters[v].hitlag_total = lag
+    }
+    freeze_source(mut state, hit.source, lag)
+    events.push(.Stopped { fighter: hit.victim, at: hit.at, from: hit.direction, shot: hit.source is .Projectile(_) })
+    if state.fighters[v].stopped[o] == id { return }
+    state.fighters[v].stopped[o] = id
+    if rows_of(def) is .Some(row_rules) { light_row(mut state.fighters[v], row_rules, hit.victim, mut events) }
+}
+
+/// A shield stops the ball dead, and sends it back open.
+priv fn bounce_ball(data: GameData, mut f: Fighter, a: u64, mut events: Events) {
+    let def: view FighterDef = data.fighters[f.def.to_u64()]
+    let .Some(r) = rolling(def, f) else { return }
+    f.chain_move(r.0.bounce, def, a, mut events)
+    f.frame = 0
+    f.push = 0.0
+    f.vel = vec2(-f.facing * r.0.rebound, 0.0)
+}
+
+/// Whether a blow goes through a ball instead of meeting it: a strong one, or any blade.
+priv fn breaks_ball(data: GameData, f: Fighter, hit: HitDef, damage: f32) -> bool {
+    let .Some(r) = rolling(data.fighters[f.def.to_u64()], f) else { return false }
+    damage >= r.0.broken_by || hit.effect is .Slash | .Cleave
+}

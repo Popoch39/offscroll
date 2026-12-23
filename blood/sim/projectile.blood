@@ -189,6 +189,8 @@ pub fn clank_projectiles(data: GameData, state: MatchState, mut events: Events, 
     for f in 0..MAX_FIGHTERS {
         // A pummel or a throw goes on whatever its hitbox meets.
         if state.fighters[f].partner != NONE { continue }
+        // A ball has no blade to parry a shot with: it takes it.
+        if rolling(data.fighters[state.fighters[f].def.to_u64()], state.fighters[f]).is_some() { continue }
         for p in 0..MAX_PROJECTILES {
             if state.projectiles[p].owner.to_u64() == f { continue }
             let .Some(def) = solid_definition(data, state.projectiles[p]) else { continue }

@@ -50,6 +50,8 @@ pub enum Outcome {
     Counter,
     /// Touched an invincible body: only the attacker feels it.
     Invincible,
+    /// Touched a closed body, see `EventKind.Shell`.
+    Shell,
     Wind,
 }
 
@@ -170,7 +172,7 @@ priv fn rank(o: Outcome) -> u8 {
     match o {
         .Shield => 0,
         .Counter => 1,
-        .Strike | .Invincible | .Wind => 2,
+        .Strike | .Invincible | .Shell | .Wind => 2,
     }
 }
 

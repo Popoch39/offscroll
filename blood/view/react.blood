@@ -256,6 +256,9 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             v.camera.shake(90.0, 260.0 * count.to_f32())
         }
         sim.Event.Caught { fighter, at } => v.effects.glint(paint(at), fighter),
+        // Seen on the scales themselves.
+        sim.Event.RowLit { .. } | sim.Event.RowFaded { .. } | sim.Event.RowsSpent { .. } => {}
+        sim.Event.Stopped { .. } => {}
         sim.Event.Knockout { fighter, at, kind, .. } => {
             v.snap_threads(content, fighter, paint(at))
             v.knock_out(fighter, paint(at), kind)

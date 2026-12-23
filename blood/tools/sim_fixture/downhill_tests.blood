@@ -1,0 +1,672 @@
+/// Rows of scales, the roll, the closed stance and travelling with a victim, see `sim/downhill.blood`.
+namespace sim_fixture
+
+priv const RULES_OF_ROWS: sim.DownhillDef = sim.DownhillDef {}
+priv const ROLL: sim.RollDef = sim.RollDef {
+    punch: PUNCH.to_u8(),
+    slam: SLAM.to_u8(),
+    brake: BRAKE.to_u8(),
+    bounce: BOUNCED.to_u8(),
+}
+priv const SHELL: sim.ShellDef = sim.ShellDef { next: OPENING.to_u8() }
+priv const EXTRA: u64 = sim.Slot.COUNT + 1
+priv const PUNCH: u64 = EXTRA
+priv const SLAM: u64 = EXTRA + 1
+priv const BRAKE: u64 = EXTRA + 2
+priv const BOUNCED: u64 = EXTRA + 3
+priv const OPENING: u64 = EXTRA + 4
+priv const EAVES: u64 = EXTRA + 5
+/// Frame on which the ball comes out.
+priv const BALL: u64 = 15
+
+/// Fighter 0 rolls, closes, climbs and carries people away. The other one is plain.
+priv fn roofer() -> Game {
+    let g = Game.with_fighters([0, 1])
+    g.data.fighters[1].mechanic = .None
+    tile(mut g.data, 0)
+    g
+}
+
+priv fn event(frame: u16, kind: sim.EventKind) -> sim.MoveEvent { sim.MoveEvent { frame, kind } }
+
+priv fn tile(mut data: sim.GameData, k: u64) {
+    let d: view sim.FighterDef = data.fighters[k]
+    let moves = d.moves.clone()
+    let animations = d.animations.clone()
+    let ball = front((15, 104), hit(5.0, 75, 20.0, 60.0))
+    let slot = sim.Slot.SpecialSide.index()
+    moves[slot] = sim.MoveDef {
+        kind: .Special,
+        total: 105,
+        hitboxes: [move ball],
+        events: at(15, .Roll(ROLL)),
+        landing: .Continue,
+        once_per_air: true,
+    }
+    slot = sim.Slot.SpecialNeutral.index()
+    moves[slot] = sim.MoveDef { kind: .Special, total: 66, events: at(6, .Shell(SHELL)), landing: .Continue }
+    slot = sim.Slot.SpecialUp.index()
+    moves[slot] = sim.MoveDef {
+        kind: .Special,
+        total: 60,
+        events: at(9, .Climb(sim.ClimbDef { height: 46.0, row: 4.0, frames: 13 })),
+        landing_lag: 26,
+        helpless: true,
+        once_per_air: true,
+    }
+    slot = sim.Slot.SpecialDown.index()
+    let hands = front((9, 11), sim.HitDef {})
+    hands.kind = .Grab
+    moves[slot] = sim.MoveDef {
+        kind: .Special,
+        total: 52,
+        hitboxes: [move hands],
+        follow_up: .Some(sim.FollowUp { next: EAVES.to_u8(), window: (9, 11), trigger: .Hit }),
+    }
+    slot = sim.Slot.SmashForward.index()
+    moves[slot].events = at(1, .Spend(sim.SpendDef { first: 9, last: 14 }))
+
+    let spend = at(1, .Spend(sim.SpendDef { first: 1, last: 7 }))
+    let slams = front((11, 13), hit(13.0, 60, 70.0, 60.0))
+    slams.hit.shield_damage = 10.0
+    let travels = sim.EscortDef { frames: 26, distance: 28.0, row: 4.0, lean: 0.33 }
+    let extra: Vec<sim.MoveDef> = [
+        sim.MoveDef { kind: .Special, total: 46, hitboxes: [front((8, 11), hit(11.0, 75, 70.0, 60.0))], events: spend },
+        sim.MoveDef { kind: .Special, total: 50, hitboxes: [move slams] },
+        sim.MoveDef { kind: .Special, total: 18 },
+        sim.MoveDef { kind: .Special, total: 20 },
+        sim.MoveDef { kind: .Special, total: 30, hitboxes: [front((5, 7), hit(7.0, 45, 50.0, 70.0))] },
+        sim.MoveDef {
+            kind: .Throw,
+            total: 50,
+            hitboxes: [sim.HitboxDef { frames: (30, 30), hit: hit(13.0, 45, 40.0, 60.0) }],
+            events: [
+                sim.MoveEvent { frame: 1, when: .Ground, kind: .Escort(travels) },
+                sim.MoveEvent { frame: 1, when: .Air, kind: .Drop(4.0) },
+                event(30, .Release),
+            ],
+            landing: .Continue,
+        },
+    ]
+    for m in extra {
+        moves.push(m.clone())
+        animations.push(animations[animations.len() - 1].clone())
+    }
+    data.fighters[k].moves = move moves
+    data.fighters[k].animations = move animations
+    data.fighters[k].mechanic = .Downhill(RULES_OF_ROWS)
+}
+
+/// Alone on the left of the floor, and rolling from the frame the ball comes out.
+priv fn sent_rolling(x: f32) -> Game {
+    let g = roofer()
+    g.stand(0, x, 0.0, 1.0)
+    g.stand(1, 75.0, 0.0, -1.0)
+    g.state.fighters[1].intangible = 9999
+    g.held[0] = SPECIAL
+    g.start_move(0, .SpecialSide)
+    g.run(BALL)
+    g
+}
+
+priv fn lit(g: Game) -> bool { g.saw({ e => (e is .RowLit { fighter: 0, .. }) }) }
+
+/// The roll without an edge to fall off: put back on its spot on every tick.
+priv fn roll_on_the_spot(mut g: Game, ticks: u64) {
+    for _ in 0..ticks {
+        g.state.fighters[0].pos.x = 0.0
+        g.step()
+    }
+}
+
+// ---------------------------------------------------------------- rows
+
+test "sixteen frames of roll light a row, and three is all he has" {
+    let g = sent_rolling(-70.0)
+    assert g.f(0).frame == 15 && g.f(0).rows == 0
+    let rows: u8 = 0
+    // The ball has been out for one frame already.
+    for rolled in 2..66u64 {
+        g.state.fighters[0].pos.x = 0.0
+        g.step()
+        let due = rolled % 16 == 0 && rolled <= 48
+        assert lit(g) == due
+        if due { rows += 1 }
+        assert g.f(0).rows == rows
+    }
+    assert rows == 3
+}
+
+test "a row goes out after seventy frames without rolling" {
+    let g = roofer()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 70.0, 0.0, -1.0)
+    g.state.fighters[0].rows = 2
+    g.run(69)
+    assert g.f(0).rows == 2
+    g.step()
+    assert g.f(0).rows == 1 && g.saw({ e => (e is .RowFaded { fighter: 0, rows: 1, .. }) })
+    g.run(69)
+    assert g.f(0).rows == 1
+    g.step()
+    assert g.f(0).rows == 0
+    g.run(200)
+    assert g.f(0).rows == 0
+}
+
+/// Damage, knockback and slide of a forward smash paid with this many rows.
+priv fn smashed(rows: u8) -> (f32, f32, f32) {
+    let g = roofer()
+    g.stand(0, 0.0, 0.0, 1.0)
+    // As far from the end of the slide, whatever its length.
+    g.stand(1, 13.0 + 3.0 * rows.to_f32(), 0.0, -1.0)
+    g.state.fighters[0].rows = rows
+    g.start_move(0, .SmashForward)
+    g.step()
+    assert g.f(0).rows == 0 && g.f(0).spent == rows
+    assert g.saw({ e => (e is .RowsSpent { fighter: 0, .. }) }) == (rows > 0)
+    g.run(13)
+    let slid = g.f(0).pos.x
+    let e = g.until_hit()
+    assert g.f(0).frame == 15
+    assert e is .Hit { .. }
+    let force: f32 = if e is .Hit { knockback, .. } { knockback } else { 0.0 }
+    (damage_of(e), force, slid)
+}
+
+test "a smash spends every row: damage, knockback and slide" {
+    let plain = smashed(0)
+    assert plain.2 == 0.0
+    for rows in 1..4u8 {
+        let n = rows.to_f32()
+        let paid = smashed(rows)
+        assert_close(paid.0, plain.0 * (1.0 + 0.07 * n), 0.001)
+        assert_close(paid.2, 3.0 * n, 0.001)
+        assert paid.1 > plain.1 * (1.0 + 0.04 * n)
+    }
+}
+
+/// A smash of fighter 0 with these rows, struck on frame 6 by a jab of this damage. True when it goes on.
+priv fn holds_through(rows: u8, damage: f32) -> bool {
+    let g = roofer()
+    g.data.fighters[1].moves[sim.Slot.Jab.index()].hitboxes[0].hit.damage = damage
+    g.face_off()
+    g.state.fighters[0].rows = rows
+    g.start_move(0, .SmashForward)
+    g.run(3)
+    g.start_move(1, .Jab)
+    let _ = g.until("struck", { now => now.f(0).percent > 0.0 })
+    g.f(0).action == .Move
+}
+
+test "only three rows give the startup its armour, up to 8%" {
+    // A fresh move deals 5% more than its number.
+    assert holds_through(3, 7.6)
+    assert !holds_through(3, 7.7)
+    assert !holds_through(2, 4.0)
+}
+
+test "tilts and aerials spend nothing" {
+    let g = roofer()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 70.0, 0.0, -1.0)
+    for slot in [sim.Slot.Jab, sim.Slot.TiltForward, sim.Slot.TiltDown, sim.Slot.AirForward] {
+        g.stand(0, 0.0, 0.0, 1.0)
+        g.state.fighters[0].rows = 3
+        g.state.fighters[0].row_fade = 0
+        g.start_move(0, slot)
+        g.run(20)
+        assert g.f(0).rows == 3
+        assert g.f(0).power == 1.0
+    }
+}
+
+test "a grab puts out every row" {
+    let g = roofer()
+    g.face_off()
+    g.state.fighters[0].rows = 3
+    g.start_move(1, .Grab)
+    let _ = g.until("grabbed", { now => now.f(0).action == .Grabbed })
+    assert g.f(0).rows == 0
+}
+
+test "rows are lost with the stock" {
+    let g = roofer()
+    g.state.fighters[0].rows = 3
+    g.float(0, 0.0, -160.0, 1.0)
+    let _ = g.until("gone", { now => now.f(0).action == .Dead })
+    assert g.f(0).rows == 0
+}
+
+// ---------------------------------------------------------------- Rooffall
+
+test "the ball comes out on 15 and gathers speed for 33 frames" {
+    let g = sent_rolling(-70.0)
+    let x = g.f(0).pos.x
+    assert_close(x, -70.0 + 1.5, 0.001)
+    for frame in 16..60u64 {
+        let before = g.f(0).pos.x
+        g.step()
+        assert g.f(0).frame.to_u64() == frame
+        let share = ((frame - 15).to_f32() / 33.0).min(1.0)
+        assert_close(g.f(0).pos.x - before, 1.5 + 1.1 * share, 0.001)
+        if g.f(0).pos.x > 60.0 { g.state.fighters[0].pos.x = -70.0 }
+    }
+    assert_close(ROLL.speed(33), 2.6, 0.0001)
+}
+
+test "a held roll brakes by itself after ninety frames" {
+    let g = sent_rolling(0.0)
+    roll_on_the_spot(mut g, 89)
+    assert g.f(0).mv == sim.Slot.SpecialSide.index().to_u8() && g.f(0).frame == 104
+    roll_on_the_spot(mut g, 1)
+    assert g.f(0).mv == ROLL.brake && g.f(0).frame == 1
+}
+
+test "letting go brakes for eighteen frames" {
+    let g = sent_rolling(-60.0)
+    g.held[0] = NEUTRAL
+    g.step()
+    assert g.f(0).mv == ROLL.brake && g.f(0).frame == 1
+    g.run(17)
+    assert g.f(0).action == .Move && g.f(0).frame == 18
+    g.step()
+    assert g.f(0).action == .Idle
+}
+
+test "attack unrolls into the punch on the next tick, with the rows" {
+    let g = sent_rolling(-60.0)
+    g.run(20)
+    assert g.f(0).rows == 1
+    g.tap(0, with(SPECIAL, ATTACK))
+    let f = g.f(0)
+    assert f.mv == ROLL.punch && f.frame == 1 && f.rows == 0 && f.spent == 1
+    assert_close(f.power, 1.07, 0.0001)
+    // It keeps some of its momentum: nothing brakes harder than traction.
+    assert f.vel.x > 1.5
+}
+
+test "down unrolls into the slam, with or without the attack button" {
+    for pressed in 0..2u64 {
+        let g = sent_rolling(-60.0)
+        g.tap(0, with(DOWN, if pressed == 1 { with(SPECIAL, ATTACK) } else { SPECIAL }))
+        assert g.f(0).mv == ROLL.slam && g.f(0).frame == 1
+    }
+}
+
+test "a jump leaves the roll with all of its speed" {
+    let g = sent_rolling(-60.0)
+    g.run(20)
+    let speed = g.f(0).vel.x
+    assert speed > 2.0
+    g.held[0] = JUMP
+    g.step()
+    assert g.f(0).action == .JumpSquat
+    let _ = g.until_action(0, .Air)
+    assert g.f(0).vel.x > speed - 0.1
+}
+
+test "a shield stops the ball and sends it back, open for twenty frames" {
+    let g = roofer()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 10.0, 0.0, -1.0)
+    g.held[1] = SHIELD
+    g.held[0] = SPECIAL
+    g.start_move(0, .SpecialSide)
+    let e = g.until_hit()
+    assert e is .Shielded { .. }
+    assert g.f(0).mv == ROLL.bounce
+    let x = g.f(0).pos.x
+    g.held[0] = NEUTRAL
+    let _ = g.until("moving again", { now => now.f(0).hitlag == 0 })
+    let open: u64 = 0
+    while g.f(0).action == .Move {
+        g.step()
+        open += 1
+    }
+    assert open == 21
+    assert g.f(0).pos.x < x - 3.0
+}
+
+/// How a tilt of fighter 1 of this damage and effect meets the ball.
+priv fn met_by(damage: f32, effect: sim.Effect) -> Game {
+    let g = roofer()
+    g.data.fighters[1].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = damage
+    g.data.fighters[1].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.effect = effect
+    g.data.fighters[1].moves[sim.Slot.TiltForward.index()].hitboxes[0].frames = (5, 15)
+    let long: Vec<sim.Capsule> = []
+    for _ in 0..11u64 { long.push(sim.Capsule { a: sim.vec2(6.0, 7.0), b: sim.vec2(16.0, 7.0), r: 3.0 }) }
+    g.data.fighters[1].moves[sim.Slot.TiltForward.index()].hitboxes[0].shapes = long
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 10.0, 0.0, -1.0)
+    g.held[0] = SPECIAL
+    g.start_move(0, .SpecialSide)
+    g.run(14)
+    g.start_move(1, .TiltForward)
+    let _ = g.until("met", { now => now.f(0).hitlag > 0 })
+    g
+}
+
+test "a strong blow or a blade goes through the ball, a weak one stops it" {
+    let blows: [(f32, sim.Effect); 3] = [(9.0, .Normal), (4.0, .Slash), (4.0, .Cleave)]
+    for blow in blows {
+        let g = met_by(blow.0, blow.1)
+        assert g.f(0).action == .Hitstun && g.f(0).percent > 0.0
+        assert g.f(1).action == .Move && g.f(1).percent == 0.0
+    }
+    let g = met_by(8.0, .Normal)
+    assert g.f(0).action == .Rebound && g.f(0).percent == 0.0
+}
+
+test "a roll past the edge falls, and can still be left" {
+    let g = sent_rolling(60.0)
+    let _ = g.until("off the stage", { now => !now.f(0).grounded() })
+    assert g.f(0).mv == sim.Slot.SpecialSide.index().to_u8()
+    let rows = g.f(0).rows
+    g.run(20)
+    // No floor, no scales.
+    assert g.f(0).rows == rows
+    g.held[0] = JUMP
+    g.step()
+    assert g.f(0).action == .AirJump && g.f(0).vel.y > 0.0
+}
+
+// ---------------------------------------------------------------- Storm Shutters
+
+priv fn shut(held: sim.Input) -> Game {
+    let g = roofer()
+    g.face_off()
+    g.held[0] = held
+    g.start_move(0, .SpecialNeutral)
+    g
+}
+
+test "a tap stays closed for twelve frames and opens on the fifth" {
+    let g = shut(NEUTRAL)
+    g.state.fighters[1].intangible = 9999
+    g.run(17)
+    assert g.f(0).mv == sim.Slot.SpecialNeutral.index().to_u8() && g.f(0).frame == 17
+    g.step()
+    assert g.f(0).mv == SHELL.next && g.f(0).frame == 1
+    g.run(29)
+    assert g.f(0).action == .Move
+    g.step()
+    // 47 frames in all, free on the next one.
+    assert g.f(0).action == .Idle
+}
+
+test "held, it opens by itself after sixty frames" {
+    let g = shut(SPECIAL)
+    g.state.fighters[1].intangible = 9999
+    g.run(65)
+    assert g.f(0).mv == sim.Slot.SpecialNeutral.index().to_u8()
+    g.step()
+    assert g.f(0).mv == SHELL.next
+}
+
+/// Fighter 1 strikes with this slot so that the first hit lands on this frame of the stance.
+priv fn struck_shut(slot: sim.Slot, startup: u64, frame: u64) -> Game {
+    let g = shut(SPECIAL)
+    g.run(frame - startup)
+    g.start_move(1, slot)
+    let _ = g.until("struck", { now => now.f(0).percent > 0.0 })
+    g
+}
+
+test "closed, he takes two fifths of the damage and does not move" {
+    let open = struck_shut(.TiltForward, 5, 5)
+    assert open.f(0).action == .Hitstun
+    // On the very frame he closes, and long after.
+    for frame in [6u64, 40] {
+        let g = struck_shut(.TiltForward, 5, frame)
+        assert g.f(0).action == .Move && g.f(0).rows == 1
+        assert g.saw({ e => (e is .Stopped { fighter: 0, shot: false, .. }) })
+        assert_close(g.f(0).percent, open.f(0).percent * 0.4, 0.001)
+        let x = g.f(0).pos.x
+        g.run(20)
+        assert g.f(0).pos.x == x
+    }
+}
+
+test "a move that hits many times lights one row" {
+    let g = roofer()
+    let tilt = sim.Slot.TiltForward.index()
+    g.data.fighters[1].moves[tilt].total = 60
+    g.data.fighters[1].moves[tilt].hitboxes[0] = front((5, 40), hit(2.0, 361, 20.0, 20.0))
+    g.data.fighters[1].moves[tilt].hitboxes[0].rehit = 6
+    g.face_off()
+    g.held[0] = SPECIAL
+    g.start_move(0, .SpecialNeutral)
+    g.run(3)
+    g.start_move(1, .TiltForward)
+    let stopped: u64 = 0
+    for _ in 0..45 {
+        g.step()
+        stopped += g.count({ e => (e is .Stopped { .. }) })
+    }
+    assert stopped >= 4 && g.f(0).rows == 1
+    // The next one is another blow.
+    g.state.fighters[0].start_late(.Idle, 0)
+    g.start_move(0, .SpecialNeutral)
+    g.run(8)
+    g.start_move(1, .TiltForward)
+    g.run(8)
+    assert g.f(0).rows == 2
+}
+
+test "a shot breaks on the closed body and lights a row" {
+    let g = roofer()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 40.0, 0.0, -1.0)
+    g.start_move(1, .SpecialNeutral)
+    g.run(6)
+    g.held[0] = SPECIAL
+    g.start_move(0, .SpecialNeutral)
+    let _ = g.until("stopped", { now => now.saw({ e => (e is .Stopped { shot: true, .. }) }) })
+    assert g.f(0).rows == 1 && g.shots() == 0 && g.f(0).action == .Move
+}
+
+test "a grab beats the closed stance and its rows" {
+    let g = shut(SPECIAL)
+    g.state.fighters[0].rows = 2
+    g.run(10)
+    g.start_move(1, .Grab)
+    let _ = g.until("grabbed", { now => now.f(0).action == .Grabbed })
+    assert g.f(0).rows == 0
+}
+
+test "the closed stance neither walks, jumps nor shields" {
+    let g = shut(SPECIAL)
+    g.stand(1, 70.0, 0.0, -1.0)
+    g.run(8)
+    for asked in [RIGHT, JUMP, SHIELD, ATTACK, GRAB] {
+        g.held[0] = with(asked, with(SPECIAL, asked))
+        g.held[0].buttons = asked.buttons | sim.button.SPECIAL
+        g.run(6)
+        assert g.f(0).action == .Move && g.f(0).mv == sim.Slot.SpecialNeutral.index().to_u8()
+        assert g.f(0).pos.x == -5.0
+    }
+}
+
+// ---------------------------------------------------------------- Chimney
+
+test "Chimney rises 46 units, and four more for each row" {
+    for rows in 0..4u8 {
+        let g = roofer()
+        g.stand(1, 70.0, 0.0, -1.0)
+        g.stand(0, -40.0, 0.0, 1.0)
+        g.state.fighters[0].rows = rows
+        g.start_move(0, .SpecialUp)
+        g.run(8)
+        assert g.f(0).grounded() && g.f(0).rows == rows
+        g.step()
+        assert !g.f(0).grounded() && g.f(0).rows == 0
+        let highest: f32 = 0.0
+        let top: u16 = 0
+        for _ in 0..30 {
+            if g.f(0).pos.y > highest {
+                highest = g.f(0).pos.y
+                top = g.f(0).frame
+            }
+            g.step()
+        }
+        assert_close(highest, 46.0 + 4.0 * rows.to_f32(), 0.01)
+        assert top == 21
+        assert g.f(0).pos.x == -40.0
+        let _ = g.until("down", { now => now.f(0).action == .Land })
+        assert g.f(0).length == 26
+    }
+}
+
+// ---------------------------------------------------------------- Under the Eaves
+
+/// Distance covered with a victim whose stick is held this way.
+priv fn carried(rows: u8, stick: sim.Input) -> f32 {
+    let g = roofer()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, -30.0, 0.0, -1.0)
+    g.state.fighters[0].rows = rows
+    g.start_move(0, .SpecialDown)
+    let _ = g.until("caught", { now => now.f(1).action == .Grabbed })
+    g.held[1] = stick
+    let x = g.f(0).pos.x
+    assert g.f(0).rows == rows
+    g.run(26)
+    let far = g.f(0).pos.x - x
+    assert g.f(1).action == .Grabbed
+    g.run(3)
+    assert_close(g.f(0).pos.x - x, far, 0.001)
+    g.step()
+    assert g.f(1).action == .Hitstun
+    assert_close(g.f(1).percent, 13.0 * 1.2, 0.8)
+    // Distance only: the rows are still there.
+    assert g.f(0).rows == rows
+    far
+}
+
+test "the roll with a victim covers 28 units, 40 with three rows" {
+    assert_close(carried(0, NEUTRAL), 28.0, 0.01)
+    assert_close(carried(3, NEUTRAL), 40.0, 0.01)
+}
+
+test "the victim brakes the roll by a third, or feeds it" {
+    assert_close(carried(0, LEFT), 28.0 * 0.67, 0.6)
+    assert_close(carried(0, RIGHT), 28.0 * 1.33, 0.6)
+}
+
+test "a shield does not stop the hooks, and a miss is long" {
+    let g = roofer()
+    g.face_off()
+    g.held[1] = SHIELD
+    g.run(12)
+    g.start_move(0, .SpecialDown)
+    assert g.until("caught", { now => now.f(1).action == .Grabbed }) == 9
+    g = roofer()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 70.0, 0.0, -1.0)
+    g.start_move(0, .SpecialDown)
+    g.run(52)
+    assert g.f(0).action == .Move
+    g.step()
+    assert g.f(0).action == .Idle
+}
+
+test "in the air both fall like a stone, and part on the floor" {
+    let g = roofer()
+    g.float(0, 0.0, 70.0, 1.0)
+    g.float(1, 10.0, 70.0, -1.0)
+    g.start_move(0, .SpecialDown)
+    let _ = g.until("caught", { now => now.f(1).action == .Grabbed })
+    let y = g.f(0).pos.y
+    g.step()
+    assert_close(g.f(0).pos.y, y - 4.0, 0.001)
+    let _ = g.until("down", { now => now.f(0).grounded() })
+    assert g.f(1).action == .Grabbed && g.f(0).frame <= 1
+    let _ = g.until("thrown", { now => now.f(1).action == .Hitstun })
+    assert g.f(0).frame == 30
+}
+
+test "past the edge they open at the height of the ledge" {
+    let g = roofer()
+    g.float(0, 100.0, 40.0, 1.0)
+    g.float(1, 110.0, 40.0, -1.0)
+    g.start_move(0, .SpecialDown)
+    let _ = g.until("caught", { now => now.f(1).action == .Grabbed })
+    let lowest: f32 = 100.0
+    while g.f(1).action == .Grabbed {
+        g.step()
+        lowest = lowest.min(g.f(0).pos.y)
+    }
+    assert_close(lowest, 0.0, 0.01)
+    // Caught lower still, nobody falls at all.
+    let low = roofer()
+    low.float(0, 100.0, -20.0, 1.0)
+    low.float(1, 110.0, -20.0, -1.0)
+    low.start_move(0, .SpecialDown)
+    let _ = low.until("caught", { now => now.f(1).action == .Grabbed })
+    let y = low.f(0).pos.y
+    while low.f(1).action == .Grabbed { low.step() }
+    assert low.f(0).pos.y > y - 1.0
+}
+
+// ---------------------------------------------------------------- determinism
+
+/// Four of them roll, close, climb and grab each other: a saved match goes on the same way, eight ticks at a time too.
+test "a landslide of roofs is deterministic" {
+    let data = data()
+    for k in 0..data.fighters.len() { tile(mut data, k) }
+    let seen: [u64; 5] = [0; 5]
+    for seed in 0..24u64 {
+        let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { time: 0, stocks: 99 }, seed }
+        for i in 0..2 + seed % 3 { setup.entrants[i] = .Some(sim.Entrant { fighter: (i % 3).to_u8() }) }
+        let state = sim.new_match(data, setup)
+        let twin = state
+        let rng = sim.Rng.new(seed + 40)
+        let events = sim.Events {}
+        let quiet = sim.Events {}
+        let inputs: [sim.Input; 4] = [NEUTRAL; 4]
+        let states: [sim.MatchState; 8] = [state; 8]
+        let played: [[sim.Input; 4]; 8] = [[NEUTRAL; 4]; 8]
+        for tick in 0..4000u64 {
+            for i in 0..state.players() {
+                if !rng.chance(12) { continue }
+                let other = (i + 1) % state.players()
+                let way: i8 = if state.fighters[other].pos.x > state.fighters[i].pos.x { 120 } else { -120 }
+                let sticks: [[i8; 2]; 7] = [[way, 0], [way, 0], [way, 0], [0, 0], [0, 120], [0, -120], [-way, 0]]
+                inputs[i].stick = sticks[rng.below(7).to_u64()]
+                inputs[i].buttons = if rng.chance(65) {
+                    sim.button.SPECIAL
+                } else {
+                    1u16 << rng.below(7).to_u16()
+                }
+            }
+            states[tick % 8] = state
+            played[tick % 8] = inputs
+            let before = state
+            events = sim.Events {}
+            sim.step(data, mut state, inputs, mut events)
+            quiet = sim.Events {}
+            sim.step(data, mut twin, inputs, mut quiet)
+            assert state.hash() == twin.hash() && events.as_slice() == quiet.as_slice()
+            check(data, before, state)
+            if tick % 300 == 299 { twin = state }
+            if tick % 50 == 49 {
+                let again = states[(tick + 1) % 8]
+                for k in 1..9u64 { sim.step(data, mut again, played[(tick + k) % 8], mut quiet) }
+                assert again.hash() == state.hash()
+            }
+            for e in events.as_slice() {
+                if e is .RowLit { .. } { seen[0] += 1 }
+                if e is .RowFaded { .. } { seen[1] += 1 }
+                if e is .RowsSpent { .. } { seen[2] += 1 }
+                if e is .Stopped { .. } { seen[3] += 1 }
+            }
+            for f in state.fighters {
+                assert f.rows <= 3
+                if f.dropping { seen[4] += 1 }
+            }
+        }
+    }
+    let _ = dbg("rows ${seen[0]} faded ${seen[1]} spent ${seen[2]} stopped ${seen[3]} dropping ${seen[4]}")
+    for n in seen { assert n >= 10 }
+}
