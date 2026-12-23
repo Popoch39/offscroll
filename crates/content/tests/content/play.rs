@@ -3,7 +3,7 @@
 use crate::common::{IDLE, Sim, arena, flat, load, press, reach};
 use content::Content;
 use sim::combat::visible_hitboxes;
-use sim::data::{Effect, EventKind, Grip, Mechanic, Slot, When};
+use sim::data::{Effect, EventKind, Grip, Mechanic, MoveEvent, Slot, When};
 use sim::{Action, Entrant, Event, Events, Input, MatchSetup, NONE, Rules, new_match, step, vec2};
 
 /// A move with a ground version and an air version cuts what its dash crossed, once, and nothing before it.
@@ -343,13 +343,17 @@ fn a_recovery_under_the_stage_slides_to_the_ledge() {
     for (i, def) in content.game.fighters.iter().enumerate() {
         for side in [-1.0, 1.0] {
             // Holding outward helps: from deeper under the stage, the rise runs out without it.
+            // Held before it leaves, the stick would aim a recovery that turns this far straight out, past the ledge.
+            let aims = |e: &&MoveEvent| matches!(e.kind, EventKind::Aim { spread, .. } if spread > 20.0);
+            let held_from = def.moves[Slot::SpecialUp as usize].events.iter().find(aims).map_or(0, |e| e.frame);
             for (under, lean) in [(4.0, 0.0), (4.0, 1.0), (10.0, 0.0), (10.0, 1.0), (20.0, 1.0)] {
                 let mut sim = Sim::new(&content, arena(&content, i, i, 0.0, 20.0));
                 sim.lift(0, vec2(side * (corner.x.abs() - under), -45.0));
                 sim.state.fighters[0].facing = -side;
                 sim.start(0, Slot::SpecialUp as u8);
                 let caught = (0..60).any(|_| {
-                    sim.tick(Input::new(vec2(side * lean, 0.0), 0), IDLE);
+                    let held = sim.state.fighters[0].frame >= held_from;
+                    sim.tick(if held { Input::new(vec2(side * lean, 0.0), 0) } else { IDLE }, IDLE);
                     sim.state.fighters[0].action == Action::LedgeSnap
                 });
                 if !caught {

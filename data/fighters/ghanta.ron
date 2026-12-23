@@ -203,8 +203,8 @@
             events: [
                 (1, Air(gravity: 0.2, drift: 0.2)),
                 (5, Armor(frames: 8, armor: Damage(9))),
-                (9, Aim(speed: 3.05, angle: 88, spread: 40)),
-                (9, Air(gravity: 1.12, drift: 0.6)),
+                (9, Aim(speed: 3.1, angle: 88, spread: 40)),
+                (9, Air(gravity: 1.13, drift: 0.6)),
                 (9, Cue("hurl")),
             ],
         ),
