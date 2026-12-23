@@ -160,6 +160,30 @@ test "an online rematch starts from a new lobby" {
     }
 }
 
+test "a guest with other data reads why the host refuses" {
+    provide { TestWorld } {
+        let host = online_app(41_015)?
+        press(mut host, .South)
+        match move (try online_app(41_015)) {
+            .Ok(guest) => {
+                guest.shared.content.game.fighters[0].attributes.weight += 1.0
+                press(mut guest, .DpadDown)
+                press(mut guest, .South)
+                press(mut guest, .Start)
+                let pair = Pair { host: move host, guest: move guest }
+                pair.until { _, guest => page_message(guest.page).is_some() }
+                assert seats_of(pair.host) == [1, 0]
+                assert page_message(pair.guest.page) == .Some("the host has different fighter or stage data")
+                pair.close()
+            },
+            .Err(e) => {
+                host.close()
+                fail e
+            },
+        }
+    }
+}
+
 test "a player leaves the lobby" {
     provide { TestWorld } {
         let pair = Pair.meet(41_003)?

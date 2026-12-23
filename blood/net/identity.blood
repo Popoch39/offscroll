@@ -1,25 +1,33 @@
-/// What two machines must have in common to play together.
+/// What two machines must have in common to play together. Not the build: another system, other compiler options or a
+/// change to the pictures make another executable, and the same match.
 namespace net
+
+/// Version of what the players tell each other. Raise it with any change to the packets, to what they mean, to the way
+/// the lobby or the rollback works, or to the reference matches. It opens every packet, so that a host can answer a
+/// game of another version. The games up to 0.2.0 send 2, and only met the very same executable.
+pub const PROTOCOL: u8 = 3
 
 @derive(Copy, Eq)
 pub struct Identity {
-    build: u64
+    protocol: u8 = PROTOCOL
+    simulation: u64
     content: u64
     fighters: u8
     stages: u8
 }
 
-/// `build` names the exact version of the code, and `content` is the hash of `data`.
-pub fn Identity.new(build: str, content: u64, data: sim.GameData) -> Identity {
-    let hash = sim.Digester {}
-    let bytes: [u8] = build
-    for byte in bytes { hash.write(byte.to_u64()) }
+/// `simulation` is the [[simulation_print]] of `data`, and `content` the hash of `data`.
+pub fn Identity.new(simulation: u64, content: u64, data: sim.GameData) -> Identity {
     Identity {
-        build: hash.finish(),
+        simulation,
         content,
         fighters: std.num.min(data.fighters.len(), 255).to_u8(),
         stages: std.num.min(data.stages.len(), 255).to_u8(),
     }
+}
+
+impl std.Show for Identity {
+    fn show(x: Self, mut s: str) { s.push("protocol ${x.protocol}, content ${x.content}, simulation ${x.simulation}") }
 }
 
 fn random_u64() -> u64 needs { std.sys.Random } fails { std.os.Errno } {

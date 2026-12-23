@@ -65,7 +65,7 @@ blood test --release --timeout 400            # everything
 ```
 
 Without `--release`, the tests that play whole matches exceed the default limit of 30 seconds. The online tests use the
-UDP ports 41001 to 41014 of the loopback address.
+UDP ports 41001 to 41015 of the loopback address.
 
 ## Releases
 

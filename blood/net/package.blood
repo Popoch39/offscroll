@@ -1,6 +1,7 @@
 Package {
     name: "net"
     deps: [Dep { name: "sim" }, Dep { name: "num" }]
+    test_deps: [Dep { name: "content" }]
     // For `names.blood`: the system's resolver, without waiting for it.
     ffi: Ffi { symbols: ["names_*"], common: Link { c_sources: ["shim_names.c"], c_flags: ["-std=c23"] } }
 }

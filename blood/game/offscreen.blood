@@ -37,7 +37,7 @@ pub fn scene_list(between: str) -> str {
 /// The game without a window or a sound device.
 priv fn start_app(move content: content.Content) -> App needs { std.sys.Env } {
     let print = print_now(content.game)
-    App.new(content, move print, Store.in_memory(), move Devices.new(.Qwerty), mute_control(), 1)
+    App.new(content, move print, nobody_knows(), Store.in_memory(), move Devices.new(.Qwerty), mute_control(), 1)
 }
 
 priv fn start_renderer(image: render.AtlasImage, size: [u32; 2]) -> (render.Instance, render.Renderer) needs { render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {

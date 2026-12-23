@@ -16,6 +16,7 @@ pub const HELP: str = "Usage: game [OPTIONS]
   --tick <n>                 Match tick for --screenshot (--match picks its fighters and stage)
   --size <width>x<height>    Picture size for --screenshot and the benchmarks (2560x1440)
   --list-scenes              Print the scene names
+  --identity                 Print what two games must have in common to play online
   --help                     Print this text
 "
 
@@ -34,6 +35,7 @@ pub enum Mode {
     Bench { seconds: u32, offscreen: bool },
     Screenshot { path: str, scene: str, tick: Option<u32>, lineup: Option<MatchOptions> },
     ListScenes,
+    Identity,
     Help,
 }
 
@@ -100,6 +102,9 @@ pub fn parse_cli(args: [str]) -> CliOptions fails { CliError } {
             options.size = picture_size(value(args, mut i)?)?
         } else if arg == "--list-scenes" {
             options.mode = .ListScenes
+            modes += 1
+        } else if arg == "--identity" {
+            options.mode = .Identity
             modes += 1
         } else if arg == "--help" || arg == "-h" {
             options.mode = .Help

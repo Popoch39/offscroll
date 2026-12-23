@@ -1,8 +1,12 @@
 /// Packet format. Decoding accepts any bytes and never trusts a length, an index or a number.
 namespace net
 
-/// Changes with the format, so another version of the game is recognised instead of misread.
-priv const MAGIC: u32 = 0x4b4e_4902
+/// Every packet starts with the `PROTOCOL` of its sender, then these bytes: "INK". What follows may change with the
+/// protocol, except for what lets a host turn away a game of any version: `Join` is 0 then its nonce, `Refuse` is 2, the
+/// nonce, then the reason, where 0 is `Protocol`.
+priv const MARK: [u8; 3] = [0x49, 0x4e, 0x4b]
+/// Size of `Refuse`.
+priv const REFUSE_BYTES: u64 = 14
 /// Below the size that networks split into fragments.
 const MAX_PACKET: u64 = 1200
 /// The two high bytes of `Input.to_bits` are always zero.
@@ -14,10 +18,14 @@ const MAX_INPUTS: u64 = 32
 @derive(Copy, Eq, std.arena.Ordinal)
 @repr(u8)
 pub enum Refusal {
-    Build,
+    /// The games do not speak the same language: see `PROTOCOL`.
+    Protocol,
+    /// Other frame data or stages.
     Content,
     Full,
     Started,
+    /// The same data, but matches that unfold differently: see `simulation_print`.
+    Simulation,
 }
 
 @derive(Copy, Eq)
@@ -39,7 +47,7 @@ struct Stamp {
 @derive(Copy, Eq)
 enum Packet {
     /// Guest to host, all along the lobby. `token` is 0 until the host has given it.
-    Join { nonce: u64, token: u64, build: u64, content: u64, player: Player, stamp: Stamp },
+    Join { nonce: u64, token: u64, simulation: u64, content: u64, player: Player, stamp: Stamp },
     /// Host to a stranger. Only the owner of an address can answer with the token.
     Challenge { nonce: u64, token: u64 },
     Refuse { nonce: u64, reason: Refusal },
@@ -116,15 +124,19 @@ fn PackedInputs.section(p: PackedInputs, player: u8, first: u32) -> Option<Input
 
 // ---------------------------------------------------------------- writing
 
-fn Packet.write(p: Packet, mut out: std.bytes.Bytes) {
+fn Packet.write(p: Packet, mut out: std.bytes.Bytes) { p.write_as(PROTOCOL, mut out) }
+
+/// For a game of this protocol. Only `Refuse` means the same thing in all of them.
+fn Packet.write_as(p: Packet, protocol: u8, mut out: std.bytes.Bytes) {
     out.clear()
-    out.push_u32_le(MAGIC)
+    out.push_byte(protocol)
+    out.push_bytes(MARK)
     match p {
-        .Join { nonce, token, build, content, player, stamp } => {
+        .Join { nonce, token, simulation, content, player, stamp } => {
             out.push_byte(0)
             out.push_u64_le(nonce)
             out.push_u64_le(token)
-            out.push_u64_le(build)
+            out.push_u64_le(simulation)
             out.push_u64_le(content)
             write_player(mut out, player)
             write_stamp(mut out, stamp)
@@ -378,11 +390,39 @@ priv fn read_play(mut r: std.bytes.Reader) -> Option<Play> {
 }
 
 /// `None` for anything that is not exactly one packet of this version.
-fn read(bytes: [u8]) -> Option<Packet> {
+fn read(bytes: [u8]) -> Option<Packet> { read_as(PROTOCOL, bytes) }
+
+/// The same for a game of this protocol.
+fn read_as(protocol: u8, bytes: [u8]) -> Option<Packet> {
     let r = std.bytes.Reader.new(bytes)
-    if r.u32_le()? != MAGIC { return .None }
+    if read_protocol(mut r)? != protocol { return .None }
     let packet = read_body(mut r)?
     if r.is_empty() { .Some(packet) } else { .None }
+}
+
+priv fn read_protocol(mut r: std.bytes.Reader) -> Option<u8> {
+    let protocol = r.u8()?
+    for byte in MARK {
+        if r.u8()? != byte { return .None }
+    }
+    .Some(protocol)
+}
+
+/// Somebody who asks to join with a game of another protocol.
+@derive(Copy, Eq)
+struct Stranger {
+    protocol: u8
+    nonce: u64
+}
+
+/// `None` for a packet of our own protocol, and for one shorter than the answer: a forged sender must not make us send
+/// more than was received.
+fn read_stranger(protocol: u8, bytes: [u8]) -> Option<Stranger> {
+    if bytes.len < REFUSE_BYTES { return .None }
+    let r = std.bytes.Reader.new(bytes)
+    let theirs = read_protocol(mut r)?
+    if theirs == protocol || r.u8()? != 0 { return .None }
+    .Some(Stranger { protocol: theirs, nonce: r.u64_le()? })
 }
 
 priv fn read_body(mut r: std.bytes.Reader) -> Option<Packet> {
@@ -390,11 +430,11 @@ priv fn read_body(mut r: std.bytes.Reader) -> Option<Packet> {
         0 => {
             let nonce = r.u64_le()?
             let token = r.u64_le()?
-            let build = r.u64_le()?
+            let simulation = r.u64_le()?
             let content = r.u64_le()?
             let player = read_player(mut r)?
             let stamp = read_stamp(mut r)?
-            .Some(.Join { nonce, token, build, content, player, stamp })
+            .Some(.Join { nonce, token, simulation, content, player, stamp })
         }
         1 => {
             let nonce = r.u64_le()?
@@ -404,10 +444,11 @@ priv fn read_body(mut r: std.bytes.Reader) -> Option<Packet> {
         2 => {
             let nonce = r.u64_le()?
             let reason: Refusal = match r.u8()? {
-                0 => .Build,
+                0 => .Protocol,
                 1 => .Content,
                 2 => .Full,
                 3 => .Started,
+                4 => .Simulation,
                 _ => return .None,
             }
             .Some(.Refuse { nonce, reason })
