@@ -1,6 +1,6 @@
 # Stage proposals kept for later
 
-Lantern Gorge was chosen on 2026-12-23. These four are liked and kept, to be added later. Each one is playable on its own branch, which starts from the first commit of Lantern Gorge. They still need `hours` (colours that follow the timer) and `forms` (the painted pieces of the competitive forms) in their stage file, then a new bake of the atlas.
+Lantern Gorge was chosen on 2026-12-23. These four are liked and kept, to be added later. Each one is playable on its own branch, local to the author's machine and not pushed, which starts from the first commit of Lantern Gorge. They still need `hours` (colours that follow the timer) and `forms` (the painted pieces of the competitive forms) in their stage file, then a new bake of the atlas.
 
 | Stage | Branch | Commit | Idea | To fix first |
 |---|---|---|---|---|
