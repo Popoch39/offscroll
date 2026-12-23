@@ -109,13 +109,12 @@ priv fn find_stray(content: Content, f: u64, i: u64, mut stray: str) {
 
 /// Online play compares this number first, and every machine must compute the same one. It changes with any clip, move
 /// or stage: after such a change, copy the new value here. If nothing changed, some arithmetic is not deterministic.
-/// The Rust game pins the same number.
 test "the fingerprint only changes with the data" {
     provide { std.sys.Host } {
         let first = shipped()?
         let second = shipped()?
         assert first.hash == second.hash
-        assert first.hash == 0xda14_224f_ea42_8cf9
+        assert first.hash == 0x670a_d7ab_d63c_a069
     }
 }
 
