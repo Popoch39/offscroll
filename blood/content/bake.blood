@@ -39,7 +39,7 @@ fn Baker.animation(mut b: Baker, clip: rig.ClipId, timeline: Timeline, frames: u
 /// Plays a move once, for `point`.
 fn Baker.play(mut b: Baker, clip: rig.ClipId, timeline: Timeline, frames: u16) {
     let ground: Option<f32> = if b.body.clip_info(clip).air { .None } else { .Some(0.0) }
-    let motion = rig.Motion { position: [0.0, 0.0], facing: 1.0, ground }
+    let motion = rig.Motion { position: [0.0, 0.0], facing: 1.0, ground, drawn: false }
     let puppet = rig.Puppet.new(b.body, b.atlas)
     b.shown.clear()
     for i in 0..frames {
