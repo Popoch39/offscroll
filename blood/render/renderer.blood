@@ -152,7 +152,7 @@ pub fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> 
         vertices,
         indices,
         quads: draw.DrawList.FIRST_QUADS,
-        timer: Timer.new(device, queue),
+        timer: Timer {},
         frame: 0,
         submitted: [.None, .None],
         faults,
@@ -246,6 +246,11 @@ pub fn Renderer.check(r: Renderer) needs { Gpu } fails { Error } {
 pub fn Renderer.wait(r: Renderer) needs { Gpu } {
     // A failed wait means a lost device, which `check` reports.
     let _ = Gpu.poll(r.device, 1, .None)
+}
+
+/// Starts measuring the frames for [[Renderer.gpu_time]]. The driver sets 64 MB aside for it, so only benchmarks ask.
+pub fn Renderer.time_frames(mut r: Renderer) needs { Gpu } {
+    if r.timer.queries == 0 { r.timer = Timer.new(r.device, r.queue) }
 }
 
 /// Nanoseconds the GPU spent on the most recent finished frame, when it can measure them.

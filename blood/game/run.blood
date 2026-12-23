@@ -245,6 +245,7 @@ priv fn loop_window(
             // The first second covers the countdown and the window settling.
             let start = begin ?? (now + SECOND)
             begin = .Some(start)
+            if ready { display.gpu[0].renderer.time_frames() }
             if now >= start && ready {
                 let end = std.perf.now_ns()
                 report.frame.push(elapsed)

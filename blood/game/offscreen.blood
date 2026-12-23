@@ -182,6 +182,7 @@ pub fn bench_offscreen(seconds: u32, size: [u32; 2]) needs { System, render.Gpu 
 priv fn bench_loop(mut app: App, mut renderer: render.Renderer, target: render.Target, mut report: Report, seconds: u32, size: [f32; 2]) needs { System, Pump, render.Gpu } {
     let step = SECOND / 144
     let list = draw.DrawList.new()
+    renderer.time_frames()
     let begin = std.perf.now_ns() + SECOND
     loop {
         let start = std.perf.now_ns()
