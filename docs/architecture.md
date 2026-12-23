@@ -16,7 +16,7 @@ draw ─> render ─> platform ────────┴─> game
 | `content` | Reads `data/` and `assets/`, validates, bakes capsules per tick into `sim.GameData` | Rendering |
 | `input` | Bindings, dead zones, device state to `sim.Input`, menu navigation | SDL |
 | `ai` | CPU players that read the state and return an `Input` | Cheating: it sees the state with a reaction delay |
-| `net` | Lobby, rollback (a port of GGRS), save, load, advance | Rendering, SDL |
+| `net` | Lobby, who can join it, rollback (a port of GGRS), save, load, advance | Rendering, SDL |
 | `audio` | Synthesised sounds and music, one sound set per fighter, mixer, event to sound mapping | SDL |
 | `render` | wgpu-native device, pipelines, post effects, offscreen capture | Game rules, SDL |
 | `view` | Interpolation, camera, particles, trails, HUD, debug overlays | GPU calls, writes to the match state |
@@ -59,7 +59,8 @@ The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 
 - Side by side: the data files with one task per fighter, the graphics card (`render.Studio`, which needs no atlas), and on
   Linux the search for controllers. `Renderer.open` then brings the atlas into the studio.
-- Behind the first page: the sounds, and the fingerprint that replays carry. The sound is silent until `audio.deliver`.
+- Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
+  (0.1 s). The sound is silent until `audio.deliver`.
 - `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
   without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (63 MB) holds every sound, is
   mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
@@ -71,6 +72,30 @@ beside it takes 30 MB. `WGPU_BACKEND` still decides when it is set.
 
 Each quad is drawn by one of three pipelines (`render.brush_of`), in painter's order. A list that switches between them
 often costs the processor more, so draw effects of one kind together.
+
+## Who can play together online
+
+Not only identical executables: a guest joins when its `net.Identity` agrees with the host's on three numbers. The host
+checks them in this order, and the guest reads why it was refused.
+
+| Number | Covers | Changes |
+|---|---|---|
+| `net.PROTOCOL` | Packets, what they mean, the lobby, the rollback | By hand: raise it with any of these |
+| `Content.hash()` | Every number of `sim.GameData` | By itself, with `data/` or the baking |
+| `net.simulation_print()` | What the code does with these numbers, on this machine | By itself, with the rules, the compiler or the processor |
+
+The simulation print is the state hash of reference matches, taken every 20 ticks: on each stage, four players driven by
+a fixed seed fight for a minute, and all the fighters take turns. A test checks that they go through most moves and
+states, but not all: what they miss is caught during a match, when the sessions compare their states (`Error.Desync`).
+A build that only changes the pictures, the sounds, the menus or the CPU players keeps its three numbers.
+
+Every packet starts with the protocol of its sender. The first bytes of `Join` and the whole of `Refuse` are the same in
+every protocol, so a host can answer any version in its own format: see `net/wire.blood`. The games up to 0.2.0 speak
+protocol 2 and do not know this: as guests they read that the host runs another version, but as hosts they do not answer
+newer guests at all.
+
+`game --identity` prints the three numbers without a window. The release workflow compares those of the three systems
+before it publishes.
 
 ## Contracts between packages
 
@@ -183,7 +208,8 @@ fn Lobby.host(port: u16, identity: Identity, me: Player) -> Lobby needs { std.sy
 fn Lobby.join(address: str, identity: Identity, me: Player) -> Lobby needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error }
 fn Lobby.poll(mut l: Lobby, data: sim.GameData) -> Option<Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error }
 fn Lobby.close(move l: Lobby) needs { std.sys.Net, Names }
-fn Identity.new(build: str, content: u64, data: sim.GameData) -> Identity   // same data but other code must not connect
+fn Identity.new(simulation: u64, content: u64, data: sim.GameData) -> Identity   // what two games must share, not the build
+fn simulation_print(data: sim.GameData) -> u64   // plays the reference matches: 0.1 s, so off the main thread
 
 // platform
 fn start_video() needs { Sdl } fails { Failed }
