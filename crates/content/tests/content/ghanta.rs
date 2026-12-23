@@ -22,7 +22,7 @@ fn side_special_reels_in_from_anywhere_and_through_shields() {
     let shield = Input::new(vec2(0.0, 0.0), button::SHIELD);
     for victim in 0..content.game.fighters.len() {
         for guard in [IDLE, shield] {
-            for gap in [8.0, 14.0, 20.0, 30.0, 40.0, 52.0] {
+            for gap in [6.0, 10.5, 15.0, 22.5, 30.0, 39.0] {
                 let case = format!("victim {victim} at {gap}, shield {}", guard == shield);
                 let mut sim = Sim::new(&content, arena(&content, me, victim, -30.0, gap));
                 sim.tick(press(Slot::SpecialSide), guard);
@@ -70,7 +70,7 @@ fn side_special_throws_where_the_stick_points() {
     ];
     for victim in 0..content.game.fighters.len() {
         for (aim, thrown_by, way) in throws {
-            for (gap, height) in [(8.0, 0.0), (20.0, 0.0), (52.0, 0.0), (35.0, 60.0)] {
+            for (gap, height) in [(6.0, 0.0), (15.0, 0.0), (39.0, 0.0), (26.0, 60.0)] {
                 for (facing, late) in [(1.0, false), (1.0, true), (-1.0, false), (-1.0, true)] {
                     let stick = aim.stick;
                     let case = format!("victim {victim} at {gap}, {height} up, stick {stick:?}, {facing}, {late}");
@@ -199,7 +199,7 @@ fn down_special_gathers_then_crushes() {
     let me = ghanta(&content);
     let mut dropped = Vec::new();
     for victim in 0..content.game.fighters.len() {
-        for gap in [6.0, 10.0, 14.0, 18.0] {
+        for gap in [4.5, 7.5, 10.5, 13.5] {
             for percent in [0.0, 60.0, 120.0] {
                 let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, gap));
                 sim.state.fighters[1].percent = percent;

@@ -2,12 +2,21 @@
 
 /// Straight lines between (frame, tick) pairs. Frames count from 1 and may be fractional, for the renderer.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Timeline(Vec<(f32, f32)>);
+pub struct Timeline {
+    pairs: Vec<(f32, f32)>,
+    /// Ticks per frame of a timeline with a single pair, which never ends.
+    rate: f32,
+}
 
 impl Timeline {
     /// One tick per frame, forever.
     pub fn natural() -> Timeline {
-        Timeline(vec![(1.0, 0.0)])
+        Timeline::steady(1.0)
+    }
+
+    /// `rate` ticks per frame, forever.
+    pub fn steady(rate: f32) -> Timeline {
+        Timeline { pairs: vec![(1.0, 0.0)], rate }
     }
 
     /// Runs through every pair, which must go strictly forward in frames and never back in ticks.
@@ -20,14 +29,14 @@ impl Timeline {
                 return Err(format!("frame {f0} shows tick {t0}, but frame {f1} shows tick {t1}"));
             }
         }
-        if pairs.is_empty() { Err("no frames".to_owned()) } else { Ok(Timeline(pairs)) }
+        if pairs.is_empty() { Err("no frames".to_owned()) } else { Ok(Timeline { pairs, rate: 1.0 }) }
     }
 
     pub fn tick(&self, frame: f32) -> f32 {
-        let pairs = &self.0;
+        let pairs = &self.pairs;
         let (first, last) = (pairs[0], pairs[pairs.len() - 1]);
         if pairs.len() == 1 {
-            return first.1 + (frame - first.0).max(0.0);
+            return first.1 + (frame - first.0).max(0.0) * self.rate;
         }
         if frame >= last.0 {
             return last.1;
@@ -54,6 +63,7 @@ mod tests {
     fn a_natural_timeline_never_ends() {
         assert_eq!(Timeline::natural().tick(500.0), 499.0);
         assert_eq!(Timeline::natural().tick(0.5), 0.0);
+        assert_eq!(Timeline::steady(1.5).tick(101.0), 150.0);
     }
 
     #[test]

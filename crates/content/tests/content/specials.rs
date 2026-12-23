@@ -116,8 +116,8 @@ fn neutral_air_holds_its_victim_to_the_last_hit() {
     let me = zibel(&content);
     let mut dropped = Vec::new();
     for victim in 0..content.game.fighters.len() {
-        for gap in [-10.0, -5.0, 5.0, 10.0] {
-            for (height, percent) in [(0.0, 0.0), (4.0, 60.0), (-4.0, 60.0), (0.0, 130.0)] {
+        for gap in [-7.5, -4.0, 4.0, 7.5] {
+            for (height, percent) in [(0.0, 0.0), (3.0, 60.0), (-3.0, 60.0), (0.0, 130.0)] {
                 let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, gap));
                 sim.lift(0, vec2(0.0, 60.0));
                 sim.lift(1, vec2(gap, 60.0 + height));

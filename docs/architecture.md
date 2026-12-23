@@ -29,7 +29,7 @@ draw ─> render ────────────────────┴
 
 - **Simulation space**: Ultimate units, Y up, origin at the centre of the main floor. Angles in degrees, counter-clockwise.
 - **Paint space**: the art's units, Y down, X along the facing, feet at (0, 0). Degrees, clockwise on screen.
-  `rig::PAINT_PER_UNIT = 36.0`: `sim = (x / 36, -y / 36)`. The view draws everything, stage included, in paint space.
+  `rig::PAINT_PER_UNIT = 48.0`: `sim = (x / 48, -y / 48)`. The view draws everything, stage included, in paint space.
 - **Frames**: the first tick of an action is frame 1. A clip is sampled at `frame - 1` ticks from its start.
 - `sim::pose::pose(fighter, def)` is the only link from a state to an animation, for hurtboxes and for drawing.
   Hitboxes come from the same clips, so the picture and the hitbox cannot drift apart.
@@ -67,7 +67,7 @@ impl DrawList {
 }
 
 // rig
-pub const PAINT_PER_UNIT: f32 = 36.0;
+pub const PAINT_PER_UNIT: f32 = 48.0;
 pub struct Rig;                           // a fighter's clips and base pose
 impl Rig { fn parse(ron: &str) -> Result<Rig, String>; fn clip(&self, name: &str) -> Option<ClipId>;
            fn clip_info(&self, ClipId) -> &ClipInfo;              // len, looping, trails, active frames

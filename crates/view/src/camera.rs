@@ -8,11 +8,11 @@ use sim::data::Bounds;
 pub const LINES: f32 = 1440.0;
 
 /// Smallest part of the world shown, top to bottom.
-const NEAREST: f32 = 74.0 * PAINT_PER_UNIT;
+const NEAREST: f32 = 96.0 * PAINT_PER_UNIT;
 /// Room kept around a fighter's feet.
-const SIDE: f32 = 30.0 * PAINT_PER_UNIT;
-const ABOVE: f32 = 30.0 * PAINT_PER_UNIT;
-const BELOW: f32 = 14.0 * PAINT_PER_UNIT;
+const SIDE: f32 = 54.0 * PAINT_PER_UNIT;
+const ABOVE: f32 = 40.0 * PAINT_PER_UNIT;
+const BELOW: f32 = 22.0 * PAINT_PER_UNIT;
 /// Shares of the screen height that belong to the timer and the damage plates.
 const TOP_BAR: f32 = 0.05;
 const BOTTOM_BAR: f32 = 0.16;
@@ -316,7 +316,7 @@ mod tests {
     fn stops_zooming_in_when_fighters_are_close() {
         let (_, near) = settle(&[at(0.0, 0.0), at(5.0, 0.0)], WIDE);
         let visible = LINES / near.zoom / PAINT_PER_UNIT;
-        assert!((visible - 74.0).abs() < 0.5, "{visible}");
+        assert!((visible - 96.0).abs() < 0.5, "{visible}");
     }
 
     #[test]

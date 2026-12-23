@@ -441,7 +441,7 @@ Active and total frames (Mario, UFD), for scale:
 - Throw damage and knockback use the normal knockback formula at the release frame. Throw speed does not depend on weight.
 - A throw may hit its victim before the release, as multi-hit throws do in Ultimate. Such a **blow** adds its damage without launching or letting go. It freezes both fighters for its own hitlag (1.0 times the normal formula by default), counts once with the release in the stale queue, and only the release can KO.
 - Every frame of a throw says where the victim is: a point on the floor or on a limb of the thrower, how it is held (upright, carried by the middle, or crushed on the floor) and by how much it is turned. It never goes through a floor that the thrower stands on, and nobody but the thrower's data moves it.
-- Hold distance: 12.5 units for the ermine, 13.5 for the ferrywoman, so that both bodies stay readable.
+- Hold distance: 9.4 units for the ermine, 10.1 for the ferrywoman, so that both bodies stay readable.
 
 Sources: https://www.ssbwiki.com/Grab · https://www.ssbwiki.com/Pummel · https://www.ssbwiki.com/Throw · https://www.ssbwiki.com/Button_mashing · Dragdown · Motions · Params
 

@@ -33,8 +33,11 @@ pub(crate) fn build(
         let clip_name = file.animations.get(anim.name()).cloned().unwrap_or_else(|| snake_case(anim.name()));
         let clip = baker.clip(&clip_name, format!("animations.{}", anim.name()))?;
         let info = rig.clip_info(clip);
-        let timeline = Timeline::natural();
-        animations.push(baker.animation(clip, &timeline, info.len, info.looping));
+        let (timeline, frames) = match anim {
+            Anim::Walk | Anim::Run => stride(info.len),
+            _ => (Timeline::natural(), info.len),
+        };
+        animations.push(baker.animation(clip, &timeline, frames, info.looping));
         clips.push(clip);
         timelines.push(timeline);
     }
@@ -107,6 +110,16 @@ pub(crate) fn build(
     let def =
         FighterDef { name: file.name, attributes: file.attributes, moves: defs, projectiles, animations, mechanic };
     Ok((def, FighterLook { rig, clips, timelines, palettes, title: file.title, portrait, cues }))
+}
+
+/// Ticks per frame of a walk or a run. The clips plant their feet for a body 4/3 as large in the world as it is, so
+/// their legs turn that much faster to keep up with the ground.
+const STRIDE: f32 = PAINT_PER_UNIT / 36.0;
+
+/// How a walk or a run of `len` ticks plays, and its length in whole frames, so that it still loops.
+fn stride(len: u16) -> (Timeline, u16) {
+    let frames = (f32::from(len) / STRIDE).round().max(1.0);
+    (Timeline::steady(f32::from(len) / frames), frames as u16)
 }
 
 /// `TiltForward` to `tilt_forward`.

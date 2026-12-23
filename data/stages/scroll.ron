@@ -24,9 +24,9 @@
         (part: "w.temple", at: (-760, 250), scale: (1.1, 1.1), depth: (0.1, 0.24)),
         (part: "w.near", at: (0, 170), scale: (1, 1), depth: (0.1, 0.24)),
         (part: "w.water", at: (0, 560), scale: (1, 1), depth: (0.1, 0.24), mist: (0.55, (0.7, 0.05, 1.2, 2.2))),
-        (part: "w.slab", at: (47, 0), scale: (3.89, 3)),
-        (part: "w.plat", at: (-1515.6, -867.6), scale: (3.77, 2.6)),
-        (part: "w.plat", at: (1515.6, -867.6), scale: (3.77, 2.6)),
-        (part: "w.plat", at: (0, -1699.2), scale: (3.77, 2.6)),
+        (part: "w.slab", at: (62.67, 0), scale: (5.19, 4)),
+        (part: "w.plat", at: (-2020.8, -1156.8), scale: (5.03, 3.47)),
+        (part: "w.plat", at: (2020.8, -1156.8), scale: (5.03, 3.47)),
+        (part: "w.plat", at: (0, -2265.6), scale: (5.03, 3.47)),
     ],
 )

@@ -245,6 +245,8 @@ mod tests {
         let mut dummy = Dummy::new(Drill { air_dodge: true, ..Drill::default() }, 7);
         let (mut combos, mut events) = (Combos::default(), Events::default());
         let mut dodges = 0;
+        // A bounce the dummy could have teched ends the combo too, but leaves it in hitstun.
+        let mut bounced = false;
         for _ in 0..20_000 {
             let last = state;
             let before = last.fighters[1];
@@ -259,12 +261,20 @@ mod tests {
             );
             combos.tick(&last, &state, events.as_slice());
             let f = &state.fighters[1];
+            for event in events.as_slice() {
+                match event {
+                    Event::Hit { victim: 1, .. } => bounced = false,
+                    Event::Bounced { fighter: 1, .. } => bounced = true,
+                    _ => {}
+                }
+            }
             if before.action != Action::Hitstun {
+                bounced = false;
                 continue;
             }
             let dodged = f.action == Action::AirDodge;
             assert!(!(stuck && dodged), "out too early on tick {}", state.tick);
-            let left_alone = !f.grounded() && f.is_present() && f.hitlag == 0 && f.action != Action::LedgeSnap;
+            let left_alone = !f.grounded() && f.is_present() && f.hitlag == 0 && f.action != Action::LedgeSnap && !bounced;
             if !stuck && !before.grounded() && !before.air_dodged && left_alone {
                 assert!(dodged, "{:?} instead of a dodge on tick {}", f.action, state.tick);
                 dodges += 1;

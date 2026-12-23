@@ -27,8 +27,8 @@ pub struct Sprite {
     pub mist: Option<Mist>,
 }
 
-/// Parallax of a distant part. With the camera centred on `c` at zoom `z`, and `s = (z / 0.5).powf(zoom) / z`, a point
-/// `p` of the layer is drawn at `x = c.x + (p.x - c.x * follow) * s`, `y = c.y + (p.y - (c.y + 330) * follow) * s`.
+/// Parallax of a distant part. With the camera centred on `c` at zoom `z`, and `s = (z / 0.375).powf(zoom) / z`, a
+/// point `p` of the layer is drawn at `x = c.x + (p.x - c.x * follow) * s`, `y = c.y + (p.y - (c.y + 440) * follow) * s`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Depth {
     /// 0 stays put on screen, like the horizon. Larger values slide faster.

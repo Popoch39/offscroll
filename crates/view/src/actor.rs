@@ -956,8 +956,8 @@ mod tests {
         let floors =
             [Floor { x0: -80.0, x1: 80.0, y: 0.0, soft: false }, Floor { x0: -10.0, x1: 10.0, y: 20.0, soft: true }];
         let at = |x: f32, y: f32| ground_below(&floors, paint(vec2(x, y)));
-        assert_eq!(at(0.0, 30.0), Some(360.0));
-        assert_eq!(at(0.0, 10.0), Some(360.0));
+        assert_eq!(at(0.0, 30.0), Some(10.0 * PAINT_PER_UNIT));
+        assert_eq!(at(0.0, 10.0), Some(10.0 * PAINT_PER_UNIT));
         assert_eq!(at(50.0, 0.0), Some(0.0));
         assert_eq!(at(100.0, 5.0), None);
     }

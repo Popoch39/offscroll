@@ -203,8 +203,8 @@ fn special_again_follows_up() {
     let content = load();
     for victim in 0..content.game.fighters.len() {
         for (slot, second, gaps) in [
-            (Slot::SpecialNeutral, "The Answer", [14.0, 27.0]),
-            (Slot::SpecialDown, "Uprooted", [8.0, 16.0]),
+            (Slot::SpecialNeutral, "The Answer", [10.5, 20.25]),
+            (Slot::SpecialDown, "Uprooted", [6.0, 12.0]),
         ] {
             for gap in gaps {
                 let names = double_special(&content, victim, slot, gap, 34);
@@ -220,7 +220,7 @@ fn special_again_follows_up() {
 fn crown_catches_whoever_stands_in_front() {
     let content = load();
     for victim in 0..content.game.fighters.len() {
-        for gap in [6.0, 10.0, 13.0] {
+        for gap in [4.5, 7.5, 9.75] {
             let mut sim = Sim::new(&content, arena(&content, brame(&content), victim, 0.0, gap));
             sim.start(0, Slot::SmashUp as u8);
             (0..60).for_each(|_| sim.tick(IDLE, IDLE));

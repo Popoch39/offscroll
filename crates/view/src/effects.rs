@@ -1808,7 +1808,7 @@ mod tests {
         let mut fx = Effects::new();
         let platform = Floor { x0: -10.0, x1: 10.0, y: 24.0, soft: true };
         fx.spray(
-            [0.0, -30.0 * 36.0],
+            [0.0, -30.0 * rig::PAINT_PER_UNIT],
             90.0,
             Spray { count: 40, speed: 100.0, spread: 5.0, radius: 9.0, tint: None, slot: 0 },
         );
@@ -1816,7 +1816,7 @@ mod tests {
             fx.step(&[FLOOR, platform], 5000.0, 1.0 / 144.0);
         }
         assert_eq!(fx.stains.items.len(), 40);
-        assert!(fx.stains.iter().all(|s| (s.at[1] + 24.0 * 36.0 - 9.0).abs() < 6.0));
+        assert!(fx.stains.iter().all(|s| (s.at[1] + 24.0 * rig::PAINT_PER_UNIT - 9.0).abs() < 6.0));
     }
 
     #[test]

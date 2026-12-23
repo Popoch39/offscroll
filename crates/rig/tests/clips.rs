@@ -45,7 +45,7 @@ fn every_pose_of_a_fighter_has_the_same_number_of_hurtboxes() {
 /// body hung: `ledge_hang` of data/fighters away from the corner, itself 3 units behind the feet.
 #[test]
 fn an_attack_from_the_ledge_starts_where_the_fighter_hung() {
-    for (fighter, hang) in [("zibel", [3.0, 14.5]), ("ghanta", [4.0, 19.0]), ("brame", [3.5, 17.0])] {
+    for (fighter, hang) in [("zibel", [2.25, 10.88]), ("ghanta", [3.0, 14.25]), ("brame", [2.63, 12.75])] {
         let rig = load(fighter);
         let moved = [(3.0 + hang[0]) * rig::PAINT_PER_UNIT, -hang[1] * rig::PAINT_PER_UNIT];
         for point in ["near", "far", "hip", "head"] {

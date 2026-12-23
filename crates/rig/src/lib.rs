@@ -24,8 +24,9 @@ pub use pose::{Face, Hand, Pose};
 pub use puppet::{Motion, Puppet};
 pub use rig::{ClipId, Rig};
 
-/// Paint units in one simulation unit.
-pub const PAINT_PER_UNIT: f32 = 36.0;
+/// Paint units in one simulation unit. It sets how large every fighter is in the world: the stages, the speeds and the
+/// jumps are Ultimate's, and at 48 the painted bodies are the size of its fighters.
+pub const PAINT_PER_UNIT: f32 = 48.0;
 
 /// Seconds between two steps of the springs.
 const SUBSTEP: f32 = 1.0 / 240.0;

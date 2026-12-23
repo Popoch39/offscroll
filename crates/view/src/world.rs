@@ -18,8 +18,8 @@ pub fn draw_distance(list: &mut DrawList, atlas: &Atlas, stage: &StageLook) {
     let nearest = stage.sprites.iter().rposition(|s| s.depth.is_some() && is_horizon(atlas, s));
     for (i, sprite) in stage.sprites.iter().enumerate() {
         let Some(depth) = sprite.depth else { continue };
-        let s = (zoom / 0.5).powf(depth.zoom) / zoom;
-        let mut origin = [x - x * depth.follow * s, y - (y + 330.0) * depth.follow * s];
+        let s = (zoom / 0.375).powf(depth.zoom) / zoom;
+        let mut origin = [x - x * depth.follow * s, y - (y + 440.0) * depth.follow * s];
         if nearest == Some(i) {
             // On tall windows its lower edge would show.
             let lower = sprite.at[1] + atlas.get(sprite.part).bounds[3] * sprite.scale[1];
@@ -114,7 +114,7 @@ mod tests {
                 .map(|v| v * PAINT_PER_UNIT);
             for size in [[1280.0, 960.0], [2560.0, 1440.0], [3440.0, 1440.0], [5120.0, 1440.0]] {
                 let widest = ((b[1] - b[0]) * size[1] / size[0]).max((b[3] - b[2]) / 0.79);
-                for height in [74.0 * PAINT_PER_UNIT, widest] {
+                for height in [96.0 * PAINT_PER_UNIT, widest] {
                     let half = [height * size[0] / size[1] * 0.5, height * 0.5];
                     for (x, y) in [(0, 2), (1, 2), (0, 3), (1, 3)] {
                         let sign = |i: usize| if i.is_multiple_of(2) { 1.0 } else { -1.0 };
