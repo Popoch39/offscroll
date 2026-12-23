@@ -108,7 +108,7 @@ priv fn shrink(device: u64, queue: u64, texture: u64, kind: u32, levels: u32) ne
 }
 
 /// The ink pipeline, then the sheet laid over the finished frame.
-priv fn pipelines(device: u64, layout: u64, kind: u32) -> (u64, u64) needs { Gpu } {
+priv fn pipelines(device: u64, layout: u64, kind: u32) -> (u64, u64, u64) needs { Gpu } {
     let shader = Gpu.ink_shader(device)
     let shared = Gpu.pipeline_layout(device, c"ink", layout)
     // The fields of `draw.Vertex`.
@@ -123,11 +123,12 @@ priv fn pipelines(device: u64, layout: u64, kind: u32) -> (u64, u64) needs { Gpu
     let over = Blend { operation: BLEND_ADD, source: BLEND_ONE, target: BLEND_ONE_MINUS_SRC_ALPHA }
     let twice = Blend { operation: BLEND_ADD, source: BLEND_DST, target: BLEND_SRC }
     let keep = Blend { operation: BLEND_ADD, source: BLEND_ZERO, target: BLEND_ONE }
+    let part = Gpu.pipeline(device, c"part", shared, shader, c"vertex", c"fragment_part", attributes, std.mem.size_of<draw.Vertex>(), kind, [over, over])
     let ink = Gpu.pipeline(device, c"ink", shared, shader, c"vertex", c"fragment", attributes, std.mem.size_of<draw.Vertex>(), kind, [over, over])
     let sheet = Gpu.pipeline(device, c"sheet", shared, shader, c"sheet_vertex", c"sheet_fragment", [], 0, kind, [twice, keep])
     Gpu.release_pipeline_layout(shared)
     Gpu.release_shader(shader)
-    (ink, sheet)
+    (part, ink, sheet)
 }
 
 /// Room for the corners of `quads` quads, and the order that makes two triangles of each four.

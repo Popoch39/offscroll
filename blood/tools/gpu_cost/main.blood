@@ -42,6 +42,8 @@ priv fn run(
                 let start = std.perf.now_ns()
                 renderer.render(film[i], target.view)
                 submit[i] = std.num.min(submit[i], std.perf.now_ns() - start)
+                // A GPU that waits between two frames lowers its clock, and then takes up to three times as long.
+                for _ in 0..3 { renderer.render(film[i], target.view) }
                 renderer.wait()
                 let .Some(time) = renderer.gpu_time() else { fail render.Error.Gpu("this GPU has no timestamp queries") }
                 gpu[i] = std.num.min(gpu[i], time)

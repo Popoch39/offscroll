@@ -374,12 +374,19 @@ fn negative_at(at: vec2f) -> f32 {
     return globals.negative * smoothstep(-0.002, 0.004, far * (1.0 + ragged) - front);
 }
 
+// Painted parts alone. They cover most of the screen, and a shader without the effects runs on twice as many pixels at once.
+@fragment
+fn fragment_part(in: Varyings) -> @location(0) vec4f {
+    night = negative_at(in.clip.xy);
+    return part(in, globals.pigments[in.tag.y].rgb);
+}
+
+// Everything but the parts.
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4f {
     night = negative_at(in.clip.xy);
     let absorption = globals.pigments[in.tag.y].rgb;
     switch in.tag.x {
-        case ATLAS: { return part(in, absorption); }
         case STROKE: { return stroke(in, absorption); }
         case DROP: { return drop(in, absorption); }
         case BLOOM: { return bloom(in, absorption); }
