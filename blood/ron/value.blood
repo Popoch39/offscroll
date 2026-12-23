@@ -1,0 +1,128 @@
+/// Typed access to a value. Where the Rust game lets serde pick the type, the caller does it here. Failures carry line 0:
+/// a caller that knows the line, from a `Field` or a `Named`, puts it in.
+namespace ron
+
+priv fn wrong(message: str) -> Bad { Bad { line: 0, message: message.clone() } }
+
+/// The first field with this name, or `.None` for one that is missing or a value without fields.
+pub fn Value.field(v: Value, name: str) -> Option<view Value> from { v } {
+    match v {
+        .Named { fields, .. } => {
+            for i in 0..fields.len() {
+                if fields[i].name == name { return .Some(fields[i].value) }
+            }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+/// A field that must be there.
+pub fn Value.need(v: Value, name: str) -> view Value from { v } fails { Bad } {
+    if v.field(name) is .Some(x) { x } else { fail wrong("Unexpected missing field named `$name`") }
+}
+
+/// Rounded once, from decimal to `f32`, like `str::parse::<f32>`.
+pub fn Value.as_f32(v: Value) -> f32 fails { Bad } {
+    match v {
+        .Number(t) => {
+            if t == "inf" || t == "+inf" { return std.f32.INFINITY }
+            if t == "-inf" { return -std.f32.INFINITY }
+            if t == "NaN" || t == "+NaN" || t == "-NaN" { return std.f32.NAN }
+            std.num.parse_f32(t) catch { std.Malformed { .. } => fail wrong("Expected float") }
+        },
+        _ => fail wrong("Expected float"),
+    }
+}
+
+/// Decimal, or `0x`, `0o` and `0b`. The magnitude, and whether there is a minus sign.
+priv fn integer(v: Value) -> (u64, bool) fails { Bad } {
+    let .Number(t) = v else { fail wrong("Expected integer") }
+    let i: u64 = 0
+    let negative = t.byte(0) == '-'
+    if negative || t.byte(0) == '+' { i = 1 }
+    let base: u64 = 10
+    if i + 1 < t.len() && t.byte(i) == '0' {
+        let mark = t.byte(i + 1)
+        if mark == 'x' { base = 16 } else if mark == 'o' { base = 8 } else if mark == 'b' { base = 2 }
+        if base != 10 { i += 2 }
+    }
+    if i >= t.len() { fail wrong("Expected integer") }
+    let n: u64 = 0
+    for k in i..t.len() {
+        let d = digit(t.byte(k)).to_u64()
+        if d >= base { fail wrong("Expected integer") }
+        if n > (std.u64.MAX - d) / base { fail wrong("Integer is out of bounds") }
+        n = n * base + d
+    }
+    (n, negative)
+}
+
+pub fn Value.as_u64(v: Value) -> u64 fails { Bad } {
+    let (n, negative) = integer(v)?
+    if negative && n > 0 { fail wrong("Integer is out of bounds") }
+    n
+}
+
+pub fn Value.as_i64(v: Value) -> i64 fails { Bad } {
+    let (n, negative) = integer(v)?
+    let most: u64 = 0x7fff_ffff_ffff_ffff
+    if negative && n == most + 1 { return std.i64.MIN }
+    if n > most { fail wrong("Integer is out of bounds") }
+    if negative { -n.to_i64() } else { n.to_i64() }
+}
+
+pub fn Value.as_bool(v: Value) -> bool fails { Bad } {
+    match v {
+        .Bool(b) => b,
+        _ => fail wrong("Expected boolean"),
+    }
+}
+
+pub fn Value.as_str(v: Value) -> view str fails { Bad } {
+    match v {
+        .Text(t) => t,
+        _ => fail wrong("Expected string"),
+    }
+}
+
+/// The items of a list or a tuple.
+pub fn Value.as_list(v: Value) -> [Value] fails { Bad } {
+    match v {
+        .List(items) => items.view_of(),
+        .Named { name, items, .. } if name.is_empty() && !items.is_empty() => items.view_of(),
+        _ => fail wrong("Expected opening `[`"),
+    }
+}
+
+pub fn Value.as_map(v: Value) -> [Entry] fails { Bad } {
+    match v {
+        .Map(entries) => entries.view_of(),
+        _ => fail wrong("Expected opening `{`"),
+    }
+}
+
+/// Every field in the order written, to refuse the ones nobody knows.
+pub fn Value.as_fields(v: Value) -> [Field] fails { Bad } {
+    match v {
+        .Named { fields, .. } => fields.view_of(),
+        _ => fail wrong("Expected opening `(`"),
+    }
+}
+
+/// The name of an enum variant.
+pub fn Value.as_name(v: Value) -> view str fails { Bad } {
+    match v {
+        .Named { name, .. } if !name.is_empty() => name,
+        _ => fail wrong("Expected identifier"),
+    }
+}
+
+/// `None` is nothing, `Some(x)` is `x`, and anything else is itself: the `implicit_some` extension.
+pub fn Value.as_option(v: Value) -> Option<view Value> {
+    match v {
+        .Named { name, .. } if name == "None" => .None,
+        .Named { name, items, .. } if name == "Some" && items.len() == 1 => .Some(items[0]),
+        _ => .Some(v),
+    }
+}
