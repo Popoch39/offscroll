@@ -1,0 +1,353 @@
+namespace game
+
+/// Every move the lists of a fighter show, whatever the page.
+priv fn all_rows(app: App, fighter: u64, labels: Labels) -> Vec<MoveRow> {
+    let all: Vec<MoveRow> = []
+    let pages = move_rows(app.shared.content, fighter.to_u8(), labels)
+    for page in pages { for r in page { all.push(r.clone()) } }
+    all
+}
+
+priv fn press_of(app: App, fighter: u64, labels: Labels, id: str) -> str {
+    for r in all_rows(app, fighter, labels) { if app.shared.content.fighters[fighter].moves[r.mv] == id { return r.press.clone() } }
+    ""
+}
+
+priv fn has_digit(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) >= '0' && s.byte(i) <= '9' { return true } }
+    false
+}
+
+test "every move of the four fighters is listed once, with its button, damage and startup" {
+    provide { TestWorld } {
+        let app = test_app()?
+        assert app.shared.content.fighters.len() == 4
+        for source in [Source.Pad(1), Source.Keys(.Alone)] {
+            let labels = Labels.of(app.shared, source, 0)
+            for f in 0..4u64 {
+                let def: view sim.FighterDef = app.shared.content.game.fighters[f]
+                let rows = all_rows(app, f, labels)
+                assert rows.len() == def.moves.len()
+                for mv in 0..def.moves.len() {
+                    let listed: u64 = 0
+                    for r in rows {
+                        if r.mv != mv { continue }
+                        listed += 1
+                        assert r.name == def.moves[mv].name
+                        if r.press.is_empty() || r.damage.is_empty() || r.startup == "-" { std.sys.Stdio.eprintln("${def.name}: ${r.name}") }
+                        assert !r.press.is_empty() && !r.damage.is_empty() && r.startup != "-"
+                    }
+                    assert listed == 1
+                }
+            }
+        }
+        app.close()
+    }
+}
+
+test "every special has one sentence, and every fighter a mechanic and a weakness, without a copied number" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let labels = Labels.of(app.shared, .Pad(1), 0)
+        for f in 0..app.shared.content.fighters.len() {
+            for r in move_rows(app.shared.content, f.to_u8(), labels)[SPECIALS_PAGE] {
+                if !r.about.ends_with(".") || has_digit(r.about) { std.sys.Stdio.eprintln("${r.name}: ${r.about}") }
+                assert r.about.ends_with(".") && !has_digit(r.about)
+            }
+            let style: view content.Style = app.shared.content.fighters[f].style
+            assert !style.mechanic.is_empty() && !style.rule.is_empty() && !style.weakness.is_empty()
+            assert !has_digit(style.rule) && !has_digit(style.weakness)
+            assert !mechanic_facts(app.shared.content.game.fighters[f]).is_empty()
+        }
+        app.close()
+    }
+}
+
+test "the startup of the list is the one of the frame data" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for f in 0..app.shared.content.fighters.len() {
+            let def: view sim.FighterDef = app.shared.content.game.fighters[f]
+            for mv in 0..def.moves.len() {
+                let counted = view.count_move(app.shared.content.game, sim.Fighter { def: f.to_u8(), mv: mv.to_u8() }).hits_on
+                let shoots = def.moves[mv].events.any({ e => e.kind is .Projectile { .. } | .Pull })
+                assert startup_of(def, mv) == counted || shoots && (counted == 0 || startup_of(def, mv) <= counted)
+            }
+        }
+        app.close()
+    }
+}
+
+priv fn strike(group: u8, frames: (u16, u16), rehit: u16, damage: f32) -> sim.HitboxDef {
+    sim.HitboxDef { group, frames, rehit, hit: sim.HitDef { damage } }
+}
+
+test "damage and startup are read in the move" {
+    let def = sim.FighterDef {}
+    def.projectiles.push(sim.ProjectileDef { hit: sim.HitDef { damage: 5.5 }, delay: 2 })
+    // Two strengths of one hit.
+    def.moves.push(sim.MoveDef { hitboxes: [strike(0, sim.span(9, 11), 0, 11.0), strike(0, sim.span(8, 11), 0, 7.0)] })
+    assert damage_text(def, 0) == "7–11" && startup_of(def, 0) == 8
+    // A series, then the last hit, whatever their order in the file.
+    def.moves.push(sim.MoveDef { hitboxes: [strike(1, sim.span(20, 22), 0, 3.5), strike(0, sim.span(4, 18), 4, 1.6)] })
+    assert damage_text(def, 1) == "1.6×4 + 3.5" && startup_of(def, 1) == 4
+    // Equal hits in a row are written once.
+    def.moves.push(sim.MoveDef { hitboxes: [strike(0, sim.span(3, 3), 0, 2.0), strike(1, sim.span(5, 5), 0, 2.0)] })
+    assert damage_text(def, 2) == "2×2"
+    // The ground and the air throw the same projectile.
+    let shot: sim.EventKind = .Projectile { id: 0, offset: sim.Vec2.ZERO, angle: 0.0, spread: 0.0 }
+    let events: Vec<sim.MoveEvent> = [sim.MoveEvent { frame: 14, when: .Ground, kind: shot }, sim.MoveEvent { frame: 14, when: .Air, kind: shot }]
+    def.moves.push(sim.MoveDef { events })
+    assert damage_text(def, 3) == "5.5" && startup_of(def, 3) == 16
+    // The blows of a throw and its release.
+    let hits: Vec<sim.HitboxDef> = [sim.HitboxDef { hit: sim.HitDef { damage: 5.0 } }, sim.HitboxDef { hit: sim.HitDef { damage: 1.5 } }]
+    let blows: Vec<sim.MoveEvent> = [sim.MoveEvent { frame: 7, kind: .Blow(1) }, sim.MoveEvent { frame: 24, kind: .Release }]
+    def.moves.push(sim.MoveDef { kind: .Throw, hitboxes: hits, events: blows })
+    assert damage_text(def, 4) == "6.5" && startup_of(def, 4) == 7
+    def.moves.push(sim.MoveDef { kind: .Grab, hitboxes: [sim.HitboxDef { kind: .Grab, frames: sim.span(6, 7) }] })
+    assert damage_text(def, 5) == "Grab" && startup_of(def, 5) == 6
+    // Tuning the data tunes the list.
+    def.moves[0].hitboxes[0].hit.damage = 12.0
+    def.moves[0].hitboxes[1].frames = sim.span(5, 11)
+    assert damage_text(def, 0) == "7–12" && startup_of(def, 0) == 5
+}
+
+test "the buttons follow a remapping on every fighter" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let usual = Labels.of(app.shared, .Pad(1), 0)
+        for f in 0..4u64 {
+            assert press_of(app, f, usual, "Jab") == "A"
+            assert press_of(app, f, usual, "TiltUp") == "Tilt up + A"
+            assert press_of(app, f, usual, "SpecialSide") == "Side + B"
+            assert press_of(app, f, usual, "DashGrab") == "Dash + LB"
+        }
+        let bindings = input.Bindings.pad(.Xbox)
+        bindings.bind_button(.Attack, .RightShoulder)
+        // Binding adds a button: the old ones only go once another action takes them.
+        bindings.bind_button(.Special, .South)
+        bindings.bind_button(.Grab, .East)
+        bindings.bind_button(.Shield, .LeftShoulder)
+        app.shared.store.settings.profiles[0].pad = .Some(bindings.clone())
+        let own = Labels.of(app.shared, .Pad(1), 0)
+        for f in 0..4u64 {
+            let before = all_rows(app, f, usual)
+            let after = all_rows(app, f, own)
+            for i in 0..before.len() {
+                let id: view str = app.shared.content.fighters[f].moves[before[i].mv]
+                // Only what a button starts can change, and all of it does.
+                let pressed = !(before[i].press.starts_with("On ") || before[i].press.contains(" on a catch") || id.starts_with("Throw"))
+                if (before[i].press != after[i].press) != pressed { std.sys.Stdio.eprintln("$id: ${before[i].press} / ${after[i].press}") }
+                assert (before[i].press != after[i].press) == pressed
+            }
+            assert press_of(app, f, own, "Jab") == "RB"
+            assert press_of(app, f, own, "SmashDown") == "Smash down + RB"
+            assert press_of(app, f, own, "SpecialNeutral") == "A"
+            assert press_of(app, f, own, "Grab") == "B"
+        }
+        // The other players keep theirs.
+        assert Labels.of(app.shared, .Pad(1), 1).attack == "A"
+        app.close()
+    }
+}
+
+test "the buttons have the names of the controller, and the keys those of the keyboard" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.plug(2, "Pad", .PlayStation)
+        app.shared.devices.plug(3, "Pad", .Switch)
+        for pad in [(2u32, input.PadStyle.PlayStation), (3u32, input.PadStyle.Switch)] {
+            let labels = Labels.of(app.shared, .Pad(pad.0), 0)
+            assert press_of(app, 2, labels, "Jab") == pad.1.confirm_button().label(pad.1)
+            assert press_of(app, 2, labels, "Grab") == input.PadButton.LeftShoulder.label(pad.1)
+        }
+        let keys = Labels.of(app.shared, .Keys(.Alone), 0)
+        assert press_of(app, 0, keys, "Jab") == "J"
+        assert press_of(app, 0, keys, "SpecialUp") == "W + K, in the air"
+        assert press_of(app, 0, keys, "SmashForward") == "Tap A/D + J"
+        assert keys.facing == "Forward and back: A/D"
+        let own = input.Bindings.keyboard(.Alone)
+        own.bind_key(.Attack, .P)
+        own.bind_key(.Up, .Y)
+        own.bind_key(.Modifier, .Q)
+        for old in [input.Key.J, input.Key.W, input.Key.LeftShift] { own.bind_key(.Taunt, old) }
+        app.shared.store.settings.profiles[0].keys_alone = .Some(own)
+        let changed = Labels.of(app.shared, .Keys(.Alone), 0)
+        for f in 0..4u64 {
+            assert press_of(app, f, changed, "Jab") == "P"
+            assert press_of(app, f, changed, "TiltUp") == "Q + Y + P"
+            assert press_of(app, f, changed, "SmashUp") == "Tap Y + P"
+            assert press_of(app, f, changed, "ThrowUp") == "Y while holding"
+        }
+        // The same keys on another layout.
+        app.shared.devices.layout = .Azerty
+        assert press_of(app, 0, Labels.of(app.shared, .Keys(.Alone), 0), "TiltUp") == "A + Y + P"
+        app.close()
+    }
+}
+
+/// The move list on screen, if it is open.
+priv fn open_list(app: App) -> Option<(u64, u64)> {
+    let play = shown_play(app)
+    if !play.paused || play.pause.moves.is_empty() { return .None }
+    .Some((play.pause.moves[0].player, play.pause.moves[0].tabs.cursor))
+}
+
+/// The line of the pause menu under the cursor. Nothing once the match goes on.
+priv fn paused_on(app: App) -> Option<PauseItem> {
+    let play = shown_play(app)
+    if !play.paused { return .None }
+    .Some(play.pause.items[play.pause.list.cursor])
+}
+
+/// Opens the list from the match, turns every page, and comes back to the match through the menu.
+priv fn reads_on_a_pad(mut app: App) needs { System, Pump } {
+    press(mut app, .Start)
+    press(mut app, .DpadDown)
+    assert paused_on(app) == .Some(PauseItem.Moves)
+    press(mut app, .South)
+    assert open_list(app) == .Some((0, 0))
+    let tick = shown_state(app).tick
+    for page in [1u64, 2, 3, 4, 0] {
+        press(mut app, .DpadRight)
+        assert open_list(app) == .Some((0, page))
+    }
+    press(mut app, .DpadLeft)
+    assert open_list(app) == .Some((0, STYLE_PAGE))
+    // Nobody else to read, nothing to choose.
+    press(mut app, .RightShoulder)
+    press(mut app, .South)
+    press(mut app, .DpadDown)
+    assert open_list(app) == .Some((0, STYLE_PAGE))
+    press(mut app, .East)
+    assert open_list(app).is_none() && paused_on(app) == .Some(PauseItem.Moves)
+    // The button that opened the menu goes back one step too.
+    press(mut app, .South)
+    press(mut app, .Start)
+    assert open_list(app).is_none() && paused_on(app) == .Some(PauseItem.Moves)
+    assert shown_state(app).tick == tick
+    press(mut app, .East)
+    assert paused_on(app).is_none()
+    assert shown_state(app).tick > tick
+}
+
+test "a controller reads the moves in versus, training and combo trials" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, false)
+        reads_on_a_pad(mut app)
+        fight(mut app, true)
+        reads_on_a_pad(mut app)
+        app.open(.Trial(RouteChoice { fighter: 2, route: 0 }))
+        frames(mut app, 30)
+        reads_on_a_pad(mut app)
+        app.close()
+    }
+}
+
+priv fn reads_on_the_keyboard(mut app: App) needs { System, Pump } {
+    press_key(mut app, .Escape)
+    press_key(mut app, .Down)
+    press_key(mut app, .Enter)
+    assert open_list(app) == .Some((0, 0))
+    assert shown_play(app).pause.moves[0].rows[0][0].press == "J"
+    for page in [1u64, 2, 3, 4, 0] {
+        press_key(mut app, .Right)
+        assert open_list(app) == .Some((0, page))
+    }
+    press_key(mut app, .Left)
+    assert open_list(app) == .Some((0, STYLE_PAGE))
+    press_key(mut app, .Escape)
+    assert open_list(app).is_none() && paused_on(app) == .Some(PauseItem.Moves)
+    press_key(mut app, .Escape)
+    assert paused_on(app).is_none()
+}
+
+test "a keyboard reads the moves in versus, training and combo trials" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight_with_the_keyboard(mut app, false)
+        reads_on_the_keyboard(mut app)
+        fight_with_the_keyboard(mut app, true)
+        reads_on_the_keyboard(mut app)
+        press_key(mut app, .F1)
+        app.open(.Trial(RouteChoice { fighter: 2, route: 0 }))
+        frames(mut app, 30)
+        reads_on_the_keyboard(mut app)
+        app.close()
+    }
+}
+
+test "the list opens on whoever paused, and the shoulder buttons go to the other player" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.plug(2, "Other", .PlayStation)
+        show_match(mut app, pair_plan(.Human { source: .Pad(1), profile: 0 }, .Human { source: .Pad(2), profile: 1 }, sim.Controls {}))
+        frames(mut app, 200)
+        press_on(mut app, 2, .Start)
+        press_on(mut app, 2, .DpadDown)
+        press_on(mut app, 2, .South)
+        assert open_list(app) == .Some((1, 0))
+        let list: view MoveList = shown_play(app).pause.moves[0]
+        assert list.fighter == 1
+        assert list.rows[0][0].press == input.PadButton.South.label(.PlayStation)
+        press_on(mut app, 2, .DpadRight)
+        press_on(mut app, 2, .RightShoulder)
+        // The same page, for the other fighter and the other controller.
+        assert open_list(app) == .Some((0, 1))
+        assert shown_play(app).pause.moves[0].rows[0][0].press == "A"
+        press_on(mut app, 2, .LeftShoulder)
+        assert open_list(app) == .Some((1, 1))
+        app.close()
+    }
+}
+
+test "a lost controller closes the list, for the menu to ask for it" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, false)
+        press(mut app, .Start)
+        press(mut app, .DpadDown)
+        press(mut app, .South)
+        assert open_list(app).is_some()
+        app.shared.devices.unplug(1)
+        frames(mut app, 3)
+        assert open_list(app).is_none() && paused_on(app).is_some()
+        app.close()
+    }
+}
+
+/// How small a text gets to fit its column. 1 when it fits as it is.
+priv fn squeezed(ui: Ui, text: str, size: f32, width: f32) -> f32 { (width / ui.width(text, size).max(1.0)).min(1.0) }
+
+test "every text fits its column on every device" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.shared.devices.plug(2, "Pad", .PlayStation)
+        app.shared.devices.plug(3, "Pad", .Switch)
+        let ui = Ui { atlas: app.shared.content.atlas, scenery: app.shared.scenery, age: 10.0 }
+        let sources: [Source; 6] = [.Pad(1), .Pad(2), .Pad(3), .Keys(.Alone), .Keys(.Left), .Keys(.Right)]
+        for f in 0..4u64 {
+            for source in sources {
+                for r in all_rows(app, f, Labels.of(app.shared, source, 0)) {
+                    // The largest size of a row: smaller ones only leave more room.
+                    let least = squeezed(ui, r.name, 56.0, NAME_WIDTH).min(squeezed(ui, r.press, 50.4, PRESS_WIDTH)).min(squeezed(ui, r.damage, 56.0, DAMAGE_WIDTH))
+                    if least < 1.0 { std.sys.Stdio.eprintln("${r.name} | ${r.press} | ${r.damage}: $least") }
+                    assert least == 1.0
+                    assert ui.width(r.about, 39.2) <= 2320.0
+                }
+            }
+        }
+        for f in 0..4u8 {
+            let plan = pair_plan(.Human { source: .Pad(1), profile: 0 }, .Dummy, sim.Controls {})
+            plan.setup.entrants[0] = .Some(sim.Entrant { fighter: f })
+            let play = Play.local(app.shared, plan)
+            play.open_pause()
+            play.open_moves(app.shared)
+            let list = draw.DrawList.new()
+            list.begin(sheet_view([2560.0, 1440.0], 0.0))
+            assert play.pause.moves[0].draw_style(ui, mut list, app.shared) - 48.0 * 1.3 <= LAST_LINE
+        }
+        app.close()
+    }
+}

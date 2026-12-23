@@ -1,8 +1,22 @@
 /// How to press an attack, in the words of the player's own device.
 namespace game
 
-/// The buttons a route needs, as they are written on the device.
-pub struct Labels { pub attack: str, pub special: str, pub grab: str, pub taunt: str }
+/// The buttons a move needs, as they are written on the device.
+pub struct Labels {
+    pub attack: str
+    pub special: str
+    pub grab: str
+    pub taunt: str
+    /// Directions: words for a stick, the keys themselves on a keyboard.
+    pub up: str = "up"
+    pub down: str = "down"
+    pub side: str = "side"
+    /// What comes before the direction of a tilt and of a smash.
+    pub tilt: str = "tilt "
+    pub smash: str = "smash "
+    /// The keys behind "forward" and "back", which depend on where the fighter looks. Nothing for a stick.
+    pub facing: str = ""
+}
 
 pub fn Labels.of(shared: Shared, source: Source, profile: u64) -> Labels {
     let own: view Profile = shared.store.settings.profiles[profile]
@@ -11,42 +25,64 @@ pub fn Labels.of(shared: Shared, source: Source, profile: u64) -> Labels {
         .Keys(seat) => (own.keys_bindings(seat), 1u64, input.PadStyle.Xbox),
     }
     let layout = shared.devices.layout
-    Labels {
+    let labels = Labels {
         attack: bound_names(bindings, .Attack, kind, style, layout)[0].clone(),
         special: bound_names(bindings, .Special, kind, style, layout)[0].clone(),
         grab: bound_names(bindings, .Grab, kind, style, layout)[0].clone(),
         taunt: bound_names(bindings, .Taunt, kind, style, layout)[0].clone(),
     }
+    if kind == 1 {
+        labels.up = bound_names(bindings, .Up, kind, style, layout)[0].clone()
+        labels.down = bound_names(bindings, .Down, kind, style, layout)[0].clone()
+        let left = bound_names(bindings, .Left, kind, style, layout)[0].clone()
+        let right = bound_names(bindings, .Right, kind, style, layout)[0].clone()
+        labels.side = "$left/$right"
+        labels.smash = "tap "
+        labels.facing = "Forward and back: ${labels.side}"
+        if bindings.keys.get_view(.Modifier) is .Some(keys) {
+            if !keys.is_empty() { labels.tilt = "${keys[0].label(layout)} + " }
+        }
+    }
+    labels
 }
 
 /// How to press the move with this name in its data file. Nothing for a move that no button starts.
 pub fn Labels.press(l: Labels, id: str) -> str {
     let a: view str = l.attack
     let b: view str = l.special
+    let up = sentence(l.up)
+    let down = sentence(l.down)
+    let side = sentence(l.side)
+    let tilt = sentence(l.tilt)
+    let smash = sentence(l.smash)
     match id {
         "Jab" => "$a",
         "DashAttack" => "Dash + $a",
-        "TiltForward" => "Tilt side + $a",
-        "TiltUp" => "Tilt up + $a",
-        "TiltDown" => "Tilt down + $a",
-        "SmashForward" => "Smash side + $a",
-        "SmashUp" => "Smash up + $a",
-        "SmashDown" => "Smash down + $a",
+        "TiltForward" => "$tilt${l.side} + $a",
+        "TiltUp" => "$tilt${l.up} + $a",
+        "TiltDown" => "$tilt${l.down} + $a",
+        "SmashForward" => "$smash${l.side} + $a",
+        "SmashUp" => "$smash${l.up} + $a",
+        "SmashDown" => "$smash${l.down} + $a",
         "AirNeutral" => "$a in the air",
         "AirForward" => "Forward + $a",
         "AirBack" => "Back + $a",
-        "AirUp" => "Up + $a",
-        "AirDown" => "Down + $a",
+        "AirUp" => "$up + $a",
+        "AirDown" => "$down + $a",
         "Grab" | "DashGrab" | "PivotGrab" => "${l.grab}",
         "ThrowForward" => "Forward",
         "ThrowBack" | "MooringBack" => "Back",
-        "ThrowUp" | "MooringUp" => "Up",
-        "ThrowDown" => "Down",
+        "ThrowUp" | "MooringUp" => up,
+        "ThrowDown" => down,
         "SpecialNeutral" => "$b",
-        "SpecialSide" | "MooringSlam" | "MooringPull" => "Side + $b",
-        "SoundingHaul" => "Side + $b, then down",
-        "SpecialUp" | "SpecialUpGround" => "Up + $b",
-        "SpecialDown" | "SpecialDownGround" | "SpecialDownLand" => "Down + $b",
+        "SpecialSide" | "MooringSlam" | "MooringPull" => "$side + $b",
+        "SoundingHaul" => "$side + $b, then ${l.down}",
+        "SpecialUp" | "SpecialUpGround" => "$up + $b",
+        "SpecialDown" | "SpecialDownGround" | "SpecialDownLand" => "$down + $b",
+        "Pummel" => "$a while holding",
+        "GetupAttack" => "$a while lying down",
+        "LedgeAttack" => "$a on the ledge",
+        "FinalSmash" => "$b with a full meter",
         _ => "",
     }
 }

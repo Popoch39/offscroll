@@ -16,6 +16,10 @@ _Avoid_: Recipe, sequence
 A route to play in training. It is cleared when every attack lands in order in one combo.
 _Avoid_: Challenge, mission
 
+**Move list**:
+The pages of the pause menu that show every move of a fighter with the player's own buttons, then the fighter's mechanic and weakness.
+_Avoid_: Command list, movepool
+
 **Tally**:
 The brush strokes over a victim's damage plate that count the hits of a combo, one stroke for each.
 _Avoid_: Combo counter, score
