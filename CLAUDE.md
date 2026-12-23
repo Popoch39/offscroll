@@ -70,6 +70,7 @@ cargo run --release -p game -- --bench 20   # only to measure frame times
 
 ## Fighters
 
+- **Every fighter is an animal**, anthropomorphic, one species each and never a human. The user's decision: it applies to every proposal, concept and final design. Pick a species whose own anatomy gives the silhouette or the weapon, and that no other fighter already uses.
 - Moves are **data files** (frames, hitboxes, damage, angle, base knockback, knockback growth, landing lag). Engine code holds behaviour shared by all fighters. A fighter gets custom code only for a mechanic that data cannot express.
 - A complete fighter has: jab, dash attack, 3 tilts, 3 smashes, 5 aerials, grab, pummel, 4 throws, 4 specials, Final Smash, getup and ledge attacks, all movement and hit-reaction states, 8 palettes, and a unique silhouette.
 - Every fighter has a recovery, a KO move, a combo starter and a clear weakness.
