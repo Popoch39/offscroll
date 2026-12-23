@@ -808,11 +808,11 @@
             ],
         ),
         "air_back": (
-            len: 47, air: true, active: [(13, 16)], fx: [(14, "ring", 0.6)], trail: [(pt: "bell", t: (9.4, 18), w: 104, dry: 0.1)],
+            len: 47, air: true, active: [(13, 16)], fx: [(14, "ring", 0.6)], trail: [(pt: "bell", t: (8.4, 18), w: 104, dry: 0.1)],
             keys: [
                 (5, (like: "apex", px: -50, body: -60, nx: 120, ny: 14, headAng: 40, nA: 36, nR: 0.62, bA: 40, rl: 60, fA: 60, fR: 0.5, lx: -100, ly: -140, rx: 90, ry: -180, cape: 14, rot: 6), out),
-                (9, (nA: 28, bA: 30, rot: 10)),
-                (12.5, (px: -10, body: -36, nx: 138, ny: -46, headAng: 2, nA: 180, nR: 1.06, nB: -1, bA: 178, rl: 96, fA: -10, fR: 0.98, fH: 0, lx: -230, ly: -120, la: 66, rx: 40, ry: -110, ra: 50, cape: -20, tail: 150, rot: -6, sx: 1.05, face: "headRoar", fh: "open"), in2),
+                (8, (nA: 28, bA: 30, rot: 10)),
+                (11.5, (px: -10, body: -36, nx: 138, ny: -46, headAng: 2, nA: 180, nR: 1.06, nB: -1, bA: 178, rl: 96, fA: -10, fR: 0.98, fH: 0, lx: -230, ly: -120, la: 66, rx: 40, ry: -110, ra: 50, cape: -20, tail: 150, rot: -6, sx: 1.05, face: "headRoar", fh: "open"), in2),
                 (17, (nA: 194, bA: 206, sx: 1, rot: -10), out),
                 (24, (nA: 176, nR: 0.9, bA: 160, body: -50, rot: -2, face: "headGrit")),
                 (32, (nA: 110, nR: 0.76, nB: 1, bA: 104, fA: -30, headAng: 20, lx: -170, ly: -100, rx: 90, ry: -120, rot: 0, fh: "fist")),

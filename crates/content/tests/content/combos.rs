@@ -267,6 +267,39 @@ fn everyone_has_a_throw_that_combos() {
     }
 }
 
+/// The moves that a starter links into, whichever way the victim holds.
+fn links(content: &Content, a: usize, v: usize, starter: Slot, percent: f32) -> Vec<&'static str> {
+    let starts = open(content, a, v, starter as u8, percent);
+    [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::Grab]
+        .into_iter()
+        .filter(|&next| {
+            let kind = content.game.fighters[a].moves[next as usize].kind;
+            defences().into_iter().all(|di| {
+                starts.iter().any(|&s| plans(kind).into_iter().any(|p| link(content, s, next as u8, p, di).is_some()))
+            })
+        })
+        .map(|next| next.name())
+        .collect()
+}
+
+#[test]
+fn the_neutral_air_of_ghanta_starts_combos_on_everyone() {
+    let content = &load();
+    let fighters = &content.game.fighters;
+    let me = fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    let mut dropped = Vec::new();
+    for (v, victim) in fighters.iter().enumerate() {
+        for percent in [0.0, 20.0, 40.0] {
+            let links = links(content, me, v, Slot::AirNeutral, percent);
+            println!("  {} at {percent}%: {links:?}", victim.name);
+            if links.is_empty() {
+                dropped.push(format!("{} at {percent}%", victim.name));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "neutral air leads to nothing on {dropped:?}");
+}
+
 #[test]
 fn everyone_has_a_combo_starter() {
     let content = &load();
@@ -285,19 +318,7 @@ fn everyone_has_a_combo_starter() {
         ] {
             for percent in [0.0, 20.0, 40.0, 60.0] {
                 let v = (a + 1) % fighters;
-                let mut links = Vec::new();
-                let starts = open(content, a, v, starter as u8, percent);
-                for next in [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::Grab] {
-                    let kind = def.moves[next as usize].kind;
-                    let holds = defences().into_iter().all(|di| {
-                        starts
-                            .iter()
-                            .any(|&s| plans(kind).into_iter().any(|p| link(content, s, next as u8, p, di).is_some()))
-                    });
-                    if holds {
-                        links.push(next.name());
-                    }
-                }
+                let links = links(content, a, v, starter, percent);
                 if !links.is_empty() {
                     println!("  {} {} at {percent}%: {links:?}", def.name, starter.name());
                     found += 1;

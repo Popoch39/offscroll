@@ -207,26 +207,50 @@ fn neutral_special_strikes_near_and_carries_far() {
 
 /// The bell at the end of the rope is the sweetspot. The arm that swings it still hits, for less, down to her body.
 #[test]
-fn forward_air_hits_all_along_the_arm_and_hardest_at_the_bell() {
+fn forward_and_back_air_hit_all_along_the_arm_and_hardest_at_the_bell() {
     let content = load();
     let me = ghanta(&content);
-    for victim in 0..content.game.fighters.len() {
-        let blows: Vec<f32> = (4..=60)
-            .map(|gap| {
-                let mut sim = Sim::new(&content, arena(&content, me, victim, -30.0, 40.0));
-                sim.lift(0, vec2(-30.0, 60.0));
-                sim.lift(1, vec2(-30.0 + gap as f32 * 0.5, 60.0));
-                sim.tick(press(Slot::AirForward), IDLE);
-                (0..20).for_each(|_| sim.tick(IDLE, IDLE));
-                sim.state.fighters[1].percent
-            })
-            .collect();
-        let case = format!("victim {victim}: {blows:?}");
-        let reach = blows.iter().rposition(|b| *b > 0.0).expect("it hits") + 1;
-        assert!(blows[..reach].iter().all(|b| *b > 0.0), "a hole along the arm, {case}");
-        let (near, tip) = (blows[0], blows[reach - 1]);
-        assert!(near < 0.8 * tip, "no sourspot, {case}");
-        assert!(blows[..reach].is_sorted(), "weaker further out, {case}");
+    let sides = [(Slot::AirForward, 1.0), (Slot::AirBack, -1.0)];
+    for (slot, side, facing) in sides.into_iter().flat_map(|(slot, side)| [(slot, side, side), (slot, side, -side)]) {
+        for victim in 0..content.game.fighters.len() {
+            let blows: Vec<f32> = (4..=60)
+                .map(|gap| {
+                    let mut sim = Sim::new(&content, arena(&content, me, victim, -30.0, 40.0));
+                    sim.lift(0, vec2(-30.0, 60.0));
+                    sim.lift(1, vec2(-30.0 + side * gap as f32 * 0.5, 60.0));
+                    sim.state.fighters[1].facing = facing;
+                    sim.tick(press(slot), IDLE);
+                    (0..20).for_each(|_| sim.tick(IDLE, IDLE));
+                    sim.state.fighters[1].percent
+                })
+                .collect();
+            let turned_away = facing == side;
+            let case = format!("{} on victim {victim}, turned away {turned_away}: {blows:?}", slot.name());
+            let reach = blows.iter().rposition(|b| *b > 0.0).expect("it hits") + 1;
+            assert!(blows[..reach].iter().all(|b| *b > 0.0), "a hole along the arm, {case}");
+            let (near, tip) = (blows[0], blows[reach - 1]);
+            // Up close and turned away from her, a long head hangs right where the bell passes.
+            assert!(turned_away || near < 0.8 * tip, "no sourspot, {case}");
+            assert!(blows[..reach].is_sorted(), "weaker further out, {case}");
+        }
+    }
+}
+
+#[test]
+fn aerials_keep_their_frame_data() {
+    let content = load();
+    let me = ghanta(&content);
+    // First and last frame of each hitbox, then the last frame before she can act.
+    let expected: [(Slot, &[(u16, u16)], u16); 4] = [
+        (Slot::AirNeutral, &[(6, 10), (11, 22)], 44),
+        (Slot::AirForward, &[(12, 15), (12, 15)], 46),
+        (Slot::AirBack, &[(9, 12), (9, 12)], 41),
+        (Slot::AirUp, &[(9, 13)], 42),
+    ];
+    for (slot, active, total) in expected {
+        let mv = &content.game.fighters[me].moves[slot as usize];
+        let frames: Vec<_> = mv.hitboxes.iter().map(|h| h.frames).collect();
+        assert_eq!((frames.as_slice(), mv.total), (active, total), "{}", mv.name);
     }
 }
 

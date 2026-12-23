@@ -108,27 +108,32 @@
         ),
         // ---------------------------------------------------------------- aerials
         (
-            id: "AirNeutral", name: "Eddy", clip: "air_neutral", total: 46, landing_lag: 10, autocancel: (4, 40),
+            // Pops up whoever it catches as it comes out, into her next blow.
+            id: "AirNeutral", name: "Eddy", clip: "air_neutral", total: 44, landing_lag: 10, autocancel: (4, 38),
             hits: [
-                (frames: (8, 12), point: "bell", to: "body", radius: 3, hit: (damage: 10, angle: 361, growth: 80, base: 34, effect: Toll)),
-                (frames: (13, 24), point: "bell", to: "body", radius: 2.55, hit: (damage: 7, angle: 361, growth: 74, base: 28, effect: Toll)),
+                (frames: (6, 10), point: "bell", to: "body", radius: 3, hit: (damage: 10, angle: 70, growth: 70, base: 46, effect: Toll)),
+                (frames: (11, 22), point: "bell", to: "body", radius: 2.55, hit: (damage: 7, angle: 361, growth: 74, base: 28, effect: Toll)),
             ],
         ),
         (
-            id: "AirForward", name: "Sluice", clip: "air_forward", total: 47, landing_lag: 13, autocancel: (4, 40),
+            id: "AirForward", name: "Sluice", clip: "air_forward", total: 46, landing_lag: 13, autocancel: (4, 39),
             hits: [
-                (frames: (13, 16), point: "bell", radius: 3.75, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward)),
+                (frames: (12, 15), point: "bell", radius: 3.75, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward)),
                 // Too close: the arm.
-                (frames: (13, 16), point: "bell", to: "body", radius: 2.55, hit: (damage: 9.5, angle: 361, growth: 76, base: 28, direction: Forward)),
+                (frames: (12, 15), point: "bell", to: "body", radius: 2.55, hit: (damage: 9.5, angle: 361, growth: 76, base: 28, direction: Forward)),
             ],
         ),
         (
-            id: "AirBack", name: "Rudder", clip: "air_back", total: 43, landing_lag: 12, autocancel: (4, 37),
-            hits: [(frames: (11, 14), point: "bell", radius: 3.6, hit: (damage: 14, angle: 361, growth: 90, base: 30, effect: Toll, direction: Backward))],
+            id: "AirBack", name: "Rudder", clip: "air_back", total: 41, landing_lag: 12, autocancel: (4, 35),
+            hits: [
+                (frames: (9, 12), point: "bell", radius: 4.2, hit: (damage: 14, angle: 361, growth: 98, base: 32, effect: Toll, direction: Backward)),
+                // Too close: the arm.
+                (frames: (9, 12), point: "bell", to: "body", radius: 2.55, hit: (damage: 9, angle: 361, growth: 78, base: 28, direction: Backward)),
+            ],
         ),
         (
-            id: "AirUp", name: "Half Moon", clip: "air_up", total: 43, landing_lag: 11, autocancel: (4, 37),
-            hits: [(frames: (10, 14), point: "horn", to: "hornN", radius: 2.85, hit: (damage: 12, angle: 85, growth: 100, base: 38))],
+            id: "AirUp", name: "Half Moon", clip: "air_up", total: 42, landing_lag: 11, autocancel: (4, 36),
+            hits: [(frames: (9, 13), point: "horn", to: "hornN", radius: 2.85, hit: (damage: 12, angle: 85, growth: 100, base: 38))],
         ),
         (
             // Rides the bell down. The spike is only there as the fall begins.
