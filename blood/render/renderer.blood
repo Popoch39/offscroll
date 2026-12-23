@@ -7,7 +7,7 @@ priv const NIGHT: [f32; 3] = [0.055, 0.05, 0.062]
 priv const MESSAGE_ROOM: u64 = 4096
 
 /// Owns the GPU device and everything needed to paint a `draw.DrawList`.
-pub struct Renderer {
+pub linear struct Renderer {
     priv adapter: u64
     priv device: u64
     priv queue: u64
@@ -35,7 +35,7 @@ pub struct Renderer {
 pub struct AdapterInfo { pub name: str, pub backend: str }
 
 /// The part of a [[Renderer]] that does not wait for the atlas: the device, the pipelines and the textures made here.
-pub struct Studio {
+pub linear struct Studio {
     priv adapter: u64
     priv device: u64
     priv queue: u64
@@ -49,7 +49,7 @@ pub struct Studio {
 }
 
 /// Opens the graphics card and compiles every pipeline. Without a surface, the renderer only works offscreen.
-pub fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error } {
+pub fn Studio.new(instance: Instance, surface: Option<view Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error } {
     scope {
         let noise = fork { noise() }
         let paper = fork { paper() }
@@ -63,17 +63,16 @@ pub fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs 
 }
 
 /// Without its sheets.
-priv fn Studio.bare(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu } fails { Error } {
-
+priv fn Studio.bare(instance: Instance, surface: Option<view Surface>) -> Studio needs { Gpu } fails { Error } {
     let error: Vec<u8> = Vec.filled(MESSAGE_ROOM, 0u8)
     let length: u64 = 0
     let window = if surface is .Some(s) { s.handle } else { 0 }
     let adapter = Gpu.adapter(instance.handle, window, HIGH_PERFORMANCE, mut error, mut length)
     if adapter == 0 { fail Error.NoDevice(std.text.from_utf8_lossy(error[0..length])) }
+    errdefer Gpu.release_adapter(adapter)
     let target_format = if surface is .Some(s) { formats(offered_formats(s, adapter))?.1 } else { render.format.RGBA8_UNORM }
 
     if Gpu.adapter_has(adapter, TEXTURE_COMPRESSION_BC) == 0 {
-        Gpu.release_adapter(adapter)
         fail Error.NoDevice("this graphics card does not read BC7 textures")
     }
     let features: Vec<u32> = [TEXTURE_COMPRESSION_BC]
@@ -83,7 +82,6 @@ priv fn Studio.bare(instance: Instance, surface: Option<Surface>) -> Studio need
     let faults = Gpu.faults()
     let device = Gpu.device(adapter, c"game", features, sizes, faults, mut error, mut length)
     if device == 0 {
-        Gpu.release_adapter(adapter)
         fail Error.NoDevice(std.text.from_utf8_lossy(error[0..length]))
     }
     let queue = Gpu.queue(device)
@@ -106,19 +104,20 @@ priv fn Studio.bare(instance: Instance, surface: Option<Surface>) -> Studio need
 
 /// For a studio that no renderer took.
 pub fn Studio.destroy(move s: Studio) needs { Gpu } {
-    s.sheets.destroy()
-    Gpu.release_buffer(s.globals)
-    Gpu.release_layout(s.layout)
-    s.pipelines.destroy()
-    Gpu.release_queue(s.queue)
-    Gpu.release_device(s.device)
-    Gpu.release_adapter(s.adapter)
+    let Studio { adapter, device, queue, globals, layout, pipelines, sheets, .. } = move s
+    sheets.destroy()
+    Gpu.release_buffer(globals)
+    Gpu.release_layout(layout)
+    pipelines.destroy()
+    Gpu.release_queue(queue)
+    Gpu.release_device(device)
+    Gpu.release_adapter(adapter)
 }
 
 /// Compiles every pipeline and draws once with each brush, so nothing is left to prepare during a match.
 /// Without a surface, the renderer only works offscreen.
-pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error } {
-    Renderer.open(Studio.new(instance, surface)?, size, atlas)?
+pub fn Renderer.new(instance: Instance, surface: Option<view Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error } {
+    Renderer.open(move Studio.new(instance, surface)?, size, atlas)?
 }
 
 /// Brings the atlas into the studio, and draws once with each brush.
@@ -167,15 +166,16 @@ pub fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> 
 /// Waits for the GPU, then gives everything back. Destroy the [[Screen]] first.
 pub fn Renderer.destroy(move r: Renderer) needs { Gpu } {
     r.wait()
-    r.timer.destroy()
-    r.art.destroy()
-    Gpu.release_buffer(r.globals)
-    Gpu.release_buffer(r.vertices)
-    Gpu.release_buffer(r.indices)
-    r.pipelines.destroy()
-    Gpu.release_queue(r.queue)
-    Gpu.release_device(r.device)
-    Gpu.release_adapter(r.adapter)
+    let Renderer { adapter, device, queue, pipelines, art, globals, vertices, indices, timer, .. } = move r
+    timer.destroy()
+    art.destroy()
+    Gpu.release_buffer(globals)
+    Gpu.release_buffer(vertices)
+    Gpu.release_buffer(indices)
+    pipelines.destroy()
+    Gpu.release_queue(queue)
+    Gpu.release_device(device)
+    Gpu.release_adapter(adapter)
 }
 
 priv fn warm_up(mut r: Renderer) needs { Gpu } fails { Error } {
@@ -389,7 +389,7 @@ priv fn bare_paper(negative: f32) -> [f64; 3] {
 }
 
 /// A texture to draw on without a window, as large as the renderer's size.
-pub struct Target { pub texture: u64, pub view: u64 }
+pub linear struct Target { pub texture: u64, pub view: u64 }
 
 /// `usage` combines `render.texture_use.*`.
 pub fn Target.new(r: Renderer, usage: u64) -> Target needs { Gpu } {
@@ -398,6 +398,7 @@ pub fn Target.new(r: Renderer, usage: u64) -> Target needs { Gpu } {
 }
 
 pub fn Target.destroy(move t: Target) needs { Gpu } {
-    Gpu.release_view(t.view)
-    Gpu.release_texture(t.texture)
+    let Target { texture, view } = move t
+    Gpu.release_view(view)
+    Gpu.release_texture(texture)
 }

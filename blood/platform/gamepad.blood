@@ -1,7 +1,7 @@
 namespace platform
 
 /// An open controller. It sends events until it is closed.
-pub struct Gamepad { priv handle: u64 }
+pub linear struct Gamepad { priv handle: u64 }
 
 /// `id` comes from [[Event.PadAdded]].
 pub fn Gamepad.open(id: u32) -> Gamepad needs { Sdl } fails { Failed } {
@@ -11,7 +11,10 @@ pub fn Gamepad.open(id: u32) -> Gamepad needs { Sdl } fails { Failed } {
 }
 
 /// Also for a controller that was unplugged.
-pub fn Gamepad.close(move g: Gamepad) needs { Sdl } { Sdl.close_pad(g.handle) }
+pub fn Gamepad.close(move g: Gamepad) needs { Sdl } {
+    let Gamepad { handle } = move g
+    Sdl.close_pad(handle)
+}
 
 pub fn Gamepad.name(g: Gamepad) -> str needs { Sdl } {
     if Sdl.pad_name(g.handle) is .Some(name) { return name.to_str() catch { std.Malformed { .. } => "Controller" } }

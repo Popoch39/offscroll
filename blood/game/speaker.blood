@@ -42,7 +42,7 @@ pub linear struct Speaker {
     /// Box shared with the thread of the device.
     pub mixer: u64
     /// Empty while the computer has no device.
-    pub playing: Vec<platform.Playing> = []
+    pub playing: Vec<platform.Playing>
     /// The device chosen for want of a default one. SDL follows the default device by itself, but not this one.
     pub stopgap: Option<u32> = .None
     /// Before looking for a better device.
@@ -61,7 +61,7 @@ pub fn open_speaker() -> (audio.Control, Speaker, std.sync.Sink<audio.Bank>) {
             0
         },
     }
-    (move control, Speaker { mixer: handle }, move ready)
+    (move control, Speaker { mixer: handle, playing: Vec.new_linear() }, move ready)
 }
 
 /// Gives the mixer its recordings. They come from the file of an earlier launch, or are made and kept for the next one:
@@ -99,8 +99,8 @@ fn Speaker.stop(mut s: Speaker) needs { platform.Sdl } {
 }
 
 pub fn Speaker.close(move s: Speaker) needs { platform.Sdl } {
-    s.stop()
-    let Speaker { mixer, .. } = move s
+    let Speaker { mixer, playing, .. } = move s
+    (move playing).drain_with { move p => (move p).stop() }
     release_mixer(mixer)
 }
 

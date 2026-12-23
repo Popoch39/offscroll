@@ -22,26 +22,30 @@ priv fn size_of(text: str) -> Option<[u32; 2]> {
 }
 
 /// Where the pictures go, and what paints them.
-struct Studio { data: content.Content, renderer: render.Renderer, size: [u32; 2], out: str }
+linear struct Studio { data: content.Content, renderer: render.Renderer, size: [u32; 2], out: str }
 
 priv fn run(
     out: str,
     only: str,
     size: [u32; 2],
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { content.Error, render.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(out)?
     let data = content.load("..")?
     let pages = render.AtlasImage.load(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
+    defer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, size, pages)?
-    std.sys.Fs.make_dir_all(out)?
     let studio = Studio { data: move data, renderer: move renderer, size, out: out.clone() }
+    defer put_away(move studio)
     for scene in scenes() {
         if only == "all" || only == scene.name { play(mut studio, scene, .None)? }
     }
     if only == "sweep" { sweep(mut studio)? }
+}
+
+priv fn put_away(move studio: Studio) needs { render.Gpu } {
     let Studio { renderer, .. } = move studio
     renderer.destroy()
-    instance.destroy()
 }
 
 /// Every move of every fighter with its hitboxes, on the frames where one appears or leaves.

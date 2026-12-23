@@ -59,7 +59,9 @@ priv fn run(
     let image = render.AtlasImage.load(atlas, "../assets")?
     let size: [f32; 2] = [COLUMNS.to_f32() * CELL[0] * SCALE, ROWS.to_f32() * CELL[1] * SCALE]
     let instance = render.Instance.from_env()
+    defer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, [size[0].to_u32(), size[1].to_u32()], image)?
+    defer (move renderer).destroy()
     let list = draw.DrawList.new()
     let ids = fighters()?
     for index in 0..ids.len() {
@@ -93,8 +95,6 @@ priv fn run(
             page += 1
         }
     }
-    renderer.destroy()
-    instance.destroy()
 }
 
 priv fn read(path: str) -> str needs { std.sys.Fs } fails { Bad } {

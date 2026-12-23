@@ -30,9 +30,12 @@ priv fn run(
     let data = content.load("..")?
     let pages = render.AtlasImage.load(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
+    defer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    defer (move renderer).destroy()
     renderer.time_frames()
     let target = render.Target.new(renderer, render.texture_use.RENDER_ATTACHMENT)
+    defer (move target).destroy()
     for stage in 0..data.stages.len() {
         let film = film_of(data, stage)
         let gpu: Vec<u64> = Vec.from_fn(film.len()) { _ => std.u64.MAX }
@@ -61,9 +64,6 @@ priv fn run(
         std.sys.Stdio.write_out(summary("gpu    ", mut gpu))?
         std.sys.Stdio.write_out(summary("submit ", mut submit))?
     }
-    target.destroy()
-    renderer.destroy()
-    instance.destroy()
 }
 
 /// One frame out of [[EVERY]] of a match between four computers.

@@ -1,9 +1,10 @@
 namespace game
 
-priv fn bout_plan(rules: sim.Rules) -> Plan {
+priv fn bout_plan(rules: sim.Rules) -> Plan needs { platform.Sdl } {
     let lobby = Lobby.new(.Keys(.Alone), [[0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]], rules.training)
     lobby.slots[3].seat = .Human(.Pad(9))
     let devices = Devices.new(.Qwerty)
+    defer (move devices).close()
     devices.plug(9, "Pad", .Xbox)
     Plan.new(lobby, 0, rules, 5, devices, [Profile {}, Profile {}, Profile {}, Profile {}])
 }
@@ -16,7 +17,7 @@ priv fn play_back(data: sim.GameData, bytes: [u8], print: u64) -> Bout fails { R
 }
 
 test "a plan closes the holes of the lobby" {
-    let p = bout_plan(sim.Rules {})
+    let p = provide { platform.Sdl } { bout_plan(sim.Rules {}) }
     assert p.setup.entrants[0].is_some() && p.setup.entrants[1].is_some()
     assert p.setup.entrants[2].is_some() && p.setup.entrants[3].is_none()
     assert p.drivers[2] == .Some(Driver.Human { source: .Pad(9), profile: 3 })
@@ -30,7 +31,7 @@ test "a plan closes the holes of the lobby" {
 test "a recorded match plays back identically" {
     let data = test_data()
     let print = fingerprint(data)
-    let bout = Bout.new(data, bout_plan(sim.Rules {}), .Some(print))
+    let bout = Bout.new(data, provide { platform.Sdl } { bout_plan(sim.Rules {}) }, .Some(print))
     for tick in 0..900u32 {
         let inputs = busy_inputs(tick)
         let _ = bout.tick_with(data) { _, profile => inputs[profile] }
@@ -47,7 +48,7 @@ test "a recorded match plays back identically" {
 test "a new device brings its controls and the replay follows" {
     let data = test_data()
     let print = fingerprint(data)
-    let bout = Bout.new(data, bout_plan(sim.Rules {}), .Some(print))
+    let bout = Bout.new(data, provide { platform.Sdl } { bout_plan(sim.Rules {}) }, .Some(print))
     let jumped = [false, false]
     let pad = sim.Controls { tap_jump: true }
     for tick in 0..900u32 {
@@ -74,7 +75,7 @@ test "a new device brings its controls and the replay follows" {
 
 test "training is not recorded and restarts" {
     let data = test_data()
-    let bout = Bout.new(data, bout_plan(sim.Rules { training: true }), .Some(1))
+    let bout = Bout.new(data, provide { platform.Sdl } { bout_plan(sim.Rules { training: true }) }, .Some(1))
     let start = bout.state.hash()
     for tick in 0..200u32 {
         let inputs = busy_inputs(tick)

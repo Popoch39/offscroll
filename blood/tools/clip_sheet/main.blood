@@ -52,8 +52,10 @@ priv fn run(
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
     let pages = render.AtlasImage.load(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
+    defer (move instance).destroy()
     let size: [u32; 2] = [COLUMNS * CELL[0].to_u32(), ROWS * CELL[1].to_u32()]
     let renderer = render.Renderer.new(instance, .None, size, pages)?
+    defer (move renderer).destroy()
     let list = draw.DrawList.new()
     for clip in data.fighters[fighter].rig.clips() {
         if !only.is_empty() && !(only.any { o => o == clip.name }) { continue }
@@ -63,8 +65,6 @@ priv fn run(
         std.sys.Stdio.write_out("${clip.name}\n")?
     }
     renderer.check()?
-    renderer.destroy()
-    instance.destroy()
 }
 
 /// Fills the sheet of one clip.

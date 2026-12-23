@@ -21,13 +21,16 @@ pub enum Acquired {
 }
 
 /// For a surface that no [[Screen]] took.
-pub fn Surface.destroy(s: Surface) needs { Gpu } { Gpu.release_surface(s.handle) }
+pub fn Surface.destroy(move s: Surface) needs { Gpu } {
+    let Surface { handle } = move s
+    Gpu.release_surface(handle)
+}
 
 /// A window's surface, kept usable whatever happens to the window.
 ///
 /// Every frame: `acquire`, read inputs, advance the game, build the draw list, `present`. All the waiting happens in
 /// `acquire`, so inputs are read as late as possible.
-pub struct Screen {
+pub linear struct Screen {
     /// Held from `acquire` to `present`, 0 the rest of the time. A frame that is never presented stays here and serves
     /// the next one.
     priv texture: u64
@@ -40,15 +43,16 @@ pub struct Screen {
     priv lost: bool
 }
 
-pub fn Screen.new(renderer: Renderer, surface: Surface, size: [u32; 2], mode: PresentMode) -> Screen needs { Gpu } {
+pub fn Screen.new(renderer: Renderer, move surface: Surface, size: [u32; 2], mode: PresentMode) -> Screen needs { Gpu } {
     let used = supported(mode, offered(surface, renderer.adapter).modes)
-    Screen { texture: 0, surface, pixels: size, wanted: mode, used, stale: true, lost: false }
+    Screen { texture: 0, surface: move surface, pixels: size, wanted: mode, used, stale: true, lost: false }
 }
 
 /// Releases the surface. The window must still exist.
 pub fn Screen.destroy(move s: Screen) needs { Gpu } {
     drop_frame(mut s)
-    Gpu.release_surface(s.surface.handle)
+    let Screen { surface, .. } = move s
+    surface.destroy()
 }
 
 /// Takes effect at the next `acquire`. Zero is fine.
@@ -76,10 +80,9 @@ pub fn Screen.present_mode(s: Screen) -> PresentMode { s.used }
 pub fn Screen.is_lost(s: Screen) -> bool { s.lost }
 
 /// Takes a new surface for the same window.
-pub fn Screen.replace(mut s: Screen, renderer: Renderer, surface: Surface) needs { Gpu } {
+pub fn Screen.replace(mut s: Screen, renderer: Renderer, move surface: Surface) needs { Gpu } {
     drop_frame(mut s)
-    Gpu.release_surface(s.surface.handle)
-    s.surface = surface
+    std.mem.replace(mut s.surface, move surface).destroy()
     s.lost = false
     s.stale = true
     let wanted = s.wanted

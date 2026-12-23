@@ -4,7 +4,11 @@ namespace game
 /// Painted keyboard, so an address can be typed with a controller. The last key erases.
 priv const PAINTED: [str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl.", "zxcvbnm-:<"]
 priv const PAINTED_WIDTH: u64 = 10
-priv const LONGEST: u64 = 64
+/// Bytes an address may have, one per character.
+const LONGEST: u64 = 64
+
+/// ASCII without spaces, all that an address needs.
+fn is_typable(c: u32) -> bool { c > 0x20 && c < 0x7f }
 
 /// Where the page is: hosting or joining, typing the address, or in the lobby that `Shared.meeting` holds.
 @derive(Copy, Eq)
@@ -134,7 +138,7 @@ priv fn OnlinePage.address(mut p: OnlinePage, mut shared: Shared, menu: input.Me
     let address = shared.store.settings.address.clone()
     let before = address.len()
     let typed = !shared.devices.typed.is_empty()
-    for c in shared.devices.typed.chars() { if c > 0x20 && c < 0x7f { address.push_char(c) } }
+    for c in shared.devices.typed.chars() { if is_typable(c) { address.push_char(c) } }
     shared.devices.typed.clear()
     let erased = shared.devices.keys.just_pressed() == .Some(input.Key.Backspace)
     if erased { drop_last(mut address) }
@@ -167,7 +171,7 @@ priv fn OnlinePage.address(mut p: OnlinePage, mut shared: Shared, menu: input.Me
     shared.store.settings.address = address
 }
 
-/// The address only holds ASCII.
+/// The address only holds ASCII: see `Settings.repair`.
 priv fn drop_last(mut text: str) { if !text.is_empty() { text = text[0..text.len() - 1].clone() } }
 
 priv fn OnlinePage.gather(mut p: OnlinePage, mut shared: Shared, menu: input.MenuSet, dt: f32) -> Go needs { std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {

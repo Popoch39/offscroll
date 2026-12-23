@@ -28,7 +28,7 @@ priv fn online_app(port: u16) -> App needs { System, Pump } fails { Failure } {
 }
 
 /// Both in the same lobby. Each test has its own port, as they run at the same time.
-priv fn Pair.meet(port: u16) -> Pair needs { System, Pump } fails { Failure } {
+priv fn Pair.meet(port: u16) -> Pair needs { System, Pump, platform.Sdl } fails { Failure } {
     let host = online_app(port)?
     match move (try online_app(port)) {
         .Ok(guest) => {
@@ -47,7 +47,7 @@ priv fn Pair.meet(port: u16) -> Pair needs { System, Pump } fails { Failure } {
     }
 }
 
-priv fn Pair.close(move p: Pair) needs { System } {
+priv fn Pair.close(move p: Pair) needs { System, platform.Sdl } {
     let Pair { host, guest } = move p
     host.close()
     guest.close()

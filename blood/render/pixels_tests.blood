@@ -12,7 +12,7 @@ priv const SIZE: [u32; 2] = [320, 180]
 /// One paint unit per pixel.
 priv const ZOOM: f32 = 8.0
 
-priv struct Bench { atlas: draw.Atlas, instance: Instance, renderer: Renderer, list: draw.DrawList, ink: draw.PartId }
+priv linear struct Bench { atlas: draw.Atlas, instance: Instance, renderer: Renderer, list: draw.DrawList, ink: draw.PartId }
 
 /// A page of 256 x 256 with a square of 64 texels at each corner given.
 priv fn page(parts: [([u32; 2], [u8; 4])]) -> Image {
@@ -35,14 +35,16 @@ priv fn setup(size: [u32; 2]) -> Bench needs { Gpu, std.sys.Env, std.tasks.Tasks
     let pages: Vec<Image> = [page([([16, 16], ink), ([112, 16], pigment)]), page([([16, 16], pigment)])]
     let image = AtlasImage.from_pages(atlas, move pages)?
     let instance = Instance.from_env()
+    errdefer (move instance).destroy()
     let renderer = Renderer.new(instance, .None, size, image)?
     let ink_part = part(atlas, "ink")
     Bench { atlas: move atlas, instance: move instance, renderer: move renderer, list: draw.DrawList.new(), ink: ink_part }
 }
 
 priv fn close(move b: Bench) needs { Gpu } {
-    b.renderer.destroy()
-    b.instance.destroy()
+    let Bench { instance, renderer, .. } = move b
+    renderer.destroy()
+    instance.destroy()
 }
 
 priv fn part(atlas: draw.Atlas, name: str) -> draw.PartId { atlas.part(name) ?? draw.PartId { index: 999 } }
@@ -63,6 +65,7 @@ priv fn mean(image: Image) -> [f32; 3] {
 test "an empty frame is bare paper and its negative is night" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.list.begin(seen(SIZE, ZOOM))
         let paper = b.renderer.capture(b.list)?
         assert paper.size == SIZE
@@ -72,13 +75,13 @@ test "an empty frame is bare paper and its negative is night" {
         b.list.negative = 1.0
         let night = mean(b.renderer.capture(b.list)?)
         assert night[0] < 18.0 && night[1] < 18.0 && night[2] < 18.0
-        close(move b)
     }
 }
 
 test "a sheet of paper first changes nothing" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.list.begin(seen(SIZE, ZOOM))
         b.list.sprite(b.atlas, b.ink, [0.0, 0.0], 0.0, [1.0, 1.0])
         let without = b.renderer.capture(b.list)?
@@ -86,13 +89,13 @@ test "a sheet of paper first changes nothing" {
         b.list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
         b.list.sprite(b.atlas, b.ink, [0.0, 0.0], 0.0, [1.0, 1.0])
         assert b.renderer.capture(b.list)? == without
-        close(move b)
     }
 }
 
 test "a sprite lands on its exact pixels" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.list.begin(seen(SIZE, ZOOM))
         b.list.sprite(b.atlas, b.ink, [-60.0, 20.0], 0.0, [1.0, 1.0])
         let image = b.renderer.capture(b.list)?
@@ -101,13 +104,13 @@ test "a sprite lands on its exact pixels" {
         for p in inside { assert luma(image.pixel(p[0], p[1])) < 40 }
         let outside: [[u32; 2]; 5] = [[66, 110], [133, 110], [100, 76], [100, 143], [220, 70]]
         for p in outside { assert luma(image.pixel(p[0], p[1])) >= 40 }
-        close(move b)
     }
 }
 
 test "later quads cover earlier ones and pages do not mix" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         let second = part(b.atlas, "second")
         b.list.begin(seen(SIZE, ZOOM))
         b.list.pigments[0] = pigment.CINNABAR
@@ -117,13 +120,13 @@ test "later quads cover earlier ones and pages do not mix" {
         let top = image.pixel(160, 90)
         assert top[0] > 150 && top[1] < 60
         assert luma(image.pixel(120, 90)) < 40
-        close(move b)
     }
 }
 
 test "small parts do not pick up their neighbours" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.list.pigments[0] = pigment.CINNABAR
         for scale in [0.5f32, 0.25, 0.12, 0.05] {
             b.list.begin(seen(SIZE, ZOOM))
@@ -137,7 +140,6 @@ test "small parts do not pick up their neighbours" {
                 assert image.rgba[i * 4].to_f32() - image.rgba[i * 4 + 1].to_f32() * 0.941 / 0.91 < 6.0
             }
         }
-        close(move b)
     }
 }
 
@@ -151,6 +153,7 @@ priv fn edge(image: Image, bare: Image, x: u32) -> f32 {
 test "a rotated edge is smooth" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.list.begin(seen(SIZE, ZOOM))
         let bare = b.renderer.capture(b.list)?
         for scale in [0.4f32, 1.0, 2.5] {
@@ -163,13 +166,13 @@ test "a rotated edge is smooth" {
                 assert (edge(image, bare, x + 1) - edge(image, bare, x) - slope).abs() < 0.13
             }
         }
-        close(move b)
     }
 }
 
 test "hairline strokes stay unbroken" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.list.begin(seen(SIZE, ZOOM))
         let rows: Vec<draw.StrokeRow> = []
         for i in 0..30u64 {
@@ -185,26 +188,26 @@ test "hairline strokes stay unbroken" {
             for y in 0..SIZE[1] { ink += std.u32.saturating_sub(luma(bare.pixel(x, y)), luma(line.pixel(x, y))) }
             assert ink > 40
         }
-        close(move b)
     }
 }
 
 test "a frame larger than the buffers is drawn whole" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.list.begin(seen(SIZE, ZOOM))
         for _ in 0..30_000u64 { b.list.circle([-100.0, 0.0], 2.0, [1.0, 0.0, 0.0, 1.0]) }
         b.list.sprite(b.atlas, b.ink, [80.0, 0.0], 0.0, [1.0, 1.0])
         let image = b.renderer.capture(b.list)?
         assert luma(image.pixel(240, 90)) < 40
         b.renderer.check()?
-        close(move b)
     }
 }
 
 test "resizing works at any size" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup([0, 0])?
+        defer close(move b)
         let sizes: [[u32; 2]; 6] = [[0, 0], [1, 1], [333, 77], [0, 50], [1281, 721], [64, 64]]
         for size in sizes {
             b.renderer.resize(size)
@@ -217,13 +220,13 @@ test "resizing works at any size" {
             if size[0] > 0 && size[1] > 0 { assert luma(image.pixel(size[0] / 2, size[1] / 2)) < 40 }
         }
         b.renderer.check()?
-        close(move b)
     }
 }
 
 test "the GPU time is measured when supported" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         assert b.renderer.gpu_time().is_none()
         b.renderer.time_frames()
         b.list.begin(seen(SIZE, ZOOM))
@@ -231,7 +234,6 @@ test "the GPU time is measured when supported" {
         let time = b.renderer.gpu_time()
         assert time.is_some() == (Gpu.device_has(b.renderer.device, TIMESTAMP_QUERY) != 0)
         assert (time ?? 0) < 500_000_000
-        close(move b)
     }
 }
 
@@ -248,6 +250,7 @@ test "atlas pages must match the atlas" {
 test "a refused command is reported once" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.renderer.check()?
         let device = b.renderer.device
         // A texture without a size.
@@ -255,15 +258,16 @@ test "a refused command is reported once" {
         let refused = try b.renderer.check()
         assert refused.is_err()
         b.renderer.check()?
-        close(move b)
     }
 }
 
 test "a frame allocates nothing on the heap" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        defer close(move b)
         b.renderer.time_frames()
         let target = Target.new(b.renderer, render.texture_use.RENDER_ATTACHMENT)
+        defer (move target).destroy()
         let before: u64 = 0
         for i in 0..120u64 {
             if i == 60 { before = std.perf.heap_allocs() }
@@ -275,7 +279,5 @@ test "a frame allocates nothing on the heap" {
             b.renderer.check()?
         }
         assert std.perf.heap_allocs() == before
-        target.destroy()
-        close(move b)
     }
 }

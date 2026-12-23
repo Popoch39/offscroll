@@ -31,10 +31,10 @@ priv fn read_window(mut devices: Devices) needs { platform.Sdl, std.sys.Stdio } 
 
 priv fn open_pad(mut devices: Devices, id: u32) needs { platform.Sdl, std.sys.Stdio } {
     if devices.pad_at(id).is_some() { return }
-    match (try platform.Gamepad.open(id)) {
+    match move (try platform.Gamepad.open(id)) {
         .Ok(pad) => {
             devices.plug(id, pad.name(), pad.style())
-            devices.opened.push(OpenPad { id, pad })
+            devices.opened.push_linear(OpenPad { id, pad: move pad })
         },
         .Err(e) => std.sys.Stdio.eprintln("controller: ${e.why}"),
     }
@@ -42,14 +42,20 @@ priv fn open_pad(mut devices: Devices, id: u32) needs { platform.Sdl, std.sys.St
 
 priv fn close_pad(mut devices: Devices, id: u32) needs { platform.Sdl } {
     devices.unplug(id)
-    let at = devices.opened.view_of().find_index { o => o.id == id }
-    if at is .Some(i) { if (try devices.opened.remove(i)) is .Ok(gone) { gone.pad.close() } }
+    for i in 0..devices.opened.len_linear() {
+        if devices.opened[i].id != id { continue }
+        match move devices.opened.try_remove(i) {
+            .Some(gone) => (move gone).close(),
+            .None => {},
+        }
+        return
+    }
 }
 
 /// The motors a tick asked for.
 priv fn shake_pads(mut devices: Devices) needs { platform.Sdl } {
     for r in devices.rumbles {
-        for o in devices.opened { if o.id == r.pad { o.pad.rumble(r.heavy, r.sharp, r.milliseconds) } }
+        for o in devices.opened.view_linear() { if o.id == r.pad { o.pad.rumble(r.heavy, r.sharp, r.milliseconds) } }
     }
     devices.rumbles.clear()
 }
@@ -98,15 +104,26 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     let video = store.settings.video
     let window = open_window(TITLE, options.size, video.fullscreen)?
     let folder = cache_dir()
-    let display = Display.new(window)
-    let loaded = scope {
+    let display = Display.new(move window)
+    // Last of all, and also when the game cannot start.
+    defer (move display).close()
+    let (found, opened) = scope {
         let files = fork { try load_all(folder) }
         let easel = try Easel.new(display.window)
         let found = std.tasks.Task.join_ok(move files)
         (move found, move easel)
     }
-    let Loaded { content, image, root } = loaded.0?
-    display.start(loaded.1?, image, video.vsync)?
+    let Loaded { content, image, root } = match move found {
+        .Ok(files) => files,
+        .Err(e) => {
+            match move opened {
+                .Ok(easel) => (move easel).destroy(),
+                .Err(_) => {},
+            }
+            fail e
+        },
+    }
+    display.start(move (move opened)?, image, video.vsync)?
     let (control, speaker, ready) = open_speaker()
     let audible = heard && bench.is_none()
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
@@ -115,7 +132,7 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     let data = content.game.clone()
     let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
     let printed = print.sink()
-    let app = App.new(content, move print, store, Devices.new(platform.layout()), move control, seed)
+    let app = App.new(content, move print, store, move Devices.new(platform.layout()), move control, seed)
     app.shared.program = program_path() ?? ""
     scope {
         // Nobody waits for them: the first launch of a build is silent for half a second.
@@ -139,14 +156,12 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
                     app.shared.store.save() catch { e => fail Failure { why: "The settings could not be saved: ${e}" } }
                 }
             }
-            while app.shared.devices.opened.try_pop() is .Some(o) { o.pad.close() }
             app.close()
             std.tasks.Task.join_ok(move sounds)
             std.tasks.Task.join_ok(move hashing)
             printed.release()
             ready.release()
             speaker.close()
-            display.close()
             done?
         }
     }

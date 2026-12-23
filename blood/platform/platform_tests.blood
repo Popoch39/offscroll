@@ -92,7 +92,9 @@ test "a window, a controller and a sound device work without hardware" {
         start_gamepads()?
         finish_gamepads()
 
+        defer quit()
         let window = Window.open("test", [800, 450], false)?
+        defer (move window).close()
         window.set_minimum_size([640, 360])?
         assert window.pixels() == [800, 450]
         assert !window.is_fullscreen()
@@ -124,7 +126,13 @@ test "a window, a controller and a sound device work without hardware" {
         while next() is .Some(event) { if event == Event.PadRemoved(id) { removed = true } }
         assert removed
         pad.close()
-        assert (try Gamepad.open(id)).is_err()
+        match move (try Gamepad.open(id)) {
+            .Ok(ghost) => {
+                ghost.close()
+                assert false
+            },
+            .Err(_) => {},
+        }
 
         let before = std.perf.heap_allocs()
         for _ in 0..100u64 { let _ = poll() }
@@ -143,7 +151,5 @@ test "a window, a controller and a sound device work without hardware" {
             assert (std.hot.try_with_box_mut<Calls, u64>(user) { mut c => c.largest } ?? 0) <= 512
             assert (std.hot.try_with_box_mut<Calls, u64>(user) { mut c => c.samples % 2 } ?? 1) == 0
         }
-        window.close()
-        quit()
     }
 }

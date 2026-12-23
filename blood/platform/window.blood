@@ -6,7 +6,8 @@ priv const HIDDEN: u64 = 0x8
 priv const RESIZABLE: u64 = 0x20
 priv const HIGH_PIXEL_DENSITY: u64 = 0x2000
 
-pub struct Window { priv handle: u64 }
+/// Give it back with `close`.
+pub linear struct Window { priv handle: u64 }
 
 /// Opens a window at the centre of the screen, hidden until there is something to show. `size` counts in points of the
 /// desktop, which hold several pixels on a dense screen.
@@ -20,7 +21,10 @@ pub fn Window.open(title: str, size: [u32; 2], fullscreen: bool) -> Window needs
 }
 
 /// The surface that draws in the window has to go before it.
-pub fn Window.close(move w: Window) needs { Sdl } { Sdl.close_window(w.handle) }
+pub fn Window.close(move w: Window) needs { Sdl } {
+    let Window { handle } = move w
+    Sdl.close_window(handle)
+}
 
 /// A window manager may ignore it.
 pub fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Failed } {
