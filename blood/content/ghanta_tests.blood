@@ -42,15 +42,15 @@ test "attacks keep their frame data" {
     provide { std.sys.Host } {
         let content = shipped()?
         assert frame_sheet(content, sim.Slot.Jab.index()) == "5-6 of 23"
-        assert frame_sheet(content, sim.Slot.DashAttack.index()) == "11-14 15-20 of 40"
-        assert frame_sheet(content, sim.Slot.TiltForward.index()) == "10-12 of 36"
-        assert frame_sheet(content, sim.Slot.TiltUp.index()) == "7-11 of 30"
+        assert frame_sheet(content, sim.Slot.DashAttack.index()) == "11-14 15-20 11-20 of 40"
+        assert frame_sheet(content, sim.Slot.TiltForward.index()) == "10-12 13-16 of 36"
+        assert frame_sheet(content, sim.Slot.TiltUp.index()) == "7-11 12-14 of 30"
         assert frame_sheet(content, sim.Slot.TiltDown.index()) == "7-9 8-9 of 25"
         assert frame_sheet(content, sim.Slot.SmashForward.index()) == "20-23 20-23 of 61"
         assert frame_sheet(content, sim.Slot.SmashUp.index()) == "10-14 10-14 of 47"
         assert frame_sheet(content, sim.Slot.SmashDown.index()) == "11-13 12-14 of 49"
         assert frame_sheet(content, sim.Slot.SpecialNeutral.index()) == "13-16 of 47"
-        assert frame_sheet(content, sim.Slot.SpecialDown.index()) == "9-26 9-26 31-34 31-33 of 64"
+        assert frame_sheet(content, sim.Slot.SpecialDown.index()) == "9-26 9-26 27-30 31-34 31-33 of 64"
         assert frame_sheet(content, sim.Slot.ThrowDown.index()) == "20 36 38 of 52"
     }
 }
@@ -58,11 +58,49 @@ test "attacks keep their frame data" {
 test "aerials keep their frame data" {
     provide { std.sys.Host } {
         let content = shipped()?
-        assert frame_sheet(content, sim.Slot.AirNeutral.index()) == "6-10 11-22 of 44"
-        assert frame_sheet(content, sim.Slot.AirForward.index()) == "12-15 12-15 of 46"
-        assert frame_sheet(content, sim.Slot.AirBack.index()) == "9-12 9-12 of 41"
-        assert frame_sheet(content, sim.Slot.AirUp.index()) == "9-13 of 42"
+        assert frame_sheet(content, sim.Slot.AirNeutral.index()) == "6-10 11-25 of 44"
+        assert frame_sheet(content, sim.Slot.AirForward.index()) == "12-15 12-15 16-35 of 46"
+        assert frame_sheet(content, sim.Slot.AirBack.index()) == "9-12 9-12 13-16 of 41"
+        assert frame_sheet(content, sim.Slot.AirUp.index()) == "9-13 9-27 of 42"
         assert frame_sheet(content, sim.Slot.AirDown.index()) == "14-18 19-53 of 69"
+    }
+}
+
+/// Once a blow has started, a bell in full flight always hits, up to the end of its swing. Only the hook comes back
+/// harmless, and a getup attack turns her around, which moves the bell in one frame.
+test "her bell never flies by without hitting" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = ghanta(content)
+        let def: view sim.FighterDef = content.game.fighters[me]
+        let look: view FighterLook = content.fighters[me]
+        let harmless = ""
+        for i in 0..def.moves.len() {
+            let mv: view sim.MoveDef = def.moves[i]
+            if mv.kind == .Throw || mv.hitboxes.is_empty() || i == sim.Slot.GetupAttack.index() { continue }
+            if mv.hitboxes[0].kind == .Grab { continue }
+            let first = mv.hitboxes[0].frames.0
+            for h in mv.hitboxes { first = std.num.min(first, h.frames.0) }
+            let puppet = rig.Puppet.new(look.rig, content.atlas)
+            let was = sim.Vec2.ZERO
+            for k in 0..mv.total {
+                let frame = k + 1
+                let pose = show(look, def.move_animation(i.to_u8()), frame, mut puppet)
+                let .Some(p) = puppet.point(look.rig, pose, "bell") else { continue }
+                let at = to_sim(p)
+                let speed = at.sub(was).length()
+                was = at
+                if frame < first || speed < 4.0 { continue }
+                let covered = false
+                for h in mv.hitboxes {
+                    if frame < h.frames.0 || frame > h.frames.1 { continue }
+                    let shape = h.shapes[(frame - h.frames.0).to_u64()]
+                    covered = covered || at.sub(sim.closest_on_segment(at, shape.a, shape.b)).length() < shape.r
+                }
+                if !covered { harmless.push("${mv.name} frame $frame: $speed units\n") }
+            }
+        }
+        assert harmless == ""
     }
 }
 

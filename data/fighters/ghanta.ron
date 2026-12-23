@@ -64,17 +64,27 @@
             hits: [
                 (frames: (11, 14), point: "brow", to: "body", radius: 3.75, hit: (damage: 13, angle: 52, growth: 74, base: 66, direction: Forward)),
                 (frames: (15, 20), point: "brow", to: "body", radius: 3.3, hit: (damage: 9, angle: 60, growth: 64, base: 56, direction: Forward)),
+                // The bell dragged behind her.
+                (frames: (11, 20), point: "bell", radius: 2.7, hit: (damage: 6, angle: 65, growth: 50, base: 46, effect: Toll)),
             ],
             events: [(1, Velocity(x: 1.7)), (1, Traction(0.3)), (7, Armor(frames: 8, armor: Damage(8)))],
         ),
         (
             // A smash without the charge, and nearly the lag of one.
             id: "TiltForward", name: "Low Swing", clip: "tilt_forward", total: 36,
-            hits: [(frames: (10, 12), point: "bell", to: "body", radius: 3.6, hit: (damage: 15, angle: 361, growth: 86, base: 40, hitlag: 1.25, effect: Toll, direction: Forward))],
+            hits: [
+                (frames: (10, 12), point: "bell", to: "body", radius: 3.6, hit: (damage: 15, angle: 361, growth: 86, base: 40, hitlag: 1.25, effect: Toll, direction: Forward)),
+                // Its weight carries the bell over her head.
+                (frames: (13, 16), point: "bell", radius: 3, hit: (damage: 8, angle: 75, growth: 60, base: 40, effect: Toll)),
+            ],
         ),
         (
             id: "TiltUp", name: "Weigh Anchor", clip: "tilt_up", total: 30,
-            hits: [(frames: (7, 11), point: "bell", to: "near", radius: 3.45, hit: (damage: 11, angle: 86, growth: 60, base: 50, hitlag: 1.1, effect: Toll))],
+            hits: [
+                (frames: (7, 11), point: "bell", to: "near", radius: 3.45, hit: (damage: 11, angle: 86, growth: 60, base: 50, hitlag: 1.1, effect: Toll)),
+                // The end of the arc, down her back.
+                (frames: (12, 14), point: "bell", radius: 3, hit: (damage: 7, angle: 70, growth: 56, base: 44, effect: Toll)),
+            ],
         ),
         (
             // Her combo starter. The ripple only reaches feet on the ground.
@@ -114,7 +124,7 @@
             id: "AirNeutral", name: "Eddy", clip: "air_neutral", total: 44, landing_lag: 10, autocancel: (4, 38),
             hits: [
                 (frames: (6, 10), point: "bell", to: "body", radius: 3, hit: (damage: 10, angle: 70, growth: 70, base: 46, effect: Toll)),
-                (frames: (11, 22), point: "bell", to: "body", radius: 2.55, hit: (damage: 7, angle: 361, growth: 74, base: 28, effect: Toll)),
+                (frames: (11, 25), point: "bell", to: "body", radius: 2.55, hit: (damage: 7, angle: 361, growth: 74, base: 28, effect: Toll)),
             ],
         ),
         (
@@ -123,6 +133,8 @@
                 (frames: (12, 15), point: "bell", radius: 3.75, hit: (damage: 15, angle: 361, growth: 86, base: 34, effect: Toll, direction: Forward)),
                 // Too close: the arm.
                 (frames: (12, 15), point: "bell", to: "body", radius: 2.55, hit: (damage: 9.5, angle: 361, growth: 76, base: 28, direction: Forward)),
+                // The bell goes on around her, and still knocks.
+                (frames: (16, 35), point: "bell", radius: 2.7, hit: (damage: 5, angle: 60, growth: 44, base: 34, effect: Toll)),
             ],
         ),
         (
@@ -131,11 +143,17 @@
                 (frames: (9, 12), point: "bell", radius: 4.2, hit: (damage: 14, angle: 361, growth: 98, base: 32, effect: Toll, direction: Backward)),
                 // Too close: the arm.
                 (frames: (9, 12), point: "bell", to: "body", radius: 2.55, hit: (damage: 9, angle: 361, growth: 78, base: 28, direction: Backward)),
+                // The end of the swing, under her.
+                (frames: (13, 16), point: "bell", radius: 3, hit: (damage: 7, angle: 361, growth: 60, base: 30, effect: Toll)),
             ],
         ),
         (
             id: "AirUp", name: "Half Moon", clip: "air_up", total: 42, landing_lag: 11, autocancel: (4, 36),
-            hits: [(frames: (9, 13), point: "horn", to: "hornN", radius: 2.85, hit: (damage: 12, angle: 85, growth: 100, base: 38))],
+            hits: [
+                (frames: (9, 13), point: "horn", to: "hornN", radius: 2.85, hit: (damage: 12, angle: 85, growth: 100, base: 38)),
+                // The counterweight: down her back, then over her.
+                (frames: (9, 27), point: "bell", radius: 2.7, hit: (damage: 6, angle: 75, growth: 50, base: 40, effect: Toll)),
+            ],
         ),
         (
             // Rides the bell down. The spike is only there as the fall begins.
@@ -295,6 +313,8 @@
                 // The rope hauls in whoever the bell catches at its end. Close to her, a lighter blow keeps them there.
                 (frames: (9, 26), point: "near", to: "body", radius: 4.5, rehit: 9, hit: (damage: 3, angle: 30, set: 20, hitlag: 0.7, sdi: 0.4, direction: Toward)),
                 (frames: (9, 26), point: "bell", radius: 5.6, rehit: 9, hit: (damage: 3, angle: 20, set: 44, hitlag: 0.7, sdi: 0.4, direction: Toward)),
+                // On its way up and down again. Whoever the last turn caught is already coming.
+                (frames: (27, 30), point: "bell", radius: 4, hit: (damage: 3, angle: 20, set: 44, hitlag: 0.7, sdi: 0.4, direction: Toward)),
                 (frames: (31, 34), point: "bell", to: "head", radius: 4.8, group: 1, hit: (damage: 18, angle: 42, growth: 82, base: 46, hitlag: 1.5, shield_damage: 8, effect: Toll)),
                 (frames: (31, 33), point: "bell", offset: (0, -1.5), reach: (-19.5, 0), radius: 2.25, group: 1, hit: (damage: 11, angle: 72, growth: 66, base: 60, hitlag: 1.2, target: Grounded)),
             ],
@@ -411,6 +431,8 @@
             id: "FinalSmash", name: "Drowned Temple", clip: "final_smash", total: 100, landing_lag: 20,
             sync: [(34, 33), (61, 60)],
             hits: [
+                // The turns before the blow nudge whoever they reach in front of her, where it lands.
+                (frames: (16, 33), point: "bell", radius: 4.5, group: 1, rehit: 9, hit: (damage: 1, angle: 20, set: 24, hitlag: 0.5, sdi: 0.4, direction: Forward)),
                 (frames: (34, 38), point: "bell", radius: 13.5, hit: (damage: 24, angle: 361, growth: 78, base: 48, effect: Toll, clank: Transcendent)),
                 (frames: (39, 48), point: "bell", radius: 15, hit: (damage: 14, angle: 50, growth: 70, base: 50, clank: Transcendent)),
             ],
