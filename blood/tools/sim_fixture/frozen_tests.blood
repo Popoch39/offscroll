@@ -1,0 +1,171 @@
+/// What happens once per frame of an action must not happen again on a tick where hitlag held that frame.
+namespace sim_fixture
+
+/// A forward tilt that hits every 5 frames from 5 to 20, against a victim that stays in reach.
+priv fn drill(shielded: bool) -> Game {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].frames = sim.span(5, 20)
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].rehit = 5
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit = sim.HitDef { damage: 2.0, growth: 0.0, base: 5.0 }
+    g.face_off()
+    if shielded {
+        g.held[1] = SHIELD
+        g.run(5)
+    }
+    g.start_move(0, sim.Slot.TiltForward)
+    g
+}
+
+test "a rehit strikes once per interval and the move ends" {
+    // floor(2.1 * 0.65 + 6) frames of hitlag on a body, floor((2.1 * 0.65 + 6) * 0.67) on a shield.
+    for (shielded, hitlag) in [(false, 7u64), (true, 4)] {
+        let g = drill(shielded)
+        let hits: Vec<(u64, u16)> = []
+        let ticks: u64 = 0
+        while g.f(0).action == sim.Action.Move && ticks < 200 {
+            g.step()
+            ticks += 1
+            for event in g.events.as_slice() {
+                if !shielded && event is .Hit { hitlag: frozen, .. } { assert frozen == 7 }
+                let counts = if shielded { event is .Shielded { .. } } else { event is .Hit { .. } }
+                if counts { hits.push((ticks, g.f(0).frame)) }
+            }
+        }
+        assert hits.len() == 4
+        for n in 0..4u64 { assert hits[n] == (5 + n * (hitlag + 5), 5 + 5 * n.to_u16()) }
+        // 25 frames, 4 freezes, and free on the next tick.
+        assert ticks == 25 + 4 * hitlag + 1
+    }
+}
+
+test "an attack hits nobody new while it is frozen" {
+    let g = Game.with_fighters([0, 0, 0])
+    g.face_off()
+    g.stand(2, 60.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until_hit()
+    let hitlag = g.f(0).hitlag
+    // Walks into the frozen attack.
+    let at = g.f(1).pos.x + 1.0
+    g.stand(2, at, 0.0, -1.0)
+    for _ in 0..hitlag {
+        g.step()
+        assert (g.f(0).frame, g.f(2).percent) == (5, 0.0)
+    }
+    g.step()
+    assert g.f(0).frame == 6
+    assert g.f(2).percent > 0.0
+}
+
+test "a piercing shot strikes once per interval" {
+    let g = Game.new()
+    g.data.fighters[0].projectiles[0].pierces = true
+    g.data.fighters[0].projectiles[0].rehit = 5
+    g.data.fighters[0].projectiles[0].speed = 0.0
+    g.data.fighters[0].projectiles[0].gravity = 0.0
+    g.data.fighters[0].projectiles[0].lifetime = 22
+    g.data.fighters[0].projectiles[0].hit = sim.HitDef { damage: 2.0, growth: 0.0, base: 5.0 }
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 40.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.SpecialNeutral)
+    let _ = g.until("the shot", { now => now.state.projectiles[0].active })
+    let x = g.state.projectiles[0].pos.x
+    assert g.state.projectiles[0].age == 1
+    let ages: Vec<u16> = []
+    while g.state.projectiles[0].active {
+        // Stays in the way, whatever the hits do.
+        g.stand(1, x, 0.0, -1.0)
+        g.step()
+        if g.saw({ e => (e is .Hit { victim: 1, .. }) }) {
+            ages.push(g.state.projectiles[0].age)
+        }
+    }
+    assert ages == [2, 5, 10, 15, 20]
+}
+
+test "nobody is pushed during hitlag" {
+    let g = Game.new()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 5.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until_hit()
+    let a = g.f(0).pos
+    let b = g.f(1).pos
+    let hitlag = g.f(0).hitlag.to_u64()
+    g.run(hitlag)
+    assert (g.f(0).pos, g.f(1).pos) == (a, b)
+}
+
+/// One cue on each frame up to this one, numbered after it.
+priv fn numbered(last: u16) -> Vec<sim.MoveEvent> {
+    let events: Vec<sim.MoveEvent> = []
+    for n in 1..last + 1 { events.push(sim.MoveEvent { frame: n, when: .Any, kind: .Cue(n.to_u8()) }) }
+    events
+}
+
+test "events of a move run once even on a frame held by hitlag or by a charge" {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].events = numbered(25)
+    g.data.fighters[0].moves[sim.Slot.SmashForward.index()].events = numbered(50)
+    g.data.fighters[0].moves[sim.Slot.SmashForward.index()].charge = .Some(1)
+    for (slot, total) in [(sim.Slot.TiltForward, 25u64), (sim.Slot.SmashForward, 50)] {
+        g.face_off()
+        g.state.fighters[0].hitlag = 0
+        g.start_move(0, slot)
+        g.held[0] = ATTACK
+        let cues: Vec<u8> = []
+        for tick in 0..150 {
+            if tick == 30 {
+                g.held[0] = NEUTRAL
+            }
+            g.step()
+            for cue in g.cues() { cues.push(cue) }
+        }
+        assert cues.len() == total
+        for n in 0..total { assert cues[n].to_u64() == n + 1 }
+    }
+}
+
+test "a hold does not run down during the freeze of a pummel" {
+    let g = Game.new()
+    g.face_off()
+    g.start_move(0, sim.Slot.Grab)
+    g.run(6)
+    g.tap(0, ATTACK)
+    let hold = g.f(1).hold
+    let hitlag = g.f(0).hitlag.to_u64()
+    assert hitlag > 0
+    g.run(hitlag)
+    assert g.f(1).hold == hold
+    g.step()
+    assert g.f(1).hold == hold - 1.0
+}
+
+test "a later hit during shield hitlag sets its own stun" {
+    let g = Game.with_fighters([0, 0, 0])
+    g.face_off()
+    g.stand(2, 15.0, 0.0, -1.0)
+    g.held[1] = SHIELD
+    g.run(5)
+    g.start_move(0, sim.Slot.TiltForward)
+    g.start_move(2, sim.Slot.TiltDown)
+    g.state.fighters[2].frame = 1
+    // The tilt lands on tick 3 for 5.25 damage, the other one on tick 5 for 10.5.
+    g.run(3)
+    assert (g.f(1).action, g.f(1).length) == (sim.Action.ShieldStun, 6)
+    g.run(2)
+    assert (g.f(1).action, g.f(1).length) == (sim.Action.ShieldStun, 10)
+    // And the weaker one coming second.
+    g = Game.with_fighters([0, 0, 0])
+    g.face_off()
+    g.stand(2, 15.0, 0.0, -1.0)
+    g.held[1] = SHIELD
+    g.run(5)
+    g.start_move(0, sim.Slot.TiltForward)
+    g.start_move(2, sim.Slot.TiltDown)
+    g.state.fighters[0].frame = 3
+    g.run(2)
+    assert g.f(1).length == 10
+    g.run(2)
+    assert g.f(1).length == 6
+}

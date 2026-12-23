@@ -1,0 +1,132 @@
+/// A launched body turns with its flight, and so do its hurtboxes.
+namespace sim_fixture
+
+/// Fighter 1 flies in tumble, with its body already turned this way.
+priv fn flying(at: sim.Vec2, launch: sim.Vec2, heading: f32) -> Game {
+    let g = Game.new()
+    g.float(1, at.x, at.y, 1.0)
+    g.state.fighters[1].start_late(sim.Action.Hitstun, 60)
+    g.state.fighters[1].launch = launch
+    g.state.fighters[1].launch_decay = sim.launch_decay(launch)
+    g.state.fighters[1].launch_speed = launch.length()
+    g.state.fighters[1].tumble = true
+    g.state.fighters[1].clock = sim.HitstunClock.steady()
+    g.state.fighters[1].heading = heading
+    g
+}
+
+/// How far the body reaches above the position of a fighter.
+priv fn top(g: Game) -> f32 {
+    let highest: f32 = 0.0
+    for c in sim.hurtboxes(g.data, g.f(1)) { highest = highest.max(c.a.y.max(c.b.y) + c.r) }
+    highest - g.f(1).pos.y
+}
+
+test "the same attack hits an upright body and passes over a flat one" {
+    // Rising, leaning a little on its back, and flying backward: almost 14 units tall against 6.
+    for (launch, heading, hits) in [(sim.vec2(0.0, 3.0), 90.0f32, true), (sim.vec2(-3.0, 0.0), 180.0, false)] {
+        let g = flying(sim.vec2(0.0, 80.0), launch, heading)
+        g.run(10)
+        // Where the body is on the next tick.
+        let next = Game.new()
+        next.state = g.state
+        next.step()
+        assert (top(next) > 13.0) == hits
+        let at = next.f(1).pos
+        // The hitbox reaches from 8 to 16 units above the feet of its target.
+        g.float(0, at.x - 8.0, at.y + 5.0, 1.0)
+        g.start_move(0, sim.Slot.AirNeutral)
+        g.state.fighters[0].frame = 2
+        g.step()
+        assert g.saw({ e => (e is .Hit { victim: 1, .. }) }) == hits
+    }
+}
+
+test "a hit turns the body at once then it rolls at a limited pace" {
+    let g = Game.new()
+    g.face_off()
+    g.state.fighters[1].percent = 120.0
+    g.start_move(0, sim.Slot.SmashForward)
+    let _ = g.until_hit()
+    let f = g.state.fighters[1]
+    let launch = f.launch
+    let facing = f.facing
+    close(f.heading, sim.angle_of(launch.faced(facing).sub(sim.vec2(0.9, 0.0))), 0.001)
+    let last = f.heading
+    while g.f(1).action == sim.Action.Hitstun {
+        let turn = (g.f(1).heading - last).abs()
+        assert turn.min(360.0 - turn) <= 11.0 + 0.001
+        last = g.f(1).heading
+        g.step()
+    }
+}
+
+test "a heading stays in one turn whatever the launch" {
+    let speeds = [0.0f32, -0.0, 0.000000000000000000000000000001, -0.000000000000000000000000000001, 0.0000001, -0.0000001, 0.9, -0.9, 3.0, -3.0, 75.0, -75.0]
+    for x in speeds {
+        for y in speeds {
+            for heading in [0.0f32, 0.000001, 180.0, 359.99997] {
+                let g = flying(sim.vec2(0.0, 20.0), sim.vec2(x, y), heading)
+                for _ in 0..5 {
+                    g.step()
+                    let heading = g.f(1).heading
+                    assert (heading >= 0.0 && heading < 360.0)
+                }
+            }
+        }
+    }
+}
+
+test "a body that is no longer flying forgets its heading" {
+    let fresh = sim.Fighter {}.heading
+    let launch = sim.vec2(1.0, -1.0)
+    // Lands without a tech, then with one.
+    for (input, action) in [(NEUTRAL, sim.Action.Bounce), (SHIELD, sim.Action.TechPlace)] {
+        let g = flying(sim.vec2(0.0, 6.0), launch, 20.0)
+        g.tap(1, input)
+        if g.f(1).action != action {
+            let _ = g.until_action(1, action)
+        }
+        assert g.f(1).heading == fresh
+    }
+    // Techs a wall.
+    let g = flying(sim.vec2(-90.0, -40.0), sim.vec2(3.0, 0.0), 20.0)
+    g.tap(1, SHIELD)
+    let _ = g.until_action(1, sim.Action.TechWall)
+    assert g.f(1).heading == fresh
+    // Grabs a ledge once out of hitstun.
+    let g = flying(sim.vec2(-85.0, -10.0), sim.vec2(0.0, -0.1), 20.0)
+    g.state.fighters[1].start(sim.Action.Tumble, 0)
+    g.state.fighters[1].tumble = true
+    let _ = g.until_action(1, sim.Action.LedgeSnap)
+    assert g.f(1).heading == fresh
+    // Dies, and comes back.
+    let g = flying(sim.vec2(239.0, 50.0), sim.vec2(5.0, 0.0), 20.0)
+    g.step()
+    assert (g.f(1).action, g.f(1).heading) == (sim.Action.Dead, fresh)
+    let _ = g.until_action(1, sim.Action.RespawnWait)
+    assert g.f(1).heading == fresh
+}
+
+/// Ticks before a tech on the floor, for a body turned this way.
+priv fn ticks_to_tech(heading: f32) -> u64 {
+    let g = flying(sim.vec2(0.0, 12.0), sim.vec2(0.0, -1.0), heading)
+    g.held[1] = SHIELD
+    g.until_action(1, .TechPlace)
+}
+
+test "a tech does not depend on how the body is turned" {
+    let straight = ticks_to_tech(0.0)
+    for heading in [90.0f32, 180.0, 270.0] { assert ticks_to_tech(heading) == straight }
+}
+
+test "a body that falls flat can be jab locked" {
+    let g = flying(sim.vec2(5.0, 8.0), sim.vec2(0.0, -1.0), 180.0)
+    let _ = g.until_action(1, sim.Action.Lying)
+    g.state.fighters[1].percent = 0.0
+    let x = g.f(1).pos.x
+    g.stand(0, x - 10.0, 0.0, 1.0)
+    g.start_move(0, sim.Slot.TiltDown)
+    let _ = g.until_hit()
+    assert (g.f(1).action, g.f(1).jab_locks) == (sim.Action.JabLock, 1)
+}

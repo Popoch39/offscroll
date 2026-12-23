@@ -1,0 +1,93 @@
+/// Flicks of the stick made during a recovery, and let go before it ends.
+namespace sim_fixture
+
+/// Ways to be busy on the ground.
+priv const RECOVERIES: [str; 2] = ["move", "landing"]
+
+/// Busy for a while. Returns the game and the number of ticks before the one that is free.
+priv fn recovering(recovery: str) -> (Game, u64) {
+    let g = Game.new()
+    g.stand(0, 0.0, 0.0, 1.0)
+    if recovery == "move" {
+        g.start_move(0, sim.Slot.TiltUp)
+    } else {
+        g.state.fighters[0].start_late(sim.Action.Land, 20)
+    }
+    let left = g.f(0).length - g.f(0).frame
+    (g, left.to_u64())
+}
+
+/// Holds an input for `held` ticks, `early` frames before the recovery ends, and stops on the first free frame.
+priv fn flick(recovery: str, input: sim.Input, early: u64, held: u64) -> Game {
+    let (g, left) = recovering(recovery)
+    for tick in 0..left + 1 {
+        let on = tick + early >= left && tick + early < left + held
+        g.tap(0, if on { input } else { NEUTRAL })
+    }
+    g
+}
+
+test "a dash flicked and let go during a recovery comes out" {
+    for recovery in RECOVERIES {
+        for (input, side) in [(RIGHT, 1.0f32), (LEFT, -1.0)] {
+            for early in 0..10 {
+                for held in 1..4 {
+                    let g = flick(recovery, input, early, held)
+                    let f = g.f(0)
+                    assert (f.action, f.facing, f.frame) == (sim.Action.Dash, side, 1)
+                }
+            }
+            let late = flick(recovery, input, 10, 1)
+            assert late.f(0).action == sim.Action.Idle
+        }
+    }
+}
+
+test "a dodge asked and let go during a recovery comes out" {
+    for recovery in RECOVERIES {
+        for (stick, dodge) in [(RIGHT, sim.Action.RollForward), (LEFT, sim.Action.RollBack), (DOWN, sim.Action.SpotDodge)] {
+            for early in 0..10 {
+                for held in [1u64, 3, 30] {
+                    let g = flick(recovery, with(stick, SHIELD), early, held)
+                    assert g.f(0).action == sim.Action.Shield
+                    g.step()
+                    assert g.f(0).action == dodge
+                }
+            }
+        }
+    }
+}
+
+test "a flick in the air does not dash after landing" {
+    let g = Game.new()
+    g.float(0, 0.0, 3.0, 1.0)
+    g.tap(0, RIGHT)
+    assert !g.f(0).grounded()
+    g.held[0] = NEUTRAL
+    let landed = false
+    for _ in 0..40 {
+        g.step()
+        if g.f(0).grounded() { landed = true }
+        assert g.f(0).action != sim.Action.Dash
+    }
+    assert landed
+}
+
+test "a newer direction replaces a buffered dash" {
+    let (g, left) = recovering("landing")
+    g.run(left - 6)
+    g.tap(0, RIGHT)
+    g.held[0] = DOWN
+    g.run(6)
+    assert g.f(0).action == sim.Action.Crouch
+}
+
+test "a flick let go before the shield is not a roll" {
+    let (g, left) = recovering("landing")
+    g.run(left - 6)
+    g.tap(0, RIGHT)
+    g.run(2)
+    g.held[0] = SHIELD
+    g.run(6)
+    assert g.f(0).action == sim.Action.Shield
+}

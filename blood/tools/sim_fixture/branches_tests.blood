@@ -1,0 +1,186 @@
+/// Moves with one version for the ground and one for the air.
+namespace sim_fixture
+
+priv const GROUND_DAMAGE: f32 = 4.0
+priv const AIR_DAMAGE: f32 = 9.0
+
+priv fn branch(strike: sim.HitboxDef, id: u8, when: sim.When, damage: f32) -> sim.HitboxDef {
+    let hit = sim.HitDef { damage, ..strike.hit }
+    sim.HitboxDef { id, when, frames: sim.span(3, 60), hit, ..strike.clone() }
+}
+
+/// Fighter 0 with a side special of 60 frames that strikes from frame 3 to 60, in both states.
+priv fn branched(events: Vec<sim.MoveEvent>) -> Game {
+    let g = Game.new()
+    let strike: sim.HitboxDef = g.data.fighters[0].moves[sim.Slot.Jab.index()].hitboxes[0].clone()
+    let hitboxes: Vec<sim.HitboxDef> = [branch(strike, 0, .Ground, GROUND_DAMAGE), branch(strike, 1, .Air, AIR_DAMAGE)]
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()] = sim.MoveDef {
+        kind: .Special,
+        total: 60,
+        landing: .Continue,
+        events: events.clone(),
+        hitboxes,
+    }
+    g
+}
+
+/// Damage of the hitboxes that the training overlay shows.
+priv fn shown(g: Game) -> Vec<f32> {
+    let damages: Vec<f32> = []
+    for h in sim.visible_hitboxes(g.data, g.f(0)) { damages.push(h.hit.damage) }
+    damages
+}
+
+
+test "each state has its own events and hitboxes" {
+    for (grounded, damage, heard) in [(true, GROUND_DAMAGE, 1u8), (false, AIR_DAMAGE, 2)] {
+        let g = branched([
+            on(2, sim.When.Ground, sim.EventKind.Cue(1)),
+            on(2, sim.When.Air, sim.EventKind.Cue(2)),
+            on(2, sim.When.Any, sim.EventKind.Cue(3)),
+        ])
+        if grounded {
+            g.face_off()
+        } else {
+            g.float(0, -5.0, 100.0, 1.0)
+            g.float(1, 5.0, 100.0, -1.0)
+        }
+        g.start_move(0, sim.Slot.SpecialSide)
+        g.run(2)
+        assert g.cues() == [heard, 3]
+        assert shown(g).is_empty()
+        let dealt = damage_of(g.until_hit())
+        close(dealt, damage * 1.05, 0.0001)
+        assert g.f(0).frame == 3
+        assert shown(g) == [damage]
+    }
+}
+
+test "events of one frame see the same state" {
+    let g = branched([
+        on(5, sim.When.Ground, sim.EventKind.Velocity { x: .None, y: .Some(2.0) }),
+        on(5, sim.When.Air, sim.EventKind.Cue(1)),
+        on(6, sim.When.Air, sim.EventKind.Cue(2)),
+    ])
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.start_move(0, sim.Slot.SpecialSide)
+    g.run(5)
+    assert !g.f(0).grounded()
+    assert g.cues().is_empty()
+    assert shown(g) == [AIR_DAMAGE]
+    g.step()
+    assert g.cues() == [2]
+}
+
+/// Slides right at 2 units per frame, from 4.5 units before the right edge.
+priv fn slide_off() -> Game {
+    let g = branched([
+        on(1, sim.When.Any, sim.EventKind.Velocity { x: .Some(2.0), y: .None }),
+        on(1, sim.When.Any, sim.EventKind.Traction(0.0)),
+        on(10, sim.When.Ground, sim.EventKind.Cue(1)),
+        on(10, sim.When.Air, sim.EventKind.Cue(2)),
+    ])
+    g.stand(0, 71.5, 0.0, 1.0)
+    g.start_move(0, sim.Slot.SpecialSide)
+    g
+}
+
+test "a move that leaves the edge goes on in the air" {
+    let g = slide_off()
+    g.run(4)
+    assert g.f(0).grounded()
+    assert shown(g) == [GROUND_DAMAGE]
+    g.step()
+    let f = g.state.fighters[0]
+    assert (f.action, f.frame, f.grounded(), f.jumps_left) == (sim.Action.Move, 5, false, 1)
+    close(f.pos.x, 81.5, 0.0001)
+    assert shown(g) == [AIR_DAMAGE]
+    g.run(5)
+    assert g.cues() == [2]
+    assert g.f(0).pos.y < 0.0 && g.f(0).vel.x > 1.5
+
+    // A move that ends in landing lag stops at the edge.
+    let g = slide_off()
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].landing = sim.Landing.Lag
+    g.run(10)
+    assert (g.f(0).pos.x, g.f(0).grounded()) == (80.0, true)
+    assert g.cues() == [1]
+}
+
+/// Fighter 1 stays within reach of both hitboxes and shrugs off every hit.
+priv fn hits_on_a_statue(mut g: Game, ticks: u64) -> Vec<f32> {
+    let hits: Vec<f32> = []
+    for _ in 0..ticks {
+        let at = g.f(0).pos.add(sim.vec2(8.0, 0.0))
+        g.float(1, at.x, at.y, -1.0)
+        g.state.fighters[1].hitlag = 0
+        g.step()
+        for e in g.events.as_slice() { if e is .Hit { damage, .. } { hits.push(damage / 1.05) } }
+    }
+    hits
+}
+
+test "changing state never gives a second hit" {
+    let g = slide_off()
+    let hits = hits_on_a_statue(mut g, 40)
+    assert !g.f(0).grounded() && g.f(0).action == sim.Action.Move
+    assert hits.len() == 1
+    close(hits[0], GROUND_DAMAGE, 0.001)
+
+    // Only the version that is live can hit again.
+    let g = slide_off()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.start_move(0, sim.Slot.SpecialSide)
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].hitboxes[1].rehit = 4
+    assert hits_on_a_statue(mut g, 30).len() == 1
+}
+
+test "landing in the middle of a move switches to the ground" {
+    let g = branched([on(1, sim.When.Any, sim.EventKind.Cue(9))])
+    g.float(0, 0.0, 5.0, 1.0)
+    g.start_move(0, sim.Slot.SpecialSide)
+    let switched: u16 = 0
+    while g.f(0).action == sim.Action.Move && g.f(0).frame < 60 {
+        let before = g.f(0).frame
+        g.step()
+        let f = g.state.fighters[0]
+        assert f.frame == before + 1
+        if f.frame >= 3 {
+            let expected = if f.grounded() { GROUND_DAMAGE } else { AIR_DAMAGE }
+            assert shown(g) == [expected]
+        }
+        if f.grounded() && switched == 0 {
+            switched = f.frame
+        }
+    }
+    assert (switched >= 4 && switched < 30)
+
+    // The hit in the air counts for the ground.
+    g.float(0, 0.0, 5.0, 1.0)
+    g.start_move(0, sim.Slot.SpecialSide)
+    let hits = hits_on_a_statue(mut g, 40)
+    assert g.f(0).grounded()
+    assert hits.len() == 1
+    close(hits[0] * 1.05, AIR_DAMAGE * 1.05, 0.001)
+}
+
+/// Hashes of the next 80 ticks.
+priv fn rest(mut g: Game) -> Vec<u64> {
+    let hashes: Vec<u64> = []
+    for _ in 0..80 {
+        g.step()
+        hashes.push(g.state.hash())
+    }
+    hashes
+}
+
+test "a save taken around the switch replays the same" {
+    for save in 1..12 {
+        let g = slide_off()
+        g.run(save)
+        let saved = g.state
+        let first = rest(mut g)
+        g.state = saved
+        assert rest(mut g) == first
+    }
+}

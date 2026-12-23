@@ -1,0 +1,180 @@
+/// What belongs to the attack a player chose, whatever moves it goes through: its strokes, and its own speed.
+namespace sim_fixture
+
+/// Starts any move of fighter 0, the ones beyond the slots included.
+priv fn start(mut g: Game, id: u64) { g.start_id(0, id) }
+
+priv fn ready(mut g: Game) {
+    g.face_off()
+    for i in 0..2 {
+        g.state.fighters[i].hitlag = 0
+        g.state.fighters[i].percent = 0.0
+        g.state.fighters[i].trip_lock = 100
+        g.state.fighters[i].pending_di = false
+        g.state.fighters[i].clear_launch()
+    }
+}
+
+/// The painter with three jabs in a row, all with the button held, and moves up to `count`.
+priv fn painter(count: u64) -> Game {
+    let g = Game.with_fighters([1, 0])
+    g.data.fighters[1].mechanic = sim.Mechanic.Signature { strokes: 16, damage: 1.5, knockback: 1.2 }
+    let first = g.data.fighters[1].moves.len()
+    let tilt = g.data.fighters[1].moves[sim.Slot.TiltDown.index()].clone()
+    while g.data.fighters[1].moves.len() < std.num.max(count, first + 2) { g.data.fighters[1].moves.push(tilt.clone()) }
+    let jab = g.data.fighters[1].moves[sim.Slot.Jab.index()].clone()
+    let second = sim.MoveDef { follow_up: next(first + 1, .Always), ..jab.clone() }
+    g.data.fighters[1].moves[first] = second
+    g.data.fighters[1].moves[first + 1] = jab
+    g.data.fighters[1].moves[sim.Slot.Jab.index()].follow_up = next(first, .Attack)
+    g
+}
+
+priv fn next(id: u64, trigger: sim.Trigger) -> Option<sim.FollowUp> {
+    .Some(sim.FollowUp { next: id.to_u8(), window: sim.span(8, 15), trigger })
+}
+
+test "a chain paints one stroke and goes stale move by move" {
+    let g = painter(0)
+    ready(mut g)
+    g.held[0] = ATTACK
+    start(mut g, sim.Slot.Jab.index())
+    let hits: Vec<u8> = []
+    for _ in 0..90 {
+        // Stays in reach, whatever the hits do.
+        g.state.fighters[1].pos = sim.vec2(5.0, 0.0)
+        g.state.fighters[1].clear_launch()
+        g.step()
+        if g.saw({ e => (e is .Hit { .. }) }) {
+            hits.push(g.f(0).mv)
+            assert g.f(1).stroke_count() == 1
+        }
+        if hits.len() == 3 {
+            break
+        }
+    }
+    let first = sim.Slot.COUNT.to_u8() + 1
+    let second = sim.Slot.COUNT.to_u8() + 2
+    assert hits == [sim.Slot.Jab.index().to_u8(), first, second]
+    let stale: Vec<u8> = [g.f(0).stale[0].mv, g.f(0).stale[1].mv, g.f(0).stale[2].mv]
+    assert stale == [second, first, sim.Slot.Jab.index().to_u8()]
+}
+
+test "a shot fired down the chain paints no other stroke" {
+    let g = painter(0)
+    let last = sim.Slot.COUNT + 2
+    g.data.fighters[1].moves[last] = g.data.fighters[1].moves[sim.Slot.SpecialNeutral.index()].clone()
+    ready(mut g)
+    g.held[0] = ATTACK
+    start(mut g, sim.Slot.Jab.index())
+    let _ = g.until_hit()
+    let percent = g.f(1).percent
+    let _ = g.until("the last jab", { now => now.f(0).mv.to_u64() == last })
+    let _ = g.until("the shot", { now => now.state.projectiles[0].active })
+    g.stand(1, g.state.projectiles[0].pos.x, 0.0, -1.0)
+    g.state.fighters[1].hitlag = 0
+    let _ = g.until("the shot lands", { now => now.f(1).percent > percent + 1.0 })
+    assert g.f(1).stroke_count() == 1
+}
+
+test "every move id paints its own stroke" {
+    let g = painter(255)
+    // Any two of these are the same modulo 32, 64 or 128.
+    let ids = [40u64, 72, 104, 168, 232, 254]
+    for count in 0..ids.len() {
+        let id = ids[count]
+        for _ in 0..2 {
+            ready(mut g)
+            start(mut g, id)
+            let _ = g.until_hit()
+            assert g.f(1).stroke_count().to_u64() == count + 1
+        }
+    }
+}
+
+test "a signature never needs more strokes than a fighter can carry" {
+    let g = painter(255)
+    g.data.fighters[1].mechanic = sim.Mechanic.Signature { strokes: 200, damage: 1.5, knockback: 1.2 }
+    for id in 100..120 {
+        ready(mut g)
+        start(mut g, id)
+        let _ = g.until_hit()
+    }
+    assert g.f(1).stroke_count() == 16
+    ready(mut g)
+    start(mut g, sim.Slot.SmashForward.index())
+    assert (g.until_hit() is .Hit { signed: true, .. })
+    assert g.f(1).stroke_count() == 0
+}
+
+/// Fighter 0 in the air, in a side special that sets these speeds.
+priv fn rush(events: Vec<sim.MoveEvent>) -> Game {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].events = events.clone()
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].events.push(sim.MoveEvent { frame: 1, when: sim.When.Any, kind: sim.EventKind.Air { gravity: 0.0, drift: 0.0 } })
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].total = 20
+    g.float(0, -40.0, 100.0, 1.0)
+    g.start_move(0, sim.Slot.SpecialSide)
+    g
+}
+
+priv fn event_at(frame: u16, kind: sim.EventKind) -> sim.MoveEvent {
+    sim.MoveEvent { frame, when: sim.When.Any, kind }
+}
+
+priv fn friction(g: Game) -> f32 { g.data.fighters[0].attributes.air_friction }
+
+test "a move keeps the speed it sets in the air" {
+    let g = rush([
+        event_at(3, sim.EventKind.Velocity { x: .Some(5.0), y: .Some(0.0) }),
+        event_at(12, sim.EventKind.Velocity { x: .Some(0.6), y: .None }),
+    ])
+    g.run(2)
+    let start = g.f(0).pos.x
+    g.step()
+    close(g.f(0).pos.x - start, 5.0 - friction(g), 0.001)
+    g.run(8)
+    // 9 frames, each a little slower.
+    close(g.f(0).pos.x - start, 9.0 * 5.0 - 45.0 * friction(g), 0.01)
+    let before = g.f(0).pos.x
+    g.step()
+    close(g.f(0).pos.x - before, 0.6 - friction(g), 0.001)
+
+    let g = rush([event_at(3, sim.EventKind.Aim { speed: 12.0, angle: 90.0, spread: 0.0 })])
+    g.run(2)
+    let start = g.f(0).pos.y
+    g.step()
+    close(g.f(0).pos.y - start, 12.0, 0.001)
+}
+
+test "the speed of a move ends with it" {
+    let g = rush([event_at(15, sim.EventKind.Velocity { x: .Some(8.0), y: .Some(0.0) })])
+    g.run(20)
+    assert g.f(0).vel.x > 7.0
+    g.step()
+    assert g.f(0).action == sim.Action.Air
+    let before = g.f(0).pos.x
+    g.step()
+    assert g.f(0).pos.x - before <= 2.5 && g.f(0).vel.x <= 2.5
+}
+
+test "wind never accelerates anyone without limit" {
+    // A steady wind behind a fighter who floats, then behind one whose move goes at 5.
+    for (steady, limit) in [(true, 2.5f32), (false, 5.0)] {
+        let events: Vec<sim.MoveEvent> = if steady { [] } else { [event_at(1, .Velocity { x: .Some(5.0), y: .None })] }
+        let g = rush(events)
+        g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].total = 200
+        g.start_move(0, sim.Slot.SpecialSide)
+        g.float(0, -200.0, 100.0, 1.0)
+        g.start_move(0, sim.Slot.SpecialSide)
+        for _ in 0..60 {
+            g.state.fighters[0].vel = g.state.fighters[0].vel.add(sim.vec2(3.0, 4.0))
+            let before = g.f(0).pos
+            g.step()
+            let moved = g.f(0).pos.sub(before)
+            assert moved.x <= limit + 0.001 && moved.y <= 10.0 + 0.001
+            assert g.f(0).vel.x <= limit && g.f(0).vel.y <= 10.0
+            g.state.fighters[0].pos = sim.vec2(-200.0, 100.0)
+        }
+    }
+}

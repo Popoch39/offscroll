@@ -1,0 +1,309 @@
+namespace sim_fixture
+
+/// Sends a fighter off after a hit from the other one, with this launch speed.
+pub fn Game.blast(mut g: Game, i: u64, at: sim.Vec2, launch: sim.Vec2) {
+    let tick = g.state.tick
+    g.float(i, at.x, at.y, 1.0)
+    g.state.fighters[i].start_late(sim.Action.Hitstun, 60)
+    g.state.fighters[i].launch = launch
+    g.state.fighters[i].launch_decay = sim.launch_decay(launch)
+    g.state.fighters[i].launch_speed = launch.length()
+    g.state.fighters[i].tumble = true
+    g.state.fighters[i].last_hit_by = i.to_u8() ^ 1
+    g.state.fighters[i].last_hit_tick = tick
+}
+
+pub fn Game.knockout(g: Game) -> Option<(u8, u8, sim.Knockout)> {
+    for e in g.events.as_slice() {
+        if e is .Knockout { fighter, by, kind, .. } { return .Some((fighter, by, kind)) }
+    }
+    .None
+}
+
+test "blast lines on four sides" {
+    let cases: [(sim.Vec2, sim.Vec2, Option<sim.Knockout>); 5] = [
+        (sim.vec2(-239.0, 50.0), sim.vec2(-3.0, 0.0), .Some(sim.Knockout.Side)),
+        (sim.vec2(239.0, 50.0), sim.vec2(3.0, 0.0), .Some(sim.Knockout.Side)),
+        (sim.vec2(150.0, -139.5), sim.vec2(0.0, -1.0), .Some(sim.Knockout.Bottom)),
+        (sim.vec2(0.0, 191.0), sim.vec2(0.0, 5.0), .Some(sim.Knockout.Top)),
+        // Too slow for the top line.
+        (sim.vec2(0.0, 191.0), sim.vec2(0.0, 2.3), .None),
+    ]
+    for (at, launch, expected) in cases {
+        let g = Game.new()
+        g.step()
+        g.state.fighters[1].percent = 80.0
+        g.blast(1, at, launch)
+        g.step()
+        let seen: Option<sim.Knockout> = if g.knockout() is .Some((_, _, kind)) { .Some(kind) } else { .None }
+        assert seen == expected
+        if expected.is_some() {
+            assert g.knockout() is .Some((_, 0, _))
+            let f = g.f(1)
+            assert (f.action, f.stocks, f.percent, f.stats.falls) == (sim.Action.Dead, 2, 0.0, 1)
+            assert (f.stats.self_destructs, g.f(0).stats.kos) == (0, 1)
+        }
+    }
+}
+
+test "flying above the top line unhurt is safe" {
+    let g = Game.new()
+    g.float(1, 0.0, 191.0, 1.0)
+    g.state.fighters[1].vel.y = 5.0
+    g.run(3)
+    assert g.f(1).pos.y > 192.0 && g.f(1).stocks == 3
+}
+
+test "slow top knockouts are star or screen" {
+    let stars: u64 = 0
+    let screens: u64 = 0
+    for seed in 0..60 {
+        let g = Game.new()
+        g.state.rng = sim.Rng.new(seed)
+        g.step()
+        g.blast(1, sim.vec2(0.0, 191.0), sim.vec2(0.0, 4.0))
+        g.step()
+        assert g.knockout() is .Some((1, 0, .Star)) | .Some((1, 0, .Screen))
+        if g.knockout() is .Some((_, _, .Star)) { stars += 1 } else { screens += 1 }
+        assert g.f(1).length == 140
+        assert g.until_action(1, sim.Action.Dead) == 141
+    }
+    assert stars > screens && screens > 0
+}
+
+test "a meteor kills before the bottom line" {
+    for (meteor, dies) in [(true, true), (false, false)] {
+        let g = Game.new()
+        g.step()
+        g.blast(1, sim.vec2(150.0, -104.0), sim.vec2(0.0, -3.5))
+        g.state.fighters[1].meteor = meteor
+        g.step()
+        assert g.knockout().is_some() == dies
+    }
+}
+
+test "a fall long after a hit is a self destruct" {
+    for (age, credited) in [(10_800u32, true), (10_802, false)] {
+        let g = Game.new()
+        g.state.tick = 20_000
+        g.blast(1, sim.vec2(150.0, -139.9), sim.vec2(0.0, -1.0))
+        g.state.fighters[1].last_hit_tick = 20_001 - age
+        g.step()
+        assert g.knockout() == .Some((1, if credited { 0 } else { sim.NONE }, sim.Knockout.Bottom))
+        assert g.f(1).stats.self_destructs == if credited { 0 } else { 1 }
+    }
+}
+
+priv fn respawning() -> Game {
+    let g = Game.new()
+    g.step()
+    g.state.fighters[1].stale[0].mv = 3
+    g.state.fighters[1].ledge_grabs = 4
+    g.blast(1, sim.vec2(239.0, 50.0), sim.vec2(5.0, 0.0))
+    g.step()
+    assert (g.f(1).action, g.f(1).ledge_grabs, g.f(1).stale[0].mv) == (sim.Action.Dead, 0, sim.NONE)
+    g
+}
+
+test "a respawn takes two seconds and waits four more" {
+    let g = respawning()
+    assert g.until_action(1, sim.Action.RespawnDescent) == 61
+    assert g.until_action(1, sim.Action.RespawnWait) == 60
+    assert g.f(1).pos == sim.vec2(30.0, 60.0)
+    assert g.until_action(1, sim.Action.Air) == 240
+    let protected: u64 = 0
+    while g.f(1).invincible > 1 {
+        g.step()
+        protected += 1
+    }
+    assert protected == 60
+}
+
+test "leaving the platform early protects for two seconds" {
+    let g = respawning()
+    let _ = g.until_action(1, sim.Action.RespawnWait)
+    g.run(20)
+    g.tap(1, JUMP)
+    assert g.f(1).action == sim.Action.Air
+    let protected: u64 = 0
+    g.step()
+    assert (g.f(1).action, g.f(1).jumps_left) == (sim.Action.AirJump, 0)
+    while g.f(1).invincible > 0 {
+        g.step()
+        protected += 1
+    }
+    assert protected == 120
+}
+
+test "a fighter on the respawn platform cannot be hit" {
+    let g = respawning()
+    let _ = g.until_action(1, sim.Action.RespawnWait)
+    let at = g.f(1).pos
+    g.float(0, at.x - 10.0, at.y + 1.0, 1.0)
+    g.start_move(0, sim.Slot.AirNeutral)
+    g.run(10)
+    assert (g.f(1).percent, g.f(0).hitlag) == (0.0, 0)
+}
+
+test "the last stock ends the match" {
+    let g = Game.new()
+    g.step()
+    g.state.fighters[1].stocks = 1
+    g.blast(1, sim.vec2(239.0, 50.0), sim.vec2(5.0, 0.0))
+    g.step()
+    assert g.saw({ e => e == sim.Event.MatchEnded { winner: 0 } })
+    assert (g.state.phase, g.state.winner) == (sim.Phase.Finish, 0)
+    g.run(151)
+    assert g.state.phase == sim.Phase.Over
+    let hash = g.state.hash()
+    g.run(10)
+    assert g.state.hash() == hash
+}
+
+test "the timer gives the win to the most stocks" {
+    let g = Game.with_rules([0, 0], sim.Rules { time: 1 })
+    g.state.fighters[0].stocks = 2
+    let ticks = g.until("the end", { now => now.state.phase == sim.Phase.Finish })
+    assert (ticks, g.state.winner) == (60, 1)
+}
+
+test "equal stocks at the end lead to sudden death" {
+    let g = Game.with_rules([0, 0, 0], sim.Rules { time: 1 })
+    g.state.fighters[2].stocks = 1
+    g.state.fighters[0].percent = 90.0
+    let _ = g.until("sudden death", { now => now.saw({ e => e == sim.Event.SuddenDeath }) })
+    assert g.state.sudden_death && g.state.phase == sim.Phase.Countdown
+    for i in 0..2 {
+        let f = g.f(i)
+        assert (f.stocks, f.percent, f.action) == (1, 300.0, sim.Action.Idle)
+    }
+    assert (g.f(2).action, g.f(2).stocks) == (sim.Action.Out, 0)
+    let _ = g.until("the restart", { now => now.state.phase == sim.Phase.Fight })
+    g.run(600)
+    assert g.state.phase == sim.Phase.Fight
+    g.blast(0, sim.vec2(-239.0, 50.0), sim.vec2(-5.0, 0.0))
+    g.step()
+    assert g.state.winner == 1
+}
+
+/// Orders the winner first, then by stocks, then by who fell last.
+priv fn standing(g: Game, i: u64) -> u64 {
+    let (stocks, out_at) = g.f(i).ranking()
+    let won: u64 = if g.state.winner.to_u64() == i { 1 } else { 0 }
+    (won << 40) | (stocks.to_u64() << 32) | out_at.to_u64()
+}
+
+/// Fighters from first to last, as the results page ranks them.
+priv fn ranked(g: Game) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..g.state.players() { order.push(i) }
+    order.sort_by({ a, b => standing(g, b).cmp(standing(g, a)) })
+    order
+}
+
+test "sudden death does not change the rank of the others" {
+    let g = Game.with_rules([0, 0, 0, 0], sim.Rules { time: 1 })
+    g.step()
+    // The last to fall is the one with the fewest stocks.
+    for (i, stocks, last_fall) in [(2u64, 3u8, 5u64), (3, 2, 30)] {
+        g.state.fighters[i].stocks = stocks
+        g.run(last_fall)
+        g.blast(i, sim.vec2(-239.0, 50.0), sim.vec2(-5.0, 0.0))
+        g.step()
+        assert g.saw({ e => (e is .Knockout { .. }) })
+    }
+    let _ = g.until("sudden death", { now => now.saw({ e => e == sim.Event.SuddenDeath }) })
+    let _ = g.until("the restart", { now => now.state.phase == sim.Phase.Fight })
+    g.blast(0, sim.vec2(-239.0, 50.0), sim.vec2(-5.0, 0.0))
+    g.step()
+    assert g.state.winner == 1
+    // 3 stocks and the win, 3 stocks, 2 stocks, 1 stock.
+    assert ranked(g) == [1, 0, 2, 3]
+}
+
+test "without sudden death the last to fall ranks higher" {
+    let g = Game.with_rules([0, 0, 0, 0], sim.Rules { stocks: 1, time: 0 })
+    g.step()
+    for i in [2u64, 0, 3] {
+        g.blast(i, sim.vec2(-239.0, 50.0), sim.vec2(-5.0, 0.0))
+        g.run(10)
+    }
+    assert ranked(g) == [1, 3, 0, 2]
+}
+
+test "last stocks lost together are a tie and sudden death always ends" {
+    let winners = [0u64; 2]
+    for seed in 0..40 {
+        let g = Game.new()
+        g.state.rng = sim.Rng.new(seed)
+        g.step()
+        for i in 0..2 {
+            g.state.fighters[i].stocks = 1
+            g.blast(i, sim.vec2(239.0, 50.0), sim.vec2(5.0, 0.0))
+        }
+        g.step()
+        assert g.saw({ e => e == sim.Event.SuddenDeath })
+        assert (g.f(0).stocks, g.f(1).stocks) == (1, 1)
+        let _ = g.until("the restart", { now => now.state.phase == sim.Phase.Fight })
+        for i in 0..2 {
+            g.blast(i, sim.vec2(239.0, 50.0), sim.vec2(5.0, 0.0))
+        }
+        g.step()
+        assert g.state.phase == sim.Phase.Finish
+        winners[g.state.winner.to_u64()] += 1
+    }
+    assert winners[0] >= 10 && winners[1] >= 10
+}
+
+test "camping outside the camera hurts" {
+    let g = Game.new()
+    for _ in 0..120 {
+        g.float(1, 200.0, 20.0, 1.0)
+        g.step()
+    }
+    assert g.f(1).percent == 2.0
+    g.state.fighters[1].percent = 150.0
+    for _ in 0..60 {
+        g.float(1, 200.0, 20.0, 1.0)
+        g.step()
+    }
+    assert g.f(1).percent == 150.0
+}
+
+test "a knocked out holder or target leaves no link" {
+    for gone in 0..2 {
+        let g = Game.new()
+        g.face_off()
+        g.start_move(0, sim.Slot.Grab)
+        g.run(7)
+        assert g.f(1).action == sim.Action.Grabbed
+        if gone == 0 {
+            g.state.fighters[0].floor = sim.NONE
+            g.state.fighters[0].pos.x = 500.0
+        } else {
+            g.data.fighters[0].attributes.hold.x = 500.0
+        }
+        g.run(2)
+        assert (g.f(0).partner, g.f(1).partner) == (sim.NONE, sim.NONE)
+        assert g.f(0).action != sim.Action.GrabHold || g.f(0).frame <= 1
+        g.run(2)
+        assert !(g.f(1 - gone).action is .GrabHold | .Grabbed)
+    }
+}
+
+test "training never ends" {
+    let rules = sim.Rules { training: true, stocks: 1, time: 1 }
+    let data = data()
+    let entrant: Option<sim.Entrant> = .Some(sim.Entrant {})
+    let setup = sim.MatchSetup { stage: 0, rules, entrants: [entrant, entrant, .None, .None], seed: 1 }
+    let state = sim.new_match(data, setup)
+    let events = sim.Events {}
+    assert state.phase == sim.Phase.Fight
+    for _ in 0..800 {
+        state.fighters[1].leave_ground()
+        state.fighters[1].pos.x = 500.0
+        sim.step(data, mut state, [NEUTRAL; 4], mut events)
+    }
+    assert (state.phase, state.fighters[1].stocks) == (sim.Phase.Fight, 1)
+    assert state.fighters[1].stats.falls > 1
+}

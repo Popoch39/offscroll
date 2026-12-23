@@ -1,0 +1,379 @@
+/// Turning around at speed: back and forth on the stick, and the reverse aerial rush (run, turn, jump, back aerial).
+/// A real stick or two keys take a few ticks to go from one side to the other, so these inputs do too.
+namespace sim_fixture
+
+/// Runs to the right, long enough to be out of the initial dash.
+priv fn running() -> Game {
+    let g = Game.new()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.held[0] = RIGHT
+    g.run(20)
+    assert g.f(0).action == sim.Action.Run
+    g
+}
+
+/// Ways to go from right to left: ticks spent between both ends.
+priv fn crossings() -> Vec<Vec<i8>> { [[], [0], [0, 0, 0], [50, -50], [60, 0, -60], [70, 10, -35, -80]] }
+
+priv fn cross(mut g: Game, way: Vec<i8>) {
+    for x in way {
+        g.tap(0, tilt(x, 0))
+    }
+    g.held[0] = LEFT
+}
+
+test "a run turns around however the stick crosses the center" {
+    for way in crossings() {
+        let g = running()
+        cross(mut g, way)
+        g.step()
+        assert (g.f(0).action, g.f(0).facing) == (sim.Action.RunTurn, -1.0)
+    }
+}
+
+test "a released run still skids to a stop" {
+    // A stick let go springs a little past the center.
+    let g = running()
+    g.held[0] = NEUTRAL
+    g.step()
+    g.tap(0, tilt(-45, 0))
+    assert (g.f(0).action, g.f(0).facing) == (sim.Action.RunStop, 1.0)
+}
+
+test "a released run attacks as if standing" {
+    let attacks = [
+        (NEUTRAL, sim.Slot.Jab),
+        (tilt(60, 0), sim.Slot.TiltForward),
+        (tilt(0, 60), sim.Slot.TiltUp),
+        (tilt(0, -60), sim.Slot.TiltDown),
+    ]
+    // From the very tick the stick is let go to the last one of the skid.
+    for released in 0..20 {
+        for (stick, slot) in attacks {
+            // A stick still pushed forward has not let go of the run.
+            if released == 0 && slot == sim.Slot.TiltForward {
+                continue
+            }
+            let g = running()
+            g.held[0] = NEUTRAL
+            g.run(released)
+            g.tap(0, with(stick, ATTACK))
+            let f = g.state.fighters[0]
+            assert (f.action, f.mv, f.facing) == (sim.Action.Move, slot.index().to_u8(), 1.0)
+        }
+    }
+}
+
+test "a run still held gives a dash attack" {
+    let g = running()
+    g.tap(0, with(RIGHT, ATTACK))
+    assert (g.f(0).action, g.f(0).mv) == (sim.Action.Move, sim.Slot.DashAttack.index().to_u8())
+}
+
+test "a reverse aerial rush ends in a back aerial that keeps its speed" {
+    for way in crossings() {
+        for wait in 0..9 {
+            let g = running()
+            cross(mut g, way)
+            g.run(wait)
+            g.tap(0, with(LEFT, JUMP))
+            // Back to the direction of the run, for the drift and the aerial.
+            g.held[0] = RIGHT
+            let _ = g.until_action(0, sim.Action.Air)
+            g.tap(0, with(RIGHT, ATTACK))
+            let f = g.state.fighters[0]
+            assert (f.action, f.mv, f.facing) == (sim.Action.Move, sim.Slot.AirBack.index().to_u8(), -1.0)
+            // Every tick of the turn brakes, so only a quick jump goes far.
+            assert wait > 3 || f.vel.x > 0.5
+        }
+    }
+}
+
+test "a turn waiting for the end of a dash still comes before a jump" {
+    for shown in 1..11 {
+        let g = Game.new()
+        g.held[0] = RIGHT
+        g.run(shown)
+        g.held[0] = LEFT
+        g.step()
+        g.tap(0, with(LEFT, JUMP))
+        assert (g.f(0).action, g.f(0).facing) == (sim.Action.JumpSquat, -1.0)
+    }
+}
+
+test "a flick during a turnaround waits for frame ten then dashes" {
+    for early in 1..13u64 {
+        let g = running()
+        g.held[0] = LEFT
+        g.run(early)
+        g.held[0] = RIGHT
+        let ticks = early + g.until_action(0, sim.Action.Dash)
+        assert (g.f(0).facing, g.f(0).frame) == (1.0, 1)
+        assert ticks == std.num.max(early + 1, 10)
+    }
+}
+
+/// Initial dashes: the ends of the range in `docs/mechanics.md`, and our two fighters.
+priv const DASHES: [u16; 4] = [7, 10, 13, 15]
+
+test "a short flick during a dash is kept after the stick is let go" {
+    for dash in DASHES {
+        // From a standstill, then as a reversal, which lasts two frames longer.
+        for (first, side, length) in [(false, 1.0f32, dash), (true, -1.0, dash + 2)] {
+            for shown in 1..length + 1 {
+                for held in 1..4u64 {
+                    let g = Game.new()
+                    g.data.fighters[0].attributes.dash_frames = dash
+                    if first { g.tap(0, RIGHT) }
+                    let (there, back) = if side > 0.0 { (RIGHT, LEFT) } else { (LEFT, RIGHT) }
+                    g.held[0] = there
+                    g.run(shown.to_u64())
+                    assert (g.f(0).action, g.f(0).length, g.f(0).facing) == (sim.Action.Dash, length, side)
+                    g.held[0] = back
+                    g.run(held)
+                    g.held[0] = NEUTRAL
+                    g.run((length + 1 - shown).to_u64() - std.num.min((length + 1 - shown).to_u64(), held))
+                    let f = g.state.fighters[0]
+                    assert (f.action, f.facing) == (sim.Action.Dash, -side)
+                    assert f.vel.x * side < 0.0
+                }
+            }
+        }
+    }
+}
+
+test "a short flick during a turnaround is kept too" {
+    for early in 1..13u64 {
+        let g = running()
+        g.held[0] = LEFT
+        g.run(early)
+        g.tap(0, RIGHT)
+        g.held[0] = NEUTRAL
+        g.run(9)
+        assert (g.f(0).action, g.f(0).facing) == (sim.Action.Dash, 1.0)
+    }
+}
+
+test "a flick back then forward then a jump is a reverse aerial rush from a dash too" {
+    for dash in DASHES {
+        // From the sixth frame on, the dash cannot turn at once. On its last two it ends while the stick is back: that
+        // starts a dash the other way, and pushing forward again is a dash dance.
+        for shown in 6..31u16 {
+            if shown == dash - 1 || shown == dash { continue }
+            let g = Game.new()
+            g.data.fighters[0].attributes.dash_frames = dash
+            g.stand(0, -40.0, 0.0, 1.0)
+            g.held[0] = RIGHT
+            g.run(shown.to_u64())
+            g.held[0] = LEFT
+            g.run(2)
+            g.held[0] = RIGHT
+            g.step()
+            g.tap(0, with(RIGHT, JUMP))
+            let _ = g.until_action(0, sim.Action.Air)
+            g.tap(0, with(RIGHT, ATTACK))
+            let f = g.state.fighters[0]
+            assert (f.mv, f.facing) == (sim.Slot.AirBack.index().to_u8(), -1.0)
+        }
+    }
+}
+
+test "a stick let go starts no dash and no run turnaround" {
+    // It springs past the center for a tick or two, up to half of its range. At half of its range, a fighter who
+    // already stands may still face that way, as after any push.
+    for ticks in 1..41 {
+        for spring in [[-30i8, 0], [-60, 0], [-60, -30]] {
+            let g = Game.new()
+            g.stand(0, -40.0, 0.0, 1.0)
+            g.held[0] = RIGHT
+            g.run(ticks)
+            g.tap(0, NEUTRAL)
+            g.held[0] = NEUTRAL
+            for x in spring {
+                g.tap(0, tilt(x, 0))
+            }
+            for _ in 0..30 {
+                let f = g.state.fighters[0]
+                let turned = f.facing < 0.0 && (f.action is .Dash | .Run | .RunTurn)
+                assert !turned
+                g.step()
+            }
+        }
+    }
+}
+
+test "a flick does not get older during hitlag" {
+    let b = sim.InputBuffer {}
+    b.read(LEFT, sim.Controls {}, false)
+    for _ in 0..20 {
+        b.read(NEUTRAL, sim.Controls {}, true)
+    }
+    assert b.push_age(-1.0) == 0
+    b.read(NEUTRAL, sim.Controls {}, false)
+    assert b.push_age(-1.0) == 1
+    b.clear()
+    assert b == sim.InputBuffer { now: b.now, tilt_age: b.tilt_age, last_side: b.last_side, last_side_age: b.last_side_age }
+}
+
+test "a used flick does not turn a later jump" {
+    // Left, then right at once: the jump goes with the dash.
+    let g = Game.new()
+    g.held[0] = LEFT
+    g.run(3)
+    g.held[0] = RIGHT
+    g.run(3)
+    g.tap(0, with(RIGHT, JUMP))
+    assert (g.f(0).action, g.f(0).facing) == (sim.Action.JumpSquat, 1.0)
+}
+
+/// Longest time a turn can wait: the rest of a reversed dash or the start of a turnaround, then one tick.
+priv fn longest_wait(dash: u16) -> u64 {
+    std.num.max(dash + 2, 10).to_u64() + 1
+}
+
+/// After the last flick, held or let go, the fighter must face it and have moved that way.
+priv fn ends_on_the_last_side(mut g: Game, dash: u16, side: f32, release: bool) {
+    if release {
+        g.held[0] = NEUTRAL
+    }
+    let moved = g.f(0).facing == side && g.f(0).vel.x * side > 0.0
+    for _ in 0..longest_wait(dash) {
+        g.state.fighters[0].pos.x = 0.0
+        g.step()
+        if g.f(0).facing == side && g.f(0).vel.x * side > 0.0 { moved = true }
+    }
+    assert g.f(0).facing == side
+    assert moved
+}
+
+test "the last flick is never lost at any rhythm on either side" {
+    for dash in DASHES {
+        for way in crossings() {
+            for period in way.len() + 1..31 {
+                for turn in 2..26u64 {
+                    let flicks = turn / 2
+                    let first: f32 = if turn % 2 == 0 { 1.0 } else { -1.0 }
+                    for release in [false, true] {
+                        let g = Game.new()
+                        g.data.fighters[0].attributes.dash_frames = dash
+                        let side: f32 = first
+                        for flick in 0..flicks {
+                            if flick > 0 {
+                                side = -side
+                            }
+                            let sign = side.to_i8()
+                            // Long rhythms cross the whole stage.
+                            g.state.fighters[0].pos.x = 0.0
+                            if flick > 0 { for x in way { g.tap(0, tilt(-x * sign, 0)) } }
+                            g.held[0] = tilt(120 * sign, 0)
+                            g.run(period - way.len())
+                        }
+                        ends_on_the_last_side(mut g, dash, side, release)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The next number of a small generator of its own, under this limit.
+priv fn draw(mut seed: u32, below: u32) -> u64 {
+    seed ^= seed << 13
+    seed ^= seed >> 17
+    seed ^= seed << 5
+    (seed % below).to_u64()
+}
+
+test "the last flick is never lost in an irregular rhythm" {
+    // A small generator of its own: the same sequence on every run.
+    let seed: u32 = 0x2545_f491
+    for round in 0..3000 {
+        let dash = DASHES[draw(mut seed, 4)]
+        let g = Game.new()
+        g.data.fighters[0].attributes.dash_frames = dash
+        let side: f32 = if draw(mut seed, 2) == 0 { 1.0 } else { -1.0 }
+        for _ in 0..draw(mut seed, 12) + 1 {
+            side = -side
+            g.state.fighters[0].pos.x = 0.0
+            g.held[0] = NEUTRAL
+            g.run(draw(mut seed, 5))
+            g.held[0] = if side > 0.0 { RIGHT } else { LEFT }
+            g.run(1 + draw(mut seed, 25))
+        }
+        ends_on_the_last_side(mut g, dash, side, round % 2 == 0)
+    }
+}
+
+test "a flick turns a jump for nine ticks and not longer" {
+    for (since, facing) in [(9u64, -1.0f32), (10, 1.0)] {
+        let g = Game.new()
+        g.stand(0, -40.0, 0.0, 1.0)
+        g.held[0] = RIGHT
+        g.run(8)
+        g.tap(0, LEFT)
+        g.run(since - 1)
+        g.tap(0, with(RIGHT, JUMP))
+        assert (g.f(0).action, g.f(0).facing) == (sim.Action.JumpSquat, facing)
+    }
+}
+
+test "a stick that springs past the center does not turn a standing walking or running fighter" {
+    // Let go from full tilt, a stick swings past the center for a few ticks.
+    let springs: Vec<Vec<i8>> = [[-45], [0, -55], [40, -50, -30], [70, 10, -35, -40]]
+    for side in [1i8, -1] {
+        for spring in springs {
+            for held in [1u64, 14, 30] {
+                for push in [70i8, 120] {
+                    let g = Game.new()
+                    g.stand(0, 0.0, 0.0, side.to_f32())
+                    g.held[0] = tilt(push * side, 0)
+                    g.run(held)
+                    g.held[0] = NEUTRAL
+                    for x in spring {
+                        g.tap(0, tilt(x * side, 0))
+                        assert g.f(0).facing == side.to_f32()
+                    }
+                    g.run(30)
+                    assert (g.f(0).action, g.f(0).facing) == (sim.Action.Idle, side.to_f32())
+                }
+            }
+        }
+        // A light push that stays is meant, and so is a stronger one.
+        for (x, wait) in [(40i8, 5u64), (70, 1)] {
+            let g = Game.new()
+            g.stand(0, 0.0, 0.0, side.to_f32())
+            g.held[0] = tilt(70 * side, 0)
+            g.run(10)
+            g.held[0] = tilt(-x * side, 0)
+            assert g.until_action(0, sim.Action.Turn) == wait
+        }
+    }
+}
+
+test "a slow push still walks and never dashes" {
+    for side in [1i8, -1] {
+        let g = Game.new()
+        for x in [36i8, 60, 84, 108] {
+            g.tap(0, tilt(x * side, 0))
+            assert g.f(0).action != sim.Action.Dash
+        }
+        g.held[0] = tilt(120 * side, 0)
+        for _ in 0..30 {
+            g.step()
+            assert (g.f(0).action is .Walk | .Turn)
+        }
+    }
+}
+
+test "a run turnaround still gives a pivot grab and a tilt" {
+    for way in crossings() {
+        for (button, slot) in [(GRAB, sim.Slot.PivotGrab), (ATTACK, sim.Slot.TiltForward)] {
+            let g = running()
+            cross(mut g, way)
+            // Past the flick window of a smash.
+            g.run(8)
+            g.tap(0, with(LEFT, button))
+            assert (g.f(0).mv, g.f(0).facing) == (slot.index().to_u8(), -1.0)
+        }
+    }
+}
