@@ -1,0 +1,255 @@
+namespace draw
+
+@derive(Copy, Eq, Ord)
+pub struct PartId { pub index: u16 }
+
+/// One painted part. Its coordinates are its own units, around its own origin.
+@derive(Copy, Eq)
+pub struct Part {
+    /// x0, y0, x1, y1.
+    pub bounds: [f32; 4]
+    /// Pen movement after this glyph, 0 for parts that are not text.
+    pub advance: f32
+    /// Texels per unit.
+    pub scale: f32
+    pub page: u8
+    /// Empty units around the bounds that are safe to draw.
+    pub margin: f32
+    pub uv_origin: [f32; 2]
+    pub uv_scale: [f32; 2]
+}
+
+/// Texture coordinates of a point of the part.
+@inline
+pub fn Part.uv(p: Part, x: f32, y: f32) -> [f32; 2] {
+    [p.uv_origin[0] + x * p.uv_scale[0], p.uv_origin[1] + y * p.uv_scale[1]]
+}
+
+pub fn Part.width(p: Part) -> f32 { p.bounds[2] - p.bounds[0] }
+pub fn Part.height(p: Part) -> f32 { p.bounds[3] - p.bounds[1] }
+pub fn Part.is_empty(p: Part) -> bool { p.width() <= 0.0 || p.height() <= 0.0 }
+
+/// Where every painted part sits in the atlas pages.
+///
+/// Parsed from the file written by `tools/bake`:
+///
+/// ```ron
+/// (
+///     size: (4096, 4096),       // texels of a page, the same for every page
+///     padding: 16,              // empty texels kept around every part, so neighbours are 2 * padding apart
+///     em: 100.0,                // text size, in part units, at which the "t.<char>" glyphs were painted
+///     pages: ["atlas-0.png"],   // files next to this one, in page order
+///     parts: {
+///         "body.head": (page: 0, at: (16, 16), scale: 1.5, bounds: (-90.0, -110.0, 84.0, 60.0)),
+///         "t.A": (page: 0, at: (310, 16), scale: 2.0, bounds: (-4.0, -80.0, 66.0, 6.0), advance: 61.0),
+///         "t. ": (advance: 30.0),
+///     },
+/// )
+/// ```
+///
+/// `at` is the texel of the top left corner of `bounds`, padding excluded. `bounds` is (x0, y0, x1, y1) in part units
+/// around the part's own origin, and `scale` is texels per unit. A glyph's origin is the pen position on the baseline.
+/// Texels: R = alpha * ink transmittance, G = alpha * pigment transmittance, B = alpha. Padding texels are all zero.
+pub struct Atlas {
+    priv texels: [u32; 2]
+    priv pad: u32
+    priv em_size: f32
+    priv files: Vec<str>
+    priv ids: Map<str, PartId>
+    priv parts: Vec<Part>
+    priv ascii: [Option<PartId>; 128]
+    priv glyphs: Map<u32, PartId>
+}
+
+/// A part as the file writes it.
+struct PartFile {
+    page: u32 = 0
+    at: [u32; 2] = [0, 0]
+    scale: f32 = 1.0
+    bounds: [f32; 4] = [0.0; 4]
+    advance: f32 = 0.0
+}
+
+struct NamedPart { name: str, part: PartFile }
+
+/// What `tools/bake` wrote, before any check.
+struct AtlasFile {
+    size: Option<[u32; 2]> = .None
+    padding: Option<u32> = .None
+    em: f32 = 100.0
+    pages: Option<Vec<str>> = .None
+    parts: Option<Vec<NamedPart>> = .None
+}
+
+pub fn Atlas.parse(text: str) -> Atlas fails { Bad } {
+    let file = atlas_file(text) catch { ron.Bad { line, message } => fail bad("line $line: $message") }
+    let AtlasFile { size: .Some(size), padding: .Some(pad), em, pages: .Some(files), parts: .Some(named) } = move file else {
+        fail bad("size, padding, pages, parts: one is missing")
+    }
+    if size[0] == 0 || size[1] == 0 { fail bad("size: a page needs at least one texel") }
+    if !(em.is_finite() && em > 0.0) { fail bad("em: $em is not a positive number") }
+    if named.len() > 65535 || files.len() > 255 { fail bad("parts, pages: too many") }
+    // Ids follow the names, whatever the order of the file.
+    named.sort_by { a, b => a.name.cmp(b.name) }
+
+    let atlas = Atlas {
+        texels: size,
+        pad,
+        em_size: em,
+        files: move files,
+        ids: Map.new(),
+        parts: Vec.with_capacity(named.len()),
+        ascii: [.None; 128],
+        glyphs: Map.new(),
+    }
+    for n in named {
+        let part = atlas.place(n.part) catch { Bad { message } => fail bad("parts.${n.name}: $message") }
+        let id = PartId { index: atlas.parts.len().to_u16() }
+        atlas.parts.push(part)
+        if glyph_of(n.name) is .Some(c) {
+            if c < 128 { atlas.ascii[c.to_u64()] = .Some(id) } else { atlas.glyphs.insert(c, id) }
+        }
+        atlas.ids.insert(n.name.clone(), id)
+    }
+    atlas
+}
+
+priv fn atlas_file(text: str) -> AtlasFile fails { ron.Bad } {
+    let v = ron.parse(text)?
+    let out = AtlasFile {}
+    for f in v.as_fields()? {
+        atlas_field(mut out, f) catch { e => fail on_line(e, f.line) }
+    }
+    out
+}
+
+priv fn atlas_field(mut out: AtlasFile, f: ron.Field) fails { ron.Bad } {
+    match f.name {
+        "size" => out.size = .Some(pair(f.value)?),
+        "padding" => out.padding = .Some(whole(f.value)?),
+        "em" => out.em = f.value.as_f32()?,
+        "pages" => {
+            let pages: Vec<str> = []
+            for page in f.value.as_list()? { pages.push(page.as_str()?.to_owned()) }
+            out.pages = .Some(pages)
+        },
+        "parts" => {
+            let parts: Vec<NamedPart> = []
+            for e in f.value.as_map()? {
+                let part = part_file(e.value) catch { bad => fail on_line(bad, e.line) }
+                parts.push(NamedPart { name: e.key.as_str()?.to_owned(), part })
+            }
+            out.parts = .Some(parts)
+        },
+        _ => fail unknown(f.name),
+    }
+}
+
+priv fn part_file(v: ron.Value) -> PartFile fails { ron.Bad } {
+    let p = PartFile {}
+    if v is .Unit { return p }
+    for f in v.as_fields()? {
+        match f.name {
+            "page" => p.page = whole(f.value)?,
+            "at" => p.at = pair(f.value)?,
+            "scale" => p.scale = f.value.as_f32()?,
+            "advance" => p.advance = f.value.as_f32()?,
+            "bounds" => {
+                let items = f.value.as_list()?
+                if items.len() != 4 { fail ron.Bad { line: f.line, message: "bounds: expected four numbers" } }
+                for i in 0..4u64 { p.bounds[i] = items[i].as_f32()? }
+            },
+            _ => fail unknown(f.name),
+        }
+    }
+    p
+}
+
+priv fn whole(v: ron.Value) -> u32 fails { ron.Bad } {
+    let n = v.as_u64()?
+    if n > 0xffff_ffff { fail ron.Bad { line: 0, message: "Integer is out of bounds" } }
+    n.to_u32()
+}
+
+priv fn pair(v: ron.Value) -> [u32; 2] fails { ron.Bad } {
+    let items = v.as_list()?
+    if items.len() != 2 { fail ron.Bad { line: 0, message: "Expected two numbers" } }
+    [whole(items[0])?, whole(items[1])?]
+}
+
+/// A field that nobody reads is a typo.
+priv fn unknown(name: str) -> ron.Bad { ron.Bad { line: 0, message: "Unexpected field named `$name`" } }
+
+/// The accessors do not know where a value was written.
+priv fn on_line(e: ron.Bad, line: u64) -> ron.Bad {
+    ron.Bad { line: if e.line == 0 { line } else { e.line }, message: e.message.clone() }
+}
+
+/// The character of a part named "t.<char>".
+priv fn glyph_of(name: str) -> Option<u32> {
+    if !name.starts_with("t.") { return .None }
+    let found: Option<u32> = .None
+    for c in name[2..].chars() {
+        if found.is_some() { return .None }
+        found = .Some(c)
+    }
+    found
+}
+
+priv fn Atlas.place(a: Atlas, p: PartFile) -> Part fails { Bad } {
+    let b = p.bounds
+    let finite = b[0].is_finite() && b[1].is_finite() && b[2].is_finite() && b[3].is_finite()
+    if !(finite && p.scale.is_finite() && p.advance.is_finite()) || p.scale <= 0.0 {
+        fail bad("bounds, scale and advance must be finite, and scale positive")
+    }
+    if b[2] < b[0] || b[3] < b[1] {
+        fail bad("bounds: (${b[0]}, ${b[1]}, ${b[2]}, ${b[3]}) is upside down")
+    }
+    let w = a.texels[0].to_f32()
+    let h = a.texels[1].to_f32()
+    let ax = p.at[0].to_f32()
+    let ay = p.at[1].to_f32()
+    if b[2] > b[0] && b[3] > b[1] {
+        if p.page.to_u64() >= a.files.len() { fail bad("page: ${p.page} of ${a.files.len()}") }
+        let pad = a.pad.to_f32()
+        let right = ax + (b[2] - b[0]) * p.scale + pad
+        let bottom = ay + (b[3] - b[1]) * p.scale + pad
+        if ax < pad || ay < pad || right > w || bottom > h {
+            fail bad("at: texels [$ax, $ay, ${right - pad}, ${bottom - pad}] with $pad of padding leave the page")
+        }
+    }
+    let uv_scale: [f32; 2] = [p.scale / w, p.scale / h]
+    Part {
+        bounds: b,
+        advance: p.advance,
+        scale: p.scale,
+        page: p.page.to_u8(),
+        margin: a.pad.to_f32() / p.scale,
+        uv_origin: [ax / w - b[0] * uv_scale[0], ay / h - b[1] * uv_scale[1]],
+        uv_scale,
+    }
+}
+
+/// Looks a part up by name. Do it once at load time and keep the id.
+pub fn Atlas.part(a: Atlas, name: str) -> Option<PartId> { a.ids.lookup(name) }
+
+pub fn Atlas.get(a: Atlas, id: PartId) -> view Part from { a } { a.parts[id.index.to_u64()] }
+
+/// The part "t.<char>".
+@inline
+pub fn Atlas.glyph(a: Atlas, c: u32) -> Option<PartId> {
+    if c < 128 { a.ascii[c.to_u64()] } else { a.glyphs.lookup(c) }
+}
+
+/// Text size, in part units, at which the glyphs were painted.
+pub fn Atlas.em(a: Atlas) -> f32 { a.em_size }
+
+/// Texels of a page.
+pub fn Atlas.size(a: Atlas) -> [u32; 2] { a.texels }
+pub fn Atlas.padding(a: Atlas) -> u32 { a.pad }
+
+/// Image files, next to the atlas file, in page order.
+pub fn Atlas.pages(a: Atlas) -> [str] from { a } { a.files.view_of() }
+
+/// Names in no particular order, for validation and tools.
+pub fn Atlas.names(a: Atlas) -> [str] from { a } { a.ids.keys_view() }
