@@ -641,6 +641,30 @@ fn a_meteor_sends_an_airborne_target_down() {
     assert!(g.f(1).meteor && g.f(1).launch.y < -2.4 && !g.f(1).untechable);
 }
 
+/// The bottom line is higher for a meteor: the hit must know it, or its KO passes for an ordinary blow.
+#[test]
+fn a_meteor_that_kos_is_announced_as_lethal() {
+    let mut outcomes = Vec::new();
+    for percent in (0..=200).step_by(10) {
+        let mut g = Game::new();
+        g.step();
+        g.float(0, 145.0, 0.0, 1.0);
+        g.float(1, 155.0, 0.0, -1.0);
+        g.f_mut(1).percent = percent as f32;
+        g.start_move(0, Slot::AirForward);
+        let event = g.until_hit();
+        assert!(g.f(1).meteor);
+        let Event::Hit { lethal, .. } = event else { unreachable!() };
+        while g.f(1).action == Action::Hitstun {
+            g.step();
+        }
+        let dies = g.f(1).action == Action::Dead;
+        assert_eq!(lethal, dies, "at {percent}%");
+        outcomes.push(dies);
+    }
+    assert!(outcomes.contains(&true) && outcomes.contains(&false), "{outcomes:?}");
+}
+
 #[test]
 fn a_meteor_bounces_a_grounded_target_that_cannot_tech() {
     let (mut g, event) = strike(Slot::SmashDown, 60.0);

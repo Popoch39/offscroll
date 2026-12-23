@@ -15,4 +15,4 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 - [x] The stick chooses the side: neutral still goes almost straight up
 - [x] High Water out of shield is no faster than today
 - [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
