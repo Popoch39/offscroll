@@ -1,0 +1,11 @@
+Package {
+    name: "tool_frame_cost"
+    entry: "tool_frame_cost.main"
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "draw" }
+        Dep { name: "content" }
+        Dep { name: "ai" }
+        Dep { name: "view" }
+    ]
+}

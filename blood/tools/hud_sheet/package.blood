@@ -1,0 +1,11 @@
+Package {
+    name: "tool_hud_sheet"
+    entry: "tool_hud_sheet.main"
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "draw" }
+        Dep { name: "content" }
+        Dep { name: "view" }
+        Dep { name: "render", allow_ffi: true }
+    ]
+}

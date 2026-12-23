@@ -1,0 +1,252 @@
+/// What a scene is, and how it places its fighters.
+namespace tool_paint_match
+
+/// Buttons and stick held by a player from one tick to another, both included.
+@derive(Copy)
+struct Hold { player: u64, from: u32, to: u32, stick: [f32; 2] = N, buttons: u16 = 0 }
+
+struct Scene {
+    name: str
+    seed: u64 = 7
+    stage: u8 = 0
+    fighters: Vec<u8>
+    rules: sim.Rules = sim.Rules { training: true }
+    setup: Setup = Setup {}
+    script: Vec<Hold> = []
+    /// Computer players take over the inputs.
+    cpus: bool = false
+    overlay: view.Overlay = view.Overlay {}
+    /// Ticks to save. Those between are played at two frames per tick.
+    shots: Vec<u32>
+}
+
+const N: [f32; 2] = [0.0, 0.0]
+const R: [f32; 2] = [1.0, 0.0]
+const L: [f32; 2] = [-1.0, 0.0]
+const U: [f32; 2] = [0.0, 1.0]
+const D: [f32; 2] = [0.0, -1.0]
+
+/// A second fighter already on its way when the scene begins.
+@derive(Copy)
+enum Flight {
+    /// As a hit of that knockback sends it once its hitlag is over.
+    Launched { height: f32, velocity: [f32; 2], knockback: f32 }
+    /// Slowly through the top of the stage.
+    Leaving
+}
+
+/// What a scene changes in a new match. Lists follow the order of the fighters, and may stop before the last one.
+struct Setup {
+    /// Place along the floor, and side faced.
+    spots: Vec<(f32, f32)> = []
+    /// Heights of those that start in the air. 0 stays on the floor.
+    heights: Vec<f32> = []
+    percents: Vec<f32> = []
+    meters: Vec<u16> = []
+    /// Skips the countdown.
+    fight: bool = false
+    time_left: Option<u32> = .None
+    /// Fighter, and the stocks it has left.
+    stocks: Option<(u64, u8)> = .None
+    /// Shield of the second fighter.
+    shield: Option<f32> = .None
+    /// The first fighter holds its Final Smash.
+    ready: bool = false
+    flight: Option<Flight> = .None
+}
+
+fn Setup.apply(setup: Setup, mut state: sim.MatchState) {
+    for i in 0..setup.spots.len() {
+        state.fighters[i].pos = sim.vec2(setup.spots[i].0, 0.0)
+        state.fighters[i].last_pos = state.fighters[i].pos
+        state.fighters[i].facing = setup.spots[i].1
+    }
+    for i in 0..setup.heights.len() {
+        if setup.heights[i] == 0.0 { continue }
+        state.fighters[i].pos.y = setup.heights[i]
+        state.fighters[i].last_pos = state.fighters[i].pos
+        state.fighters[i].floor = sim.NONE
+        state.fighters[i].action = .Air
+    }
+    for i in 0..setup.percents.len() { state.fighters[i].percent = setup.percents[i] }
+    for i in 0..setup.meters.len() { state.fighters[i].meter = setup.meters[i] }
+    if setup.fight { state.phase = .Fight }
+    if setup.time_left is .Some(ticks) { state.time_left = ticks }
+    if setup.stocks is .Some((who, stocks)) { state.fighters[who].stocks = stocks }
+    if setup.shield is .Some(shield) { state.fighters[1].shield = shield }
+    if setup.ready { state.fighters[0].meter_ready = 600 }
+    if setup.flight is .Some(flight) { flight.apply(mut state.fighters[1]) }
+}
+
+fn Flight.apply(flight: Flight, mut f: sim.Fighter) {
+    f.floor = sim.NONE
+    f.action = .Hitstun
+    f.tumble = true
+    match flight {
+        .Leaving => {
+            f.pos.y = 186.0
+            f.launch = sim.vec2(0.0, 3.5)
+            f.launch_speed = 3.5
+            f.clock.total = 60.0
+            f.clock.left = 60.0
+        }
+        .Launched { height, velocity, knockback } => {
+            f.pos.y = height
+            f.last_pos = f.pos
+            f.percent = 90.0
+            f.length = sim.hitstun(knockback, 0.0, false)
+            f.launch = sim.vec2(velocity[0], velocity[1])
+            f.launch_speed = f.launch.length()
+            f.launch_decay = sim.launch_decay(f.launch)
+            f.clock = sim.HitstunClock.tumble(knockback, 0.0)
+            f.heading = sim.angle_of(f.launch.faced(f.facing).sub(sim.vec2(sim.BODY_LEAN, 0.0)))
+        }
+    }
+}
+
+/// Ticks from `first` to `last` at most, one out of `step`.
+fn every(first: u32, last: u32, step: u32) -> Vec<u32> {
+    let ticks: Vec<u32> = []
+    let tick = first
+    while tick <= last {
+        ticks.push(tick)
+        tick += step
+    }
+    ticks
+}
+
+/// Two fighters who face each other from these places.
+fn facing(left: f32, right: f32) -> Setup { Setup { spots: [(left, 1.0), (right, -1.0)] } }
+
+/// The second fighter leaves slowly through the top. Chance decides between a star KO and a screen KO, so this picks
+/// a seed that gives the one asked for.
+fn slow_ko(name: str, screen: bool) -> Scene {
+    let seed: u64 = 1
+    while seed < 100 {
+        let dice = sim.Rng.new(seed)
+        if dice.chance(sim.SCREEN_KO_CHANCE) == screen { break }
+        seed += 1
+    }
+    Scene {
+        name: name.clone(),
+        seed: if seed < 100 { seed } else { 0 },
+        fighters: [0, 1],
+        rules: sim.Rules {},
+        setup: Setup { fight: true, flight: .Some(Flight.Leaving), ..facing(-30.0, 30.0) },
+        shots: [4, 10, 20, 30, 34, 40, 60, 80, 90, 100, 106, 115, 130, 145, 170],
+    }
+}
+
+/// Two fighters up close, around the tick a smash attack started on tick 5 connects.
+fn versus(name: str, fighters: [u8; 2], move setup: Setup, script: [Hold]) -> Scene {
+    Scene { name: name.clone(), fighters: [fighters[0], fighters[1]], setup, script: held(script), shots: every(18, 48, 3) }
+}
+
+/// The first fighter watches the second one crash: launched from `height` with `velocity`, until it stands again.
+fn crash(name: str, fighters: [u8; 2], height: f32, x: f32, velocity: [f32; 2], knockback: f32) -> Scene {
+    let flight = Flight.Launched { height, velocity, knockback }
+    let setup = Setup { flight: .Some(flight), ..facing(-45.0, x) }
+    alone(name, fighters, setup, [Hold { player: 1, from: 100, to: 101, stick: U }], every(1, 140, 2))
+}
+
+/// Without plates, so that only the fighters are seen.
+fn alone(name: str, fighters: [u8; 2], move setup: Setup, script: [Hold], move shots: Vec<u32>) -> Scene {
+    Scene {
+        name: name.clone(),
+        fighters: [fighters[0], fighters[1]],
+        setup,
+        script: held(script),
+        overlay: view.Overlay { no_hud: true },
+        shots,
+    }
+}
+
+priv fn held(script: [Hold]) -> Vec<Hold> {
+    let out: Vec<Hold> = []
+    for h in script { out.push(h) }
+    out
+}
+
+/// The first fighter grabs the second one, pummels it once, then throws it toward `stick`.
+fn throw(name: str, fighters: [u8; 2], stick: [f32; 2]) -> Scene {
+    let script = [
+        Hold { player: 0, from: 3, to: 4, buttons: sim.button.GRAB },
+        Hold { player: 0, from: 24, to: 24, buttons: sim.button.ATTACK },
+        Hold { player: 0, from: 44, to: 48, stick },
+    ]
+    alone(name, fighters, Setup { percents: [0.0, 60.0], ..facing(-6.0, 4.0) }, script, every(6, 170, 2))
+}
+
+/// The first fighter grabs the second one and throws it into the floor at once.
+fn slam(name: str, fighters: [u8; 2], x: f32) -> Scene {
+    let script = [
+        Hold { player: 0, from: 3, to: 4, buttons: sim.button.GRAB },
+        Hold { player: 0, from: 24, to: 26, stick: D },
+    ]
+    alone(name, fighters, Setup { percents: [0.0, 90.0], ..facing(-6.0, x) }, script, every(6, 125, 2))
+}
+
+/// Zibel uses a special next to a standing victim, or over it.
+fn special(name: str, airborne: bool, stick: [f32; 2]) -> Scene {
+    let setup = if airborne { Setup { heights: [38.0], ..facing(-30.0, 0.0) } } else { facing(-10.0, 2.0) }
+    alone(name, [0, 1], setup, [Hold { player: 0, from: 3, to: 4, stick, buttons: sim.button.SPECIAL }], every(4, 60, 2))
+}
+
+/// Ghanta uses a special on a victim that stands close, or at the end of her rope.
+fn ferry(name: str, far: bool, stick: [f32; 2]) -> Scene {
+    let setup = if far { facing(-30.0, 8.0) } else { facing(-12.0, 6.0) }
+    alone(name, [1, 0], setup, [Hold { player: 0, from: 3, to: 4, stick, buttons: sim.button.SPECIAL }], every(4, 76, 2))
+}
+
+/// Reels the second fighter in, then throws it toward `stick`.
+fn aimed(name: str, stick: [f32; 2]) -> Scene {
+    let script = [
+        Hold { player: 0, from: 3, to: 4, stick: R, buttons: sim.button.SPECIAL },
+        Hold { player: 0, from: 20, to: 60, stick },
+    ]
+    alone(name, [1, 0], facing(-30.0, 8.0), script, every(30, 90, 2))
+}
+
+/// Ghanta casts her hook down from the air, then throws whoever it caught toward `stick`.
+fn sounding(name: str, stick: [f32; 2]) -> Scene {
+    let down: [f32; 2] = [0.71, -0.71]
+    let script = [
+        Hold { player: 0, from: 3, to: 4, stick: down, buttons: sim.button.SPECIAL },
+        Hold { player: 0, from: 5, to: 17, stick: down },
+        Hold { player: 0, from: 22, to: 60, stick },
+    ]
+    alone(name, [1, 0], Setup { heights: [34.0], ..facing(-8.0, 14.0) }, script, every(4, 76, 2))
+}
+
+/// Brame uses a move on Ghanta, from where `setup` puts them.
+fn king(name: str, move setup: Setup, stick: [f32; 2], buttons: u16) -> Scene {
+    alone(name, [2, 1], setup, [Hold { player: 0, from: 3, to: 4, stick, buttons }], every(4, 76, 3))
+}
+
+/// Brame uses a special, then presses the button again on tick `second` for the blow that follows it.
+fn again(name: str, stick: [f32; 2], second: u32) -> Scene {
+    let script = [
+        Hold { player: 0, from: 3, to: 4, stick, buttons: sim.button.SPECIAL },
+        Hold { player: 0, from: second, to: second + 2, buttons: sim.button.SPECIAL },
+    ]
+    alone(name, [2, 1], close(), script, every(4, 94, 3))
+}
+
+/// Both fighters stand within reach of a sword.
+fn close() -> Setup { Setup { percents: [0.0, 90.0], ..facing(-14.0, 6.0) } }
+
+/// The first fighter is above the second one.
+fn above() -> Setup { Setup { heights: [34.0], ..facing(-8.0, 4.0) } }
+
+/// The first fighter closes its hands on nothing: standing, out of a run, then out of a turnaround.
+fn grabs(name: str, fighters: [u8; 2]) -> Scene {
+    let script = [
+        Hold { player: 0, from: 3, to: 4, buttons: sim.button.GRAB },
+        Hold { player: 0, from: 50, to: 72, stick: R },
+        Hold { player: 0, from: 72, to: 73, stick: R, buttons: sim.button.GRAB },
+        Hold { player: 0, from: 130, to: 152, stick: L },
+        Hold { player: 0, from: 153, to: 155, stick: R },
+        Hold { player: 0, from: 155, to: 156, stick: R, buttons: sim.button.GRAB },
+    ]
+    alone(name, fighters, facing(-45.0, 70.0), script, every(4, 200, 2))
+}

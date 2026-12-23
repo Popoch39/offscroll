@@ -1,0 +1,12 @@
+Package {
+    name: "tool_paint_match"
+    entry: "tool_paint_match.main"
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "draw" }
+        Dep { name: "content" }
+        Dep { name: "ai" }
+        Dep { name: "view" }
+        Dep { name: "render", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,250 @@
+/// Every scene this tool knows.
+namespace tool_paint_match
+
+fn scenes() -> Vec<Scene> {
+    let all = view.Overlay {
+        hitboxes: true,
+        hurtboxes: true,
+        ledges: true,
+        trajectory: true,
+        frames: true,
+        inputs: true,
+        combos: true,
+    }
+    [
+        Scene {
+            name: "start",
+            fighters: [0, 1],
+            rules: sim.Rules {},
+            script: [Hold { player: 0, from: 185, to: 230, stick: R }, Hold { player: 1, from: 185, to: 230, stick: L }],
+            shots: [1, 8, 40, 70, 130, 184, 192, 205, 225],
+        },
+        Scene {
+            name: "moves",
+            fighters: [0, 1],
+            setup: facing(-40.0, 40.0),
+            script: [
+                Hold { player: 0, from: 5, to: 40, stick: R },
+                Hold { player: 1, from: 5, to: 30, stick: L },
+                Hold { player: 0, from: 60, to: 64, buttons: sim.button.JUMP },
+                Hold { player: 0, from: 85, to: 88, buttons: sim.button.JUMP },
+                Hold { player: 1, from: 60, to: 110, buttons: sim.button.SHIELD },
+                Hold { player: 0, from: 140, to: 142, stick: U, buttons: sim.button.ATTACK },
+                Hold { player: 0, from: 200, to: 202, stick: D, buttons: sim.button.ATTACK },
+                Hold { player: 1, from: 140, to: 142, buttons: sim.button.SPECIAL },
+                Hold { player: 1, from: 230, to: 232, stick: U, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 260, to: 262, buttons: sim.button.SPECIAL },
+            ],
+            shots: [12, 20, 32, 46, 66, 80, 92, 104, 148, 154, 165, 206, 212, 240, 250, 268, 280, 290],
+        },
+        Scene {
+            name: "hits",
+            fighters: [0, 1],
+            setup: Setup { percents: [0.0, 60.0], ..facing(-8.0, 4.0) },
+            script: [Hold { player: 0, from: 5, to: 6, buttons: sim.button.ATTACK }, Hold { player: 0, from: 90, to: 91, stick: R, buttons: sim.button.ATTACK }],
+            shots: [8, 9, 10, 11, 13, 16, 20, 30, 100, 104, 108, 112, 116, 120, 126, 134, 150, 170],
+        },
+        Scene {
+            name: "ko",
+            fighters: [0, 1],
+            rules: sim.Rules { time: 0 },
+            setup: Setup { percents: [0.0, 165.0], fight: true, ..facing(50.0, 62.0) },
+            script: [Hold { player: 0, from: 5, to: 6, stick: R, buttons: sim.button.ATTACK }],
+            shots: [12, 20, 23, 25, 28, 32, 36, 42, 50, 60, 70, 80, 95, 110, 140, 170, 200, 240],
+        },
+        Scene {
+            name: "four",
+            fighters: [0, 1, 0, 1],
+            rules: sim.Rules { final_smash: true },
+            setup: Setup {
+                spots: [(-55.0, 1.0), (-40.0, -1.0), (30.0, 1.0), (46.0, -1.0)],
+                percents: [12.0, 88.0, 134.0, 47.0],
+                meters: [168, 1232, 1876, 658],
+                fight: true,
+            },
+            script: [
+                Hold { player: 0, from: 5, to: 6, stick: R, buttons: sim.button.ATTACK },
+                Hold { player: 3, from: 5, to: 6, stick: L, buttons: sim.button.ATTACK },
+                Hold { player: 2, from: 5, to: 60, buttons: sim.button.SHIELD },
+                Hold { player: 1, from: 60, to: 64, buttons: sim.button.JUMP },
+                Hold { player: 0, from: 70, to: 74, buttons: sim.button.JUMP },
+                Hold { player: 0, from: 82, to: 84, stick: D, buttons: sim.button.ATTACK },
+            ],
+            shots: [4, 20, 24, 28, 34, 40, 48, 60, 76, 90, 100, 120],
+        },
+        Scene {
+            name: "training",
+            fighters: [0, 1],
+            setup: Setup { percents: [0.0, 70.0], ..facing(-8.0, 4.0) },
+            script: [
+                Hold { player: 0, from: 5, to: 7, stick: R, buttons: sim.button.ATTACK },
+                Hold { player: 1, from: 90, to: 91, buttons: sim.button.ATTACK },
+                Hold { player: 1, from: 60, to: 80, stick: L },
+            ],
+            overlay: all,
+            shots: [4, 14, 22, 26, 32, 40, 70, 100],
+        },
+        Scene { overlay: all, ..throw("training_throw", [0, 1], R) },
+        Scene {
+            name: "match",
+            fighters: [0, 1, 0, 1],
+            rules: sim.Rules { final_smash: true },
+            cpus: true,
+            shots: [4, 60, 190, 300, 420, 500, 640, 800, 1000, 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300, 3600],
+        },
+        crash("spike_ghanta", [0, 1], 45.0, 10.0, [0.6, -3.4], 115.0),
+        crash("spike_zibel", [1, 0], 45.0, 10.0, [0.6, -3.4], 115.0),
+        // Straight into the floor from a standing start: the grounded meteor, then a throw.
+        slam("throw_ghanta", [0, 1], 2.0),
+        slam("throw_zibel", [1, 0], 4.0),
+        grabs("grabs_ghanta", [1, 0]),
+        grabs("grabs_zibel", [0, 1]),
+        special("side_ground", false, R),
+        special("side_air", true, R),
+        special("up_ground", false, U),
+        special("up_air", true, U),
+        special("down_ground", false, D),
+        special("down_air", true, D),
+        ferry("ghanta_toll", true, N),
+        ferry("ghanta_mooring", true, R),
+        ferry("ghanta_mooring_close", false, R),
+        ferry("ghanta_maelstrom", false, D),
+        sounding("ghanta_sounding", N),
+        sounding("ghanta_sounding_back", L),
+        aimed("ghanta_mooring_back", L),
+        aimed("ghanta_mooring_up", U),
+        aimed("ghanta_mooring_down", D),
+        alone(
+            "neutral_air",
+            [0, 1],
+            Setup { heights: [30.0, 30.0], ..facing(-10.0, 0.0) },
+            [Hold { player: 0, from: 3, to: 4, buttons: sim.button.ATTACK }],
+            every(4, 60, 2),
+        ),
+        throw("ghanta_forward", [1, 0], R),
+        throw("ghanta_back", [1, 0], L),
+        throw("ghanta_up", [1, 0], U),
+        throw("ghanta_down", [1, 0], D),
+        throw("zibel_forward", [0, 1], R),
+        throw("zibel_back", [0, 1], L),
+        throw("zibel_up", [0, 1], U),
+        throw("zibel_down", [0, 1], D),
+        king("brame_bellow", close(), N, sim.button.SPECIAL),
+        again("brame_answer", N, 34),
+        king("brame_rut", facing(-40.0, 10.0), R, sim.button.SPECIAL),
+        king("brame_growth", close(), U, sim.button.SPECIAL),
+        king("brame_oak", above(), D, sim.button.SPECIAL),
+        king("brame_planted", close(), D, sim.button.SPECIAL),
+        again("brame_uproot", D, 34),
+        king("brame_verdict", close(), R, sim.button.ATTACK),
+        king("brame_crown", close(), U, sim.button.ATTACK),
+        king("brame_banks", close(), D, sim.button.ATTACK),
+        Scene { shots: every(6, 30, 1), ..king("brame_rings", above(), N, sim.button.ATTACK) },
+        king("brame_canopy", above(), R, sim.button.ATTACK),
+        king("brame_scythe", above(), D, sim.button.ATTACK),
+        Scene {
+            rules: sim.Rules { final_smash: true },
+            shots: every(4, 110, 4),
+            ..king("brame_final", Setup { fight: true, ready: true, ..close() }, N, sim.button.SPECIAL)
+        },
+        throw("brame_forward", [2, 1], R),
+        throw("brame_back", [2, 0], L),
+        throw("brame_up", [2, 1], U),
+        throw("brame_down", [2, 0], D),
+        Scene {
+            name: "trio",
+            seed: 11,
+            fighters: [2, 0, 1, 2],
+            rules: sim.Rules { final_smash: true },
+            cpus: true,
+            shots: every(200, 3599, 170),
+        },
+        crash("arc_ghanta", [0, 1], 4.0, -10.0, [2.2, 2.2], 105.0),
+        crash("arc_zibel", [1, 0], 4.0, -10.0, [2.2, 2.2], 105.0),
+        Scene {
+            name: "strikes",
+            fighters: [0, 1],
+            setup: Setup { spots: [(-50.0, 1.0), (45.0, 1.0)] },
+            script: [
+                Hold { player: 0, from: 5, to: 6, stick: R, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 90, to: 91, stick: D, buttons: sim.button.ATTACK },
+                Hold { player: 1, from: 5, to: 6, buttons: sim.button.SPECIAL },
+                Hold { player: 1, from: 100, to: 101, stick: R, buttons: sim.button.ATTACK },
+                Hold { player: 1, from: 180, to: 181, stick: D, buttons: sim.button.SPECIAL },
+            ],
+            overlay: view.Overlay { hitboxes: true },
+            shots: [18, 20, 22, 24, 26, 28, 32, 36, 38, 40, 44, 52, 118, 122, 124, 130, 184, 188, 194, 200],
+        },
+        versus("parry", [0, 0], facing(-8.0, 6.0), [
+            Hold { player: 0, from: 5, to: 6, stick: R, buttons: sim.button.ATTACK },
+            Hold { player: 1, from: 1, to: 18, buttons: sim.button.SHIELD },
+        ]),
+        versus("break", [0, 0], Setup { shield: .Some(3.0), ..facing(-8.0, 6.0) }, [
+            Hold { player: 1, from: 1, to: 60, buttons: sim.button.SHIELD },
+        ]),
+        versus("clank", [0, 0], facing(-13.0, 13.0), [
+            Hold { player: 0, from: 5, to: 6, stick: R, buttons: sim.button.ATTACK },
+            Hold { player: 1, from: 5, to: 6, stick: L, buttons: sim.button.ATTACK },
+        ]),
+        Scene {
+            shots: every(14, 46, 4),
+            ..versus("reflect", [1, 0], facing(-25.0, 30.0), [
+                Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
+                Hold { player: 1, from: 5, to: 6, buttons: sim.button.SPECIAL },
+            ])
+        },
+        versus("armor", [1, 0], facing(-8.0, 10.0), [
+            Hold { player: 0, from: 5, to: 6, stick: D, buttons: sim.button.SPECIAL },
+            Hold { player: 1, from: 5, to: 6, stick: L, buttons: sim.button.ATTACK },
+        ]),
+        Scene {
+            shots: [4, 7, 10, 13, 16, 24, 40, 46, 56],
+            ..versus("ledge", [0, 0], Setup { heights: [4.0, 4.0], ..facing(-89.0, 89.0) }, [
+                Hold { player: 0, from: 40, to: 42, stick: U },
+                Hold { player: 1, from: 40, to: 42, buttons: sim.button.ATTACK },
+            ])
+        },
+        Scene {
+            shots: [60, 66, 72, 90, 130],
+            rules: sim.Rules {},
+            ..versus(
+                "time",
+                [0, 0],
+                Setup { fight: true, time_left: .Some(60), stocks: .Some((1, 2)), ..facing(-40.0, 40.0) },
+                [],
+            )
+        },
+        Scene {
+            shots: [60, 76, 80, 84, 100, 150],
+            rules: sim.Rules {},
+            ..versus(
+                "game",
+                [0, 0],
+                Setup { fight: true, percents: [0.0, 165.0], stocks: .Some((1, 1)), ..facing(50.0, 62.0) },
+                [Hold { player: 0, from: 5, to: 6, stick: R, buttons: sim.button.ATTACK }],
+            )
+        },
+        Scene {
+            shots: [2, 20, 60, 140, 150, 160, 200],
+            rules: sim.Rules { final_smash: true },
+            ..versus("sudden", [0, 0], Setup { fight: true, time_left: .Some(130), ready: true, ..facing(-40.0, 40.0) }, [])
+        },
+        Scene {
+            shots: every(5, 20, 1),
+            ..versus("fast_fall", [0, 1], Setup { heights: [60.0, 60.0], ..facing(-20.0, 20.0) }, [
+                Hold { player: 0, from: 6, to: 20, stick: D },
+                Hold { player: 1, from: 6, to: 20, stick: D },
+            ])
+        },
+        slow_ko("star", false),
+        slow_ko("screen", true),
+        Scene {
+            name: "away",
+            stage: 1,
+            fighters: [0, 1],
+            rules: sim.Rules { time: 0 },
+            setup: Setup { heights: [60.0, 60.0], stocks: .Some((0, 1)), fight: true, ..facing(-205.0, 100.0) },
+            shots: [2, 10, 20, 30, 40, 60, 70, 80, 100, 130, 180, 230],
+        },
+    ]
+}
