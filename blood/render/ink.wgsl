@@ -59,11 +59,6 @@ fn vertex(
     return Varyings(clip, uv, params, at, seed, tag);
 }
 
-// Drops the pixel. DirectX refuses a bare `discard` in a function that returns a value: "not all control paths return".
-fn leave_out() {
-    discard;
-}
-
 // 1 below `lo`, 0 above `hi`.
 fn falling(lo: f32, hi: f32, x: f32) -> f32 {
     return 1.0 - smoothstep(lo, hi, x);
@@ -96,6 +91,7 @@ fn paint(ink: f32, pigment: f32, absorption: vec3f, alpha: f32) -> vec4f {
     return vec4f(color * alpha, alpha);
 }
 
+// DirectX refuses a function whose `discard` is not followed by a `return`: "not all control paths return a value".
 fn part(in: Varyings, absorption: vec3f) -> vec4f {
     // Two sharper looks at the part, each a quarter of a pixel off the centre: fine lines stay crisp when a part is drawn
     // small, without the staircase that a sharper mip level alone would give its edges.
@@ -104,7 +100,8 @@ fn part(in: Varyings, absorption: vec3f) -> vec4f {
         + textureSampleBias(atlas, atlas_sampler, in.uv - aside, in.tag.z, -0.7)) * 0.5;
     var alpha = texel.b;
     if alpha < 0.003 {
-        leave_out();
+        discard;
+        return vec4f(0.0);
     }
     var ink = min(1.0, texel.r / alpha);
     var pigment = min(1.0, texel.g / alpha);
@@ -178,7 +175,8 @@ fn bloom(in: Varyings, absorption: vec3f) -> vec4f {
         + (grain(q * 1.7 + seed) - 0.5) * 0.05;
     let inside = in.params.z - length(q) - ragged;
     if inside < 0.0 {
-        leave_out();
+        discard;
+        return vec4f(0.0);
     }
     // Pigment pools at the drying front.
     let density = (0.32 * smoothstep(0.0, 0.02, inside) * (0.55 + 0.9 * grain(q * 0.3 + seed * 4.0))
@@ -220,7 +218,8 @@ fn glint(in: Varyings, absorption: vec3f) -> vec4f {
 fn smoke(in: Varyings, absorption: vec3f) -> vec4f {
     let r = length(in.uv);
     if r > 1.0 {
-        leave_out();
+        discard;
+        return vec4f(0.0);
     }
     let age = in.params.z;
     let seed = in.seed;
@@ -232,7 +231,8 @@ fn smoke(in: Varyings, absorption: vec3f) -> vec4f {
     // Eaten from its rim and through its thin parts.
     let inside = (1.0 - r) * 1.15 + (billow - 0.5) * 0.95 - 0.16 - age * 0.62;
     if inside < 0.0 {
-        leave_out();
+        discard;
+        return vec4f(0.0);
     }
     let body = smoothstep(0.0, 0.05 + 0.4 * age, inside) * falling(0.72, 1.0, r);
     let folds = 0.5 + 0.7 * grain(q * 0.2 + bend * 0.25 + seed * 3.0);
@@ -260,7 +260,8 @@ fn splat(in: Varyings, absorption: vec3f) -> vec4f {
     let q = in.uv;
     let r = length(q);
     if r > 1.05 {
-        leave_out();
+        discard;
+        return vec4f(0.0);
     }
     const ARMS = 13.0;
     let turn = (atan2(q.y, q.x) / 6.2831853 + 0.5) * ARMS;
@@ -302,7 +303,8 @@ fn splat(in: Varyings, absorption: vec3f) -> vec4f {
 fn shock(in: Varyings, absorption: vec3f) -> vec4f {
     let r = length(in.uv);
     if r > 1.0 {
-        leave_out();
+        discard;
+        return vec4f(0.0);
     }
     let age = in.params.z;
     let way = in.uv / max(r, 1e-3);
@@ -314,7 +316,8 @@ fn shock(in: Varyings, absorption: vec3f) -> vec4f {
     let edge = 0.99 - 0.04 * grain(way * 0.045 + in.seed);
     let depth = (edge - r) / max(thick, 1e-3);
     if depth < -0.2 || depth > 1.0 {
-        leave_out();
+        discard;
+        return vec4f(0.0);
     }
     // Bristles run along the front, and it breaks up from behind.
     let bristles = grain(vec2f(depth * 0.16, 0.0) + way * 0.05 + in.seed) * 0.6
