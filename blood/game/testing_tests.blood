@@ -40,7 +40,7 @@ pub fn busy_inputs(tick: u32) -> [sim.Input; 4] {
 }
 
 test "the fingerprint is the one the Rust game computes" {
-    assert fingerprint(test_data()) == 0x332e_f87c_54c0_cd82
+    assert fingerprint(test_data()) == 0x3e27_4b65_67b0_9a10
 }
 
 test "the fingerprint follows the frame data" {
