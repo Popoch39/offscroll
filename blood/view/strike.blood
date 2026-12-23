@@ -1,0 +1,155 @@
+/// Every hitbox has to show. Most lie on a limb, and what no limb covers gets a mark of the same size here.
+namespace view
+
+/// Places checked along a hitbox.
+const SAMPLES: u64 = 9
+/// A limb this close to the middle of a hitbox, in simulation units, still seems to fill it.
+const NEAR: f32 = 3.0
+/// Radius from which a hitbox is a blast around the limb rather than the limb itself.
+const BLAST: f32 = 7.0
+
+/// Marks that can wait for the next frame.
+const MAX_STRIKES: u64 = 32
+
+/// A hitbox that appeared and is still to be marked.
+@derive(Copy)
+pub struct Strike {
+    slot: u8
+    /// The attacker on that tick. The picture may still be on its way to that pose, and a blade covers a lot of ground.
+    by: sim.Fighter
+    shape: sim.Capsule
+    paint: Paint
+}
+
+/// What a move paints along its own hitboxes, from the last cue it gave.
+@derive(Copy, Eq)
+enum Paint {
+    /// Only what no limb covers.
+    Bare,
+    Roots,
+    Roar,
+}
+
+/// How far into a move its hitboxes have been looked at.
+@derive(Copy)
+pub struct Watched {
+    serial: u16 = 0
+    mv: u8 = 0
+    frame: u16 = 0
+}
+
+/// Notes the hitboxes that appear on this tick. The next frame marks them, even if another tick comes before it.
+fn View.watch_strikes(mut v: View, content: content.Content, i: u64) {
+    let f = v.now.fighters[i]
+    if f.action != sim.Action.Move {
+        return
+    }
+    let last = v.watched[i]
+    if last.serial != f.action_serial || last.mv != f.mv {
+        last = Watched { serial: f.action_serial, mv: f.mv, frame: 0 }
+    }
+    for hitbox in sim.visible_hitboxes(content.game, f) {
+        // Online, a correction can jump over the first active frame.
+        let appears = hitbox.frames.0 > last.frame && hitbox.frames.0 <= f.frame
+        if appears && hitbox.kind == sim.HitKind.Strike && v.strikes.len() < MAX_STRIKES {
+            v.strikes.push(Strike { slot: i.to_u8(), by: f, shape: hitbox.shape, paint: painted_by(content, f, hitbox.frames.0) })
+        }
+    }
+    last.frame = std.num.max(last.frame, f.frame)
+    v.watched[i] = last
+}
+
+/// What the last cue given up to a frame of a move says to paint.
+priv fn painted_by(content: content.Content, f: sim.Fighter, frame: u16) -> Paint {
+    let def = f.def.to_u64()
+    let paint = Paint.Bare
+    for e in content.game.fighters[def].moves[f.mv.to_u64()].events {
+        if e.frame <= frame && e.kind is .Cue(cue) {
+            let name = content.fighters[def].cues[cue.to_u64()]
+            paint = if name == "crack" { Paint.Roots } else if name == "bellow" { Paint.Roar } else { Paint.Bare }
+        }
+    }
+    paint
+}
+
+fn View.show_strikes(mut v: View, content: content.Content) {
+    for k in 0..v.strikes.len() {
+        let strike = v.strikes[k]
+        let (slot, shape) = (strike.slot, strike.shape)
+        let i = slot.to_u64()
+        let (a, b, radius) = (paint(shape.a), paint(shape.b), shape.r * rig.PAINT_PER_UNIT)
+        if v.effects.cut_slip(a, b, radius, slot) {
+            continue
+        }
+        match strike.paint {
+            Paint.Bare => {}
+            Paint.Roots => {
+                v.effects.roots(a, b, radius, slot)
+                continue
+            }
+            Paint.Roar => {
+                v.effects.roar(mix(a, b, 0.5), radius, v.now.fighters[i].facing, slot)
+                continue
+            }
+        }
+        if shape.r >= BLAST {
+            v.effects.oval(
+                mix(a, b, 0.5),
+                Hoop {
+                    radius: (radius * 0.55, radius),
+                    width: 16.0,
+                    life: 0.3,
+                    tint: Tint.pigment(slot),
+                    angle: 0.0,
+                    squash: 1.0,
+                    layer: Layer.Behind,
+                },
+            )
+        }
+        v.scratch.begin(draw.View {})
+        v.actors[i].draw_as_simulated(mut v.scratch, content, strike.by)
+        if bare_stretch(shape, v.scratch) is .Some((from, to)) {
+            // The ends of the hitbox are round, those of the stroke are thin.
+            let end = polar(angle_of(sub(to, from)), radius)
+            v.effects.slash(sub(from, end), add(to, end), radius, 0.34, Tint.pigment(slot), 0.0)
+        }
+    }
+    v.strikes.clear()
+}
+
+/// The part of a hitbox with nothing painted on it, from end to end, in paint space.
+fn bare_stretch(shape: sim.Capsule, picture: draw.DrawList) -> Option<([f32; 2], [f32; 2])> {
+    let (a, b) = (paint(shape.a), paint(shape.b))
+    let reach = shape.r.min(NEAR) * rig.PAINT_PER_UNIT
+    let first: Option<u64> = .None
+    let last: u64 = 0
+    for k in 0..SAMPLES {
+        if !is_covered(picture.vertices(), place_along(a, b, k), reach) {
+            if first.is_none() { first = .Some(k) }
+            last = k
+        }
+    }
+    let .Some(from) = first else { return .None }
+    if last - from >= 2 { .Some((place_along(a, b, from), place_along(a, b, last))) } else { .None }
+}
+
+priv fn place_along(a: [f32; 2], b: [f32; 2], k: u64) -> [f32; 2] { mix(a, b, k.to_f32() / (SAMPLES - 1).to_f32()) }
+
+/// Whether a painted quad passes this close to a point.
+priv fn is_covered(vertices: [draw.Vertex], p: [f32; 2], reach: f32) -> bool {
+    let i: u64 = 0
+    while i + 4 <= vertices.len {
+        let corner = vertices[i].pos
+        let (across, down, to) = (sub(vertices[i + 1].pos, corner), sub(vertices[i + 2].pos, corner), sub(p, corner))
+        let (u, v) = (share_along(to, across), share_along(to, down))
+        if length(sub(to, [across[0] * u + down[0] * v, across[1] * u + down[1] * v])) < reach { return true }
+        i += 4
+    }
+    false
+}
+
+/// How far along a side of a quad a point lies, 0 to 1.
+priv fn share_along(to: [f32; 2], side: [f32; 2]) -> f32 {
+    let long = side[0] * side[0] + side[1] * side[1]
+    if long > 0.0 { ((to[0] * side[0] + to[1] * side[1]) / long).clamp(0.0, 1.0) } else { 0.0 }
+}

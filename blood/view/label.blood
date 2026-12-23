@@ -1,0 +1,27 @@
+/// Short text built without allocating, for numbers that change every frame.
+namespace view
+
+/// Longest label, in bytes.
+const LABEL_BYTES: u64 = 48
+
+/// Kept between frames: a string past 23 bytes lives on the heap, and this one keeps its block.
+pub struct Label {
+    text: str
+}
+
+pub fn Label.new() -> Label { Label { text: std.text.with_capacity(LABEL_BYTES) } }
+
+pub fn Label.clear(mut l: Label) { l.text.clear() }
+
+pub fn Label.as_str(l: Label) -> view str from { l } { l.text }
+
+/// Keeps the characters that fit.
+pub fn Label.push(mut l: Label, s: str) {
+    for c in s.chars() {
+        let size: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x1_0000 { 3 } else { 4 }
+        if l.text.len() + size > LABEL_BYTES { return }
+        l.text.push_scalar(c)
+    }
+}
+
+pub fn Label.number(mut l: Label, n: u64) { l.push("$n") }

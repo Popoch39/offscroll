@@ -1,0 +1,37 @@
+namespace view
+
+test "a spring gives the same path at any frame rate" {
+    let coarse = Spring { at: 10.0, speed: -40.0 }
+    let fine = coarse
+    coarse.follow(3.0, 6.0, 0.1)
+    for _ in 0..100 { fine.follow(3.0, 6.0, 0.001) }
+    assert 0.001 > (coarse.at - fine.at).abs()
+    assert 0.01 > (coarse.speed - fine.speed).abs()
+}
+
+test "a spring from rest never overshoots" {
+    let s = Spring.resting(0.0)
+    for _ in 0..600 {
+        let before = s.at
+        s.follow(1.0, 8.0, 1.0 / 144.0)
+        assert s.at >= before - 0.000001 && s.at <= 1.0 + 0.00001
+    }
+    assert 0.001 > (s.at - 1.0).abs()
+}
+
+test "a wobble gives the same path at any frame rate" {
+    let coarse = Wobble { at: 0.0, speed: 900.0 }
+    let fine = coarse
+    coarse.step(70.0, 17.0, 0.05)
+    for _ in 0..500 { fine.step(70.0, 17.0, 0.0001) }
+    assert 0.01 > (coarse.at - fine.at).abs()
+}
+
+test "dice stay in range" {
+    let d = Dice.new(7)
+    for _ in 0..10_000 {
+        let u = d.unit()
+        assert u >= 0.0 && u < 1.0
+        assert d.pick(4) < 4
+    }
+}

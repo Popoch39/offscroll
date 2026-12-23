@@ -1,0 +1,548 @@
+/// One fighter on screen: its puppet, and the marks its own movement leaves.
+namespace view
+
+/// Most strokes one clip leaves at the same time.
+const LIMBS: u64 = 4
+/// Longest step a fighter makes on the first tick of an action, in simulation units. Past it, it was moved.
+const TELEPORT: f32 = 12.0
+/// Seconds the glint of a fast fall lasts.
+const GLINT: f32 = 0.24
+
+pub struct Actor {
+    pub slot: u8
+    puppet: rig.Puppet
+    pose: rig.Pose
+    /// Feet on screen, in paint space, without shake.
+    pub at: [f32; 2]
+    pub facing: f32
+    pub visible: bool
+    serial: u16
+    anim: u64
+    /// Clip tick last shown, for strokes and cues.
+    tick: f32
+    limbs: [Option<TrailId>; 4]
+    launch: Option<TrailId>
+    launch_tint: u8
+    /// Way flown since the last billow left behind, in launch speed times seconds.
+    since_wake: f32
+    since_charge: f32
+    /// Side stretch of the body, positive when squashed.
+    squash: Wobble
+    /// Inertia of the limbs while the fighter is thrown around.
+    limp: rig.Limp
+    /// Stretch along the flight of a launched body: its direction times its strength.
+    smear: [f32; 2]
+    since_scrape: f32
+    /// How far the last hit shakes the body, in paint units, and how much of it is left.
+    hit: f32
+    jolt: f32
+    fade: Option<Fade>
+    swing: Option<Swing>
+    /// In someone's hands on the last frame.
+    held: bool
+    /// The move whose dash line is being drawn: its serial and index.
+    slip: Option<(u16, u8)>
+    /// Seconds since a fast fall started, while its glint shows.
+    glint: Option<f32>
+    /// In hitlag, with every loose part already where the hit caught it.
+    frozen: bool
+    /// How far between two ticks the last frame was.
+    shown: f32
+    /// Size of the standing fighter as painted, tail and horns included: to each side of the feet, and above.
+    pub reach: f32
+    pub height: f32
+}
+
+/// The end of the previous animation, still leaving the body.
+@derive(Copy)
+struct Fade {
+    from: rig.Pose
+    /// Tick on which the new animation started.
+    start: u32
+    ticks: f32
+    /// Share of the new animation shown at once.
+    at_once: f32
+}
+
+/// What is left of the way a throw held the body. The released body takes its new pose at once, but turns to its flight
+/// at the pace of any launched body.
+@derive(Copy)
+struct Swing {
+    /// Degrees from the new direction back to the old one.
+    gap: f32
+    /// Tick of the release.
+    start: u32
+}
+
+/// What an actor needs to know about the frame.
+@derive(Copy)
+pub struct Moment {
+    pub content: view content.Content
+    pub floors: [sim.Floor]
+    pub before: view sim.Fighter
+    pub now: view sim.Fighter
+    pub tick: u32
+    /// Position between the two ticks, 0 to 1.
+    pub alpha: f32
+    pub dt: f32
+}
+
+/// Position between two ticks. A fighter that was put somewhere goes there at once.
+pub fn feet(before: sim.Fighter, now: sim.Fighter, alpha: f32) -> [f32; 2] {
+    if is_cut(before, now) { paint(now.pos) } else { mix(paint(before.pos), paint(now.pos), alpha) }
+}
+
+fn is_cut(before: sim.Fighter, now: sim.Fighter) -> bool {
+    let changed = before.action_serial != now.action_serial
+    let placed = now.action is .LedgeSnap | .RespawnDescent | .Grabbed
+    let moved = now.pos.sub(before.pos).length()
+    changed && (placed || before.action.is_absent() || (moved > TELEPORT && now.action != sim.Action.Hitstun))
+}
+
+/// A hit shows its contact at once instead of easing into it.
+fn blend(before: sim.Fighter, now: sim.Fighter, alpha: f32) -> f32 {
+    if now.hitlag > 0 && before.hitlag == 0 { 1.0 } else { alpha }
+}
+
+pub fn Actor.new(slot: u8, look: content.FighterLook, atlas: draw.Atlas, f: sim.Fighter) -> Actor {
+    let pose = rig.Pose {}
+    look.sample(sim.Pose.new(sim.Anim.Idle, 1.0), mut pose)
+    let puppet = rig.Puppet.new(look.rig, atlas)
+    puppet.step(look.rig, pose, rig.Motion { position: [0.0; 2], facing: 1.0, ground: .Some(0.0) }, 0.0)
+    let picture = draw.DrawList.new()
+    puppet.draw(look.rig, atlas, pose, mut picture)
+    puppet.snap()
+    let reach: f32 = 0.0
+    let height: f32 = 0.0
+    for v in picture.vertices() {
+        reach = reach.max(v.pos[0].abs())
+        height = height.max(-v.pos[1])
+    }
+    Actor {
+        slot,
+        puppet,
+        pose,
+        at: paint(f.pos),
+        facing: f.facing,
+        visible: false,
+        serial: f.action_serial,
+        anim: std.u64.MAX,
+        tick: 0.0,
+        limbs: [.None; 4],
+        launch: .None,
+        launch_tint: slot,
+        since_wake: 0.0,
+        since_charge: 0.0,
+        squash: Wobble {},
+        limp: rig.Limp {},
+        smear: [0.0; 2],
+        since_scrape: 0.0,
+        hit: 0.0,
+        jolt: 0.0,
+        fade: .None,
+        swing: .None,
+        held: false,
+        slip: .None,
+        glint: .None,
+        frozen: false,
+        shown: 1.0,
+        reach,
+        // Boxes are a little larger than what is painted in them.
+        height: height * 0.93,
+    }
+}
+
+/// Forgets all motion, after the match jumped to another moment.
+pub fn Actor.reset(mut a: Actor, mut fx: Effects) {
+    a.puppet.snap()
+    a.end_strokes(mut fx);
+    a.hit = 0.0
+    a.jolt = 0.0
+    a.fade = .None
+    a.swing = .None
+    a.held = false
+    a.glint = .None
+    a.anim = std.u64.MAX
+    a.squash = Wobble {}
+    a.limp.stiffen()
+    a.smear = [0.0; 2]
+}
+
+pub fn Actor.squash(mut a: Actor, amount: f32) {
+    a.squash.speed = (a.squash.speed + amount * 34.0).clamp(-9.0, 9.0)
+}
+
+pub fn Actor.hit(mut a: Actor, shake: f32) {
+    a.hit = shake
+}
+
+pub fn Actor.ring(mut a: Actor, strength: f32) {
+    a.puppet.ring(strength)
+}
+
+pub fn Actor.fast_fall(mut a: Actor) {
+    a.glint = .Some(0.0)
+}
+
+/// The glint of a fast fall stays on the body, which would leave it behind at once.
+pub fn Actor.draw_glint(a: Actor, mut list: draw.DrawList) {
+    if a.visible && a.glint is .Some(age) {
+        list.pigment = a.slot
+        let at = [a.at[0], a.at[1] - a.height * 0.5]
+        list.shape(draw.Mode.Glint, at, [140.0, 200.0], 0.0, [age / GLINT, 0.0, 0.0])
+    }
+}
+
+/// A strong hit leaves a stroke behind the fighter it sends away.
+pub fn Actor.launched_by(mut a: Actor, slot: u8, bulk: f32, mut fx: Effects) {
+    if a.launch is .Some(id) {
+        fx.end_trail(id)
+        a.launch = .None
+    }
+    a.launch_tint = slot
+    a.launch = .Some(fx.start_trail(TrailStyle {
+        width: 78.0 * bulk,
+        tint: Tint.ink(a.slot),
+        core: .Some(slot),
+        dry: 0.3,
+        rate: 1.5,
+    }))
+}
+
+pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
+    let f = m.now
+    let look = m.content.fighters[f.def.to_u64()]
+    let def = m.content.game.fighters[f.def.to_u64()]
+    let alpha = blend(m.before, f, m.alpha)
+    a.visible = f.is_present()
+    if a.glint is .Some(age) { a.glint = if age + m.dt < GLINT { .Some(age + m.dt) } else { .None } }
+    if !a.visible {
+        a.glint = .None
+        a.puppet.snap()
+        a.end_strokes(mut fx)
+        a.serial = f.action_serial
+        a.anim = std.u64.MAX
+        return
+    }
+    let cut = a.anim == std.u64.MAX || (is_cut(m.before, f) && a.serial != f.action_serial)
+    if cut {
+        a.puppet.snap()
+        a.limp.stiffen()
+        a.end_strokes(mut fx)
+    }
+    let last = a.at
+    a.at = feet(m.before, f, alpha)
+    let flown: [f32; 2] = if cut || m.dt <= 0.0 { [0.0, 0.0] } else { [(a.at[0] - last[0]) / m.dt, (a.at[1] - last[1]) / m.dt] }
+    let turned = a.facing != f.facing
+    a.facing = f.facing
+    a.squash.step(38.0, 13.0, m.dt)
+
+    let to = sim.pose(f, def)
+    let same = m.before.action_serial == f.action_serial
+    let from = sim.pose(m.before, def)
+    let turns = to.anim == sim.Anim.Launched.index() || to.anim == sim.Anim.Carried.index()
+    let frame = if from.anim == to.anim && turns {
+        // A direction, which turns either way.
+        let turn = to.frame - from.frame
+        let turn = turn - (turn / sim.HEADING_FRAMES).round() * sim.HEADING_FRAMES;
+        (to.frame - turn * (1.0 - alpha) - 1.0).rem_euclid(sim.HEADING_FRAMES) + 1.0
+    } else if same && from.anim == to.anim && from.frame <= to.frame {
+        lerp(from.frame, to.frame, alpha)
+    } else {
+        to.frame
+    }
+    let fresh = a.serial != f.action_serial || a.anim != to.anim
+    let lean = look.rig.lean(a.pose)
+    let released = a.held && is_thrown(f) && !cut
+    a.held = f.action == sim.Action.Grabbed
+    if a.serial != f.action_serial {
+        a.swing = .None
+    }
+    if fresh {
+        a.end_limbs(mut fx)
+        a.tick = -1.0
+        let usual = fade_ticks(f, def)
+        let (ticks, at_once) = if cut {
+            (0.0f32, 1.0f32)
+        } else if is_thrown(f) && a.serial == f.action_serial {
+            // The body was already flying, or leaves the freeze of the hit: nothing new to read at once.
+            (5.0f32, 0.0f32)
+        } else if f.action == sim.Action.Grabbed {
+            // Moved by the hands that hold it, until the floor stops it dead.
+            (if f.grip == sim.Grip.Crushed { 1.0f32 } else { 4.0f32 }, 0.0f32)
+        } else if is_thrown(f) {
+            (usual, 0.0f32)
+        } else {
+            (usual, 0.5f32)
+        }
+        a.fade = if ticks > 0.0 { .Some(Fade { from: a.pose, start: m.tick, ticks, at_once }) } else { .None }
+    }
+    a.serial = f.action_serial
+    a.anim = to.anim
+    look.sample(sim.Pose { anim: to.anim, frame }, mut a.pose)
+    if released {
+        let lean = if turned { 180.0 - lean } else { lean }
+        a.swing = .Some(Swing { gap: half_turn(lean - look.rig.lean(a.pose)), start: m.tick })
+    }
+    if a.swing is .Some(swing) {
+        let (gap, start) = (swing.gap, swing.start)
+        let turn = sim.BODY_TURN * since(m.tick.wrapping_sub(start), alpha)
+        if turn >= gap.abs() {
+            a.swing = .None
+        } else {
+            look.rig.roll(mut a.pose, gap - turn * gap.signum())
+        }
+    }
+    // Some clips turn the body themselves, others start on the new side. Halfway between two sides a body is
+    // edge-on, which hides it, so the old pose always joins the side the new one is on.
+    if (turned || fresh) && a.fade is .Some(fade) && side(fade.from) * side(a.pose) < 0.0 {
+        fade.from.turn_around()
+        a.fade = .Some(fade)
+    }
+    if a.fade is .Some(fade) {
+        let t = fade_share(m.tick.wrapping_sub(fade.start), alpha, fade.ticks, fade.at_once)
+        if t >= 1.0 {
+            a.fade = .None
+        } else if is_thrown(f) || f.action == sim.Action.Grabbed {
+            a.pose.blend_thrown(fade.from, t)
+        } else {
+            a.pose.blend(fade.from, t)
+        }
+    }
+    a.fling(m, look, flown)
+
+    if f.hitlag > 0 {
+        let left = f.hitlag.to_f32() / sim.TICKS_PER_SECOND.to_f32()
+        a.jolt = a.hit * (left * 9.0).min(1.0)
+    } else {
+        a.hit = 0.0
+        a.jolt = 0.0
+    }
+    // A body stopped by a wall or a floor is not frozen: its limbs whip into the surface.
+    let frozen = f.hitlag > 0 && !is_slammed(f)
+    if !(frozen && a.frozen) {
+        // The picture jumps to the moment of contact, and what hangs or whips has to get there too.
+        let ticks_skipped = 2.0 - a.shown
+        let dt = if frozen { ticks_skipped / sim.TICKS_PER_SECOND.to_f32() } else { m.dt }
+        let ground = ground_below(m.floors, a.at)
+        if ground is .Some(depth) && a.climbs(look, f, depth) { ground = .None }
+        let motion = rig.Motion { position: a.at, facing: a.facing, ground }
+        a.puppet.step(look.rig, a.pose, motion, dt)
+    }
+    a.frozen = frozen
+    a.shown = alpha
+    let tick = look.timelines[to.anim].tick(frame)
+    a.paint_limbs(look, to.anim, tick, mut fx)
+    a.play_cues(look, to.anim, tick, def.attributes.weight, (f.action_serial, f.mv), mut fx)
+    a.tick = tick
+    if a.slip is .Some((serial, mv)) && (serial != f.action_serial || mv != f.mv || f.action != sim.Action.Move) {
+        a.end_slip(mut fx)
+    }
+    fx.stretch_slip([a.at[0], a.at[1] - 190.0], a.slot, !a.pose.is_visible())
+    a.charge(f, look, m.dt, mut fx)
+    a.trail_launch(f, look, m.dt, mut fx)
+    a.scrape(f, m.dt, mut fx)
+}
+
+/// An attack from the ledge is on the stage at once, while the body still climbs from below its floor.
+priv fn Actor.climbs(a: Actor, look: content.FighterLook, f: sim.Fighter, ground: f32) -> bool {
+    f.action == sim.Action.Move && f.mv == sim.Slot.LedgeAttack.index().to_u8()
+        && (is_under(look.rig.point(a.pose, "foot"), ground) || is_under(look.rig.point(a.pose, "farFoot"), ground))
+}
+
+priv fn is_under(p: Option<[f32; 2]>, ground: f32) -> bool {
+    if p is .Some(at) { at[1] > ground } else { false }
+}
+
+/// What the flight does to the body: limbs that lag behind, a stretch along the way, and no part below the floor.
+fn Actor.fling(mut a: Actor, m: Moment, look: content.FighterLook, flown: [f32; 2]) {
+    let f = m.now
+    let wanted: [f32; 2] = [0.0; 2]
+    if is_thrown(f) && !f.pending_di || is_carried(f) {
+        let slack: f32 = match f.action {
+            sim.Action.Hitstun => 1.0,
+            sim.Action.Tumble => 0.75,
+            sim.Action.Bounce => 0.7,
+            sim.Action.Grabbed => 0.6,
+            _ => 0.2,
+        }
+        a.limp.step(mut a.pose, [flown[0] * a.facing, flown[1]], slack, m.dt)
+        if ground_below(m.floors, a.at) is .Some(ground) {
+            look.rig.keep_above(mut a.pose, ground)
+        }
+        let speed = length(flown)
+        if f.action == sim.Action.Hitstun && f.hitlag == 0 && speed > 1.0 {
+            let strength = 0.13 * smoothstep(5000.0, 14000.0, speed)
+            wanted = [flown[0] / speed * strength, flown[1] / speed * strength]
+        }
+    } else {
+        a.limp.stiffen()
+    }
+    // Gone at once on contact, where the squash takes over.
+    let keep = if f.hitlag > 0 { 0.0 } else { (-m.dt * 26.0).exp() }
+    a.smear = mix(wanted, a.smear, keep)
+}
+
+/// A named point of the body, in the world.
+pub fn Actor.point(a: Actor, look: content.FighterLook, name: str) -> Option<[f32; 2]> {
+    let .Some(p) = a.puppet.point(look.rig, a.pose, name) else { return .None }
+    .Some([a.at[0] + p[0] * a.facing, a.at[1] + p[1]])
+}
+
+fn Actor.end_limbs(mut a: Actor, mut fx: Effects) {
+    for k in 0..LIMBS {
+        if a.limbs[k] is .Some(id) { fx.end_trail(id) }
+        a.limbs[k] = .None
+    }
+}
+
+fn Actor.end_slip(mut a: Actor, mut fx: Effects) {
+    a.slip = .None
+    fx.end_slip(a.slot)
+}
+
+fn Actor.end_strokes(mut a: Actor, mut fx: Effects) {
+    a.end_limbs(mut fx)
+    a.end_slip(mut fx)
+    if a.launch is .Some(id) {
+        fx.end_trail(id)
+        a.launch = .None
+    }
+}
+
+/// The strokes written next to the clip, along the path the limb really takes.
+fn Actor.paint_limbs(mut a: Actor, look: content.FighterLook, anim: u64, tick: f32, mut fx: Effects) {
+    let info = look.rig.clip_info(look.clips[anim])
+    for k in 0..std.num.min(info.trails.len(), LIMBS) {
+        let trail = info.trails[k]
+        let on = tick >= trail.from && tick <= trail.to
+        let over = tick > trail.to
+        if a.limbs[k].is_none() && on {
+            a.limbs[k] = .Some(fx.start_trail(TrailStyle {
+                width: trail.width,
+                tint: Tint { slot: a.slot, ink: trail.ink },
+                core: .None,
+                dry: trail.dry,
+                rate: trail.rate,
+            }))
+        }
+        let .Some(id) = a.limbs[k] else { continue }
+        if a.point(look, trail.point) is .Some(at) {
+            fx.extend_trail(id, at)
+        }
+        if over {
+            fx.end_trail(id)
+            a.limbs[k] = .None
+        }
+    }
+}
+
+/// Effects written next to the clip. Steps, jumps and landings come from the simulation's events instead.
+fn Actor.play_cues(
+    mut a: Actor,
+    look: content.FighterLook,
+    anim: u64,
+    tick: f32,
+    weight: f32,
+    dash: (u16, u8),
+    mut fx: Effects,
+) {
+    let info = look.rig.clip_info(look.clips[anim])
+    let own_dust = anim >= sim.Anim.COUNT || anim == sim.Anim.Run.index()
+    for cue in info.cues {
+        let every = if info.looping { info.len.to_f32() } else { std.f32.MAX }
+        if !passes(a.tick, tick, cue.tick, every) {
+            continue
+        }
+        let heavy = bulk(weight)
+        match cue.name {
+            "dust" if own_dust && info.looping => fx.stride(a.at, cue.strength * heavy, -a.facing),
+            "dust" if own_dust => fx.dust(a.at, cue.strength * heavy, 0.0),
+            "puddle" if own_dust => fx.puddle(a.at, a.slot),
+            "charge" => a.gather(look, mut fx),
+            "slip" => {
+                a.end_slip(mut fx)
+                fx.start_slip([a.at[0], a.at[1] - 190.0], a.facing, a.slot)
+                a.slip = .Some(dash)
+            }
+            // "cut", "crack" and "roar" are painted along the hitbox they belong to.
+            "toll" => {
+                let at = a.weapon(look).unwrap_or(a.at)
+                fx.toll(at, a.slot)
+                a.puppet.ring(1.0)
+            }
+            "ring" => a.puppet.ring(cue.strength),
+            "splash" => fx.splash(a.at, cue.strength, a.slot),
+            "whirl" => fx.whirl([a.at[0], a.at[1] - 190.0 * cue.strength], cue.strength, a.slot),
+            "crown" => fx.crown([a.at[0], a.at[1] - 300.0], cue.strength, a.slot),
+            "burst" => {
+                if a.weapon(look) is .Some(at) {
+                    fx.flare(at, cue.strength, a.slot)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Where the fighter's attacks come from: the limb of the current stroke, or its brush hand.
+fn Actor.weapon(a: Actor, look: content.FighterLook) -> Option<[f32; 2]> {
+    let info = look.rig.clip_info(look.clips[a.anim])
+    let found: Option<[f32; 2]> = if info.trails.len() > 0 {
+        a.point(look, info.trails[0].point)
+    } else if info.boxes.len() > 0 {
+        a.point(look, info.boxes[0].0)
+    } else {
+        .None
+    }
+    if found.is_some() { found } else { a.point(look, "tail") }
+}
+
+fn Actor.gather(a: Actor, look: content.FighterLook, mut fx: Effects) {
+    if a.weapon(look) is .Some(at) {
+        fx.ring(at, (230.0, 20.0), 14.0, 0.22, Tint.pigment(a.slot))
+        fx.gather(at, 300.0, 14, a.slot)
+    }
+}
+
+fn Actor.charge(mut a: Actor, f: sim.Fighter, look: content.FighterLook, dt: f32, mut fx: Effects) {
+    if !f.charging {
+        a.since_charge = 1.0
+        return
+    }
+    a.since_charge += dt
+    if a.since_charge > 0.16 {
+        a.since_charge = 0.0
+        a.gather(look, mut fx)
+    }
+}
+
+fn Actor.trail_launch(mut a: Actor, f: sim.Fighter, look: content.FighterLook, dt: f32, mut fx: Effects) {
+    let .Some(id) = a.launch else { return }
+    if f.hitlag > 0 {
+        return
+    }
+    let speed = f.launch.length()
+    if f.action != sim.Action.Hitstun || speed < 1.3 {
+        fx.end_trail(id)
+        a.launch = .None
+        return
+    }
+    let at = a.point(look, "body").unwrap_or(a.at)
+    fx.extend_trail(id, at)
+    // One billow every so often along the way, however fast the body flies or the screen refreshes.
+    a.since_wake += dt * speed
+    if a.since_wake > 0.08 {
+        a.since_wake = 0.0
+        fx.wake(at, -sim.angle_of(f.launch), speed, a.launch_tint)
+    }
+}
+
+/// Dust under a body that slides on its back after a fall.
+fn Actor.scrape(mut a: Actor, f: sim.Fighter, dt: f32, mut fx: Effects) {
+    a.since_scrape += dt
+    if f.action == sim.Action.Bounce && f.vel.x.abs() > 0.35 && a.since_scrape > 0.06 {
+        a.since_scrape = 0.0
+        fx.dust(a.at, (f.vel.x.abs() * 0.5).min(0.8), -0.6 * f.vel.x.signum())
+    }
+}

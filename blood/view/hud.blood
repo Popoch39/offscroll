@@ -1,0 +1,589 @@
+/// Damage plates, timer and announcements, painted with the same brush as the rest.
+///
+/// Laid out in pixels of a screen 1440 lines high, from the centre of the screen, so it looks the same at every
+/// resolution and stays still when the camera shakes.
+namespace view
+
+const HALF_HEIGHT: f32 = 720.0
+/// Width a plate was designed for.
+const PLATE: f32 = 600.0
+/// Seconds after which nothing moves any more.
+const SETTLED: f32 = 99.0
+/// Seconds an announcement stays.
+const COUNT_TIME: f32 = 0.75
+const TITLE_TIME: f32 = 2.4
+/// Fighters already move: short, and high enough not to cover them.
+const GO_TIME: f32 = 0.7
+/// Ticks of the fight during which "GO!" may show, a little over `GO_TIME`.
+const GO_TICKS: u16 = 50
+
+/// Maps the layout to paint space for one frame.
+@derive(Copy)
+pub struct Screen {
+    center: [f32; 2]
+    unit: f32
+    /// Half the width of the screen, in 1440-line pixels.
+    pub half_width: f32
+}
+
+pub fn Screen.new(view: draw.View) -> Screen {
+    Screen {
+        center: view.center,
+        unit: 1.0 / line_zoom(view),
+        half_width: HALF_HEIGHT * view.size[0] / view.size[1],
+    }
+}
+
+/// Paint units per layout pixel.
+pub fn Screen.unit(s: Screen) -> f32 {
+    s.unit
+}
+
+pub fn Screen.at(s: Screen, p: [f32; 2]) -> [f32; 2] {
+    add(s.center, [p[0] * s.unit, p[1] * s.unit])
+}
+
+/// Paint space to layout pixels.
+pub fn Screen.layout_of(s: Screen, p: [f32; 2]) -> [f32; 2] {
+    let d = sub(p, s.center);
+    [d[0] / s.unit, d[1] / s.unit]
+}
+
+pub fn Screen.place(s: Screen, mut list: draw.DrawList, at: [f32; 2], scale: f32) {
+    list.transform = draw.Transform.new(s.at(at), 0.0, [scale * s.unit; 2])
+}
+
+@derive(Copy)
+pub struct Plate {
+    pub percent: f32 = 0.0
+    pub stocks: u8 = 0
+    pub strokes: u8 = 0
+    /// 1 on a hit, then fades.
+    pop: f32 = 0.0
+    /// Seconds since the last stock was lost.
+    pub since_loss: f32 = SETTLED
+    since_stroke: f32 = SETTLED
+}
+
+@derive(Copy, Eq)
+pub enum Notice {
+    Count(u8),
+    Go,
+    Game,
+    Time,
+    SuddenDeath,
+}
+
+/// What this moment of the match calls for. Read from the state: online, an event may tell of something that a late
+/// input takes back, or come without its twin once corrected.
+fn Notice.of(state: sim.MatchState) -> Option<Notice> {
+    match state.phase {
+        sim.Phase.Countdown => {
+            let left = ((num.sat_sub_u16(sim.COUNTDOWN, state.phase_ticks) + 59) / 60).to_u8()
+            // The title is read before the count goes on.
+            if left == 3 && state.sudden_death { return .Some(Notice.SuddenDeath) }
+            if state.phase_ticks == 0 { .None } else { .Some(Notice.Count(left)) }
+        }
+        sim.Phase.Fight => if state.phase_ticks < GO_TICKS { .Some(Notice.Go) } else { .None },
+        sim.Phase.Finish | sim.Phase.Over => {
+            let time_up = state.rules.time > 0 && state.time_left == 0 && !state.sudden_death
+            .Some(if time_up { Notice.Time } else { Notice.Game })
+        }
+    }
+}
+
+pub struct Hud {
+    pub plates: [Plate; 4]
+    titles: [str; 4]
+    /// What is announced, and for how many seconds.
+    pub notice: Option<(Notice, f32)>
+    /// What the last tick called for, still there once the announcement has left.
+    called: Option<Notice>
+    clock: f32
+}
+
+/// Where the plate of one player goes.
+struct Seat {
+    x: f32
+    scale: f32
+}
+
+fn seat(index: u64, players: u64, half_width: f32) -> Seat {
+    let spacing = ((half_width * 2.0 - 40.0) / players.to_f32()).min(if players <= 2 { 880.0 } else { 660.0 })
+    Seat { x: (index.to_f32() - (players.to_f32() - 1.0) * 0.5) * spacing, scale: (spacing / PLATE).min(1.08) }
+}
+
+priv fn title_of(content: content.Content, state: sim.MatchState, i: u64) -> str {
+    let def = state.fighters[i].def.to_u64()
+    if def < content.game.fighters.len() { content.game.fighters[def].name.upper() } else { "" }
+}
+
+pub fn Hud.new(content: content.Content, state: sim.MatchState) -> Hud {
+    let hud = Hud {
+        plates: [Plate {}; 4],
+        titles: [title_of(content, state, 0), title_of(content, state, 1), title_of(content, state, 2), title_of(content, state, 3)],
+        notice: .None,
+        called: .None,
+        clock: 0.0,
+    }
+    hud.reset(state)
+    hud
+}
+
+/// Shows this state as if it had always been so.
+pub fn Hud.reset(mut h: Hud, state: sim.MatchState) {
+    h.read(state)
+    for plate in mut h.plates {
+        plate.pop = 0.0
+        plate.since_loss = SETTLED
+        plate.since_stroke = SETTLED
+    }
+    h.called = Notice.of(state)
+    h.notice = if h.called is .Some(notice) { .Some((notice, SETTLED)) } else { .None }
+}
+
+pub fn Hud.tick(mut h: Hud, state: sim.MatchState) {
+    h.read(state)
+    let called = Notice.of(state)
+    if called != h.called {
+        h.called = called
+        h.notice = if called is .Some(notice) { .Some((notice, 0.0)) } else { .None }
+    }
+}
+
+fn Hud.read(mut h: Hud, state: sim.MatchState) {
+    for i in 0..sim.MAX_FIGHTERS { h.plates[i].read(state.fighters[i]) }
+}
+
+priv fn Plate.read(mut plate: Plate, f: sim.Fighter) {
+    // What goes back was a mistake that a late input corrected, or starts again from zero.
+    let gained = f.percent - plate.percent
+    if gained > 0.0 {
+        plate.pop = plate.pop.max((gained / 14.0).clamp(0.3, 1.0))
+    } else if gained < 0.0 {
+        plate.pop = 0.0
+    }
+    if f.stocks != plate.stocks {
+        plate.since_loss = if f.stocks < plate.stocks { 0.0 } else { SETTLED }
+    }
+    let strokes = f.stroke_count()
+    if strokes != plate.strokes {
+        plate.since_stroke = if strokes > plate.strokes { 0.0 } else { SETTLED }
+    }
+    plate.percent = f.percent
+    plate.stocks = f.stocks
+    plate.strokes = strokes
+}
+
+pub fn Hud.step(mut h: Hud, dt: f32) {
+    h.clock += dt
+    for plate in mut h.plates {
+        plate.pop *= (-9.0 * dt).exp()
+        plate.since_loss += dt
+        plate.since_stroke += dt
+    }
+    if h.notice is .Some((notice, before)) {
+        let age = before + dt
+        let life = match notice {
+            Notice.Count(_) => COUNT_TIME,
+            Notice.Go => GO_TIME,
+            Notice.SuddenDeath => TITLE_TIME,
+            // The last word stays until the results.
+            Notice.Game | Notice.Time => std.f32.MAX,
+        }
+        h.notice = if age > life { .None } else { .Some((notice, age)) }
+    }
+}
+
+pub fn Hud.draw(h: Hud, mut list: draw.DrawList, content: content.Content, state: sim.MatchState, parts: Parts, mut brush: Brush) {
+    let screen = Screen.new(list.view())
+    for i in 0..state.players() {
+        h.draw_plate(mut list, content, state, parts, screen, mut brush, i)
+    }
+    h.draw_timer(mut list, content.atlas, state, parts, screen)
+    if h.notice is .Some((notice, age)) {
+        draw_notice(mut list, content.atlas, screen, mut brush, notice, age)
+    }
+    list.transform = draw.Transform.IDENTITY
+    list.reset()
+}
+
+/// Height, in units of the card, where the band of the player's colour starts.
+const PLATE_BAND: f32 = 32.0
+
+/// A slice of the card, stretched to the height of a plate.
+priv fn draw_band(mut list: draw.DrawList, atlas: draw.Atlas, card: draw.PartId, top: f32, bottom: f32) {
+    let bounds = atlas.get(card).bounds
+    let (x0, x1) = (bounds[0], bounds[2])
+    list.patch(atlas, card, [1, 1], [x0, top, x1, bottom]) { u, v =>
+        [lerp(x0, x1, u), 14.0 + lerp(top, bottom, v) * 1.33]
+    }
+}
+
+fn Hud.draw_plate(
+    h: Hud,
+    mut list: draw.DrawList,
+    content: content.Content,
+    state: sim.MatchState,
+    parts: Parts,
+    screen: Screen,
+    mut brush: Brush,
+    i: u64,
+) {
+    let place = seat(i, state.players(), screen.half_width)
+    let atlas = content.atlas
+    let f = state.fighters[i]
+    let plate = h.plates[i]
+    let slot = i.to_u8()
+    let out = f.stocks == 0
+    let faded = if out { 0.35 } else { 1.0 }
+    let jolt = polar(h.clock * 5200.0, plate.pop * plate.pop * 7.0)
+    screen.place(mut list, [place.x + jolt[0], HALF_HEIGHT - 122.0 * place.scale + jolt[1]], place.scale)
+
+    let ready = f.meter_ready > 0
+    let pulse = 0.5 + 0.5 * (h.clock * 7.0).sin()
+    if parts.card is .Some(card) {
+        // A rim of bare paper cuts the plate out of whatever is painted behind it, as it does the fighters.
+        list.to_pigment = -1.0
+        list.alpha = if out { 0.5 } else { 1.0 }
+        list.sprite(atlas, card, [0.0, 14.0], 0.0, [1.03, 1.42])
+        if ready && !out {
+            // The rim lights up while a Final Smash waits.
+            list.pigment = HEAT
+            list.to_pigment = 1.0
+            list.alpha = 0.55 + 0.45 * pulse
+            list.sprite(atlas, card, [0.0, 14.0], 0.0, [1.04, 1.45])
+        }
+        // The player's colour, then ink over all of it but a band for the name and the stocks.
+        list.pigment = slot
+        list.to_pigment = 1.0
+        list.alpha = faded
+        let bounds = atlas.get(card).bounds
+        draw_band(mut list, atlas, card, PLATE_BAND, bounds[3])
+        list.to_pigment = 0.0
+        draw_band(mut list, atlas, card, bounds[1], PLATE_BAND)
+        list.reset()
+    }
+
+    list.pigment = slot
+    list.alpha = faded
+    let lean = plate.pop * 10.0 * (h.clock * 60.0).sin()
+    let def = f.def.to_u64()
+    if content.fighters[def].portrait.len() > 0 {
+        let neck = content.fighters[def].portrait[0].at
+        // All the parts shake together, around the first one.
+        let around = draw.Transform.new(neck, lean, [1.0, 1.0])
+        let outside = list.transform
+        list.transform = outside.then_inner(around)
+        for p in content.fighters[def].portrait {
+            list.sprite(atlas, p.part, sub(p.at, neck), p.angle, p.scale)
+        }
+        list.transform = outside
+    }
+    if !out {
+        h.draw_percent(mut list, atlas, parts, plate)
+    }
+
+    if state.rules.final_smash && !out {
+        let full = if ready { 1.0 } else { f.meter.to_f32() / sim.FINAL_SMASH_METER.to_f32() }
+        if full > 0.02 {
+            list.pigment = HEAT
+            list.to_pigment = 1.0
+            let half_width = if ready { 6.0 + 2.0 * pulse } else { 5.0 }
+            let load = Load { half_width, dryness: 0.0, done: full, seed: 3.0 + i.to_f32() }
+            brush.line(mut list, [-104.0, 57.0], [262.0, 57.0], load)
+            list.reset()
+        }
+    }
+
+    list.pigment = slot
+    list.alpha = faded
+    list.to_pigment = -1.0
+    list.text(atlas, h.titles[i], [-104.0, 91.0], 36.0, draw.Align.Left)
+    h.draw_stocks(mut list, plate, state.rules.stocks, atlas)
+    list.to_pigment = 0.0
+    if f.strokes_by != sim.NONE && f.stroke_count() > 0 {
+        let owner = f.strokes_by.to_u64()
+        let signer = if owner < sim.MAX_FIGHTERS { state.fighters[owner].def.to_u64() } else { 0 }
+        if owner < sim.MAX_FIGHTERS && content.game.fighters[signer].mechanic is .Signature { strokes, .. } {
+            let seal = Seal {
+                at: [266.0, -92.0],
+                size: 23.0,
+                done: plate.strokes,
+                needed: strokes,
+                slot: f.strokes_by,
+                since: plate.since_stroke,
+            }
+            draw_seal(mut list, mut brush, seal)
+        }
+    }
+    list.reset()
+}
+
+/// Where the whole part ends. The sign and the decimal never move, whatever the number.
+const PERCENT_END: f32 = 178.0
+const PERCENT_BASE: f32 = 38.0
+const PERCENT_SIZE: f32 = 138.0
+
+fn Hud.draw_percent(h: Hud, mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, plate: Plate) {
+    let (percent, pop) = (plate.percent, plate.pop)
+    let tenths = (percent * 10.0 + 0.01).to_u32()
+    let whole = "${tenths / 10}"
+    // A hit turns the number back to bare paper for an instant, then its heat returns.
+    let warmth = heat(percent) * (1.0 - pop)
+    let tremble = pop * 9.0 + smoothstep(100.0, 180.0, percent) * 0.9
+    let grown = PERCENT_SIZE * (1.0 + pop * 0.26)
+    let x = PERCENT_END - numeral_width(atlas, parts, whole, PERCENT_SIZE)
+    let phase: f32 = 0.0
+    for c in whole.chars() {
+        let advance = numeral_advance(atlas, parts, c, PERCENT_SIZE)
+        // Each digit grows around its own middle, so a hit does not push the others away.
+        let at = [
+            x - advance * pop * 0.13 + (h.clock * 91.0 + phase * 2.1).sin() * tremble,
+            PERCENT_BASE + pop * 12.0 + (h.clock * 73.0 + phase * 3.7).cos() * tremble * 0.6,
+        ]
+        draw_numeral(mut list, atlas, parts, c, at, grown, warmth)
+        x += advance
+        phase += 1.0
+    }
+    draw_numeral(mut list, atlas, parts, '%', [PERCENT_END + 14.0, -20.0], 56.0, warmth)
+    draw_numeral(mut list, atlas, parts, '.', [PERCENT_END + 1.0, PERCENT_BASE], 62.0, warmth)
+    let tenth = '0' + tenths % 10
+    draw_numeral(mut list, atlas, parts, tenth, [PERCENT_END + 18.0, PERCENT_BASE], 62.0, warmth)
+}
+
+const STOCK_RADIUS: f32 = 11.5
+
+priv fn stock_spot(i: f32) -> [f32; 2] { [238.0 - i * 31.0, 78.0] }
+
+priv fn draw_dot(mut list: draw.DrawList, at: [f32; 2], r: f32) {
+    list.shape(draw.Mode.Drop, at, [r, r], 0.0, [0.0; 3])
+}
+
+/// Drops of bare paper on the player's band, from the right.
+fn Hud.draw_stocks(h: Hud, mut list: draw.DrawList, plate: Plate, most: u8, atlas: draw.Atlas) {
+    if most > 5 {
+        let count = "${plate.stocks}"
+        let width = list.text(atlas, count, [250.0, 91.0], 38.0, draw.Align.Right)
+        draw_dot(mut list, [250.0 - width - 18.0, 78.0], STOCK_RADIUS)
+        return
+    }
+    for i in 0..plate.stocks.to_u64() {
+        draw_dot(mut list, stock_spot(i.to_f32()), STOCK_RADIUS)
+    }
+    // The lost one swells and dries out.
+    let u = plate.since_loss / 0.7
+    if u < 1.0 {
+        let alpha = list.alpha
+        list.alpha = alpha * (1.0 - u) * (1.0 - u)
+        draw_dot(mut list, stock_spot(plate.stocks.to_f32()), STOCK_RADIUS + 34.0 * ease_out(u))
+        list.alpha = alpha
+    }
+}
+
+const TIMER_SIZE: f32 = 84.0
+
+/// Minutes and seconds. Short enough to stay inline, so nothing is allocated.
+priv fn clock_text(seconds: u32) -> str {
+    let rest = seconds % 60
+    if rest < 10 { "${seconds / 60}:0$rest" } else { "${seconds / 60}:$rest" }
+}
+
+/// Room a character of the clock takes.
+priv fn clock_cell(c: u32) -> f32 { if c == ':' { 24.0 } else { 54.0 } }
+
+fn Hud.draw_timer(h: Hud, mut list: draw.DrawList, atlas: draw.Atlas, state: sim.MatchState, parts: Parts, screen: Screen) {
+    // The countdown takes its place first.
+    if state.rules.time == 0 || state.rules.training || state.sudden_death || state.phase == sim.Phase.Countdown {
+        return
+    }
+    let seconds = (state.time_left + sim.TICKS_PER_SECOND - 1) / sim.TICKS_PER_SECOND
+    let last = state.phase == sim.Phase.Fight && seconds <= 10
+    let beat = if last { 1.0 - (state.time_left % sim.TICKS_PER_SECOND).to_f32() / sim.TICKS_PER_SECOND.to_f32() } else { 1.0 }
+    let grow = if last { 1.0 + 0.4 * (1.0 - ease_out(beat)) } else { 1.0 }
+    let text = clock_text(seconds)
+    // Every digit takes the same room, or the clock would shiver each second.
+    let width: f32 = 0.0
+    for c in text.chars() { width += clock_cell(c) }
+    screen.place(mut list, [0.0, -HALF_HEIGHT + 72.0], grow)
+    if parts.card is .Some(card) {
+        let across = (width + 84.0) / 532.0
+        list.to_pigment = -1.0
+        list.sprite(atlas, card, [-8.0 * across, 0.0], 0.0, [across + 0.028, 0.79])
+        list.to_pigment = 0.0
+        list.sprite(atlas, card, [-8.0 * across, 0.0], 0.0, [across, 0.68])
+    }
+    let x = -width * 0.5
+    for c in text.chars() {
+        let at = [x + (clock_cell(c) - numeral_advance(atlas, parts, c, TIMER_SIZE)) * 0.5, TIMER_SIZE * 0.36]
+        draw_numeral(mut list, atlas, parts, c, at, TIMER_SIZE, if last { 3.0 } else { 0.0 })
+        x += clock_cell(c)
+    }
+    list.reset()
+}
+
+/// [f32; 3] slots of a number that heats up: gold, orange, then vermilion. The players and the scenery use those before.
+pub const HEAT: u8 = 5
+pub const HEATED: [[f32; 3]; 3] = [[0.0, 0.085, 0.5], [0.0, 0.27, 0.78], [0.02, 0.53, 0.66]]
+
+/// How far a number has gone from bare paper (0) to vermilion (3).
+fn heat(percent: f32) -> f32 {
+    smoothstep(10.0, 45.0, percent) + smoothstep(45.0, 90.0, percent) + smoothstep(90.0, 140.0, percent)
+}
+
+fn numeral_advance(atlas: draw.Atlas, parts: Parts, c: u32, size: f32) -> f32 {
+    if parts.numeral(c) is .Some(id) { atlas.get(id).advance * size / atlas.em() } else { 0.0 }
+}
+
+fn numeral_width(atlas: draw.Atlas, parts: Parts, text: str, size: f32) -> f32 {
+    let width: f32 = 0.0
+    for c in text.chars() { width += numeral_advance(atlas, parts, c, size) }
+    width
+}
+
+/// One heavy character with its pen position at `at`, tinted by its heat.
+fn draw_numeral(mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, c: u32, at: [f32; 2], size: f32, heat: f32) {
+    let .Some(part) = parts.numeral(c) else { return }
+    let scale = [size / atlas.em(), size / atlas.em()]
+    let step = heat.floor()
+    draw_heat(mut list, atlas, part, at, scale, step, 1.0)
+    // The next colour washes over the last one.
+    if heat > step {
+        draw_heat(mut list, atlas, part, at, scale, step + 1.0, heat - step)
+    }
+    list.reset()
+}
+
+priv fn draw_heat(mut list: draw.DrawList, atlas: draw.Atlas, part: draw.PartId, at: [f32; 2], scale: [f32; 2], step: f32, alpha: f32) {
+    list.to_pigment = if step < 1.0 { -1.0 } else { 1.0 }
+    list.pigment = HEAT + (step.max(1.0).to_u8() - 1)
+    list.alpha = alpha
+    list.sprite(atlas, part, at, 0.0, scale)
+}
+
+fn draw_notice(mut list: draw.DrawList, atlas: draw.Atlas, screen: Screen, mut brush: Brush, notice: Notice, age: f32) {
+    list.pigment = SCENERY
+    let (text, life, size, y) = match notice {
+        Notice.Count(n) => {
+            draw_count(mut list, atlas, screen, mut brush, n, age)
+            return
+        }
+        Notice.Go => ("GO!", GO_TIME, 150.0f32, -500.0f32),
+        Notice.Game => ("GAME!", std.f32.MAX, 360.0f32, -160.0f32),
+        Notice.Time => ("TIME!", std.f32.MAX, 360.0f32, -160.0f32),
+        // The fighters are in place and about to start, so it stays above them.
+        Notice.SuddenDeath => ("SUDDEN DEATH", TITLE_TIME, 130.0f32, -590.0f32),
+    }
+    draw_title(mut list, atlas, screen, mut brush, Title { text, age, life, size, y })
+}
+
+fn draw_count(mut list: draw.DrawList, atlas: draw.Atlas, screen: Screen, mut brush: Brush, n: u8, age: f32) {
+    let u = age / COUNT_TIME
+    // At the top, where no fighter stands.
+    screen.place(mut list, [0.0, -566.0], 1.0)
+    let alpha = 1.0 - smoothstep(0.72, 1.0, u)
+    list.alpha = alpha * 0.85
+    list.to_pigment = -1.0
+    list.shape(draw.Mode.Drop, [0.0, 0.0], [128.0; 2], 0.0, [0.0; 3])
+    list.alpha = alpha
+    list.to_pigment = 1.0
+    let dryness = 0.08 + 0.9 * smoothstep(0.6, 1.0, u)
+    let done = ease_out((u / 0.45).min(1.0))
+    brush.enso(mut list, [0.0, 0.0], 112.0, Load { half_width: 17.0, dryness, done, seed: n.to_f32() })
+    list.to_pigment = 0.0
+    let size = 158.0 * lerp(1.4, 1.0, ease_back((age / 0.16).min(1.0)))
+    let digit = "$n"
+    list.text(atlas, digit, [0.0, size * 0.34], size, draw.Align.Center)
+    list.reset()
+}
+
+struct Title {
+    text: str
+    age: f32
+    /// Seconds before it leaves.
+    life: f32
+    size: f32
+    y: f32
+}
+
+/// One loaded stroke across the screen, with the word left as bare paper in it.
+fn draw_title(mut list: draw.DrawList, atlas: draw.Atlas, screen: Screen, mut brush: Brush, title: Title) {
+    let Title { text, age, life, size, y } = title
+    let width = draw.DrawList.text_width(atlas, text, size)
+    let fit = ((screen.half_width * 2.0 - 160.0) / (width + 360.0)).min(1.0)
+    let leaving = smoothstep(life - 0.25, life, age)
+    screen.place(mut list, [0.0, y], fit)
+    let half = width * 0.5 + size * 0.75
+    let done = ease_out((age / 0.16).min(1.0))
+    list.alpha = 1.0 - smoothstep(0.6, 1.0, leaving)
+    let load = Load { half_width: size * 0.52, dryness: 0.03 + 0.9 * leaving, done, seed: 1.7 }
+    brush.banner(mut list, half, load)
+    let count = text.len().to_f32()
+    let x = -width * 0.5
+    let k: f32 = 0.0
+    for c in text.chars() {
+        let letter = std.text.from_scalar(c)
+        let advance = draw.DrawList.text_width(atlas, letter, size)
+        let u = ((age - 0.07 - k / count * 0.14) / 0.14).clamp(0.0, 1.0)
+        if u > 0.0 {
+            let grow = lerp(1.8, 1.0, ease_back(u))
+            list.alpha = u * (1.0 - leaving)
+            list.to_pigment = -1.0
+            let middle = x + advance * 0.5
+            list.text(atlas, letter, [middle, size * 0.34 * grow], size * grow, draw.Align.Center)
+        }
+        x += advance
+        k += 1.0
+    }
+    list.reset()
+}
+
+/// Strokes of the signature seal, from -1 to 1.
+pub const SEAL: [([f32; 2], [f32; 2]); 6] = [
+    ([-0.62, 0.55], [0.5, -0.86]),
+    ([-0.9, -0.42], [0.86, -0.5]),
+    ([-0.1, -0.9], [0.02, 0.92]),
+    ([-0.7, 0.86], [0.92, 0.66]),
+    ([0.5, -0.1], [0.92, 0.42]),
+    ([-0.95, 0.12], [-0.4, 0.1]),
+]
+
+struct Seal {
+    at: [f32; 2]
+    size: f32
+    done: u8
+    needed: u8
+    slot: u8
+    /// Seconds since the last stroke.
+    since: f32
+}
+
+/// The seal a signing fighter paints on its victim, one stroke per different move.
+fn draw_seal(mut list: draw.DrawList, mut brush: Brush, seal: Seal) {
+    let Seal { at, size, done, needed, slot, since } = seal
+    let alpha = list.alpha
+    let ready = done >= needed
+    // Stamped on a disc of bare paper, where every player's colour reads.
+    list.pigment = slot
+    list.to_pigment = if ready { 1.0 } else { 0.0 }
+    list.shape(draw.Mode.Drop, at, [size * 1.62; 2], 0.0, [0.0; 3])
+    list.to_pigment = -1.0
+    list.shape(draw.Mode.Drop, at, [size * 1.45; 2], 0.0, [0.0; 3])
+    for i in 0..std.num.min(needed.to_u64(), SEAL.len) {
+        let (from, to) = SEAL[i]
+        let painted = i < done.to_u64()
+        let newest = i + 1 == done.to_u64()
+        let u = if newest { ease_out((since / 0.18).min(1.0)) } else { 1.0 }
+        load(mut list, Tint { slot, ink: !painted })
+        list.alpha = alpha * (if painted { 1.0 } else { 0.16 })
+        let fat = if newest { 1.0 + 1.4 * (-since * 8.0).exp() } else { 1.0 }
+        brush.line(
+            mut list,
+            [at[0] + from[0] * size, at[1] + from[1] * size],
+            [at[0] + to[0] * size, at[1] + to[1] * size],
+            Load { half_width: size * 0.17 * fat, dryness: 0.06, done: u, seed: i.to_f32() * 1.3 },
+        )
+    }
+    list.alpha = alpha
+    list.to_pigment = 0.0
+}

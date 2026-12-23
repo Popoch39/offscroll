@@ -1,0 +1,111 @@
+/// The scenery: distant layers that slide with the camera, mist, and the ground the fighters stand on.
+namespace view
+
+/// A distant part at least this wide is a horizon, cut straight at both ends.
+const HORIZON: f32 = 3000.0
+/// Texels left out at both ends of a horizon: the outermost ones are soft and would show at the seam.
+const TRIM: f32 = 3.0
+
+/// Everything behind the plane of the fighters.
+pub fn draw_distance(mut list: draw.DrawList, atlas: draw.Atlas, stage: content.StageLook) {
+    list.screen(draw.Mode.Paper, [-1.0, 1.0], 1.0, 0.0)
+    let view = list.view()
+    let (x, y) = (view.center[0], view.center[1])
+    let zoom = line_zoom(view)
+    let nearest = nearest_horizon(atlas, stage)
+    for i in 0..stage.sprites.len() {
+        let sprite = stage.sprites[i]
+        let .Some(depth) = sprite.depth else { continue }
+        let s = (zoom / 0.375).pow(depth.zoom) / zoom
+        let origin = [x - x * depth.follow * s, y - (y + 440.0) * depth.follow * s]
+        if nearest == .Some(i) {
+            // On tall windows its lower edge would show.
+            let lower = sprite.at[1] + atlas.get(sprite.part).bounds[3] * sprite.scale[1]
+            origin[1] = origin[1].max(y + view.half_extent()[1] + 2.0 - lower * s)
+        }
+        list.transform = draw.Transform.new(origin, 0.0, [s, s])
+        let half = view.half_extent()[0]
+        let (first, last) = copies(atlas, sprite, [(x - half - origin[0]) / s, (x + half - origin[0]) / s])
+        for k in first..=last {
+            draw_copy(mut list, atlas, sprite, k)
+        }
+        draw_mist(mut list, sprite)
+    }
+    list.transform = draw.Transform.IDENTITY
+    list.reset()
+}
+
+/// The last horizon drawn, in front of the others.
+priv fn nearest_horizon(atlas: draw.Atlas, stage: content.StageLook) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..stage.sprites.len() {
+        if stage.sprites[i].depth.is_some() && is_horizon(atlas, stage.sprites[i]) { found = .Some(i) }
+    }
+    found
+}
+
+/// The floor and the platforms.
+pub fn draw_ground(mut list: draw.DrawList, atlas: draw.Atlas, stage: content.StageLook) {
+    for sprite in stage.sprites {
+        if sprite.depth.is_some() { continue }
+        draw_copy(mut list, atlas, sprite, 0)
+        draw_mist(mut list, sprite)
+    }
+    list.reset()
+}
+
+fn is_horizon(atlas: draw.Atlas, sprite: content.Sprite) -> bool {
+    atlas.get(sprite.part).width() * sprite.scale[0] >= HORIZON
+}
+
+/// Left and right ends of a part in its layer.
+fn ends(atlas: draw.Atlas, sprite: content.Sprite) -> [f32; 2] {
+    let part = atlas.get(sprite.part)
+    let trim = if is_horizon(atlas, sprite) { TRIM / part.scale } else { 0.0 }
+    let (x0, x1) = (part.bounds[0], part.bounds[2]);
+    [sprite.at[0] + (x0 + trim) * sprite.scale[0], sprite.at[0] + (x1 - trim) * sprite.scale[0]]
+}
+
+/// Which copies of a part it takes to fill `seen`, the stretch of its layer on screen. 0 is the part itself.
+fn copies(atlas: draw.Atlas, sprite: content.Sprite, seen: [f32; 2]) -> (i32, i32) {
+    if !is_horizon(atlas, sprite) {
+        return (0, 0)
+    }
+    let edges = ends(atlas, sprite)
+    let (x0, x1) = (edges[0], edges[1])
+    let first = ((seen[0] - x0) / (x1 - x0)).floor().to_i32()
+    let last = ((seen[1] - x0) / (x1 - x0)).floor().to_i32();
+    (std.num.min(first, 0), std.num.max(last, 0))
+}
+
+/// Every second copy of a horizon is mirrored, so the hills meet at the seam.
+fn draw_copy(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, copy: i32) {
+    // The scenery's own colour: the first pigment slot no player uses.
+    list.pigment = SCENERY
+    if !is_horizon(atlas, sprite) {
+        list.sprite(atlas, sprite.part, sprite.at, sprite.angle, sprite.scale)
+        return
+    }
+    let edges = ends(atlas, sprite)
+    let (x0, x1) = (edges[0], edges[1])
+    let (from, to) = (x0 + copy.to_f32() * (x1 - x0), x1 + copy.to_f32() * (x1 - x0))
+    let (from, to) = if copy % 2 == 0 { (from, to) } else { (to, from) }
+    let part = atlas.get(sprite.part)
+    let (left, top, right, bottom) = (part.bounds[0], part.bounds[1], part.bounds[2], part.bounds[3])
+    let trim = TRIM / part.scale
+    list.patch(atlas, sprite.part, [1, 1], [left + trim, top, right - trim, bottom]) { u, v =>
+        [from + (to - from) * u, sprite.at[1] + (top + (bottom - top) * v) * sprite.scale[1]]
+    }
+}
+
+fn draw_mist(mut list: draw.DrawList, sprite: content.Sprite) {
+    if sprite.mist is .Some(mist) {
+        let (seed, top, bottom, repeat) = (mist.shape[0], mist.shape[1], mist.shape[2], mist.shape[3])
+        list.alpha = mist.alpha
+        list.screen(draw.Mode.Mist, [top, bottom], repeat, seed)
+        list.alpha = 1.0
+    }
+}
+
+/// Pigment slot of the sun and other scenery. Slots 0 to 3 belong to the players.
+pub const SCENERY: u8 = 4

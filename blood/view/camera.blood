@@ -1,0 +1,258 @@
+/// Keeps every fighter in frame. One continuous motion: the camera never cuts during play.
+namespace view
+
+/// Screen height the zoom refers to: at zoom 1, one paint unit is one pixel on a 1440-line screen.
+pub const LINES: f32 = 1440.0
+
+/// Smallest part of the world shown, top to bottom.
+const NEAREST: f32 = 96.0 * rig.PAINT_PER_UNIT
+/// Room kept around a fighter's feet.
+const SIDE: f32 = 54.0 * rig.PAINT_PER_UNIT
+const ABOVE: f32 = 40.0 * rig.PAINT_PER_UNIT
+const BELOW: f32 = 22.0 * rig.PAINT_PER_UNIT
+/// Shares of the screen height that belong to the timer and the damage plates.
+const TOP_BAR: f32 = 0.05
+const BOTTOM_BAR: f32 = 0.16
+/// Seconds of motion the camera looks ahead.
+const LEAD: f32 = 0.2
+
+const PAN_RATE: f32 = 6.5
+/// Pulling back is urgent, closing in is not.
+const WIDEN_RATE: f32 = 7.5
+const NARROW_RATE: f32 = 2.6
+
+/// The springs are slower than a strong launch. Past them, whoever would leave the screen drags the camera along, at
+/// this rate, up to a speed that still reads as a glide.
+const DRAG_RATE: f32 = 40.0
+const DRAG_SPEED: f32 = 700.0 * rig.PAINT_PER_UNIT
+const DRAG_WIDEN: f32 = 4.0
+/// Room the drag keeps around a body, for poses that reach further than standing: all around, and under the feet of a
+/// fighter that hangs, dives or tumbles.
+const MARGIN: f32 = 9.0 * rig.PAINT_PER_UNIT
+const UNDER: f32 = 14.0 * rig.PAINT_PER_UNIT
+
+/// Fastest the push toward a finishing hit lets go when it would crop someone, per second.
+const LEAN_DROP: f32 = 1.5
+
+/// A fighter the camera has to show.
+@derive(Copy)
+pub struct Subject {
+    /// Feet, in paint space.
+    pub at: [f32; 2] = [0.0; 2]
+    /// Paint units per second.
+    pub velocity: [f32; 2] = [0.0; 2]
+    /// Size of the body: to each side of the feet, and above.
+    pub reach: f32 = 0.0
+    pub height: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct Shot {
+    pub center: [f32; 2]
+    /// Pixels per paint unit on a screen `LINES` high.
+    pub zoom: f32
+}
+
+pub fn Shot.view(s: Shot, size: [f32; 2], time: f32) -> draw.View {
+    let unit = draw.View { center: s.center, zoom: 1.0, size, time }
+    draw.View { zoom: s.zoom * size[1] / LINES / unit.scale(), ..unit }
+}
+
+/// Pixels per paint unit on a screen `LINES` high. `draw.View.zoom` differs from it on narrow windows.
+pub fn line_zoom(view: draw.View) -> f32 {
+    view.scale() * LINES / view.size[1]
+}
+
+@derive(Copy)
+pub struct Camera {
+    bounds: sim.Bounds
+    x: Spring
+    y: Spring
+    /// Logarithm of the visible height, so zooming feels even at every distance.
+    height: Spring
+    settled: bool
+    /// Subjects on the last frame, and seconds since one appeared: a newcomer is met gently.
+    count: u64
+    since_new: f32
+    shake: [Wobble; 2]
+    push: Spring
+    push_goal: f32
+    push_left: f32
+    push_at: [f32; 2]
+    /// Share of the way to `push_at`, 0 to 1.
+    lean: f32
+}
+
+pub fn Camera.new(bounds: sim.Bounds) -> Camera {
+    Camera {
+        bounds,
+        x: Spring {},
+        y: Spring {},
+        height: Spring.resting(NEAREST.ln()),
+        settled: false,
+        count: 0,
+        since_new: 0.0,
+        shake: [Wobble {}; 2],
+        push: Spring {},
+        push_goal: 0.0,
+        push_left: 0.0,
+        push_at: [0.0, 0.0],
+        lean: 0.0,
+    }
+}
+
+/// `degrees` in paint space. `strength` in 1440-line pixels per second: 1000 is a light hit, 6000 a heavy one.
+pub fn Camera.shake(mut c: Camera, degrees: f32, strength: f32) {
+    let (sin, cos) = num.to_radians(degrees).sin_cos()
+    c.shake[0].speed = (c.shake[0].speed + cos * strength).clamp(-9000.0, 9000.0)
+    c.shake[1].speed = (c.shake[1].speed + sin * strength).clamp(-9000.0, 9000.0)
+}
+
+/// Leans in toward `at` for `seconds`, then lets go.
+pub fn Camera.push_in(mut c: Camera, at: [f32; 2], amount: f32, seconds: f32) {
+    c.push_goal = amount
+    c.push_left = seconds
+    c.push_at = at
+}
+
+pub fn Camera.step(mut c: Camera, subjects: [Subject], size: [f32; 2], dt: f32) {
+    let (goal, height) = c.frame_all(subjects, size[0] / size[1])
+    let height = height.ln()
+    if !c.settled {
+        c.x = Spring.resting(goal[0])
+        c.y = Spring.resting(goal[1])
+        c.height = Spring.resting(height)
+        c.settled = !subjects.is_empty()
+    }
+    c.x.follow(goal[0], PAN_RATE, dt)
+    c.y.follow(goal[1], PAN_RATE, dt)
+    let rate = if height > c.height.at { WIDEN_RATE } else { NARROW_RATE }
+    c.height.follow(height, rate, dt)
+    c.drag(subjects, size[0] / size[1], dt)
+    for axis in mut c.shake {
+        axis.step(70.0, 17.0, dt)
+    }
+    c.push_left -= dt
+    let (goal, rate) = if c.push_left > 0.0 { (c.push_goal, 26.0f32) } else { (0.0f32, 7.0f32) }
+    c.push.follow(goal, rate, dt)
+    let wanted = c.push.at / (1.0 + c.push.at)
+    // Gives way fast, but not in one frame.
+    c.lean = wanted.min(c.room(subjects, size[0] / size[1])).max(c.lean - LEAN_DROP * dt).min(wanted)
+}
+
+/// How far the camera can lean in before someone it shows entirely gets cropped.
+fn Camera.room(c: Camera, subjects: [Subject], aspect: f32) -> f32 {
+    let half = c.height.at.exp() * 0.5
+    let room: f32 = 1.0
+    for s in subjects {
+        let lo = [s.at[0] - s.reach - MARGIN, s.at[1] - s.height - MARGIN]
+        let hi = [s.at[0] + s.reach + MARGIN, s.at[1] + UNDER]
+        for (axis, half, center) in [(0u64, half * aspect, c.x.at), (1, half, c.y.at)] {
+            // Each edge of the screen moves in a straight line toward the point leaned at.
+            for (edge, body) in [(center - half, lo[axis]), (center + half, hi[axis])] {
+                let way = c.push_at[axis] - edge
+                if way.abs() > 1.0 {
+                    room = room.min(((body - edge) / way).max(0.0))
+                }
+            }
+        }
+    }
+    room
+}
+
+/// Keeps whole bodies on screen, as far as the camera bounds allow.
+fn Camera.drag(mut c: Camera, subjects: [Subject], aspect: f32, dt: f32) {
+    if subjects.is_empty() {
+        return
+    }
+    let b = c.bounds
+    let lo = [b.left * rig.PAINT_PER_UNIT, -b.top * rig.PAINT_PER_UNIT]
+    let hi = [b.right * rig.PAINT_PER_UNIT, -b.bottom * rig.PAINT_PER_UNIT]
+    let from = [std.f32.MAX, std.f32.MAX]
+    let to = [std.f32.MIN, std.f32.MIN]
+    for s in subjects {
+        // Following at a rate lags behind by speed / rate, which this makes up for.
+        let at = [s.at[0] + s.velocity[0] / DRAG_RATE, s.at[1] + s.velocity[1] / DRAG_RATE]
+        let head = [at[0] - s.reach, at[1] - s.height]
+        let feet = [at[0] + s.reach, at[1] + UNDER - MARGIN]
+        for i in 0..2 {
+            from[i] = from[i].min((head[i] - MARGIN).clamp(lo[i], hi[i]))
+            to[i] = to[i].max((feet[i] + MARGIN).clamp(lo[i], hi[i]))
+        }
+    }
+    c.since_new = if subjects.len() > c.count { 0.0 } else { c.since_new + dt }
+    c.count = subjects.len()
+    let hurry = lerp(0.15, 1.0, smoothstep(0.1, 0.6, c.since_new)) * dt
+    let share = 1.0 - (-DRAG_RATE * dt).exp()
+    let needed = ((to[0] - from[0]) / aspect).max(to[1] - from[1]).max(1.0).ln()
+    c.height.at += ((needed - c.height.at).max(0.0) * share).min(DRAG_WIDEN * hurry)
+    let half = c.height.at.exp() * 0.5
+    c.x.drag_into(to[0] - half * aspect, from[0] + half * aspect, share, hurry)
+    c.y.drag_into(to[1] - half, from[1] + half, share, hurry)
+}
+
+/// Covers a `share` of the way into a range, at a speed that still reads as a glide.
+priv fn Spring.drag_into(mut s: Spring, lo: f32, hi: f32, share: f32, hurry: f32) {
+    let goal = keep(s.at, lo, hi)
+    s.at += ((goal - s.at) * share).clamp(-DRAG_SPEED * hurry, DRAG_SPEED * hurry)
+}
+
+/// `shake` scales the shake, 0 to turn it off.
+pub fn Camera.shot(c: Camera, shake: f32) -> Shot {
+    let lean = c.lean
+    let height = c.height.at.exp() * (1.0 - lean)
+    let zoom = LINES / height
+    let pixel = shake / zoom
+    Shot {
+        center: [
+            lerp(c.x.at, c.push_at[0], lean) + c.shake[0].at * pixel,
+            lerp(c.y.at, c.push_at[1], lean) + c.shake[1].at * pixel,
+        ],
+        zoom,
+    }
+}
+
+/// Centre and visible height that show every subject, inside the stage's camera bounds.
+fn Camera.frame_all(c: Camera, subjects: [Subject], aspect: f32) -> ([f32; 2], f32) {
+    let b = c.bounds
+    let (left, right) = (b.left * rig.PAINT_PER_UNIT, b.right * rig.PAINT_PER_UNIT)
+    let (top, bottom) = (-b.top * rig.PAINT_PER_UNIT, -b.bottom * rig.PAINT_PER_UNIT)
+    let x0: f32 = std.f32.MAX
+    let x1: f32 = std.f32.MIN
+    let y0: f32 = std.f32.MAX
+    let y1: f32 = std.f32.MIN
+    for s in subjects {
+        let x = s.at[0] + s.velocity[0] * LEAD
+        let y = s.at[1] + s.velocity[1] * LEAD
+        x0 = x0.min(x.min(s.at[0]) - SIDE)
+        x1 = x1.max(x.max(s.at[0]) + SIDE)
+        y0 = y0.min(y.min(s.at[1]) - ABOVE)
+        y1 = y1.max(y.max(s.at[1]) + BELOW)
+    }
+    if subjects.is_empty() {
+        x0 = c.x.at
+        x1 = c.x.at
+        y0 = c.y.at
+        y1 = c.y.at
+    }
+    let (x0, x1) = (x0.clamp(left, right), x1.clamp(left, right))
+    let (y0, y1) = (y0.clamp(top, bottom), y1.clamp(top, bottom))
+
+    let clear = 1.0 - TOP_BAR - BOTTOM_BAR
+    let widest = ((right - left) / aspect).max((bottom - top) / clear)
+    let height = ((x1 - x0) / aspect).max((y1 - y0) / clear).clamp(NEAREST.min(widest), widest)
+    // The clear area sits above the middle of the screen, so the subjects do too.
+    let middle = (y0 + y1) * 0.5 + (BOTTOM_BAR - TOP_BAR) * 0.5 * height
+    let half = [height * aspect * 0.5, height * 0.5]
+    let below = bottom + BOTTOM_BAR * height
+    let above = top - TOP_BAR * height;
+    (
+        [keep((x0 + x1) * 0.5, left + half[0], right - half[0]), keep(middle, above + half[1], below - half[1])],
+        height,
+    )
+}
+
+/// Clamps to a range, or takes its middle when the range is inside out.
+fn keep(x: f32, lo: f32, hi: f32) -> f32 {
+    if lo > hi { (lo + hi) * 0.5 } else { x.clamp(lo, hi) }
+}

@@ -1,0 +1,39 @@
+/// Every drawing the view asks the atlas for by name. Looked up once, when the match loads.
+namespace view
+
+pub struct Parts {
+    pub spikes: [Option<draw.PartId>; 4] = [.None; 4]
+    pub blots: [Option<draw.PartId>; 4] = [.None; 4]
+    pub dust: [Option<draw.PartId>; 4] = [.None; 4]
+    /// The slab of ink a damage plate is written on.
+    pub card: Option<draw.PartId> = .None
+    /// Heavy glyphs, in the order of `NUMERALS`.
+    numerals: [Option<draw.PartId>; 13] = [.None; 13]
+    pub platform: Option<draw.PartId> = .None
+}
+
+/// Characters painted in the heavy lettering.
+const NUMERALS: str = "0123456789%.:"
+
+/// The heavy version of a character, for numbers read at a glance.
+pub fn Parts.numeral(p: Parts, c: u32) -> Option<draw.PartId> {
+    match c {
+        '%' => p.numerals[10],
+        '.' => p.numerals[11],
+        ':' => p.numerals[12],
+        _ => if c >= '0' && c <= '9' { p.numerals[(c - '0').to_u64()] } else { .None },
+    }
+}
+
+pub fn Parts.find(atlas: draw.Atlas) -> Parts {
+    let parts = Parts { card: atlas.part("w.card"), platform: atlas.part("w.plat") }
+    for i in 0u64..4 {
+        parts.spikes[i] = atlas.part("f.spike$i")
+        parts.blots[i] = atlas.part("f.blot$i")
+        parts.dust[i] = atlas.part("f.dust$i")
+    }
+    for i in 0..NUMERALS.len() {
+        parts.numerals[i] = atlas.part("h.${NUMERALS[i..i + 1]}")
+    }
+    parts
+}

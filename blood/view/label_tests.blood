@@ -1,0 +1,11 @@
+namespace view
+
+test "formats and cuts what does not fit" {
+    let label = Label.new()
+    label.number(3)
+    label.push(":07")
+    assert label.as_str() == "3:07"
+    label.clear()
+    for _ in 0..30 { label.push("e\u{301}") }
+    assert label.as_str().len() == 48
+}

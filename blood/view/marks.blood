@@ -1,0 +1,513 @@
+/// The marks of guards, ledges, dashes and special moves.
+namespace view
+
+/// A jump in mid-air pushes off a puddle of ink.
+pub fn Effects.puddle(mut fx: Effects, at: [f32; 2], slot: u8) {
+    fx.oval(
+        [at[0], at[1] + 20.0],
+        Hoop {
+            radius: (20.0, 210.0),
+            width: 17.0,
+            life: 0.45,
+            tint: Tint.ink(slot),
+            angle: 90.0,
+            squash: 0.2,
+            layer: Layer.Behind,
+        },
+    )
+    fx.spray(
+        [at[0], at[1] + 20.0],
+        90.0,
+        Spray { count: 16, speed: 900.0, spread: 70.0, radius: 11.0, tint: .Some(Tint.ink(slot)), slot },
+    )
+    fx.ripple([at[0], at[1] + 20.0], 480.0, 0.36, Tint.pigment(slot))
+    for side in [-1.0f32, 1.0] {
+        let billow = Billow {
+            radius: (50.0, 200.0),
+            speed: 1500.0,
+            stretch: 1.4,
+            density: 0.14,
+            life: 0.42,
+            tint: Tint.ink(slot),
+        }
+        fx.smoke([at[0], at[1] + 30.0], 90.0 - side * 66.0, billow, 0.0)
+    }
+}
+
+pub fn Effects.blocked(mut fx: Effects, at: [f32; 2], power: f32, slot: u8) {
+    fx.flash(at, 0.7 + power, 0.09)
+    fx.shine(at, [110.0 + power * 130.0; 2], 45.0, 0.2, slot)
+    let flecks =
+        Cloud { count: 8 + (power * 12.0).to_u64(), speed: 1500.0, spread: 180.0, radius: 5.0, life: 0.5, slot }
+    fx.motes(at, 0.0, flecks, Timing {})
+    fx.ring(at, (30.0, 150.0 + power * 200.0), 12.0, 0.3, Tint.ink(slot))
+    fx.ring(at, (20.0, 90.0 + power * 140.0), 6.0, 0.24, Tint.pigment(slot))
+    fx.spray(
+        at,
+        -90.0,
+        Spray { count: 6 + (power * 12.0).to_u64(), speed: 700.0, spread: 160.0, radius: 7.0, tint: .None, slot },
+    )
+}
+
+pub fn Effects.parry(mut fx: Effects, at: [f32; 2], slot: u8) {
+    fx.flash(at, 2.6, 0.2)
+    fx.shine(at, [430.0, 430.0], 0.0, 0.42, slot)
+    let flecks = Cloud { count: 44, speed: 3000.0, spread: 180.0, radius: 6.0, life: 1.0, slot }
+    fx.motes(at, 0.0, flecks, Timing { beat: Beat.frozen(0.12), delay: 0.0 })
+    for (reach, delay) in [(560.0f32, 0.0f32), (760.0, 0.07)] {
+        // One half of the wave to each side, thin at the top and the bottom.
+        for toward in [0.0f32, 180.0] {
+            let front = Front {
+                radius: (80.0, reach),
+                thickness: 0.12,
+                squash: 1.0,
+                life: 0.4,
+                delay,
+                tint: Tint { slot, ink: delay > 0.0 },
+                layer: Layer.Behind,
+            }
+            fx.shock(at, toward, front)
+        }
+    }
+    fx.ring(at, (60.0, 520.0), 22.0, 0.42, Tint.ink(slot))
+    fx.ring(at, (30.0, 340.0), 10.0, 0.5, Tint.pigment(slot))
+    for i in 0..12 {
+        let long = i % 3 == 0
+        fx.spikes.push(Spike {
+            at,
+            angle: i.to_f32() * 30.0,
+            inner: 90.0,
+            reach: if long { 420.0 } else { 210.0 },
+            width: if long { 1.7 } else { 0.9 },
+            tint: Tint { slot, ink: !long },
+            kind: (i % 4).to_u8(),
+            layer: Layer.Behind,
+            age: 0.0,
+            life: 0.4,
+        })
+    }
+}
+
+pub fn Effects.clank(mut fx: Effects, at: [f32; 2], power: f32) {
+    fx.flash(at, 1.3 + power, 0.12)
+    fx.shine(at, [220.0 + power * 160.0; 2], 45.0, 0.26, 0)
+    fx.grit(at, -90.0, 1.6 + power)
+    for toward in [-90.0f32, 90.0] {
+        let front = Front {
+            radius: (40.0, 260.0 + power * 220.0),
+            thickness: 0.16,
+            squash: 1.3,
+            life: 0.28,
+            delay: 0.0,
+            tint: Tint.ink(0),
+            layer: Layer.Behind,
+        }
+        fx.shock(at, toward, front)
+    }
+    for angle in [38.0f32, 142.0] {
+        let reach = polar(angle, 190.0 + power * 200.0)
+        fx.slash(sub(at, reach), add(at, reach), 16.0 + power * 12.0, 0.38, Tint.ink(0), 0.0)
+    }
+    for angle in [0.0f32, 180.0] {
+        fx.spray(
+            at,
+            angle,
+            Spray { count: 12, speed: 1500.0, spread: 34.0, radius: 9.0, tint: .Some(Tint.ink(0)), slot: 0 },
+        )
+    }
+}
+
+pub fn Effects.armor(mut fx: Effects, at: [f32; 2], slot: u8) {
+    fx.ring(at, (150.0, 70.0), 26.0, 0.26, Tint.ink(slot))
+    fx.shine(at, [130.0; 2], 0.0, 0.18, slot)
+    fx.spray(
+        at,
+        -90.0,
+        Spray { count: 10, speed: 800.0, spread: 180.0, radius: 8.0, tint: .Some(Tint.ink(slot)), slot },
+    )
+}
+
+pub fn Effects.counter(mut fx: Effects, at: [f32; 2], slot: u8) {
+    fx.flash(at, 2.0, 0.16)
+    fx.gather(at, 560.0, 30, slot)
+    fx.shine(at, [340.0; 2], 0.0, 0.36, slot)
+    fx.ring(at, (620.0, 60.0), 20.0, 0.3, Tint.pigment(slot))
+    fx.ring(at, (60.0, 420.0), 12.0, 0.5, Tint.ink(slot))
+}
+
+pub fn Effects.shield_break(mut fx: Effects, at: [f32; 2], slot: u8) {
+    fx.flash(at, 3.4, 0.2)
+    fx.shine(at, [480.0; 2], 22.5, 0.4, slot)
+    fx.splat(at, [520.0; 2], 0.0, 0.7, Tint.pigment(slot))
+    for i in 0..8 {
+        let billow = Billow {
+            radius: (80.0, 260.0),
+            speed: 1700.0,
+            stretch: 1.0,
+            density: 0.7,
+            life: 0.8,
+            tint: Tint { slot, ink: i % 4 == 0 },
+        }
+        fx.smoke(at, i.to_f32() * 45.0, billow, 0.0)
+    }
+    let flecks = Cloud { count: 70, speed: 4200.0, spread: 180.0, radius: 8.0, life: 1.6, slot }
+    fx.motes(at, 0.0, flecks, Timing { beat: Beat.frozen(0.1), delay: 0.0 })
+    fx.spikes_around(at, -90.0, Burst { count: 30, radius: 620.0, power: 1.0, slot, hold: 0.2 })
+    fx.bloom(at, 700.0, 0.42, 1.2, Tint.pigment(slot))
+    fx.ring(at, (120.0, 760.0), 34.0, 0.6, Tint.pigment(slot))
+    fx.spray(
+        at,
+        -90.0,
+        Spray { count: 54, speed: 2400.0, spread: 120.0, radius: 20.0, tint: .Some(Tint.pigment(slot)), slot },
+    )
+}
+
+/// The sparkle of a ledge grab or a tech.
+pub fn Effects.glint(mut fx: Effects, at: [f32; 2], slot: u8) {
+    fx.flash(at, 0.8, 0.12)
+    fx.shine(at, [130.0; 2], 0.0, 0.24, slot)
+    let flecks = Cloud { count: 9, speed: 1000.0, spread: 180.0, radius: 4.0, life: 0.45, slot }
+    fx.motes(at, 0.0, flecks, Timing {})
+    for i in 0..6 {
+        fx.spikes.push(Spike {
+            at,
+            angle: i.to_f32() * 60.0 + 30.0,
+            inner: 26.0,
+            reach: 120.0,
+            width: 0.6,
+            tint: Tint.ink(slot),
+            kind: (i % 4).to_u8(),
+            layer: Layer.Behind,
+            age: 0.0,
+            life: 0.24,
+        })
+    }
+}
+
+/// Last sight of a fighter thrown into the sky.
+pub fn Effects.twinkle(mut fx: Effects, at: [f32; 2], size: f32, slot: u8) {
+    for i in 0..8 {
+        let long = i % 2 == 0
+        fx.spikes.push(Spike {
+            at,
+            angle: i.to_f32() * 45.0,
+            inner: 4.0 * size,
+            reach: if long { 340.0 } else { 140.0 } * size,
+            width: if long { 1.6 } else { 0.8 } * size,
+            tint: Tint { slot, ink: false },
+            kind: (i % 4).to_u8(),
+            layer: Layer.Behind,
+            age: 0.0,
+            life: 0.7,
+        })
+    }
+    fx.ring(at, (20.0 * size, 300.0 * size), 12.0 * size, 0.7, Tint.pigment(slot))
+    fx.shine(at, [330.0 * size; 2], 0.0, 0.75, slot)
+    let flecks = Cloud { count: 34, speed: 1500.0 * size, spread: 180.0, radius: 6.0 * size, life: 1.3, slot }
+    fx.motes(at, 0.0, flecks, Timing {})
+}
+
+/// What a body sheds while it flies: smoke that stays behind, flecks, and a few drops.
+pub fn Effects.wake(mut fx: Effects, at: [f32; 2], angle: f32, speed: f32, slot: u8) {
+    let strength = (speed / 5.0).clamp(0.35, 1.2)
+    let ink = fx.dice.unit() < 0.35
+    let billow = Billow {
+        radius: (70.0 + 40.0 * strength, 130.0 + 100.0 * strength),
+        speed: 700.0 * strength,
+        stretch: 1.9,
+        density: 0.62,
+        life: 0.42 + 0.2 * strength,
+        tint: Tint { slot, ink },
+    }
+    fx.smoke(at, angle, billow, 0.0)
+    let flecks = Cloud { count: 3, speed: 900.0, spread: 60.0, radius: 6.0, life: 0.8, slot }
+    fx.motes(at, angle, flecks, Timing {})
+}
+
+/// Flecks that a body falling into the sky leaves in its track. `size` is that of the body.
+pub fn Effects.stardust(mut fx: Effects, at: [f32; 2], size: f32, dt: f32, slot: u8) {
+    // As many whatever the frame rate.
+    for _ in 0..3 {
+        if fx.dice.unit() < 1.0 - (-22.0 * dt).exp() {
+            let radius = 6.0 * size.max(0.4)
+            let flecks = Cloud { count: 1, speed: 260.0 * size, spread: 180.0, radius, life: 0.9, slot }
+            fx.motes(at, 0.0, flecks, Timing {})
+        }
+    }
+}
+
+/// A fighter comes back: flecks rush in, then light.
+pub fn Effects.arrive(mut fx: Effects, at: [f32; 2], slot: u8) {
+    fx.gather(at, 460.0, 40, slot)
+    fx.shine(at, [260.0; 2], 0.0, 0.5, slot)
+    fx.ring(at, (40.0, 260.0), 12.0, 0.5, Tint.pigment(slot))
+}
+
+/// Four broad strokes and a wash: a signature spent on this hit.
+pub fn Effects.stamp(mut fx: Effects, at: [f32; 2], slot: u8) {
+    for k in 0..4 {
+        let (from, to) = SEAL[k]
+        let start = [at[0] + from[0] * 330.0, at[1] + from[1] * 330.0]
+        let end = [at[0] + to[0] * 330.0, at[1] + to[1] * 330.0]
+        fx.slash(start, end, 46.0, 0.7, Tint.pigment(slot), 0.0)
+    }
+    fx.bloom(at, 800.0, 0.45, 1.3, Tint.pigment(slot))
+}
+
+pub fn Effects.start_slip(mut fx: Effects, at: [f32; 2], facing: f32, slot: u8) {
+    let seed = fx.dice.range(0.0, 5.0)
+    // The stroke starts at the tail, so it has a body from the first frame.
+    let from = [at[0] - 170.0 * facing, at[1]]
+    fx.slips.push(Slip { from, to: at, slot, seed, age: 0.0, cut: .None, width: 0.0, live: true, loaded: false })
+    fx.dust([at[0], at[1] + 190.0], 1.3, facing)
+    fx.spray(
+        at,
+        90.0 - 90.0 * facing,
+        Spray { count: 14, speed: 1900.0, spread: 26.0, radius: 10.0, tint: .Some(Tint.ink(slot)), slot },
+    )
+}
+
+/// Index of the last dash of this player that has not cut yet.
+fn Effects.open_slip(fx: Effects, slot: u8) -> Option<u64> {
+    let i = fx.slips.items.len()
+    while i > 0 {
+        i -= 1
+        let s = fx.slips.items[i]
+        if s.slot == slot && s.live && s.cut.is_none() { return .Some(i) }
+    }
+    .None
+}
+
+/// Moves the free end of a dash that has not cut yet.
+pub fn Effects.stretch_slip(mut fx: Effects, to: [f32; 2], slot: u8, loaded: bool) {
+    if fx.open_slip(slot) is .Some(i) {
+        fx.slips.items[i].to = to
+        fx.slips.items[i].loaded = loaded
+    }
+}
+
+/// The dash is over: what is left of its line dries where it is.
+pub fn Effects.end_slip(mut fx: Effects, slot: u8) {
+    if fx.open_slip(slot) is .Some(i) {
+        fx.slips.items[i].live = false
+        fx.slips.items[i].loaded = false
+    }
+}
+
+/// Opens the dash along the hitbox that it leaves behind. False when this player has no dash to cut.
+pub fn Effects.cut_slip(mut fx: Effects, from: [f32; 2], to: [f32; 2], radius: f32, slot: u8) -> bool {
+    let .Some(open) = fx.open_slip(slot) else { return false }
+    // The ends of the hitbox are round, those of the stroke are thin.
+    let along = polar(angle_of(sub(to, from)), radius)
+    fx.slips.items[open].cut = .Some(0.0)
+    fx.slips.items[open].width = radius
+    fx.slips.items[open].from = sub(from, along)
+    fx.slips.items[open].to = add(to, along)
+    for i in 0..9 {
+        let p = mix(from, to, (i.to_f32() + 0.5) / 9.0)
+        fx.spray(
+            [p[0], p[1] - 10.0],
+            -90.0,
+            Spray { count: 6, speed: 1300.0, spread: 60.0, radius: 12.0, tint: .None, slot },
+        )
+    }
+    true
+}
+
+/// An inkwell turned over: a crown of ink that leaps from the floor on both sides.
+pub fn Effects.splash(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    let size = strength * 600.0
+    for side in [-1.0f32, 1.0] {
+        // Two waves to each side, the far one low and the near one high, that curl outward.
+        for (reach, height, width, ink) in [(1.1f32, 0.42f32, 44.0f32, false), (0.62, 0.8, 34.0, false), (0.88, 0.5, 13.0, true)]
+        {
+            let from = [at[0] + side * 40.0, at[1] - 40.0]
+            let to = [at[0] + side * size * reach, at[1] - size * height]
+            let seed = fx.dice.range(0.0, 5.0)
+            let (tint, life) = (Tint { slot, ink }, 0.42f32)
+            let bow = side * size * 0.09
+            fx.slashes.push(Slash {
+                from,
+                to,
+                bow,
+                jag: 0.0,
+                flick: false,
+                width: width * strength,
+                tint,
+                seed,
+                age: 0.0,
+                life,
+            })
+        }
+        fx.spray(
+            [at[0] + side * 120.0, at[1] - 20.0],
+            -90.0 + side * 38.0,
+            Spray { count: 22, speed: 2100.0 * strength, spread: 26.0, radius: 17.0, tint: .None, slot },
+        )
+    }
+    for i in 0..11 {
+        let across = i.to_f32() / 5.0 - 1.0
+        let reach = size * (0.95 - 0.35 * across.abs()) * fx.dice.range(0.75, 1.1)
+        fx.spikes.push(Spike {
+            at: [at[0], at[1] - 10.0],
+            angle: -90.0 + across * 76.0,
+            inner: 70.0,
+            reach,
+            width: 1.5,
+            tint: Tint { slot, ink: i % 3 == 1 },
+            kind: (i % 4).to_u8(),
+            layer: Layer.Behind,
+            age: 0.0,
+            life: 0.34,
+        })
+    }
+    for i in 0..6 {
+        let toward = -90.0 + (i.to_f32() - 2.5) * 30.0
+        let billow = Billow {
+            radius: (50.0 * strength, 210.0 * strength),
+            speed: 1900.0 * strength,
+            stretch: 1.3,
+            density: 0.6,
+            life: 0.6,
+            tint: Tint { slot, ink: i % 3 == 1 },
+        }
+        fx.smoke([at[0], at[1] - 30.0], toward, billow, 0.0)
+    }
+    fx.ripple(at, size * 1.05, 0.4, Tint.ink(slot))
+    fx.bloom([at[0], at[1] - 60.0], size * 1.1, 0.4, 0.9, Tint.pigment(slot))
+    fx.dust(at, 1.3 * strength, 0.0)
+}
+
+/// One turn of a whirl seen from the side: half of the loop passes behind the body, half in front.
+pub fn Effects.whirl(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    let radius = 540.0 * strength
+    for (layer, tint, grown, width) in
+        [(Layer.Behind, Tint.pigment(slot), 1.0f32, 34.0f32), (Layer.Front, Tint.ink(slot), 0.86, 11.0)]
+    {
+        let radius = (radius * grown * 0.7, radius * grown)
+        fx.oval(at, Hoop { radius, width, life: 0.3, tint, angle: 90.0, squash: 0.2, layer })
+    }
+    fx.spray(at, -90.0, Spray { count: 8, speed: 1300.0, spread: 85.0, radius: 9.0, tint: .None, slot })
+}
+
+/// The end of a whirl: everything it gathered goes up.
+pub fn Effects.crown(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    let radius = 560.0 * strength
+    let hoop = Hoop {
+        radius: (radius * 0.6, radius),
+        width: 40.0,
+        life: 0.36,
+        tint: Tint.pigment(slot),
+        angle: 90.0,
+        squash: 0.24,
+        layer: Layer.Behind,
+    }
+    fx.oval(at, hoop)
+    for side in [-1.0f32, 1.0] {
+        let from = [at[0] + side * radius * 0.75, at[1] + 120.0]
+        let to = [at[0] + side * radius * 0.3, at[1] - radius]
+        let seed = fx.dice.range(0.0, 5.0)
+        let (tint, bow) = (Tint.pigment(slot), side * 90.0)
+        fx.slashes.push(Slash {
+            from,
+            to,
+            bow,
+            jag: 0.0,
+            flick: false,
+            width: 34.0,
+            tint,
+            seed,
+            age: 0.0,
+            life: 0.4,
+        })
+    }
+    fx.spray(at, -90.0, Spray { count: 26, speed: 2300.0, spread: 34.0, radius: 14.0, tint: .None, slot })
+}
+
+/// Shoots along one hitbox.
+const ROOT_SHOOTS: u64 = 7
+
+/// Roots that burst from the floor all along a hitbox, and fork like antlers.
+pub fn Effects.roots(mut fx: Effects, from: [f32; 2], to: [f32; 2], radius: f32, slot: u8) {
+    let along = polar(angle_of(sub(to, from)), radius)
+    let (from, to) = (sub(from, along), add(to, along))
+    let floor = from[1].max(to[1]) + radius * 0.6
+    for i in 0..ROOT_SHOOTS {
+        let u = (i.to_f32() + 0.5) / ROOT_SHOOTS.to_f32()
+        // They lean away from the blade, and the ones next to it are the tallest.
+        let out = u * 2.0 - 1.0
+        let foot = [lerp(from[0], to[0], u), floor]
+        let height = radius * (5.0 - 2.4 * out.abs()) * fx.dice.range(0.8, 1.15)
+        let top = [foot[0] + out * height * 0.55, foot[1] - height]
+        let (width, life) = (radius * 0.24, 0.66 - 0.16 * out.abs())
+        let ink = i % 2 == 1
+        fx.cut(foot, top, width, life, Tint { slot, ink })
+        for (up, side) in [(0.4f32, 1.0f32), (0.62, -1.0)] {
+            let fork = mix(foot, top, up)
+            let tine = [fork[0] + side * height * 0.24, fork[1] - height * 0.27]
+            fx.cut(fork, tine, width * 0.62, life, Tint { slot, ink: !ink })
+        }
+        let lift = Spray { count: 4, speed: 1900.0, spread: 34.0, radius: 11.0, tint: .None, slot }
+        fx.spray([foot[0], foot[1] - 10.0], -90.0 + out * 24.0, lift)
+    }
+}
+
+/// One wave of a roar, as large as the hitbox it belongs to. The next one starts further from the mouth.
+pub fn Effects.roar(mut fx: Effects, at: [f32; 2], radius: f32, facing: f32, slot: u8) {
+    for (from, to, squash, width, ink) in [(0.45f32, 1.0f32, 0.72f32, 26.0f32, false), (0.3, 0.78, 0.5, 15.0, true)] {
+        let hoop = Hoop {
+            radius: (radius * from, radius * to),
+            width,
+            life: 0.34,
+            tint: Tint { slot, ink },
+            angle: 0.0,
+            squash,
+            layer: Layer.Behind,
+        }
+        fx.oval(at, hoop)
+    }
+    for side in [-1.0f32, 0.0, 1.0] {
+        // Breath torn off the edge of the wave.
+        let way = polar(side * 34.0, 1.0)
+        let from = add(at, [facing * way[0] * radius * 0.55, way[1] * radius * 0.55])
+        let to = add(at, [facing * way[0] * radius * 1.2, way[1] * radius * 1.2])
+        fx.cut(from, to, 20.0, 0.24, Tint { slot, ink: side == 0.0 })
+    }
+    let way = if facing < 0.0 { 180.0 } else { 0.0 }
+    fx.spray(at, way, Spray { count: 7, speed: 2200.0, spread: 34.0, radius: 9.0, tint: .None, slot })
+}
+
+/// The gold flares between the pieces of a blade.
+pub fn Effects.flare(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    fx.ring(at, (40.0 * strength, 250.0 * strength), 22.0 * strength, 0.2, Tint.pigment(slot))
+    let turn = fx.dice.range(0.0, 60.0)
+    for i in 0..6 {
+        let angle = turn + 60.0 * i.to_f32()
+        let reach = strength * fx.dice.range(170.0, 260.0)
+        let (from, to) = (add(at, polar(angle, 46.0 * strength)), add(at, polar(angle, reach)))
+        fx.cut(from, to, 17.0 * strength, 0.2, Tint.pigment(slot))
+    }
+    fx.spray(at, -90.0, Spray { count: 6, speed: 1300.0, spread: 120.0, radius: 8.0, tint: .None, slot })
+}
+
+/// The bell's voice: wide rings that cross the stage.
+pub fn Effects.toll(mut fx: Effects, at: [f32; 2], slot: u8) {
+    for i in 0..3 {
+        let i = i.to_f32()
+        let seed = fx.dice.range(0.0, 5.0)
+        fx.rings.push(Ring {
+            at,
+            from: 90.0,
+            to: 760.0 + i * 330.0,
+            width: 46.0 - i * 11.0,
+            angle: 0.0,
+            squash: 1.0,
+            tint: Tint.pigment(slot),
+            layer: Layer.Behind,
+            seed,
+            age: -i * 0.07,
+            life: 0.62 + i * 0.12,
+        })
+    }
+    fx.bloom(at, 760.0, 0.4, 1.1, Tint.pigment(slot))
+}

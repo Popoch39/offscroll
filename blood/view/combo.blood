@@ -1,0 +1,79 @@
+/// Counts true combos for training mode: hits in a row on a victim that had no way out in between, neither a tick to
+/// act nor a surface to tech.
+namespace view
+
+/// The last combo a fighter took.
+@derive(Copy, Eq)
+pub struct Combo {
+    pub hits: u16 = 0
+    pub damage: f32 = 0.0
+    /// Who landed the last hit.
+    pub attacker: u8 = 0
+    /// The victim still has no way out: another hit now belongs to the combo.
+    pub running: bool = false
+}
+
+pub struct Combos {
+    list: [Combo; 4] = [Combo {}; 4]
+}
+
+/// Indexed by victim.
+pub fn Combos.all(c: Combos) -> [Combo; 4] {
+    c.list
+}
+
+pub fn Combos.tick(mut c: Combos, before: sim.MatchState, state: sim.MatchState, events: [sim.Event]) {
+    for i in 0..sim.MAX_FIGHTERS {
+        let f = state.fighters[i]
+        let combo = c.list[i]
+        for event in events {
+            match event {
+                sim.Event.Hit { attacker, victim, damage, .. } if victim.to_u64() == i && damage > 0.0 => {
+                    if !combo.running { combo = Combo { running: true } }
+                    combo.hits += 1
+                    combo.damage += damage
+                    combo.attacker = attacker
+                }
+                sim.Event.Bounced { fighter, .. } if fighter.to_u64() == i => {
+                    if could_tech(before.fighters[i], f) { combo.running = false }
+                }
+                _ => {}
+            }
+        }
+        let stuck = is_stuck(f, combo.running)
+        // A grab opens a combo of its own.
+        if stuck && !combo.running { combo = Combo {} }
+        combo.running = stuck
+        c.list[i] = combo
+    }
+}
+
+/// The fighter cannot act on the next tick, whatever it presses. With `was` false it had a way out since the last hit,
+/// and only a grab holds it again.
+fn is_stuck(f: sim.Fighter, was: bool) -> bool {
+    let lasts = f.hitlag > 0 || f.frame < f.length
+    match f.action {
+        sim.Action.Grabbed => true,
+        sim.Action.Hitstun => was && lasts && !can_escape(f),
+        sim.Action.Trip => was && (f.hitlag > 0 || f.frame < sim.TRIP_FRAMES),
+        // Landing does not end hitstun: the landing lasts as long.
+        sim.Action.JabLock | sim.Action.Bounce | sim.Action.Land => was && lasts,
+        _ => false,
+    }
+}
+
+/// Late in a long hitstun, an air dodge or an aerial gets out early.
+fn can_escape(f: sim.Fighter) -> bool {
+    let (next, speed) = (f.frame + 1, f.launch.length())
+    f.hitlag == 0 && f.tumble && !f.grounded() && (past(next, speed, sim.EARLY_AERIAL) || past(next, speed, sim.EARLY_AIR_DODGE) && !f.air_dodged)
+}
+
+/// Past the frame of an early exit, and slower than its speed.
+priv fn past(frame: u16, speed: f32, exit: (u16, f32)) -> bool { frame > exit.0 && speed < exit.1 }
+
+/// The fighter just bounced on a surface that a tech would have caught.
+fn could_tech(before: sim.Fighter, now: sim.Fighter) -> bool {
+    let speed = before.launch.length()
+    let floor = now.action == sim.Action.Bounce || before.launch.y < 0.0 && now.launch.y > 0.0
+    !before.untechable && (if floor { speed <= sim.TECH_MAX_SPEED_FLOOR } else { speed < sim.TECH_MAX_SPEED_WALL })
+}

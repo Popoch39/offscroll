@@ -1,0 +1,198 @@
+/// Counts frames for training mode: startup, active, recovery, and who can act first after a hit.
+namespace view
+
+/// What a fighter's frame was worth.
+@derive(Copy, Eq)
+pub enum Cell {
+    Free,
+    Startup,
+    Active,
+    Recovery,
+    Hitstun,
+    Shieldstun,
+    /// In the hands of another fighter.
+    Held,
+    /// Dodging, landing, getting up: busy with something else than an attack.
+    Busy,
+}
+
+pub const CELLS: u64 = 90
+/// Idle ticks after which the next action starts a new strip.
+const PAUSE: u8 = 30
+
+/// Frame data of the last move a fighter used.
+@derive(Copy, Eq)
+pub struct MoveCount {
+    /// Frame counted from 1, frozen on the last one once the move is over.
+    pub frame: u16 = 0
+    /// First frame that can strike, 0 when the move has none.
+    pub hits_on: u16 = 0
+    pub active: u16 = 0
+    pub recovery: u16 = 0
+    pub total: u16 = 0
+}
+
+@derive(Copy)
+struct Exchange {
+    attacker: u8
+    victim: u8
+    /// Ticks since the hit at which the attacker and the victim could act again.
+    free: [Option<i32>; 2]
+    ticks: i32
+}
+
+pub struct Meter {
+    cells: [[(Cell, bool); 90]; 4]
+    len: u64
+    idle: u8
+    pub moves: [MoveCount; 4]
+    exchange: Option<Exchange>
+    /// Attacker, then ticks by which it could act before its victim.
+    pub advantage: Option<(u8, i32)>
+}
+
+pub fn Meter.new() -> Meter {
+    Meter {
+        cells: [[(Cell.Free, false); 90]; 4],
+        len: 0,
+        idle: PAUSE,
+        moves: [MoveCount {}; 4],
+        exchange: .None,
+        advantage: .None,
+    }
+}
+
+/// Frames of the current strip, oldest first, and whether the fighter was protected.
+pub fn Meter.strip(m: Meter, fighter: u64) -> [(Cell, bool)] from { m } {
+    m.cells[fighter][0..m.len]
+}
+
+pub fn Meter.tick(mut m: Meter, data: sim.GameData, state: sim.MatchState, events: [sim.Event]) {
+    for i in 0..sim.MAX_FIGHTERS {
+        if state.fighters[i].action == sim.Action.Move { m.moves[i] = count_move(data, state.fighters[i]) }
+    }
+    m.judge(state, events)
+
+    // Hitlag stops the fighters, so it does not count as frames.
+    if (state.fighters.any { f => f.hitlag > 0 }) { return }
+    let now = [Cell.Free; 4]
+    let quiet = true
+    for i in 0..sim.MAX_FIGHTERS {
+        now[i] = classify(data, state.fighters[i])
+        if now[i] != Cell.Free { quiet = false }
+    }
+    if quiet {
+        m.idle = m.idle.saturating_add(1)
+        if m.idle >= PAUSE {
+            return
+        }
+    } else {
+        if m.idle >= PAUSE {
+            m.len = 0
+        }
+        m.idle = 0
+    }
+    if m.len == CELLS {
+        for row in mut m.cells {
+            for i in 1..CELLS { row[i - 1] = row[i] }
+        }
+        m.len -= 1
+    }
+    for i in 0..sim.MAX_FIGHTERS {
+        let safe = state.fighters[i].intangible > 0 || state.fighters[i].invincible > 0
+        m.cells[i][m.len] = (now[i], safe)
+    }
+    m.len += 1
+}
+
+fn Meter.judge(mut m: Meter, state: sim.MatchState, events: [sim.Event]) {
+    for e in events {
+        let struck: Option<(u8, u8)> = match e {
+            sim.Event.Hit { attacker, victim, .. } => .Some((attacker, victim)),
+            sim.Event.Shielded { attacker, victim, .. } => .Some((attacker, victim)),
+            sim.Event.Parried { attacker, victim, .. } => .Some((attacker, victim)),
+            _ => .None,
+        }
+        let .Some((attacker, victim)) = struck else { continue }
+        if attacker.to_u64() < sim.MAX_FIGHTERS && attacker != victim {
+            m.exchange = .Some(Exchange { attacker, victim, free: [.None; 2], ticks: 0 })
+            m.advantage = .None
+        }
+    }
+    let .Some(x) = m.exchange else { return }
+    x.ticks += 1
+    x.free[0] = free_since(state, x.attacker, x.free[0], x.ticks)
+    x.free[1] = free_since(state, x.victim, x.free[1], x.ticks)
+    m.exchange = .Some(x)
+    if x.free[0] is .Some(attacker) && x.free[1] is .Some(victim) {
+        m.advantage = .Some((x.attacker, victim - attacker))
+        m.exchange = .None
+    } else if x.ticks > 600 {
+        m.exchange = .None
+    }
+}
+
+/// When a fighter of an exchange could act again, once it can.
+priv fn free_since(state: sim.MatchState, who: u8, known: Option<i32>, ticks: i32) -> Option<i32> {
+    let f = state.fighters[who.to_u64()]
+    if known.is_none() && f.hitlag == 0 && can_act(f) { .Some(ticks) } else { known }
+}
+
+fn count_move(data: sim.GameData, f: sim.Fighter) -> MoveCount {
+    let (def, id) = (f.def.to_u64(), f.mv.to_u64())
+    if def >= data.fighters.len() || id >= data.fighters[def].moves.len() { return MoveCount {} }
+    let mv = data.fighters[def].moves[id]
+    let grounded = f.grounded()
+    // First and last frame that strike.
+    let first: u16 = 0
+    let last: u16 = 0
+    for h in mv.hitboxes {
+        if h.frames.0 > 0 && h.when.allows(grounded) {
+            first = if first == 0 { h.frames.0 } else { std.num.min(first, h.frames.0) }
+            last = std.num.max(last, h.frames.1)
+        }
+    }
+    // A throw strikes through its events, with hitboxes that have no frames.
+    for e in mv.events {
+        if e.kind is .Blow(_) | .Release && e.when.allows(grounded) {
+            first = if first == 0 { e.frame } else { std.num.min(first, e.frame) }
+            last = std.num.max(last, e.frame)
+        }
+    }
+    MoveCount {
+        frame: std.num.clamp(f.frame, 1, std.num.max(mv.total, 1)),
+        hits_on: first,
+        active: if first > 0 { last + 1 - first } else { 0 },
+        recovery: num.sat_sub_u16(mv.total, last),
+        total: mv.total,
+    }
+}
+
+fn classify(data: sim.GameData, f: sim.Fighter) -> Cell {
+    match f.action {
+        sim.Action.Move => {
+            let count = count_move(data, f)
+            if f.frame < count.hits_on || f.charging {
+                Cell.Startup
+            } else if f.frame < count.hits_on + count.active {
+                Cell.Active
+            } else {
+                Cell.Recovery
+            }
+        }
+        sim.Action.Hitstun | sim.Action.JabLock => Cell.Hitstun,
+        sim.Action.Grabbed => Cell.Held,
+        sim.Action.ShieldStun => Cell.Shieldstun,
+        _ if can_act(f) => Cell.Free,
+        _ => Cell.Busy,
+    }
+}
+
+/// Whether the fighter would answer an attack button on the next tick.
+pub fn can_act(f: sim.Fighter) -> bool {
+    // A tripped fighter stays seated, then picks how to get up.
+    let seated = f.action == sim.Action.Trip && f.frame > sim.TRIP_FRAMES
+    if seated { return true }
+    f.action is .Out | .Idle | .Walk | .Dash | .Run | .Turn | .Crouch | .Air | .AirJump | .Tumble | .Shield | .GrabHold
+        | .LedgeHang | .Lying | .Taunt | .RespawnWait
+}

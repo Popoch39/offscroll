@@ -1,0 +1,193 @@
+/// The two slow KOs: into the sky until only a twinkle is left, or flat against the screen.
+///
+/// The simulation only counts their time. The path is made here, in screen space.
+namespace view
+
+/// Share of the time after which the star is gone and twinkles.
+const TWINKLE: f32 = 0.72
+/// Share of the time at which the fighter hits the screen.
+const SPLAT: f32 = 0.2
+/// From the feet to the middle of the body, in paint units.
+const MIDDLE: f32 = 300.0
+/// Runs of ink under a splash on the screen, and cross-sections of each.
+const DRIPS: u64 = 9
+const DRIP_ROWS: u64 = 24
+/// Droplets around it.
+const SPECKS: u64 = 34
+
+@derive(Copy)
+pub struct Fall {
+    kind: sim.Knockout
+    /// Where it left the stage, in paint space.
+    x: f32
+    /// 0 to 1.
+    done: f32
+}
+
+/// Middle of the body in layout pixels, scale and turn in degrees. `.None` when there is nothing to see.
+fn Fall.place(f: Fall, x: f32) -> Option<([f32; 2], f32, f32)> {
+    let u = f.done
+    if f.kind == sim.Knockout.Star {
+        let v = u / TWINKLE
+        // Rises past the top edge first, then drops far behind the stage.
+        if v >= 1.0 { return .None }
+        let y = lerp(-900.0, -400.0, ease_out(v)) + 60.0 * v * v
+        return .Some(([x * (1.0 - 0.25 * v), y], lerp(0.42, 0.02, ease_out(v)), v * 1300.0))
+    }
+    if u < SPLAT * 0.45 {
+        return .None
+    }
+    let x = x * 0.7
+    if u < SPLAT {
+        let v = (u / SPLAT - 0.45) / 0.55
+        return .Some(([x, lerp(-500.0, 40.0, v)], lerp(0.1, 0.85, v * v), 540.0 * (1.0 - v)))
+    }
+    let slide = ((u - 0.5) / 0.5).max(0.0)
+    let jolt = 26.0 * (-(u - SPLAT) * 40.0).exp() * (u * 900.0).sin()
+    let y = 40.0 + 1500.0 * slide * slide
+    if slide < 1.0 { .Some(([x + jolt, y], 0.85, 12.0 + 8.0 * slide)) } else { .None }
+}
+
+fn View.step_falls(mut v: View, content: content.Content, alpha: f32, dt: f32) {
+    let screen = Screen.new(v.seen)
+    for i in 0..v.falls.len() {
+        let f = v.now.fighters[i]
+        // Read from the action, not from the event: online, a correction can turn one kind of KO into another.
+        let kind = match f.action {
+            sim.Action.StarKo => sim.Knockout.Star,
+            sim.Action.ScreenKo => sim.Knockout.Screen,
+            _ => {
+                v.falls[i] = .None
+                continue
+            }
+        }
+        let last = fall_so_far(v.falls[i], kind)
+        let frame = f.frame.to_f32() - 1.0 + alpha
+        // Never backward, when a frame comes just before the next tick.
+        let done = (frame / sim.STAR_KO_FRAMES.to_f32()).clamp(last, 1.0)
+        let fall = Fall { kind, x: paint(f.pos)[0], done }
+        v.falls[i] = .Some(fall)
+        if kind == sim.Knockout.Star && fall.place(layout_x(screen, fall.x)) is .Some((middle, scale, _)) {
+            v.effects.stardust(screen.at(middle), (scale * 4.0).min(1.4) * screen.unit(), dt, i.to_u8())
+        }
+        if fall.kind == sim.Knockout.Star && last < TWINKLE && done >= TWINKLE {
+            let x = layout_x(screen, fall.x) * 0.75
+            let size = screen.unit()
+            v.effects.twinkle(screen.at([x, -340.0]), size, i.to_u8())
+        }
+        if fall.kind == sim.Knockout.Screen && last < SPLAT && done >= SPLAT {
+            v.camera.shake(90.0, 7000.0)
+        }
+        v.actors[i].tumble(content, f, frame, dt)
+    }
+}
+
+/// What a body thrown against the screen leaves on it: a splash that runs down the glass.
+fn View.draw_screen_splashes(mut v: View, mut list: draw.DrawList) {
+    let screen = Screen.new(list.view())
+    for slot in 0..v.falls.len() {
+        let .Some(fall) = v.falls[slot] else { continue }
+        if fall.kind != sim.Knockout.Screen || fall.done < SPLAT { continue }
+        let since = (fall.done - SPLAT) * sim.STAR_KO_FRAMES.to_f32() / sim.TICKS_PER_SECOND.to_f32()
+        let middle = [layout_x(screen, fall.x) * 0.7, 20.0]
+        splash_on_glass(mut list, mut v.brush, screen, middle, since, fall.done, slot.to_u8())
+    }
+    list.reset()
+}
+
+fn View.draw_star_falls(v: View, content: content.Content, mut list: draw.DrawList) {
+    v.draw_falls(sim.Knockout.Star, content, mut list)
+}
+
+fn View.draw_screen_falls(v: View, content: content.Content, mut list: draw.DrawList) {
+    v.draw_falls(sim.Knockout.Screen, content, mut list)
+}
+
+fn View.draw_falls(v: View, kind: sim.Knockout, content: content.Content, mut list: draw.DrawList) {
+    let screen = Screen.new(list.view())
+    for i in 0..v.falls.len() {
+        let .Some(fall) = v.falls[i] else { continue }
+        if fall.kind != kind { continue }
+        let .Some((middle, scale, turn)) = fall.place(layout_x(screen, fall.x)) else {
+            continue
+        }
+        let s = scale * screen.unit()
+        let around = draw.Transform.new(screen.at(middle), turn, [s * v.actors[i].facing, s])
+        let place = around.then_inner(draw.Transform.new([0.0, MIDDLE], 0.0, [1.0, 1.0]))
+        v.actors[i].draw_at(mut list, content, v.now.fighters[i], place)
+    }
+}
+
+/// Fixed random numbers, 0 to 1: the splash looks the same on every frame.
+priv fn drip_chance(i: u64, slot: u8, k: f32) -> f32 {
+    0.5 + 0.5 * (i.to_f32() * 12.9 + slot.to_f32() * 3.7 + k).sin()
+}
+
+priv fn speck_chance(i: u64, slot: u8, k: f32) -> f32 {
+    (0.5 + 0.5 * (i.to_f32() * 78.2 + k + slot.to_f32()).sin()).fract()
+}
+
+/// How far this KO had gone on the last frame.
+priv fn fall_so_far(fall: Option<Fall>, kind: sim.Knockout) -> f32 {
+    if fall is .Some(f) && f.kind == kind { f.done } else { 0.0 }
+}
+
+fn splash_on_glass(
+    mut list: draw.DrawList,
+    mut brush: Brush,
+    screen: Screen,
+    middle: [f32; 2],
+    since: f32,
+    done: f32,
+    slot: u8,
+) {
+    let unit = screen.unit()
+    let dried = smoothstep(0.72, 1.0, done)
+    list.pigment = slot
+    let wave = (since / 0.45).min(1.0)
+    if wave < 1.0 {
+        list.to_pigment = 0.0
+        let r = lerp(200.0, 900.0, ease_out(wave)) * unit
+        for toward in [0.0f32, 180.0] {
+            list.shape(draw.Mode.Shock, screen.at(middle), [r; 2], toward, [wave, 0.1, 0.4])
+        }
+    }
+    let open = ease_snap((since / 0.12).min(1.0))
+    list.to_pigment = 1.0
+    // The runs start under the splash and slow down as they thin out.
+    for i in 0..DRIPS {
+        let u = i.to_f32() / (DRIPS - 1).to_f32()
+        let from = [middle[0] + (u - 0.5) * 470.0 + 30.0 * (drip_chance(i, slot, 1.0) - 0.5), middle[1] + 60.0]
+        let long = (170.0 + 420.0 * drip_chance(i, slot, 4.0)) * (1.0 - (-(since - 0.05).max(0.0) * 2.6).exp())
+        let width = 8.0 + 11.0 * drip_chance(i, slot, 8.0)
+        brush.clear()
+        for k in 0..=DRIP_ROWS {
+            let v = k.to_f32() / DRIP_ROWS.to_f32()
+            let left = (1.0 - v) * long
+            // A thin neck, and the round drop that pulls it down.
+            let head = (1.0 - squared(1.0 - (left / (width * 2.6)).min(1.0))).max(0.0).sqrt()
+            let neck = 0.5 + 0.5 * smoothstep(width * 6.0, width * 2.0, left) + 0.5 * smoothstep(0.3, 0.0, v)
+            let sway = 5.0 * (v * 5.0 + drip_chance(i, slot, 2.0) * 6.0).sin()
+            brush.row(screen.at([from[0] + sway, from[1] + v * long]), width * neck * head * unit, dried * 1.1 - 0.4)
+        }
+        brush.paint(mut list, u * 4.0, 1.0)
+    }
+    list.shape(draw.Mode.Splat, screen.at(middle), [640.0 * unit; 2], 20.0, [open, dried, 0.3 + slot.to_f32()])
+    for i in 0..SPECKS {
+        let toward = i.to_f32() * 137.5
+        let far = (300.0 + 330.0 * speck_chance(i, slot, 1.0)) * open
+        let r = (4.0 + 17.0 * cubed(speck_chance(i, slot, 5.0))) * (1.0 - dried)
+        let at = screen.at(add(middle, polar(toward, far)))
+        list.to_pigment = if i % 3 == 0 { 0.0 } else { 1.0 }
+        list.shape(draw.Mode.Drop, at, [r * 1.5 * unit, r * unit], toward, [0.5, 0.6, 0.0])
+    }
+    list.to_pigment = 0.0
+    let ink = screen.at([middle[0] + 40.0, middle[1] - 30.0])
+    list.shape(draw.Mode.Splat, ink, [450.0 * unit; 2], 75.0, [open, dried, 2.1 + slot.to_f32()])
+}
+
+/// Keeps the fall on screen even when the fighter left from a corner.
+fn layout_x(screen: Screen, x: f32) -> f32 {
+    let reach = screen.half_width * 0.75
+    screen.layout_of([x, 0.0])[0].clamp(-reach, reach)
+}

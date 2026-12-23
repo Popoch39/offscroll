@@ -1,0 +1,161 @@
+/// How one fighter is painted, and what its state says about its picture.
+namespace view
+
+/// Moves the brush to the fighter's feet, mirrored to its facing.
+fn Actor.place(a: Actor, mut list: draw.DrawList, clock: f32) {
+    let shake = [(clock * 260.0).sin() * a.jolt, (clock * 190.0).cos() * a.jolt * 0.35]
+    let s = a.squash.at.clamp(-0.2, 0.2)
+    let scale = [a.facing * (1.0 + s * 0.6), 1.0 - s]
+    let body = draw.Transform.new(add(a.at, shake), 0.0, scale)
+    let smear = length(a.smear)
+    list.transform = if smear < 0.001 {
+        body
+    } else {
+        let along = angle_of(a.smear)
+        let pivot = add(a.at, [0.0, -150.0])
+        let turn = draw.Transform.new([0.0; 2], -along, [1.0, 1.0])
+        let back = draw.Transform.new([-pivot[0], -pivot[1]], 0.0, [1.0, 1.0])
+        let stretch = draw.Transform.new(pivot, along, [1.0 + smear, 1.0 - smear * 0.7])
+        stretch.then_inner(turn).then_inner(back).then_inner(body)
+    }
+}
+
+pub fn Actor.draw(a: Actor, mut list: draw.DrawList, content: content.Content, f: sim.Fighter, clock: f32) {
+    a.place(mut list, clock)
+    list.pigment = a.slot
+    list.to_pigment = glow(f, content.game.fighters[f.def.to_u64()], clock)
+    let look = content.fighters[f.def.to_u64()]
+    a.puppet.draw(look.rig, content.atlas, a.pose, mut list)
+    list.transform = draw.Transform.IDENTITY
+    list.reset()
+}
+
+/// The same drawing somewhere else: in a bubble, in the sky, against the screen.
+pub fn Actor.draw_at(a: Actor, mut list: draw.DrawList, content: content.Content, f: sim.Fighter, place: draw.Transform) {
+    list.transform = place
+    list.pigment = a.slot
+    let look = content.fighters[f.def.to_u64()]
+    a.puppet.draw(look.rig, content.atlas, a.pose, mut list)
+    list.transform = draw.Transform.IDENTITY
+}
+
+/// The body where a tick of the simulation had it, with no fade, stretch or shake.
+pub fn Actor.draw_as_simulated(a: Actor, mut list: draw.DrawList, content: content.Content, f: sim.Fighter) {
+    let look = content.fighters[f.def.to_u64()]
+    let exact = a.pose
+    look.sample(sim.pose(f, content.game.fighters[f.def.to_u64()]), mut exact)
+    list.transform = draw.Transform.new(paint(f.pos), 0.0, [f.facing, 1.0])
+    a.puppet.draw(look.rig, content.atlas, exact, mut list)
+    list.transform = draw.Transform.IDENTITY
+}
+
+/// Poses the puppet for the flight of a star KO or a screen KO, which the simulation does not move.
+pub fn Actor.tumble(mut a: Actor, content: content.Content, f: sim.Fighter, frame: f32, dt: f32) {
+    let look = content.fighters[f.def.to_u64()]
+    look.sample(sim.Pose.new(sim.Anim.Tumble, 1.0 + frame), mut a.pose)
+    let motion = rig.Motion { position: [0.0, 0.0], facing: a.facing, ground: .None }
+    a.puppet.step(look.rig, a.pose, motion, dt)
+}
+
+/// Ticks the previous animation takes to leave the body. .None when the new one must be read at once: being hit,
+/// blocking, or a move about to strike.
+fn fade_ticks(f: sim.Fighter, def: sim.FighterDef) -> f32 {
+    match f.action {
+        .Bounce => 3.0,
+        .Tumble => 9.0,
+        .Lying => 6.0,
+        .Hitstun | .ShieldStun | .JabLock | .BreakLaunch | .Grabbed | .Trip | .TechPlace | .TechRoll | .TechWall
+        | .TechCeiling | .LedgeSnap | .LedgeTrumped | .RespawnDescent => 0.0,
+        .Move => {
+            // The picture slides toward the first active frame during the tick before it.
+            let room: u16 = 3
+            let soonest = num.sat_sub_u16(first_strike(f, def), std.num.max(f.frame, 1) + 1)
+            std.num.min(soonest, room).to_f32()
+        }
+        _ => 4.0,
+    }
+}
+
+/// First active frame of the current move, or far away when it does not strike.
+priv fn first_strike(f: sim.Fighter, def: sim.FighterDef) -> u16 {
+    let first: u16 = 60_000
+    if f.mv.to_u64() >= def.moves.len() { return first }
+    for h in def.moves[f.mv.to_u64()].hitboxes {
+        if h.when.allows(f.grounded()) { first = std.num.min(first, h.frames.0) }
+    }
+    first
+}
+
+/// Positive when the body faces where the fighter does, negative when its clip shows it turned away.
+fn side(pose: rig.Pose) -> f32 {
+    pose.placement().0[0]
+}
+
+/// How much of the new animation shows. An action the player chose is already half there on the first tick, so it reads
+/// at once.
+fn fade_share(ticks: u32, alpha: f32, length: f32, at_once: f32) -> f32 {
+    at_once + (1.0 - at_once) * (since(ticks, alpha) / length).min(1.0)
+}
+
+/// Ticks shown since the end of the one that started something, `ticks` ago.
+fn since(ticks: u32, alpha: f32) -> f32 {
+    (ticks.to_f32() - 1.0 + alpha).max(0.0)
+}
+
+/// The same angle within half a turn of zero.
+fn half_turn(degrees: f32) -> f32 {
+    degrees - (degrees / 360.0).round() * 360.0
+}
+
+/// Thrown around or lying where it fell, with no say in how its body moves.
+fn is_thrown(f: sim.Fighter) -> bool {
+    f.tumble && (f.action is .Hitstun | .Tumble) || f.action is .Bounce | .Lying
+}
+
+/// Hanging from someone's hands, or crushed under them.
+fn is_carried(f: sim.Fighter) -> bool {
+    f.action == sim.Action.Grabbed && f.grip != sim.Grip.Upright
+}
+
+/// Stopped for a few ticks by the floor, a wall or the ceiling it was thrown into.
+fn is_slammed(f: sim.Fighter) -> bool {
+    f.action == sim.Action.Hitstun && f.tumble && f.hitlag > 0 && !f.pending_di
+}
+
+/// Whether the time from `last` to `now` goes over `at`, which comes back `every` so many ticks.
+fn passes(last: f32, now: f32, at: f32, every: f32) -> bool {
+    ((now - at) / every).floor() > ((last - at) / every).floor() && now >= at
+}
+
+priv fn beat(clock: f32, hz: f32) -> f32 { 0.5 + 0.5 * (clock * hz * std.f32.TAU).sin() }
+
+/// How much of the fighter's ink turns to pigment, to show that it charges or cannot be hurt.
+fn glow(f: sim.Fighter, def: sim.FighterDef, clock: f32) -> f32 {
+    if f.charging {
+        let full = (f.charge.to_f32() / 60.0).min(1.0)
+        return (0.15 + 0.5 * full) * beat(clock, lerp(7.0, 14.0, full))
+    }
+    // Everyone sees that a throw goes on, and it is over before the thrower can be hit.
+    let throwing = f.action == sim.Action.Move && f.mv.to_u64() < def.moves.len()
+        && def.moves[f.mv.to_u64()].kind == sim.MoveKind.Throw
+    if (f.intangible > 0 || f.invincible > 0) && !throwing {
+        return 0.12 + 0.42 * beat(clock, 7.0)
+    }
+    if f.armor != sim.Armor.None {
+        return 0.35
+    }
+    0.0
+}
+
+/// Distance from the feet down to the nearest floor.
+pub fn ground_below(floors: [sim.Floor], at: [f32; 2]) -> Option<f32> {
+    let x = at[0] / rig.PAINT_PER_UNIT
+    let nearest: Option<f32> = .None
+    for f in floors {
+        let depth = -f.y * rig.PAINT_PER_UNIT - at[1]
+        if x < f.x0 || x > f.x1 || depth < -1.0 { continue }
+        if nearest is .Some(d) && d <= depth { continue }
+        nearest = .Some(depth)
+    }
+    if nearest is .Some(d) { .Some(d.max(0.0)) } else { .None }
+}

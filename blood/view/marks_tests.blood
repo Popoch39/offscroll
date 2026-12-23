@@ -1,0 +1,91 @@
+/// Tests of the small parts of the picture: reactions, strikes, bubbles, falls and plates.
+namespace view
+
+test "power goes from jab to finisher" {
+    assert power(10.0) == 0.0
+    assert power(115.0) == 0.5
+    assert power(400.0) == 1.0
+}
+
+test "force starts where the marks stop growing" {
+    assert force(3.0, (3.0, 7.0), 0.0).surge == 0.0
+    assert force(5.0, (3.0, 7.0), 75.0).surge == 0.5
+    assert force(5.0, (3.0, 7.0), 75.0).heat == 0.5
+    assert force(20.0, (3.0, 7.0), 999.0).surge == 1.0
+}
+
+test "what no fighter did takes the other colour" {
+    assert slot(sim.NONE, 2) == 2
+    assert slot(1, 2) == 1
+}
+
+test "only what no limb covers is marked" {
+    let picture = draw.DrawList.new()
+    // Something painted on the right half.
+    for x in 0..6 { picture.circle([x.to_f32() * 120.0, 0.0], 40.0, [0.0, 0.0, 0.0, 1.0]) }
+    let shape = sim.Capsule { a: sim.vec2(-40.0, 0.0), b: sim.vec2(16.0, 0.0), r: 3.0 }
+    let .Some((from, to)) = bare_stretch(shape, picture) else {
+        assert false
+        return
+    }
+    assert from[0] == -40.0 * rig.PAINT_PER_UNIT && to[0] < 0.0 && to[0] > -20.0 * rig.PAINT_PER_UNIT
+    let on_limb = sim.Capsule { a: sim.vec2(0.0, 0.0), b: sim.vec2(16.0, 0.0), r: 3.0 }
+    assert bare_stretch(on_limb, picture).is_none()
+}
+
+// A ripple along the floor is thinner than the slack given to limbs, which used to hide that nothing covered it.
+test "a thin hitbox next to a limb is marked" {
+    let picture = draw.DrawList.new()
+    picture.circle([0.0, 0.0], 3.0 * rig.PAINT_PER_UNIT, [0.0, 0.0, 0.0, 1.0])
+    let ripple = sim.Capsule { a: sim.vec2(3.5, 0.0), b: sim.vec2(9.0, 0.0), r: 2.0 }
+    let .Some((from, to)) = bare_stretch(ripple, picture) else {
+        assert false
+        return
+    }
+    assert from[0] > 4.5 * rig.PAINT_PER_UNIT && to[0] > 8.9 * rig.PAINT_PER_UNIT
+}
+
+test "a bubble shows only who is off screen and stays clear of the plates" {
+    assert bubble_place([1200.0, 0.0], 150.0, 1280.0).is_none()
+    let bodies: [[f32; 2]; 4] = [[1500.0, 0.0], [-1500.0, 900.0], [0.0, -900.0], [0.0, 1000.0]]
+    for body in bodies {
+        let .Some(at) = bubble_place(body, 150.0, 1280.0) else {
+            assert false
+        return
+        }
+        assert at[0].abs() + BUBBLE <= 1280.0 && at[1] - BUBBLE >= -720.0
+        assert at[1] + BUBBLE <= 720.0 - PLATES
+    }
+}
+
+test "a fall moves without jumps until it leaves" {
+    for kind in [sim.Knockout.Star, sim.Knockout.Screen] {
+        let last: Option<[f32; 2]> = .None
+        let seen: u64 = 0
+        for i in 0..=1000 {
+            let fall = Fall { kind, x: 0.0, done: i.to_f32() / 1000.0 }
+            let .Some((at, scale, _)) = fall.place(300.0) else { continue }
+            seen += 1
+            assert scale > 0.0 && scale < 1.3
+            if last is .Some(p) { assert length(sub(at, p)) < 45.0 }
+            last = .Some(at)
+        }
+        assert seen > 0
+    }
+}
+
+test "plates fit side by side on every screen" {
+    for aspect in [4.0f32 / 3.0, 16.0 / 10.0, 16.0 / 9.0, 21.0 / 9.0, 32.0 / 9.0] {
+        let half_width = HALF_HEIGHT * aspect
+        for players in 1u64..=4 {
+            for i in 0..players {
+                let s = seat(i, players, half_width)
+                assert s.x - 290.0 * s.scale >= -half_width && s.x + 300.0 * s.scale <= half_width
+                if i > 0 {
+                    let last = seat(i - 1, players, half_width)
+                    assert s.x - last.x >= PLATE * last.scale * 0.99
+                }
+            }
+        }
+    }
+}

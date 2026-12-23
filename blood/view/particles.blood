@@ -1,0 +1,160 @@
+/// What the effects are made of: motes that drift, billows of ink, splashes, fronts and glints.
+///
+/// A strong hit freezes its fighters, and what it throws holds its breath with them: see `Beat`.
+namespace view
+
+/// Seconds of a burst before it hangs, and seconds it takes to let go.
+const BURST: f32 = 0.035
+const RELEASE: f32 = 0.05
+/// Pace of what hangs in the air. Not quite still, so that it never looks stuck.
+const HANG: f32 = 0.05
+
+/// The rhythm of a hit: its marks leap out, hang while the fighters are frozen, then fly away with the victim.
+@derive(Copy)
+pub struct Beat {
+    clock: f32 = 0.0
+    freeze: f32 = 0.0
+}
+
+pub fn Beat.frozen(freeze: f32) -> Beat {
+    Beat { clock: 0.0, freeze }
+}
+
+/// Time that passes for a particle while `dt` passes for the player.
+pub fn Beat.step(mut b: Beat, dt: f32) -> f32 {
+    let before = b.flown(b.clock)
+    b.clock += dt
+    b.flown(b.clock) - before
+}
+
+/// Particle time at a moment of real time, in closed form so that it does not depend on the frame rate.
+fn Beat.flown(b: Beat, clock: f32) -> f32 {
+    if b.freeze <= BURST {
+        return clock
+    }
+    let hung = (clock.min(b.freeze) - BURST).max(0.0)
+    let released = (clock - b.freeze).max(0.0)
+    // The pace grows evenly from `HANG` to 1.
+    let growing = released.min(RELEASE)
+    let gained = HANG * growing + (1.0 - HANG) * growing * growing / (2.0 * RELEASE)
+    clock.min(BURST) + hung * HANG + gained + (released - RELEASE).max(0.0)
+}
+
+/// Slow turbulence of the air, in paint units per second. It has no sources, so what drifts in it curls without bunching up.
+pub fn draught(at: [f32; 2], time: f32) -> [f32; 2] {
+    [
+        (at[1] * 0.0052 + time * 1.7).sin() + 0.6 * (at[1] * 0.0131 - time * 2.3).sin(),
+        (at[0] * 0.0047 - time * 1.4).sin() + 0.6 * (at[0] * 0.0122 + time * 2.1).sin(),
+    ]
+}
+
+/// A fleck of ink light enough to float.
+@derive(Copy)
+pub struct Mote {
+    pub at: [f32; 2]
+    pub velocity: [f32; 2]
+    pub radius: f32
+    pub tint: Tint
+    /// Where it is drawn to. The others drift and sink.
+    pub pull: Option<[f32; 2]>
+    pub beat: Beat
+    pub age: f32
+    pub life: f32
+}
+
+pub fn Mote.step(mut m: Mote, time: f32, dt: f32) -> bool {
+    let dt = m.beat.step(dt)
+    m.age += dt
+    if m.age < 0.0 {
+        return true
+    }
+    if m.pull is .Some(goal) {
+        // Closes in so that it arrives as it fades.
+        let left = (m.life - m.age).max(0.02)
+        let share = (dt * 2.4 / left).min(1.0)
+        let swirl = 1.0 - (dt * 9.0).min(1.0)
+        m.at = add(mix(m.at, goal, share), [m.velocity[0] * dt, m.velocity[1] * dt])
+        m.velocity = [m.velocity[0] * swirl, m.velocity[1] * swirl]
+    } else {
+        let drag = (-4.2 * dt).exp()
+        let air = draught(m.at, time)
+        let goal = [air[0] * 90.0, air[1] * 70.0 + 60.0]
+        m.velocity = mix(goal, m.velocity, drag)
+        m.at = add(m.at, [m.velocity[0] * dt, m.velocity[1] * dt])
+    }
+    m.age < m.life
+}
+
+/// A billow of ink let go in water.
+@derive(Copy)
+pub struct Smoke {
+    pub at: [f32; 2]
+    pub velocity: [f32; 2]
+    /// Radius at the start and at the end.
+    pub radius: (f32, f32)
+    /// Length for a width of 1, along `angle`.
+    pub stretch: f32
+    pub angle: f32
+    pub spin: f32
+    pub density: f32
+    pub tint: Tint
+    pub seed: f32
+    pub beat: Beat
+    pub age: f32
+    pub life: f32
+}
+
+pub fn Smoke.step(mut s: Smoke, time: f32, dt: f32) -> bool {
+    let dt = s.beat.step(dt)
+    s.age += dt
+    if s.age < 0.0 {
+        return true
+    }
+    let drag = (-5.0 * dt).exp()
+    let air = draught(s.at, time)
+    s.velocity = mix([air[0] * 40.0, air[1] * 30.0 - 50.0], s.velocity, drag)
+    s.at = add(s.at, [s.velocity[0] * dt, s.velocity[1] * dt])
+    s.angle += s.spin * dt * drag
+    s.age < s.life
+}
+
+/// A splash that opens, then dries.
+@derive(Copy)
+pub struct Splat {
+    pub at: [f32; 2]
+    pub half: [f32; 2]
+    pub angle: f32
+    pub tint: Tint
+    pub seed: f32
+    pub age: f32
+    pub life: f32
+}
+
+/// The front of a blow, thickest toward `angle`.
+@derive(Copy)
+pub struct Shock {
+    pub at: [f32; 2]
+    /// Radius at the start and at the end.
+    pub radius: (f32, f32)
+    /// Depth of the front, as a share of its radius.
+    pub thickness: f32
+    pub angle: f32
+    /// Length along `angle` for a height of 1.
+    pub squash: f32
+    pub tint: Tint
+    pub layer: Layer
+    pub seed: f32
+    pub age: f32
+    pub life: f32
+}
+
+/// A star of bare paper rimmed with pigment.
+@derive(Copy)
+pub struct Glint {
+    pub at: [f32; 2]
+    pub half: [f32; 2]
+    pub angle: f32
+    pub slot: u8
+    pub age: f32
+    pub life: f32
+}

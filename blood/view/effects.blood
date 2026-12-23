@@ -1,0 +1,391 @@
+/// Live ink: strokes that dry along their path, drops that stain the floor, washes, billows, spikes, fronts and dust.
+///
+/// Everything lives in fixed-size pools. When one is full the oldest mark gives its place, so nothing is
+/// allocated during a match. Effects run on real time. Those of a hit slow down with the fighters it freezes, see
+/// `Beat`, and everything else keeps moving.
+namespace view
+
+const GRAVITY: f32 = 5200.0
+const TRAIL_ROWS: u64 = 96
+const TRAILS: u64 = 24
+/// Seconds a finished trail takes to dry out completely.
+const DRYING: f32 = 1.4
+
+/// Pigment slot, and whether the mark is black ink instead.
+@derive(Copy, Eq)
+pub struct Tint {
+    pub slot: u8 = 0
+    pub ink: bool = false
+}
+
+pub fn Tint.pigment(slot: u8) -> Tint {
+    Tint { slot, ink: false }
+}
+
+pub fn Tint.ink(slot: u8) -> Tint {
+    Tint { slot, ink: true }
+}
+
+/// Fixed-capacity list. Keeps painter's order until it is full.
+pub struct Pool<T> {
+    items: Vec<T>
+    capacity: u64
+    oldest: u64
+}
+
+fn Pool.new<T>(capacity: u64) -> Pool<T> {
+    Pool { items: Vec.with_capacity<T>(capacity), capacity, oldest: 0 }
+}
+
+fn Pool.push<T: std.Copy>(mut p: Pool<T>, move item: T) {
+    if p.items.len() < p.capacity {
+        p.items.push(item)
+    } else {
+        p.items[p.oldest] = item
+        p.oldest = (p.oldest + 1) % p.capacity
+    }
+}
+
+fn Pool.keep<T: std.Copy>(mut p: Pool<T>, f: |mut T| -> bool) {
+    let before = p.items.len()
+    let kept: u64 = 0
+    for i in 0..before {
+        let item = p.items[i].clone()
+        if f(mut item) {
+            p.items[kept] = item
+            kept += 1
+        }
+    }
+    p.keep_first(kept)
+}
+
+/// Drops what a pass over the items left past the first `kept`.
+fn Pool.keep_first<T>(mut p: Pool<T>, kept: u64) {
+    if kept < p.items.len() {
+        p.items.truncate(kept)
+        p.oldest = 0
+    }
+}
+
+fn Pool.clear<T>(mut p: Pool<T>) {
+    p.items.clear()
+    p.oldest = 0
+}
+
+/// Which side of the fighters a mark is painted on.
+@derive(Copy, Eq)
+pub enum Layer {
+    Behind,
+    Front,
+}
+
+@derive(Copy)
+pub struct Drop {
+    pub at: [f32; 2]
+    pub velocity: [f32; 2]
+    pub radius: f32
+    pub tint: Tint
+    beat: Beat
+    /// Below 0, it has not left yet.
+    pub age: f32
+}
+
+/// A drop that landed.
+@derive(Copy)
+pub struct Stain {
+    pub at: [f32; 2]
+    pub half: [f32; 2]
+    pub tint: Tint
+    pub age: f32
+    pub life: f32
+}
+
+/// A pointed mark thrown out of an impact.
+@derive(Copy)
+pub struct Spike {
+    pub at: [f32; 2]
+    pub angle: f32
+    pub inner: f32
+    pub reach: f32
+    pub width: f32
+    pub tint: Tint
+    pub kind: u8
+    pub layer: Layer
+    pub age: f32
+    pub life: f32
+}
+
+/// A wash of pigment that spreads on the paper.
+@derive(Copy)
+pub struct Bloom {
+    pub at: [f32; 2]
+    pub radius: f32
+    pub density: f32
+    pub tint: Tint
+    pub seed: f32
+    pub age: f32
+    pub life: f32
+}
+
+@derive(Copy)
+pub struct Ring {
+    pub at: [f32; 2]
+    pub from: f32
+    pub to: f32
+    pub width: f32
+    pub angle: f32
+    /// Width of the ellipse for a height of 1.
+    pub squash: f32
+    pub tint: Tint
+    pub layer: Layer
+    pub seed: f32
+    pub age: f32
+    pub life: f32
+}
+
+@derive(Copy)
+pub struct Puff {
+    pub at: [f32; 2]
+    pub velocity: [f32; 2]
+    pub angle: f32
+    pub side: f32
+    pub scale: f32
+    pub kind: u8
+    pub age: f32
+    pub life: f32
+}
+
+/// Bare paper showing through at the point of impact.
+@derive(Copy)
+pub struct Flash {
+    pub at: [f32; 2]
+    pub scale: f32
+    pub angle: f32
+    pub age: f32
+    pub life: f32
+}
+
+/// A dash drawn as a thin line behind the loaded brush its fighter has become. The line fills all at once when it cuts.
+@derive(Copy)
+pub struct Slip {
+    pub from: [f32; 2]
+    pub to: [f32; 2]
+    pub slot: u8
+    pub seed: f32
+    pub age: f32
+    /// Seconds since the cut.
+    pub cut: Option<f32>
+    /// Half the width of the cut.
+    pub width: f32
+    /// Its fighter still dashes.
+    pub live: bool
+    /// The fighter is only ink for now, and the tip of the stroke stands for it.
+    pub loaded: bool
+}
+
+/// One straight brush stroke, drawn fast and left to dry: clanks, cuts, lightning.
+@derive(Copy)
+pub struct Slash {
+    pub from: [f32; 2]
+    pub to: [f32; 2]
+    /// Sideways bend at the middle.
+    pub bow: f32
+    /// Sideways zigzag, for lightning.
+    pub jag: f32
+    /// Lifted off the paper: broad at the start, and drawn out to a point.
+    pub flick: bool
+    pub width: f32
+    pub tint: Tint
+    pub seed: f32
+    pub age: f32
+    pub life: f32
+}
+
+@derive(Copy)
+pub struct TrailRow {
+    pub at: [f32; 2] = [0.0; 2]
+    pub time: f32 = 0.0
+}
+
+@derive(Copy, Eq)
+pub struct TrailStyle {
+    pub width: f32
+    pub tint: Tint
+    /// A second, thinner stroke of this pigment down the middle.
+    pub core: Option<u8>
+    pub dry: f32
+    /// How fast it dries, in dryness per second.
+    pub rate: f32
+}
+
+pub struct Trail {
+    pub rows: Vec<TrailRow>
+    pub style: TrailStyle
+    pub seed: f32
+    pub live: bool
+    pub ended: f32
+    serial: u32
+}
+
+/// Handle on a trail being painted. Goes stale harmlessly when the pool reuses the slot.
+@derive(Copy, Eq)
+pub struct TrailId {
+    slot: u8
+    serial: u32
+}
+
+pub struct Effects {
+    pub time: f32
+    pub drops: Pool<Drop>
+    pub motes: Pool<Mote>
+    pub smokes: Pool<Smoke>
+    pub splats: Pool<Splat>
+    pub shocks: Pool<Shock>
+    pub glints: Pool<Glint>
+    pub stains: Pool<Stain>
+    pub spikes: Pool<Spike>
+    pub blooms: Pool<Bloom>
+    pub rings: Pool<Ring>
+    pub puffs: Pool<Puff>
+    pub flashes: Pool<Flash>
+    pub slashes: Pool<Slash>
+    pub slips: Pool<Slip>
+    pub trails: Vec<Trail>
+    serial: u32
+    pub dice: Dice
+}
+
+/// Drops thrown out of a point.
+@derive(Copy)
+pub struct Spray {
+    pub count: u64
+    pub speed: f32
+    /// Degrees to each side.
+    pub spread: f32
+    pub radius: f32
+    /// `.None` mixes ink with the pigment of `slot`.
+    pub tint: Option<Tint>
+    pub slot: u8
+}
+
+/// When a spray leaves, and how it moves.
+@derive(Copy)
+struct Timing {
+    beat: Beat = Beat {}
+    /// Seconds before it leaves.
+    delay: f32 = 0.0
+}
+
+fn Timing.after(delay: f32) -> Timing {
+    Timing { delay }
+}
+
+/// Motes thrown out of a point.
+@derive(Copy)
+struct Cloud {
+    count: u64
+    speed: f32
+    /// Degrees to each side.
+    spread: f32
+    radius: f32
+    life: f32
+    slot: u8
+}
+
+/// Smoke thrown out of a point.
+@derive(Copy)
+struct Billow {
+    /// At the start and at the end.
+    radius: (f32, f32)
+    speed: f32
+    stretch: f32
+    density: f32
+    life: f32
+    tint: Tint
+}
+
+/// The front of a blow.
+@derive(Copy)
+struct Front {
+    /// At the start and at the end.
+    radius: (f32, f32)
+    thickness: f32
+    squash: f32
+    life: f32
+    delay: f32
+    tint: Tint
+    layer: Layer
+}
+
+/// A ring seen from any side.
+@derive(Copy)
+pub struct Hoop {
+    /// At the start and at the end.
+    pub radius: (f32, f32)
+    pub width: f32
+    pub life: f32
+    pub tint: Tint
+    pub angle: f32
+    pub squash: f32
+    pub layer: Layer
+}
+
+@derive(Copy)
+struct Burst {
+    count: u64
+    radius: f32
+    power: f32
+    slot: u8
+    /// Seconds the spikes wait before they fade.
+    hold: f32
+}
+
+/// What a hit looks like.
+@derive(Copy)
+pub struct Impact {
+    pub at: [f32; 2]
+    /// Launch direction in paint space.
+    pub angle: f32
+    /// 0 for a jab, 1 for a finishing smash.
+    pub power: f32
+    pub slot: u8
+    pub effect: sim.Effect
+    /// Seconds of hitlag.
+    pub freeze: f32
+    pub force: Force
+}
+
+/// What a launch adds to an effect that is already at full strength. The marks around the fighters keep their size:
+/// only what flies away from them grows.
+@derive(Copy)
+pub struct Force {
+    /// Launch speed past that of a finishing smash, 0 to 1. Throws the ink further, and more of it.
+    pub surge: f32 = 0.0
+    /// Percent of the victim, 0 when fresh to 1. More ink.
+    pub heat: f32 = 0.0
+}
+
+fn Force.count(f: Force, base: f32) -> u64 {
+    (base * (1.0 + 0.7 * f.surge + 0.5 * f.heat)).to_u64()
+}
+
+fn Force.speed(f: Force, base: f32) -> f32 {
+    base * (1.0 + 0.7 * f.surge)
+}
+
+/// A body thrown into a surface.
+@derive(Copy)
+pub struct Slam {
+    pub at: [f32; 2]
+    /// Out of the surface, in paint space.
+    pub away: f32
+    /// Degrees the ink leans, in the direction the body was sliding.
+    pub lean: f32
+    /// Size of the marks, 1 for a strong one.
+    pub strength: f32
+    pub slot: u8
+    /// Seconds the body stays stuck.
+    pub freeze: f32
+    pub force: Force
+}
+
