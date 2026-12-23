@@ -1,0 +1,47 @@
+/// Up specials turned around by the stick: against someone behind a shield, and back to a ledge.
+namespace content
+
+/// Up and to the left, steeper than a side special.
+priv fn up_left(buttons: u16) -> sim.Input { sim.Input.new(sim.vec2(-0.5, 0.8), buttons) }
+
+test "every up special out of shield turns to whoever stands behind" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for i in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, i, i, 0.0, -9.0))
+            for _ in 0..10 { duel.tick(hold(sim.button.SHIELD), IDLE) }
+            duel.tick(up_left(sim.button.SHIELD | sim.button.SPECIAL), IDLE)
+            let hit = false
+            for _ in 0..30 {
+                duel.tick(up_left(0), IDLE)
+                hit = hit || duel.hit()
+            }
+            assert duel.state.fighters[0].facing == -1.0
+            assert hit
+        }
+    }
+}
+
+test "every up special that starts facing away turns back and grabs the ledge" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        // Off the right side, facing away from the stage.
+        let corner = content.game.stages[flat(content).to_u64()].ledges[0].corner
+        for i in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, i, i, 0.0, 20.0))
+            duel.lift(0, sim.vec2(corner.x.abs() + 8.0, corner.y - 35.0))
+            duel.tick(up_left(sim.button.SPECIAL), IDLE)
+            let turned = false
+            let caught = false
+            for t in 0..60 {
+                if caught { continue }
+                // Then straight up: a recovery that aims far would go under the stage.
+                duel.tick(if t < 3 { up_left(0) } else { sim.Input.new(sim.vec2(0.0, 1.0), 0) }, IDLE)
+                let f = duel.state.fighters[0]
+                turned = turned || (f.action == .Move && f.facing == -1.0)
+                caught = f.action == .LedgeSnap
+            }
+            assert turned && caught
+        }
+    }
+}

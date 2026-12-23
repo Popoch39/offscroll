@@ -48,12 +48,14 @@ priv struct Course {
     checked: u64
 }
 
+/// The hash and the event counts follow the rules of the game: they were taken again when up specials learned to turn
+/// around. Everything about the network is still the one of Rust.
 test "matches unfold exactly as in Rust" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         for c in [
             Course {
-                players: 2, weather: CALM, delay: 0, seed: 1, now: 25183332326, frame: 1499, hash: 0x63bc7a54c515215c,
-                rolled_back: 448, waits: 0, ahead: 0xbf7ffffc, real: 52, heard: 106, checked: 2940,
+                players: 2, weather: CALM, delay: 0, seed: 1, now: 25183332326, frame: 1499, hash: 0x9448e9c45c850c56,
+                rolled_back: 448, waits: 0, ahead: 0xbf7ffffc, real: 55, heard: 111, checked: 2940,
             },
             Course {
                 players: 2, weather: STORM, delay: 0, seed: 1, now: 25633332308, frame: 1483, hash: 0x0102a2e3c375d934,

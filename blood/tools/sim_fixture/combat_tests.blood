@@ -735,6 +735,56 @@ test "specials turn around and b reverse" {
     assert g.f(0).vel.x < 0.0
 }
 
+/// Up and to one side, too upright for a side special and too soft for a b reverse.
+priv fn up_and(side: i8) -> sim.Input { tilt(side * 60, 105) }
+
+test "an up special out of shield turns to the stick" {
+    for side in [-1i8, 1] {
+        let g = Game.new()
+        g.stand(0, 0.0, 0.0, 1.0)
+        g.held[0] = press(sim.button.SHIELD)
+        g.run(10)
+        assert g.f(0).action == sim.Action.Shield
+        g.held[0] = with(up_and(side), press(sim.button.SHIELD | sim.button.SPECIAL))
+        g.run(1)
+        // Let go at once: the turn is already taken.
+        g.held[0] = NEUTRAL
+        g.run(4)
+        assert g.f(0).mv == sim.Slot.SpecialUp.index().to_u8()
+        assert g.f(0).facing == side.to_f32()
+    }
+}
+
+test "an up special follows the stick until it comes out" {
+    let g = Game.new()
+    g.float(0, 0.0, 60.0, 1.0)
+    g.held[0] = with(UP, SPECIAL)
+    g.run(1)
+    assert g.f(0).facing == 1.0
+    g.held[0] = up_and(-1)
+    g.run(1)
+    assert g.f(0).facing == -1.0
+    g.held[0] = up_and(1)
+    g.run(1)
+    assert g.f(0).facing == 1.0
+    g.held[0] = UP
+    g.run(4)
+    assert g.f(0).vel.y > 0.0
+    // Too late to turn again.
+    g.held[0] = up_and(-1)
+    g.run(8)
+    assert g.f(0).facing == 1.0
+}
+
+test "an up special pushed nearly straight up does not turn" {
+    let g = Game.new()
+    g.float(0, 0.0, 60.0, 1.0)
+    g.held[0] = with(tilt(-40, 110), SPECIAL)
+    g.run(6)
+    assert g.f(0).mv == sim.Slot.SpecialUp.index().to_u8()
+    assert g.f(0).facing == 1.0
+}
+
 test "a real stick takes three ticks to b reverse and a slow push does not" {
     for side in [1.0f32, -1.0] {
         let ways: Vec<(Vec<i8>, bool)> = [

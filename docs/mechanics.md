@@ -692,6 +692,7 @@ Sources: https://www.ssbwiki.com/Jump · https://www.ssbwiki.com/Short_hop · ht
 **Turnaround and B-reverse**
 - Turnaround special: hold back up to 9 frames before a neutral special to face the other way; momentum kept.
 - B-reverse: flick back within the first frames of a special to flip facing and horizontal momentum. 4 frames by parameter, 5 per Dragdown **(unverified) [U15]**. The stick may take 3 frames to get there (x >= 0.66, ours), like a dash.
+- Reverse up special: during the startup of an up special, on the ground, in the air or out of shield, the stick leaning back (x >= 0.4, ours) turns the fighter around, momentum kept. The facing follows the stick up to and including the frame on which the move strikes or sets off, then it is locked (ours).
 
 **Footstool**: jump while above an opponent's head, the nearest one if there are several. Airborne victim: tumble, techable. Grounded victim: briefly stunned. No damage. Each repeat before landing rises 0.75 as much. Not possible for 16 frames after attacking.
 

@@ -333,6 +333,8 @@ pub const CHARGE_BONUS: f32 = 0.4
 pub const B_REVERSE_FRAMES: u16 = 4
 pub const B_REVERSE_FLICK: u8 = 3
 pub const TURNAROUND_SPECIAL: u8 = 9
+/// How far back the stick turns an up special that has not come out yet.
+pub const UP_SPECIAL_TURN_STICK: f32 = 0.4
 pub const CLANK_DIFFERENCE: f32 = 9.0
 pub const CLANK_REBOUND_CAP: f32 = 58.0
 pub const CLANK_RECOIL: f32 = 0.6
