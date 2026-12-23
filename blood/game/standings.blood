@@ -1,0 +1,41 @@
+/// Final ranking of a match.
+namespace game
+
+/// A player number and its rank, from 1.
+@derive(Copy, Eq, Show)
+pub struct Placed { pub player: u64, pub rank: u64 }
+
+/// Whether `a` finished ahead of `b`: the winner first, then by `Fighter.ranking`.
+priv fn ahead(state: sim.MatchState, a: u64, b: u64) -> bool {
+    let winner = state.winner.to_u64()
+    if (winner == a) != (winner == b) { return winner == a }
+    let (stocks_a, out_a) = state.fighters[a].ranking()
+    let (stocks_b, out_b) = state.fighters[b].ranking()
+    if stocks_a != stocks_b { return stocks_a > stocks_b }
+    out_a > out_b
+}
+
+/// Player numbers from first to last, with the rank of each. Equal players share a rank.
+pub fn standings(state: sim.MatchState) -> Vec<Placed> {
+    let order: Vec<u64> = Vec.with_capacity(4)
+    for player in 0..std.num.min(state.players(), sim.MAX_FIGHTERS) {
+        // Insertion keeps the order of equal players.
+        let at = order.len()
+        while at > 0 && ahead(state, player, order[at - 1]) { at -= 1 }
+        order.push(player)
+        let i = order.len() - 1
+        while i > at {
+            order.swap(i, i - 1)
+            i -= 1
+        }
+    }
+    let ranked: Vec<Placed> = Vec.with_capacity(4)
+    for place in 0..order.len() {
+        let rank = place + 1
+        if place > 0 && !ahead(state, order[place - 1], order[place]) { rank = ranked[place - 1].rank }
+        ranked.push(Placed { player: order[place], rank })
+    }
+    ranked
+}
+
+pub fn is_draw(state: sim.MatchState) -> bool { state.winner == sim.NONE }

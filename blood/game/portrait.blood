@@ -1,0 +1,96 @@
+/// A living fighter in a menu: same puppet and clips as in a match.
+namespace game
+
+pub struct Portrait {
+    pub fighter: u64
+    pub anim: sim.Anim
+    pub frame: f32
+    pub pose: rig.Pose
+    pub puppet: rig.Puppet
+    /// Left, top and right edges of everything the animation paints, with the feet at (0, 0), facing right.
+    pub reach: [f32; 3]
+}
+
+pub fn Portrait.new(content: content.Content, fighter: u64, anim: sim.Anim) -> Portrait {
+    let p = Portrait.at_rest(content, fighter, anim)
+    let measured = Portrait.at_rest(content, fighter, anim)
+    p.reach = measured.measure(content)
+    p.update(content, 0.0)
+    p
+}
+
+priv fn Portrait.at_rest(content: content.Content, fighter: u64, anim: sim.Anim) -> Portrait {
+    Portrait {
+        fighter,
+        anim,
+        frame: 1.0,
+        pose: rig.Pose {},
+        puppet: rig.Puppet.new(content.fighters[fighter].rig, content.atlas),
+        reach: [0.0; 3],
+    }
+}
+
+/// Plays the whole animation, so the portrait is of no use afterwards.
+priv fn Portrait.measure(mut p: Portrait, content: content.Content) -> [f32; 3] {
+    let step: f32 = 4.0
+    let frames = content.game.fighters[p.fighter].animations[p.anim.index()].frames
+    let list = draw.DrawList.new()
+    // Far enough back that nothing is outside the view.
+    list.begin(draw.View { center: [0.0, 0.0], zoom: 0.1, size: [2560.0, 1440.0], time: 0.0 })
+    for _ in 0..(frames.to_f32() / step).to_u32() + 1 {
+        p.update(content, step / 60.0)
+        p.draw(content, mut list, [0.0, 0.0], 1.0, 1.0, 0)
+    }
+    let reach: [f32; 3] = [std.f32.MAX, std.f32.MAX, -std.f32.MAX]
+    for v in list.vertices() {
+        reach[0] = reach[0].min(v.pos[0])
+        reach[1] = reach[1].min(v.pos[1])
+        reach[2] = reach[2].max(v.pos[0])
+    }
+    reach
+}
+
+/// Largest scale at which the whole animation stays inside a box.
+pub fn Portrait.fit(p: Portrait, width: f32, height: f32) -> f32 {
+    (width / (p.reach[2] - p.reach[0]).max(1.0)).min(height / (-p.reach[1]).max(1.0))
+}
+
+/// Like `draw`, with what is painted centred on `at` instead of the feet.
+pub fn Portrait.draw_centred(p: Portrait, content: content.Content, mut list: draw.DrawList, at: [f32; 2], scale: f32, facing: f32, pigment: u8) {
+    let middle = (p.reach[0] + p.reach[2]) * 0.5 * scale * facing
+    p.draw(content, mut list, [at[0] - middle, at[1]], scale, facing, pigment)
+}
+
+/// Plays another animation once, then goes back to breathing.
+pub fn Portrait.play(mut p: Portrait, anim: sim.Anim) {
+    p.anim = anim
+    p.frame = 1.0
+}
+
+pub fn Portrait.update(mut p: Portrait, content: content.Content, dt: f32) {
+    let look = content.fighters[p.fighter]
+    let animation = content.game.fighters[p.fighter].animations[p.anim.index()]
+    let length = std.num.max(animation.frames, 1).to_f32()
+    p.frame += dt * 60.0
+    if p.frame >= length + 1.0 {
+        if animation.looping {
+            p.frame = 1.0 + (p.frame - 1.0) % length
+        } else if p.anim == sim.Anim.Taunt {
+            p.play(.Idle)
+        } else {
+            p.frame = length
+        }
+    }
+    look.sample(sim.Pose { anim: p.anim.index(), frame: p.frame }, mut p.pose)
+    p.puppet.step(look.rig, p.pose, rig.Motion { position: [0.0, 0.0], facing: 1.0, ground: .Some(0.0) }, dt)
+}
+
+/// Feet at `at`. The pigment is the slot of the list to paint with.
+pub fn Portrait.draw(p: Portrait, content: content.Content, mut list: draw.DrawList, at: [f32; 2], scale: f32, facing: f32, pigment: u8) {
+    let before = list.transform
+    list.transform = before.then_inner(draw.Transform.new(at, 0.0, [scale * facing, scale]))
+    list.pigment = pigment
+    p.puppet.draw(content.fighters[p.fighter].rig, content.atlas, p.pose, mut list)
+    list.transform = before
+    list.reset()
+}

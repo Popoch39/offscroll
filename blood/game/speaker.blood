@@ -1,0 +1,135 @@
+/// The audio device. It pulls samples from the mixer on its own thread.
+namespace game
+
+priv const SAMPLE_RATE: u32 = 48_000
+/// Samples mixed at a time, left and right counted apart.
+priv const BLOCK: u64 = 512
+/// Before looking for a better device. Finding that nothing changed takes microseconds.
+priv const LOOK_EVERY: u64 = 1 * SECOND
+/// Asking a device that refuses may take longer.
+priv const ASK_AGAIN: u64 = 10 * SECOND
+
+/// Fills what the device asks for, on the thread of SDL. `user` is the box that holds the mixer: nobody else holds it
+/// while a device plays.
+@c_fn("game_fill")
+pub fn game_fill(user: u64, mut out: [f32]) {
+    if !fill_from(user, mut out) { for i in 0..out.len() { out[i] = 0.0 } }
+}
+
+/// Mixes into `out`. False when somebody else holds the mixer, or when it is gone.
+priv fn fill_from(handle: u64, mut out: [f32]) -> bool {
+    // Out and back in: the closure of `with_box_mut` may not write to the locals around it.
+    match move std.hot.try_box_take<audio.Mixer>(handle) {
+        .Some(mixer) => {
+            mixer.fill(mut out)
+            match move std.hot.try_box_put<audio.Mixer>(handle, move mixer) {
+                .Some(lost) => lost.release(),
+                .None => {},
+            }
+            true
+        },
+        .None => false,
+    }
+}
+
+pub extern service SoundThread {
+    @c_symbol("game_fill")
+    fn fill() -> std.ffi.CFn<fn(u64, mut [f32]) -> ()>;
+}
+
+/// The mixer and the device that plays it. Give it back with `close`.
+pub linear struct Speaker {
+    /// Box shared with the thread of the device.
+    pub mixer: u64
+    /// Empty while the computer has no device.
+    pub playing: Vec<platform.Playing> = []
+    /// The device chosen for want of a default one. SDL follows the default device by itself, but not this one.
+    pub stopgap: Option<u32> = .None
+    /// Before looking for a better device.
+    pub wait: u64 = 0
+}
+
+/// Without a device the game is silent, so the control always works.
+pub fn open_speaker() -> (audio.Control, Speaker) needs { std.tasks.Tasks } {
+    let (control, mixer) = audio.mixer(SAMPLE_RATE)
+    let handle: u64 = match move std.hot.try_box_new_shared<audio.Mixer>(move mixer) {
+        .Ok(raw) => raw,
+        // No room for the box: nothing will play.
+        .Err(left) => {
+            left.release()
+            0
+        },
+    }
+    (move control, Speaker { mixer: handle })
+}
+
+priv fn Speaker.stop(mut s: Speaker) needs { platform.Sdl } {
+    while s.playing.try_pop() is .Some(playing) { playing.stop() }
+}
+
+pub fn Speaker.close(move s: Speaker) needs { platform.Sdl } {
+    s.stop()
+    let Speaker { mixer, .. } = move s
+    release_mixer(mixer)
+}
+
+/// For a speaker that never played.
+pub fn Speaker.close_silent(move s: Speaker) {
+    let Speaker { mixer, .. } = move s
+    release_mixer(mixer)
+}
+
+priv fn release_mixer(handle: u64) {
+    match move std.hot.try_box_into_inner<audio.Mixer>(handle) {
+        .Some(mixer) => mixer.release(),
+        .None => {},
+    }
+}
+
+/// Plays on the default device, or on the first one: SDL does not always learn that a device just plugged in is now the
+/// default.
+pub fn Speaker.connect(mut s: Speaker) needs { platform.Sdl, SoundThread } fails { platform.Failed } {
+    s.wait = LOOK_EVERY
+    match (try platform.Playing.open(.None, SAMPLE_RATE, SoundThread.fill(), s.mixer)) {
+        .Ok(playing) => {
+            // The one before stops first in the box: two devices would share the mixer for a moment, and one of them
+            // would play silence.
+            s.stop()
+            s.playing.push(playing)
+            s.stopgap = .None
+        },
+        .Err(e) => s.connect_first(e)?,
+    }
+}
+
+priv fn Speaker.connect_first(mut s: Speaker, error: platform.Failed) needs { platform.Sdl, SoundThread } fails { platform.Failed } {
+    let devices = platform.playback_devices()
+    if s.stopgap is .Some(device) { if devices.contains(device) { return } }
+    s.stop()
+    s.stopgap = .None
+    if devices.is_empty() { fail platform.Failed { why: error.why.clone() } }
+    s.wait = ASK_AGAIN
+    s.playing.push(platform.Playing.open(.Some(devices[0]), SAMPLE_RATE, SoundThread.fill(), s.mixer)?)
+    s.stopgap = .Some(devices[0])
+    s.wait = LOOK_EVERY
+}
+
+/// Call once per frame: a device may appear at any time.
+pub fn Speaker.update(mut s: Speaker, elapsed: u64) needs { platform.Sdl, SoundThread } {
+    if !s.playing.is_empty() && s.stopgap.is_none() { return }
+    s.wait = s.wait.saturating_sub(elapsed)
+    if s.wait == 0 { if (try s.connect()) is .Ok(_) { return } }
+    if s.playing.is_empty() { s.idle(elapsed) }
+}
+
+/// Without a device, time passes for the mixer too. A device that comes later starts with what should be heard then,
+/// and not with every sound it missed.
+pub fn Speaker.idle(mut s: Speaker, elapsed: u64) {
+    let left = (to_seconds(elapsed).min(0.1) * SAMPLE_RATE.to_f32()).to_u64() * 2
+    let unheard: [f32; 512] = [0.0; 512]
+    while left > 0 {
+        let part = std.num.min(left, BLOCK)
+        let _ = fill_from(s.mixer, mut unheard[0..part])
+        left -= part
+    }
+}

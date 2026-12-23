@@ -1,0 +1,194 @@
+/// One match in progress: who drives each fighter, the state, and its recording. No drawing and no clock.
+namespace game
+
+@derive(Copy, Eq)
+pub enum Driver {
+    /// A device, and the player number whose bindings it uses.
+    Human { source: Source, profile: u64 },
+    Cpu(u8),
+    Dummy,
+}
+
+/// Everything decided before a match starts.
+@derive(Copy)
+pub struct Plan {
+    pub setup: sim.MatchSetup
+    pub palettes: [u8; 4] = [0; 4]
+    /// Same order as the entrants, without holes.
+    pub drivers: [Option<Driver>; 4] = [.None; 4]
+}
+
+/// Nobody plays. Online matches fill in what they know.
+pub fn Plan.empty() -> Plan {
+    Plan { setup: sim.MatchSetup { stage: 0, rules: sim.Rules {}, entrants: [.None; 4], seed: 0 } }
+}
+
+pub fn Plan.new(l: Lobby, stage: u8, rules: sim.Rules, seed: u64, devices: Devices, profiles: [Profile]) -> Plan {
+    let plan = Plan { setup: sim.MatchSetup { stage, rules, entrants: [.None; 4], seed } }
+    let i: u64 = 0
+    for number in 0..4u64 {
+        let slot = l.slots[number]
+        let controls = sim.Controls {}
+        match slot.seat {
+            .Closed => continue,
+            .Human(source) => {
+                plan.drivers[i] = .Some(.Human { source, profile: number })
+                controls = devices.controls(source, profiles[number])
+            },
+            .Cpu(level) => { plan.drivers[i] = .Some(if l.training { .Dummy } else { .Cpu(level) }) },
+        }
+        plan.setup.entrants[i] = .Some(sim.Entrant { fighter: slot.fighter, controls })
+        plan.palettes[i] = slot.palette
+        i += 1
+    }
+    plan
+}
+
+/// The same match again with other luck.
+pub fn Plan.with_seed(p: Plan, seed: u64) -> Plan {
+    let again = p
+    again.setup.seed = seed
+    again
+}
+
+pub struct Bout {
+    pub plan: Plan
+    pub state: sim.MatchState
+    pub events: sim.Events = sim.Events {}
+    /// One per fighter, used only when `plan` says a CPU drives it.
+    pub cpus: Vec<ai.Cpu>
+    pub dummy: ai.Dummy
+    pub recording: Option<Replay> = .None
+    pub played: Option<Replay> = .None
+    /// Nanoseconds the last tick took: deciding for the CPUs, then the simulation.
+    pub spent: [u64; 2] = [0, 0]
+    /// First tick at which a replay stopped matching its hashes.
+    pub diverged: Option<u32> = .None
+}
+
+/// Same seed, same match: a rematch with another seed plays out differently.
+priv fn cpu_for(plan: Plan, player: u64) -> ai.Cpu {
+    let level: u8 = if plan.drivers[player] is .Some(.Cpu(n)) { n } else { 1 }
+    ai.Cpu.new(level, plan.setup.seed.wrapping_add(1 + player))
+}
+
+/// `print` is the fingerprint of the data, and turns recording on. Training is never recorded: the player edits the
+/// state by hand.
+pub fn Bout.new(data: sim.GameData, plan: Plan, print: Option<u64>) -> Bout {
+    let recording: Option<Replay> = .None
+    if print is .Some(p) {
+        if !plan.setup.rules.training { recording = .Some(Replay.new(p, plan.setup, plan.palettes)) }
+    }
+    Bout {
+        plan,
+        state: sim.new_match(data, plan.setup),
+        cpus: [cpu_for(plan, 0), cpu_for(plan, 1), cpu_for(plan, 2), cpu_for(plan, 3)],
+        dummy: ai.Dummy.new(ai.Drill {}, plan.setup.seed),
+        recording,
+    }
+}
+
+pub fn Bout.playback(data: sim.GameData, move replay: Replay) -> Bout {
+    let bout = Bout.new(data, Plan { setup: replay.setup, palettes: replay.palettes }, .None)
+    bout.played = .Some(replay)
+    bout
+}
+
+pub fn Bout.take_playback(mut b: Bout) -> Option<Replay> { b.played.take() }
+
+pub fn Bout.is_playback(b: Bout) -> bool { b.played.is_some() }
+
+/// Hands a fighter to someone else, who brings their own controls. They keep them in a rematch.
+pub fn Bout.set_driver(mut b: Bout, player: u64, driver: Driver, controls: sim.Controls) {
+    b.plan.drivers[player] = .Some(driver)
+    b.cpus[player] = cpu_for(b.plan, player)
+    if b.plan.setup.entrants[player] is .Some(entrant) {
+        b.plan.setup.entrants[player] = .Some(sim.Entrant { fighter: entrant.fighter, controls })
+    }
+}
+
+/// Gives the fighters the controls of the plan. Only right before a tick, so that a replay does it at the same time.
+priv fn Bout.apply_controls(mut b: Bout) {
+    if b.played is .Some(replay) {
+        for h in replay.handovers {
+            if h.tick != b.state.tick { continue }
+            if b.plan.setup.entrants[h.player] is .Some(entrant) {
+                b.plan.setup.entrants[h.player] = .Some(sim.Entrant { fighter: entrant.fighter, controls: h.controls })
+            }
+        }
+    }
+    for i in 0..4u64 {
+        let .Some(entrant) = b.plan.setup.entrants[i] else { continue }
+        if b.state.fighters[i].controls == entrant.controls { continue }
+        b.state.fighters[i].controls = entrant.controls
+        // An Option cannot be changed in place: out, then back.
+        if b.recording.take() is .Some(recording) {
+            recording.hand_over(i.to_u8(), entrant.controls)
+            b.recording = .Some(recording)
+        }
+    }
+}
+
+/// Plays one tick, reading the devices of the players. Returns false when there is nothing left to play.
+pub fn Bout.tick(mut b: Bout, data: sim.GameData, mut devices: Devices, profiles: [Profile]) -> bool {
+    b.tick_with(data) { source, profile => devices.read(source, profiles[profile]) }
+}
+
+/// The same, with the inputs of the players from anywhere.
+pub fn Bout.tick_with(mut b: Bout, data: sim.GameData, human: |Source, u64| -> sim.Input) -> bool {
+    if b.is_over() { return false }
+    b.apply_controls()
+    let start = std.perf.now_ns()
+    let inputs = [sim.Input {}; 4]
+    let tick = b.state.tick
+    if b.played is .Some(replay) {
+        if tick.to_u64() < replay.inputs.len() { inputs = replay.inputs[tick] }
+    } else {
+        for i in 0..4u64 {
+            let .Some(driver) = b.plan.drivers[i] else { continue }
+            inputs[i] = match driver {
+                .Human { source, profile } => human(source, profile),
+                .Cpu(_) => b.cpus[i].think(data, b.state, i.to_u8()),
+                .Dummy => b.dummy.think(data, b.state, i.to_u8()),
+            }
+        }
+    }
+    let decided = std.perf.now_ns()
+    b.follow(data, tick, inputs)
+    b.spent = [decided - start, std.perf.now_ns() - decided]
+    if b.diverged.is_none() {
+        if b.played is .Some(replay) {
+            if !replay.agrees(b.state.tick.to_u64(), b.state) { b.diverged = .Some(b.state.tick) }
+        }
+    }
+    true
+}
+
+/// Plays tick number `tick` with inputs decided elsewhere. A hole in the ticks ends the recording.
+pub fn Bout.follow(mut b: Bout, data: sim.GameData, tick: u32, inputs: [sim.Input; 4]) {
+    if tick != b.state.tick { b.recording = .None }
+    sim.step(data, mut b.state, inputs, mut b.events)
+    if b.recording.take() is .Some(recording) {
+        recording.record(inputs, b.state)
+        b.recording = .Some(recording)
+    }
+}
+
+pub fn Bout.is_over(b: Bout) -> bool {
+    if b.played is .Some(replay) { if b.state.tick.to_u64() >= replay.inputs.len() { return true } }
+    b.state.phase == sim.Phase.Over
+}
+
+/// The recording so far, closed with the hash of the current state.
+pub fn Bout.finished_replay(mut b: Bout) -> Option<Replay> {
+    match move b.recording.take() {
+        .Some(replay) => {
+            replay.finish(b.state)
+            .Some(replay)
+        },
+        .None => .None,
+    }
+}
+
+/// Training: everyone back to their starting place. Keeps what drives them.
+pub fn Bout.restart(mut b: Bout, data: sim.GameData) { b.state = sim.new_match(data, b.plan.setup) }

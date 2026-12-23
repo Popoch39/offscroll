@@ -1,0 +1,140 @@
+namespace game
+
+priv const TICK_SECONDS: f32 = 0.016666668
+priv const TEST_PAD: Source = Source.Pad(7)
+/// A stick pushed all the way.
+priv const PUSHED: i16 = 32767
+
+priv fn pressed_by(d: Devices, source: Source) -> input.MenuSet {
+    for c in d.cursors { if c.source == source { return c.fired } }
+    input.MenuSet {}
+}
+
+priv fn devices_with_pad() -> Devices {
+    let d = Devices.new(.Qwerty)
+    d.plug(7, "Pad", .Xbox)
+    d
+}
+
+test "a pad press reaches its own cursor and the shared one" {
+    let d = devices_with_pad()
+    d.button(7, .South, true)
+    d.tick(TICK_SECONDS)
+    assert d.menu().has(.Confirm)
+    assert pressed_by(d, TEST_PAD).has(.Confirm)
+    assert pressed_by(d, .Keys(.Alone)).is_empty()
+    assert d.last_used() == TEST_PAD
+    d.tick(TICK_SECONDS)
+    assert d.menu().is_empty()
+}
+
+test "half keyboards only speak once the keyboard is split" {
+    let d = devices_with_pad()
+    d.keys.set(.K, true)
+    d.tick(TICK_SECONDS)
+    assert pressed_by(d, .Keys(.Right)).is_empty()
+    d.keys.set(.K, false)
+    d.split_keyboard(true)
+    d.tick(TICK_SECONDS)
+    d.keys.set(.K, true)
+    d.tick(TICK_SECONDS)
+    assert pressed_by(d, .Keys(.Right)).has(.Confirm)
+}
+
+// Presses the key named by each prompt of a half, and checks that it does what the prompt says.
+test "the prompts of a half keyboard name keys that work" {
+    for layout in [input.Layout.Qwerty, input.Layout.Azerty] {
+        let d = Devices.new(layout)
+        d.split_keyboard(true)
+        for seat in [input.KeyboardSeat.Left, input.KeyboardSeat.Right] {
+            for menu in [input.Menu.Confirm, input.Menu.Cancel, input.Menu.Next, input.Menu.Previous] {
+                let label = prompt(d, .Keys(seat), menu)
+                let found: Option<input.Key> = .None
+                for i in 0..input.Key.COUNT { if found.is_none() && input.Key.at(i).label(layout) == label { found = .Some(input.Key.at(i)) } }
+                let .Some(key) = found else {
+                    assert false
+                    return
+                }
+                d.keys.set(key, true)
+                d.tick(TICK_SECONDS)
+                assert pressed_by(d, .Keys(seat)).has(menu)
+                assert d.last_pressed() == Source.Keys(seat)
+                d.keys.set(key, false)
+                d.tick(TICK_SECONDS)
+            }
+        }
+    }
+    assert prompt(Devices.new(.Azerty), .Keys(.Left), .Up) == "ZQSD"
+}
+
+test "unplugging forgets the pad and what it held" {
+    let d = devices_with_pad()
+    d.button(7, .South, true)
+    d.tick(TICK_SECONDS)
+    d.unplug(7)
+    d.tick(TICK_SECONDS)
+    assert !d.is_connected(TEST_PAD)
+    assert d.read(TEST_PAD, Profile {}) == sim.Input {}
+    assert d.last_used() == Source.Keys(.Alone)
+}
+
+test "what closed a menu waits for a new press" {
+    let d = devices_with_pad()
+    let profile = Profile {}
+    // Shield was held since before the menu. Attack, the C-stick and the stick were not.
+    d.button(7, .LeftTrigger, true)
+    d.tick(TICK_SECONDS)
+    let before = d.read(TEST_PAD, profile)
+    assert before.buttons == sim.button.SHIELD
+    d.button(7, .South, true)
+    d.axis(7, .RightX, PUSHED)
+    d.axis(7, .LeftX, PUSHED)
+    d.tick(TICK_SECONDS)
+    d.leave_menu(TEST_PAD, profile, before)
+    for tick in 0..20u8 {
+        d.tick(TICK_SECONDS)
+        let read = d.read(TEST_PAD, profile)
+        assert read.buttons == sim.button.SHIELD && read.cstick == [0, 0]
+        assert (read.stick[0] == 120) == (tick >= SETTLE)
+        assert read.stick[0] > 0
+    }
+    d.button(7, .South, false)
+    d.axis(7, .RightX, 0)
+    d.tick(TICK_SECONDS)
+    assert d.read(TEST_PAD, profile).buttons == sim.button.SHIELD
+    d.button(7, .South, true)
+    d.axis(7, .RightX, PUSHED)
+    d.tick(TICK_SECONDS)
+    let read = d.read(TEST_PAD, profile)
+    assert read.buttons == (sim.button.SHIELD | sim.button.ATTACK) && read.cstick == [120, 0]
+}
+
+test "losing focus releases everything" {
+    let d = devices_with_pad()
+    d.keys.set(.D, true)
+    d.axis(7, .LeftX, PUSHED)
+    d.tick(TICK_SECONDS)
+    assert d.read(TEST_PAD, Profile {}) != sim.Input {}
+    d.release_all()
+    d.tick(TICK_SECONDS)
+    assert d.read(TEST_PAD, Profile {}) == sim.Input {}
+    assert d.read(.Keys(.Alone), Profile {}) == sim.Input {}
+}
+
+test "reading the devices allocates nothing" {
+    let d = devices_with_pad()
+    d.split_keyboard(true)
+    d.keys.set(.K, true)
+    d.button(7, .South, true)
+    d.tick(TICK_SECONDS)
+    let profile = Profile {}
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 {
+        d.tick(TICK_SECONDS)
+        let _ = d.read(TEST_PAD, profile)
+        let _ = d.read(.Keys(.Left), profile)
+        d.rumbles.clear()
+        d.rumble(TEST_PAD, 0.5, 100)
+    }
+    assert std.perf.heap_allocs() == before
+}

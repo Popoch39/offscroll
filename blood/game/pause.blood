@@ -1,0 +1,267 @@
+/// The menu over a match, with the options of training mode.
+namespace game
+
+@derive(Copy, Eq)
+pub enum PauseItem {
+    Resume,
+    Restart,
+    Boxes,
+    FrameData,
+    Combos,
+    Speed,
+    Partner,
+    Stance,
+    Influence,
+    Tech,
+    AirDodge,
+    Percent,
+    Hold,
+    Fighters,
+    Leave,
+}
+
+priv const VERSUS_ITEMS: [PauseItem; 4] = [.Resume, .Restart, .Fighters, .Leave]
+priv const REPLAY_ITEMS: [PauseItem; 3] = [.Resume, .Restart, .Leave]
+priv const ONLINE_ITEMS: [PauseItem; 2] = [.Resume, .Leave]
+priv const TRAINING_ITEMS: [PauseItem; 15] = [
+    .Resume,
+    .Restart,
+    .Boxes,
+    .FrameData,
+    .Combos,
+    .Speed,
+    .Partner,
+    .Stance,
+    .Influence,
+    .Tech,
+    .AirDodge,
+    .Percent,
+    .Hold,
+    .Fighters,
+    .Leave,
+]
+
+pub struct Pause {
+    pub items: Vec<PauseItem>
+    pub list: List
+    pub age: f32 = 0.0
+}
+
+pub fn Pause.new(items: [PauseItem]) -> Pause { Pause { items: items.to_vec(), list: List.new(items.len) } }
+
+pub fn Play.open_pause(mut p: Play) {
+    p.paused = true
+    p.pause = if p.online {
+        Pause.new(ONLINE_ITEMS)
+    } else if p.training.is_some() {
+        Pause.new(TRAINING_ITEMS)
+    } else if p.bout.is_playback() {
+        Pause.new(REPLAY_ITEMS)
+    } else {
+        Pause.new(VERSUS_ITEMS)
+    }
+}
+
+pub fn Play.pause_menu(mut p: Play, mut shared: Shared, dt: f32) -> Go {
+    let menu = shared.devices.menu()
+    p.pause.age += dt
+    let moved = p.pause.list.update(menu, dt)
+    let item = p.pause.items[p.pause.list.cursor]
+    let by = sideways(menu)
+    let confirm = menu.has(.Confirm)
+    if by != 0 || confirm { if p.adjust(shared, item, if by == 0 { 1 } else { by }) { moved = true } }
+    click(mut shared, menu, moved)
+    // Only leaving makes sense without the player.
+    if p.missing.is_some() && !(confirm && item == PauseItem.Leave) { return .Stay }
+    if menu.has(.Cancel) || menu.has(.Pause) || (confirm && item == PauseItem.Resume) {
+        p.paused = false
+        p.leave_menu(mut shared)
+        return .Stay
+    }
+    if !confirm { return .Stay }
+    match item {
+        .Restart => {
+            if p.bout.is_playback() {
+                p.replay_again(mut shared)
+            } else if p.training.is_none() {
+                return .Fight(p.bout.plan.with_seed(shared.next_seed()))
+            } else {
+                p.restart(mut shared)
+            }
+            p.paused = false
+            .Stay
+        },
+        .Fighters => .Reselect,
+        .Leave => if p.online { .Online } else if p.bout.is_playback() { .Replays } else { .Menu },
+        _ => .Stay,
+    }
+}
+
+priv fn Play.replay_again(mut p: Play, mut shared: Shared) {
+    shared.sound.silence()
+    if p.bout.take_playback() is .Some(replay) {
+        p.bout = Bout.playback(shared.content.game, replay)
+        p.view.reset(p.bout.state)
+        p.clock.restart()
+    }
+}
+
+/// Changes a training option. Returns whether something changed.
+priv fn Play.adjust(mut p: Play, shared: Shared, item: PauseItem, by: i32) -> bool {
+    let .Some(o) = p.training else { return false }
+    let forward = by > 0
+    match item {
+        .Boxes => { o.boxes = !o.boxes },
+        .FrameData => { o.frame_data = !o.frame_data },
+        .Combos => { o.combos = !o.combos },
+        .Speed => { o.speed = next_speed(o.speed, by) },
+        .Partner => {
+            // Dummy, CPU 1 to 9, then a second player.
+            let now: u64 = match o.partner {
+                .Dummy => 0,
+                .Cpu(level) => level.to_u64(),
+                .Human => 10,
+            }
+            let next = moved_by(now, by, 11)
+            o.partner = match next {
+                0 => .Dummy,
+                10 => .Human,
+                _ => .Cpu(next.to_u8()),
+            }
+        },
+        .Stance => { o.drill.stance = next_stance(o.drill.stance, forward) },
+        .Influence => { o.drill.influence = next_influence(o.drill.influence, forward) },
+        .Tech => { o.drill.tech = next_tech(o.drill.tech, forward) },
+        .AirDodge => { o.drill.air_dodge = !o.drill.air_dodge },
+        .Percent => { o.percent = ((o.percent.to_i32() + by * 10 + 310) % 310).to_u16() },
+        .Hold => { o.hold = !o.hold },
+        _ => return false,
+    }
+    p.training = .Some(o)
+    p.bout.dummy.drill = o.drill
+    if item == PauseItem.Partner {
+        let driver: Driver = match o.partner {
+            .Dummy => .Dummy,
+            .Cpu(level) => .Cpu(level),
+            // The dummy stands in until there is something to play with.
+            .Human => second_player(shared.devices, p.bout.plan.drivers[0]) ?? Driver.Dummy,
+        }
+        set_partner(mut p.bout, shared, driver)
+    }
+    if item == PauseItem.Percent { p.bout.state.fighters[1].percent = o.percent.to_f32() }
+    true
+}
+
+priv fn banner_line(ui: Ui, mut list: draw.DrawList, text: str) {
+    let half = ui.width(text, 54.0) * 0.5 + 60.0
+    stroke(mut list, [-half, -598.0], [half, -602.0], 44.0, 1.0, 5.0, .Ink, [0.0, 0.15])
+    let _ = ui.text(mut list, text, [0.0, -582.0], 54.0, .Center, .Paper)
+}
+
+priv const WAITING: [str; 4] = ["Waiting for P1", "Waiting for P2", "Waiting for P3", "Waiting for P4"]
+
+/// One line at the top for what the match itself cannot say.
+fn Play.banner(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared) {
+    if p.online {
+        if p.waiting_for is .Some(player) {
+            banner_line(ui, mut list, if player < 4 { WAITING[player] } else { "Waiting" })
+        } else if p.notice is .Some(text) {
+            banner_line(ui, mut list, text)
+        }
+    } else if p.bout.diverged.is_some() {
+        banner_line(ui, mut list, "This replay no longer matches the original")
+    } else if p.is_frozen() {
+        let help = p.shortcut_help(shared, [Shortcut { key: .F3, what: "next frame" }, Shortcut { key: .F2, what: "resume" }])
+        banner_line(ui, mut list, "Frozen · ${help}")
+    }
+}
+
+pub fn Play.second_player_name(p: Play) -> str {
+    let players: u64 = 0
+    if !p.online {
+        for driver in p.bout.plan.drivers {
+            if driver is .Some(.Human { source, .. }) {
+                players += 1
+                if players == 2 {
+                    return match source {
+                        .Pad(_) => "Player 2 · controller",
+                        .Keys(_) => "Player 2 · keyboard",
+                    }
+                }
+            }
+        }
+    }
+    "Player 2 · no controller"
+}
+
+priv fn Play.pause_label(p: Play, item: PauseItem) -> str {
+    match item {
+        .Resume => "Resume",
+        .Restart => if p.training.is_some() { "Reset positions" } else { "Restart" },
+        .Boxes => "Hitboxes",
+        .FrameData => "Frame data",
+        .Combos => "True combo counter",
+        .Speed => "Speed",
+        .Partner => "Partner",
+        .Stance => "Dummy stance",
+        .Influence => "Dummy DI",
+        .Tech => "Dummy tech",
+        .AirDodge => "Dummy air dodge",
+        .Percent => "Partner damage",
+        .Hold => "Keep that damage",
+        .Fighters => "Fighters",
+        .Leave => if p.online { "Leave the match" } else { "Leave" },
+    }
+}
+
+/// What a row of the training menu is set to. Nothing for the others.
+priv fn Play.pause_value(p: Play, item: PauseItem) -> str {
+    let o = p.training ?? TrainingOptions {}
+    match item {
+        .Boxes => on_off(o.boxes),
+        .FrameData => on_off(o.frame_data),
+        .Combos => on_off(o.combos),
+        .Speed => "${o.speed}%",
+        .Partner => match o.partner {
+            .Dummy => "Dummy",
+            .Cpu(level) => "CPU ${level}",
+            .Human => p.second_player_name(),
+        },
+        .Stance => STANCES[o.drill.stance.index()],
+        .Influence => INFLUENCES[o.drill.influence.index()],
+        .Tech => TECHS[o.drill.tech.index()],
+        .AirDodge => on_off(o.drill.air_dodge),
+        .Percent => "${o.percent}%",
+        .Hold => on_off(o.hold),
+        _ => "",
+    }
+}
+
+fn Play.draw_pause(p: Play, above: Ui, mut list: draw.DrawList, shared: Shared) {
+    let ui = Ui { atlas: above.atlas, scenery: above.scenery, age: p.pause.age }
+    list.alpha = 0.72 * ease_out(p.pause.age / 0.12)
+    list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
+    list.reset()
+    ui.title(mut list, if p.training.is_some() { "Training" } else { "Pause" })
+    let long = p.pause.items.len() > 6
+    let rows = Rows {
+        left: -760.0,
+        right: 760.0,
+        top: if long { -390.0 } else { -230.0 },
+        step: if long { 69.0 } else { 150.0 },
+        size: if long { 54.0 } else { 110.0 },
+        list: p.pause.list,
+    }
+    for i in 0..p.pause.items.len() {
+        let value = p.pause_value(p.pause.items[i])
+        ui.row(mut list, rows, i, p.pause_label(p.pause.items[i]), if value.is_empty() { .None } else { .Some(value) }, true)
+    }
+    if p.missing is .Some(player) {
+        let text = "P${player + 1} lost the controller · press confirm on another one"
+        let _ = ui.text(mut list, text, [0.0, 668.0], 52.0, .Center, .Ink)
+    } else if p.training.is_some() {
+        let _ = ui.text(mut list, p.shortcut_help(shared, SHORTCUTS), [0.0, 668.0], 42.0, .Center, .Wash)
+    } else {
+        ui.prompts(mut list, shared.devices, [hint(.Confirm, "Choose"), hint(.Cancel, "Resume")])
+    }
+}

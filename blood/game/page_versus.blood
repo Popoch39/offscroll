@@ -1,0 +1,91 @@
+/// The card shown while a match loads.
+namespace game
+
+/// Least time the loading card stays, so it can be read.
+priv const CARD: f32 = 1.3
+
+/// Fighters face to face while the match is prepared.
+pub struct Versus {
+    pub plan: Plan
+    pub portraits: Vec<Portrait> = []
+    /// The match, once it is ready: at most one.
+    pub play: Vec<Play> = []
+    pub drawn: bool = false
+    /// The window lost the focus before there was a match to pause.
+    pub unfocused: bool = false
+}
+
+pub fn Versus.new(content: content.Content, plan: Plan) -> Versus {
+    let portraits: Vec<Portrait> = []
+    for entrant in plan.setup.entrants {
+        if entrant is .Some(e) { portraits.push(Portrait.new(content, e.fighter.to_u64(), .Idle)) }
+    }
+    Versus { plan, portraits }
+}
+
+pub fn Versus.update(mut p: Versus, mut shared: Shared, time: Time) -> Go needs { Pump, std.sys.Net, std.sys.Clock } {
+    if !p.play.is_empty() { return p.play[0].update(mut shared, time) }
+    for i in 0..p.portraits.len() { p.portraits[i].update(shared.content, time.dt) }
+    // The card has to be on screen before the work starts.
+    if p.drawn && time.age > CARD {
+        let play = Play.local(shared, p.plan)
+        // No countdown: whatever chose the fighters would act at once.
+        if play.training.is_some() { play.leave_menu(mut shared) }
+        if p.unfocused { play.focus_lost() }
+        p.play.push(play)
+    }
+    .Stay
+}
+
+pub fn Versus.focus_lost(mut p: Versus) {
+    if p.play.is_empty() {
+        p.unfocused = true
+    } else {
+        p.play[0].focus_lost()
+    }
+}
+
+pub fn Versus.draw(mut p: Versus, shared: Shared, mut list: draw.DrawList, canvas: Canvas) needs { std.sys.Net } {
+    if !p.play.is_empty() {
+        p.play[0].draw(shared, mut list, canvas)
+        return
+    }
+    p.drawn = true
+    let ui = sheet(shared, mut list, canvas)
+    ui.paper(mut list)
+    let count = p.portraits.len()
+    let step = 2300.0 / std.num.max(count, 1).to_f32()
+    let scale = common_scale(p.portraits, step * 0.94, 900.0)
+    for i in 0..count {
+        let fighter = p.portraits[i].fighter
+        let look = shared.content.fighters[fighter]
+        list.pigments[i] = look.palettes[p.plan.palettes[i].to_u64() % look.palettes.len()].pigment
+        let place = (i.to_f32() - (count.to_f32() - 1.0) * 0.5) * step
+        let side: f32 = if place <= 0.0 { 1.0 } else { -1.0 }
+        let shown = ease_out((canvas.age - 0.05 * i.to_f32()) / 0.35)
+        let x = place - side * (1.0 - shown) * 500.0
+        let ink: Tint = .Pigment(i.to_u8())
+        ui.brush(mut list, [x - step * 0.42, 352.0], [x + step * 0.42, 344.0], 30.0, shown, i.to_f32() + 3.0, ink)
+        p.portraits[i].draw_centred(shared.content, mut list, [x, 340.0], scale, side, i.to_u8())
+        ui.fitted(mut list, fighter_name(shared.content, fighter.to_u8()), [x, 510.0], 150.0, step * 0.86, .Center, .Ink)
+        ui.fitted(mut list, look.title, [x, 580.0], 60.0, step * 0.86, .Center, .Wash)
+        let _ = ui.text(mut list, player_tag(p.plan, i), [x, 645.0], 50.0, .Center, .Wash)
+    }
+    if p.plan.setup.stage.to_u64() < shared.content.stages.len() {
+        let _ = ui.text(mut list, shared.content.stages[p.plan.setup.stage].title, [-1160.0, -600.0], 80.0, .Left, .Wash)
+    }
+    if count == 2 {
+        let shown = ease_out((canvas.age - 0.25) / 0.2)
+        let _ = ui.faded_text(mut list, "VS", [-40.0, 20.0], 240.0, .Center, .Ink, shown)
+    }
+}
+
+/// Who plays, as written over a fighter.
+pub fn player_tag(plan: Plan, player: u64) -> str {
+    match plan.drivers[player] {
+        .Some(.Cpu(level)) => "CPU ${level}",
+        .Some(.Dummy) => "Dummy",
+        .Some(.Human { profile, .. }) => "P${profile + 1}",
+        .None => "P${player + 1}",
+    }
+}

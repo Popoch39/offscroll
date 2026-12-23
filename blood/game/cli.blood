@@ -1,0 +1,199 @@
+/// Command line.
+namespace game
+
+pub const HELP: str = "Usage: game [OPTIONS]
+
+  --windowed                 Start in a window, whatever the settings say
+  --match <options>          Start in a match. Comma separated, for example:
+                             zibel,ghanta:cpu7,stage=raft,stocks=3,time=420,seed=1
+                             (<fighter>[:cpu1..cpu9][:<palette>])
+  --replay <file>            Play a recorded match and check it against its hashes
+  --bench <seconds>          4 CPU fighters at 2560x1440 with every effect, then report frame times
+  --bench-offscreen          Same without a window (20 seconds unless --bench gives a length)
+  --screenshot <file.png>    Draw one scene without a window
+  --scene <name>             Scene for --screenshot (--list-scenes prints them)
+  --tick <n>                 Match tick for --screenshot (--match picks its fighters and stage)
+  --size <width>x<height>    Picture size for --screenshot and the benchmarks (2560x1440)
+  --list-scenes              Print the scene names
+  --help                     Print this text
+"
+
+@derive(Eq)
+pub struct CliOptions {
+    pub mode: Mode = Mode.Play
+    pub windowed: bool = false
+    pub size: [u32; 2] = [2560, 1440]
+}
+
+@derive(Eq)
+pub enum Mode {
+    Play,
+    Match(MatchOptions),
+    Replay(str),
+    Bench { seconds: u32, offscreen: bool },
+    Screenshot { path: str, scene: str, tick: Option<u32>, lineup: Option<MatchOptions> },
+    ListScenes,
+    Help,
+}
+
+@derive(Eq)
+pub struct MatchOptions {
+    pub fighters: Vec<FighterOptions> = []
+    /// Name or number.
+    pub stage: Option<str> = .None
+    pub stocks: Option<u8> = .None
+    pub time: Option<u16> = .None
+    pub seed: u64 = 1
+}
+
+@derive(Eq)
+pub struct FighterOptions {
+    /// Name or number.
+    pub fighter: str = ""
+    pub cpu: Option<u8> = .None
+    pub palette: Option<u8> = .None
+}
+
+pub struct CliError { pub why: str }
+
+pub fn CliError.message(e: CliError) -> str { "${e.why} (--help lists the options)" }
+
+/// The value that follows an option.
+priv fn value(args: [str], mut at: u64) -> str fails { CliError } {
+    if at + 1 >= args.len() { fail CliError { why: "${args[at]} needs a value" } }
+    at += 1
+    args[at].clone()
+}
+
+pub fn parse_cli(args: [str]) -> CliOptions fails { CliError } {
+    let options = CliOptions {}
+    let seconds: Option<u32> = .None
+    let offscreen = false
+    let screenshot: Option<str> = .None
+    let scene: Option<str> = .None
+    let tick: Option<u32> = .None
+    let lineup: Option<MatchOptions> = .None
+    let modes: u64 = 0
+    let i: u64 = 0
+    while i < args.len() {
+        let arg: view str = args[i]
+        if arg == "--windowed" {
+            options.windowed = true
+        } else if arg == "--match" {
+            lineup = .Some(match_options(value(args, mut i)?)?)
+        } else if arg == "--replay" {
+            options.mode = .Replay(value(args, mut i)?)
+            modes += 1
+        } else if arg == "--bench" {
+            seconds = .Some(number(arg, value(args, mut i)?, 1, 3600)?.to_u32())
+        } else if arg == "--bench-offscreen" {
+            offscreen = true
+        } else if arg == "--screenshot" {
+            screenshot = .Some(value(args, mut i)?)
+        } else if arg == "--scene" {
+            scene = .Some(value(args, mut i)?)
+        } else if arg == "--tick" {
+            tick = .Some(number(arg, value(args, mut i)?, 0, 1_000_000)?.to_u32())
+        } else if arg == "--size" {
+            options.size = picture_size(value(args, mut i)?)?
+        } else if arg == "--list-scenes" {
+            options.mode = .ListScenes
+            modes += 1
+        } else if arg == "--help" || arg == "-h" {
+            options.mode = .Help
+            modes += 1
+        } else {
+            fail CliError { why: "unknown option ${arg}" }
+        }
+        i += 1
+    }
+    if seconds.is_some() || offscreen {
+        options.mode = .Bench { seconds: seconds ?? 20, offscreen }
+        modes += 1
+    }
+    if screenshot.is_some() != scene.is_some() || (tick.is_some() && screenshot.is_none()) {
+        fail CliError { why: "--screenshot and --scene go together" }
+    }
+    if screenshot.take() is .Some(path) {
+        options.mode = .Screenshot { path, scene: scene.take() ?? "", tick, lineup: lineup.take() }
+        modes += 1
+    }
+    if lineup.take() is .Some(m) {
+        options.mode = .Match(m)
+        modes += 1
+    }
+    if modes > 1 { fail CliError { why: "these options cannot be combined" } }
+    options
+}
+
+/// Digits only, with an optional plus sign.
+priv fn read_number(text: str) -> Option<u64> {
+    let digits: view str = if text.starts_with("+") { text[1..] } else { text }
+    if digits.is_empty() { return .None }
+    let n: u64 = 0
+    for i in 0..digits.len {
+        let c = digits.byte(i)
+        if c < 48 || c > 57 { return .None }
+        let d = (c - 48).to_u64()
+        if n > (u64.MAX - d) / 10 { return .None }
+        n = n * 10 + d
+    }
+    .Some(n)
+}
+
+priv fn number(name: str, text: str, first: u64, last: u64) -> u64 fails { CliError } {
+    if read_number(text) is .Some(n) {
+        if n >= first && n <= last { return n }
+    }
+    fail CliError { why: "${name} takes a number from ${first} to ${last}, not ${std.text.fmt_quoted(text)}" }
+}
+
+priv fn picture_size(text: str) -> [u32; 2] fails { CliError } {
+    let .Ok(halves) = try text.split_once("x") else {
+        fail CliError { why: "${std.text.fmt_quoted(text)} is not a size like 2560x1440" }
+    }
+    [number("width", halves.before, 320, 8192)?.to_u32(), number("height", halves.after, 180, 8192)?.to_u32()]
+}
+
+priv fn match_options(text: str) -> MatchOptions fails { CliError } {
+    let m = MatchOptions {}
+    for piece in text.split(",") {
+        let item = piece.trim()
+        if item.is_empty() { continue }
+        let .Ok(at) = try item.find("=") else {
+            m.fighters.push(fighter_options(item)?)
+            continue
+        }
+        let key: str = item[..at].clone()
+        let v: str = item[at + 1..].clone()
+        if key == "stage" {
+            m.stage = .Some(v.clone())
+        } else if key == "stocks" {
+            m.stocks = .Some(number("stocks", v, 1, 99)?.to_u8())
+        } else if key == "time" {
+            m.time = .Some(number("time", v, 0, 5940)?.to_u16())
+        } else if key == "seed" {
+            m.seed = number("seed", v, 0, u64.MAX)?
+        } else {
+            fail CliError { why: "unknown match option ${std.text.fmt_quoted(key)}" }
+        }
+    }
+    if m.fighters.is_empty() || m.fighters.len() > sim.MAX_FIGHTERS {
+        fail CliError { why: "a match takes 1 to ${sim.MAX_FIGHTERS} fighters" }
+    }
+    m
+}
+
+priv fn fighter_options(item: str) -> FighterOptions fails { CliError } {
+    let parts = item.split(":")
+    let f = FighterOptions { fighter: parts[0].clone() }
+    for i in 1..parts.len() {
+        let part: view str = parts[i]
+        if part.starts_with("cpu") {
+            f.cpu = .Some(if part.len == 3 { 5 } else { number("cpu level", part[3..], 1, 9)?.to_u8() })
+        } else if part != "p" {
+            f.palette = .Some(number("palette", part, 0, 7)?.to_u8())
+        }
+    }
+    f
+}

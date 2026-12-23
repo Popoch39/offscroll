@@ -1,0 +1,191 @@
+/// The text of the settings file, the same as the one the Rust game writes. Fields left out keep their default, and
+/// fields nobody knows are ignored.
+namespace game
+
+priv fn small(v: ron.Value, most: u64) -> u64 fails { ron.Bad } {
+    let n = v.as_u64()?
+    if n > most { fail ron.Bad { line: 0, message: "Integer is out of bounds" } }
+    n
+}
+
+/// The fields of a struct. The same one twice is a mistake.
+priv fn fields_of(v: ron.Value) -> [ron.Field] fails { ron.Bad } {
+    let fields = v.as_fields()?
+    for i in 1..fields.len {
+        for k in 0..i {
+            if fields[i].name == fields[k].name {
+                fail ron.Bad { line: fields[i].line, message: "Unexpected duplicate field named `${fields[i].name}`" }
+            }
+        }
+    }
+    fields
+}
+
+priv fn read_video(v: ron.Value) -> Video fails { ron.Bad } {
+    let out = Video {}
+    if v is .Unit { return out }
+    for f in fields_of(v)? {
+        let name: view str = f.name
+        if name == "fullscreen" {
+            out.fullscreen = f.value.as_bool()?
+        } else if name == "vsync" {
+            let said = f.value.as_name()?
+            let at = VSYNCS.find_index { x => x == said }
+            let .Some(i) = at else { fail ron.Bad { line: f.line, message: "Unexpected variant named `${said}`" } }
+            out.vsync = std.arena.Ordinal.of(i)
+        } else if name == "frame_limit" {
+            out.frame_limit = small(f.value, 0xffff_ffff)?.to_u32()
+        } else if name == "show_fps" {
+            out.show_fps = f.value.as_bool()?
+        } else if name == "screen_shake" {
+            out.screen_shake = f.value.as_bool()?
+        } else if name == "ko_flash" {
+            out.ko_flash = f.value.as_bool()?
+        } else if name == "rumble" {
+            out.rumble = f.value.as_bool()?
+        }
+    }
+    out
+}
+
+priv fn read_sound(v: ron.Value) -> SoundLevels fails { ron.Bad } {
+    let out = SoundLevels {}
+    if v is .Unit { return out }
+    for f in fields_of(v)? {
+        let name: view str = f.name
+        if name == "master" {
+            out.master = small(f.value, 255)?.to_u8()
+        } else if name == "effects" {
+            out.effects = small(f.value, 255)?.to_u8()
+        } else if name == "music" {
+            out.music = small(f.value, 255)?.to_u8()
+        } else if name == "interface" {
+            out.interface = small(f.value, 255)?.to_u8()
+        }
+    }
+    out
+}
+
+priv fn read_rules(v: ron.Value) -> RuleChoice fails { ron.Bad } {
+    let out = RuleChoice {}
+    if v is .Unit { return out }
+    for f in fields_of(v)? {
+        let name: view str = f.name
+        if name == "stocks" {
+            out.stocks = small(f.value, 255)?.to_u8()
+        } else if name == "minutes" {
+            out.minutes = small(f.value, 255)?.to_u8()
+        } else if name == "final_smash" {
+            out.final_smash = f.value.as_bool()?
+        } else if name == "launch_rate" {
+            out.launch_rate = small(f.value, 65535)?.to_u16()
+        }
+    }
+    out
+}
+
+priv fn read_bindings(v: ron.Value) -> Option<input.Bindings> fails { ron.Bad } {
+    match v {
+        .Named { name, items, .. } => {
+            if name == "None" { return .None }
+            if name == "Some" && items.len() == 1 {
+                return match (try input.Bindings.from_value(items[0])) {
+                    .Ok(b) => .Some(b),
+                    .Err(e) => fail ron.Bad { line: 0, message: e.message.clone() },
+                }
+            }
+        },
+        _ => {},
+    }
+    fail ron.Bad { line: 0, message: "Expected option" }
+}
+
+priv fn read_profile(v: ron.Value) -> Profile fails { ron.Bad } {
+    let out = Profile {}
+    if v is .Unit { return out }
+    for f in fields_of(v)? {
+        let name: view str = f.name
+        if name == "pad" {
+            out.pad = read_bindings(f.value)?
+        } else if name == "keys_alone" {
+            out.keys_alone = read_bindings(f.value)?
+        } else if name == "keys_left" {
+            out.keys_left = read_bindings(f.value)?
+        } else if name == "keys_right" {
+            out.keys_right = read_bindings(f.value)?
+        }
+    }
+    out
+}
+
+pub fn Settings.from_ron(text: str) -> Settings fails { ron.Bad } {
+    let v = ron.parse(text)?
+    let out = Settings {}
+    if v is .Unit { return out }
+    for f in fields_of(v)? {
+        let name: view str = f.name
+        if name == "video" {
+            out.video = read_video(f.value)?
+        } else if name == "sound" {
+            out.sound = read_sound(f.value)?
+        } else if name == "rules" {
+            out.rules = read_rules(f.value)?
+        } else if name == "profiles" {
+            let items = f.value.as_list()?
+            if items.len != PLAYERS { fail ron.Bad { line: f.line, message: "Expected an array of length 4" } }
+            for i in 0..PLAYERS { out.profiles[i] = read_profile(items[i])? }
+        } else if name == "address" {
+            out.address = f.value.as_str()?.to_owned()
+        }
+    }
+    out
+}
+
+priv fn field(name: str, move value: ron.Value) -> ron.Field { ron.Field { name: name.clone(), value } }
+
+priv fn whole(n: u64) -> ron.Value { ron.Value.from_u64(n) }
+
+priv fn write_bindings(b: Option<input.Bindings>) -> ron.Value {
+    if b is .Some(x) { ron.Value.some(x.to_value()) } else { ron.Value.variant("None") }
+}
+
+pub fn Settings.to_ron(s: Settings) -> str {
+    let v = s.video
+    let a = s.sound
+    let r = s.rules
+    let profiles: Vec<ron.Value> = []
+    for p in s.profiles {
+        profiles.push(ron.Value.record([
+            field("pad", write_bindings(p.pad)),
+            field("keys_alone", write_bindings(p.keys_alone)),
+            field("keys_left", write_bindings(p.keys_left)),
+            field("keys_right", write_bindings(p.keys_right)),
+        ]))
+    }
+    ron.write(ron.Value.record([
+        field("video", ron.Value.record([
+            field("fullscreen", .Bool(v.fullscreen)),
+            field("vsync", ron.Value.variant(VSYNCS[v.vsync.index()])),
+            field("frame_limit", whole(v.frame_limit.to_u64())),
+            field("show_fps", .Bool(v.show_fps)),
+            field("screen_shake", .Bool(v.screen_shake)),
+            field("ko_flash", .Bool(v.ko_flash)),
+            field("rumble", .Bool(v.rumble)),
+        ])),
+        field("sound", ron.Value.record([
+            field("master", whole(a.master.to_u64())),
+            field("effects", whole(a.effects.to_u64())),
+            field("music", whole(a.music.to_u64())),
+            field("interface", whole(a.interface.to_u64())),
+        ])),
+        field("rules", ron.Value.record([
+            field("stocks", whole(r.stocks.to_u64())),
+            field("minutes", whole(r.minutes.to_u64())),
+            field("final_smash", .Bool(r.final_smash)),
+            field("launch_rate", whole(r.launch_rate.to_u64())),
+        ])),
+        // An array with a fixed length is a tuple for the Rust game.
+        field("profiles", ron.Value.tuple(profiles)),
+        field("address", .Text(s.address.clone())),
+    ]))
+}

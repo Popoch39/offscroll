@@ -1,0 +1,115 @@
+/// Turns real time into simulation ticks, paces frames, and summarises frame times. Every time is in nanoseconds.
+///
+/// Nothing here reads a clock except `FrameLimiter.wait`, so the timing rules are tested without a window.
+namespace game
+
+priv const TICKS_PER_SECOND: u64 = 60
+
+/// Normal speed. In thousandths, so an online match can slow down by less than anyone notices.
+pub const FULL_SPEED: u32 = 1000
+
+/// One tick, in units of nanoseconds x ticks per second x speed. Integers, so no drift over a long match.
+priv const ONE_TICK: u64 = 1_000_000_000_000
+
+/// Ticks a frame may catch up. Below 10 fps the match slows down instead of spiralling.
+pub const MAX_CATCH_UP: u32 = 6
+
+pub const SECOND: u64 = 1_000_000_000
+
+@derive(Copy)
+pub struct TickClock { pub pending: u64 = 0 }
+
+/// Adds real time and returns how many ticks are due. Time beyond the catch-up limit is dropped.
+pub fn TickClock.advance(mut c: TickClock, elapsed: u64, speed: u32) -> u32 {
+    let gained = elapsed.saturating_mul(TICKS_PER_SECOND).saturating_mul(speed.to_u64())
+    c.pending = c.pending.saturating_add(gained)
+    let due = c.pending / ONE_TICK
+    c.pending = c.pending % ONE_TICK
+    std.num.min(due, MAX_CATCH_UP.to_u64()).to_u32()
+}
+
+/// Position between the last two ticks, for interpolation.
+pub fn TickClock.alpha(c: TickClock) -> f32 { c.pending.to_f32() / ONE_TICK.to_f32() }
+
+/// Forgets time that passed while the match was not running.
+pub fn TickClock.restart(mut c: TickClock) { c.pending = 0 }
+
+/// Spaces frames evenly. Sleeps for most of the wait, then spins, because a sleep alone overshoots.
+@derive(Copy)
+pub struct FrameLimiter { pub next: Option<u64> = .None }
+
+priv const SPIN: u64 = 1_200_000
+
+/// When the coming frame may start. A late frame starts at once and does not cause a burst afterwards.
+pub fn FrameLimiter.schedule(mut l: FrameLimiter, now: u64, period: u64) -> u64 {
+    let start = now
+    if l.next is .Some(next) {
+        if next > now {
+            start = std.num.min(next, now + period)
+        } else if now - next < period {
+            start = next
+        }
+    }
+    l.next = .Some(start + period)
+    start
+}
+
+pub fn FrameLimiter.wait(mut l: FrameLimiter, frames_per_second: u32) needs { std.sys.Clock } {
+    if frames_per_second == 0 {
+        l.next = .None
+        return
+    }
+    let start = l.schedule(std.perf.now_ns(), SECOND / frames_per_second.to_u64())
+    let left = start.saturating_sub(std.perf.now_ns())
+    if left > SPIN { std.sys.Clock.sleep(std.time.nanos(left - SPIN)) }
+    while std.perf.now_ns() < start {}
+}
+
+/// Durations recorded during a benchmark, in microseconds.
+pub struct Samples {
+    pub micros: Vec<f32> = []
+    pub capacity: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Summary {
+    pub count: u64 = 0
+    pub average: f32 = 0.0
+    /// Average of the slowest 1% of samples.
+    pub low_1: f32 = 0.0
+    /// Average of the slowest 0.1% of samples.
+    pub low_01: f32 = 0.0
+    pub worst: f32 = 0.0
+}
+
+/// Room for `capacity` samples: recording never allocates, extra samples are dropped.
+pub fn Samples.new(capacity: u64) -> Samples { Samples { micros: Vec.with_capacity(capacity), capacity } }
+
+pub fn Samples.push(mut s: Samples, nanos: u64) { s.push_micros((nanos.to_f64() / 1000.0).to_f32()) }
+
+pub fn Samples.push_micros(mut s: Samples, micros: f32) {
+    if s.micros.len() < s.capacity { s.micros.push(micros) }
+}
+
+/// Mean of the slowest samples, in milliseconds.
+priv fn mean_millis(sorted: [f32], count: u64) -> f32 {
+    let sum: f64 = 0.0
+    // Sorted upwards, added from the slowest down.
+    for i in 0..count { sum += sorted[sorted.len() - 1 - i].to_f64() }
+    (sum / count.to_f64() / 1000.0).to_f32()
+}
+
+/// Results in milliseconds.
+pub fn Samples.summary(s: Samples) -> Summary {
+    if s.micros.is_empty() { return Summary {} }
+    let sorted = s.micros.clone()
+    std.slice.sort_f32(mut sorted)
+    let count = sorted.len()
+    Summary {
+        count,
+        average: mean_millis(sorted, count),
+        low_1: mean_millis(sorted, (count * 10 + 999) / 1000),
+        low_01: mean_millis(sorted, (count + 999) / 1000),
+        worst: sorted[count - 1] / 1000.0,
+    }
+}

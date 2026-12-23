@@ -1,0 +1,202 @@
+namespace game
+
+priv const LOBBY_KEYS: Source = Source.Keys(.Alone)
+priv const LOBBY_PAD: Source = Source.Pad(3)
+
+/// Two fighters with the same eight pigments in another order.
+priv fn two_pigments() -> Vec<[u8; 8]> { [[0, 1, 2, 3, 4, 5, 6, 7], [1, 0, 3, 2, 5, 4, 7, 6]] }
+
+priv fn menu_of(item: input.Menu) -> input.MenuSet {
+    let button: input.PadButton = match item {
+        .Up => .DpadUp,
+        .Down => .DpadDown,
+        .Left => .DpadLeft,
+        .Right => .DpadRight,
+        .Confirm => .South,
+        .Cancel => .East,
+        .Previous => .LeftShoulder,
+        .Next => .RightShoulder,
+        .Start | .Pause => .Start,
+    }
+    let pad = input.PadState {}
+    pad.set_button(button, true)
+    pad.tick()
+    input.MenuSet.from_pad(pad, .Xbox)
+}
+
+priv fn new_lobby() -> Lobby { Lobby.new(LOBBY_KEYS, two_pigments(), false) }
+
+test "one player can start against a CPU with two presses" {
+    let l = new_lobby()
+    let fighter = l.slots[0].fighter
+    assert l.press(LOBBY_KEYS, menu_of(.Confirm)) == Reply.Picked(fighter)
+    assert l.everyone_ready()
+    assert l.press(LOBBY_KEYS, menu_of(.Confirm)) == Reply.Start
+    let players = l.players()
+    assert players.len() == 2
+    assert players[0].slot.seat == Seat.Human(LOBBY_KEYS)
+}
+
+test "a second pad joins a closed slot and must be ready too" {
+    let l = new_lobby()
+    let _ = l.press(LOBBY_KEYS, menu_of(.Confirm))
+    assert l.press(LOBBY_PAD, menu_of(.Left)) == Reply.Nothing
+    assert l.press(LOBBY_PAD, menu_of(.Confirm)) == Reply.Confirmed
+    assert l.slots[2].seat == Seat.Human(LOBBY_PAD)
+    assert !l.everyone_ready()
+    assert l.press(LOBBY_KEYS, menu_of(.Confirm)) == Reply.Nothing
+    let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
+    assert l.press(LOBBY_KEYS, menu_of(.Start)) == Reply.Start
+    // Leaving again.
+    let _ = l.press(LOBBY_PAD, menu_of(.Cancel))
+    assert !l.slots[2].ready
+    let _ = l.press(LOBBY_PAD, menu_of(.Cancel))
+    assert l.slots[2].seat == Seat.Closed
+    assert l.press(LOBBY_KEYS, menu_of(.Cancel)) == Reply.Undone
+    assert l.press(LOBBY_KEYS, menu_of(.Cancel)) == Reply.Leave
+}
+
+test "two players never share a pigment" {
+    let l = new_lobby()
+    for pad in 0..2u32 { let _ = l.press(.Pad(pad), menu_of(.Confirm)) }
+    // Everyone on the first fighter, each trying every colour.
+    for i in 0..4u64 { if !l.slots[i].is_open() { l.slots[i].seat = .Cpu(1) } }
+    for _ in 0..40u64 {
+        for hand in 0..l.hands.len() {
+            l.hands[hand].row = .Fighter
+            let _ = l.change(hand, 1)
+            l.hands[hand].row = .Colour
+            let _ = l.change(hand, if hand == 0 { 1 } else { -1 })
+            for i in 0..4u64 {
+                for k in i + 1..4 {
+                    let a = l.slots[i]
+                    let b = l.slots[k]
+                    assert l.pigment(a.fighter, a.palette) != l.pigment(b.fighter, b.palette)
+                }
+            }
+        }
+    }
+}
+
+priv fn random_below(mut state: u32, count: u64) -> u64 {
+    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+    (state >> 16).to_u64() % count
+}
+
+test "four players never share a pigment" {
+    // Four fighters with the same pigments, each in another order.
+    let table: Vec<[u8; 8]> = []
+    for f in 0..4u64 {
+        let row = [0u8; 8]
+        for i in 0..8u64 { row[i] = ((i * 3 + f) % 8).to_u8() }
+        table.push(row)
+    }
+    let sources = [LOBBY_KEYS, LOBBY_PAD, Source.Pad(4), Source.Pad(5)]
+    let buttons = [
+        input.Menu.Up,
+        input.Menu.Down,
+        input.Menu.Left,
+        input.Menu.Right,
+        input.Menu.Left,
+        input.Menu.Right,
+        input.Menu.Confirm,
+        input.Menu.Cancel,
+        input.Menu.Previous,
+        input.Menu.Next,
+    ]
+    let l = Lobby.new(LOBBY_KEYS, table, false)
+    let random: u32 = 1
+    let full: u64 = 0
+    let mixed: u64 = 0
+    for _ in 0..50_000u64 {
+        let source = sources[random_below(mut random, 4)]
+        let _ = l.press(source, menu_of(buttons[random_below(mut random, 10)]))
+        let open = l.players()
+        let fighters: u64 = 0
+        for i in 0..open.len() {
+            let a = open[i].slot
+            fighters = fighters | (1 << a.fighter.to_u64())
+            for k in 0..i {
+                let b = open[k].slot
+                assert l.pigment(a.fighter, a.palette) != l.pigment(b.fighter, b.palette)
+            }
+        }
+        if open.len() == 4 { full += 1 }
+        if fighters == 0b1111 { mixed += 1 }
+    }
+    assert full > 1000 && mixed > 100
+}
+
+test "anyone can leave while the first player does nothing" {
+    let l = new_lobby()
+    assert l.press(LOBBY_PAD, menu_of(.Cancel)) == Reply.Leave
+    let _ = l.press(LOBBY_KEYS, menu_of(.Right))
+    assert l.press(LOBBY_PAD, menu_of(.Cancel)) == Reply.Nothing
+}
+
+test "the first player sets up the CPUs" {
+    let l = new_lobby()
+    let _ = l.press(LOBBY_KEYS, menu_of(.Next))
+    assert l.hands[0].slot == 1
+    let _ = l.press(LOBBY_KEYS, menu_of(.Up))
+    let _ = l.press(LOBBY_KEYS, menu_of(.Right))
+    assert l.slots[1].seat == Seat.Cpu(6)
+    let _ = l.press(LOBBY_KEYS, menu_of(.Next))
+    assert l.hands[0].slot == 2 && l.hands[0].row == Row.Seat
+    let _ = l.press(LOBBY_KEYS, menu_of(.Right))
+    assert l.slots[2].seat == Seat.Cpu(1)
+    let _ = l.press(LOBBY_KEYS, menu_of(.Left))
+    assert l.slots[2].seat == Seat.Closed
+    let _ = l.press(LOBBY_KEYS, menu_of(.Cancel))
+    assert l.hands[0].slot == 0
+}
+
+test "nobody can touch another player's slot" {
+    let l = new_lobby()
+    let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
+    for _ in 0..8u64 {
+        let _ = l.press(LOBBY_KEYS, menu_of(.Next))
+        assert l.hands[0].slot != 2
+    }
+}
+
+test "two players share a keyboard" {
+    let l = new_lobby()
+    let _ = l.press(LOBBY_KEYS, menu_of(.Up))
+    let _ = l.press(LOBBY_KEYS, menu_of(.Right))
+    let left = Source.Keys(.Left)
+    let right = Source.Keys(.Right)
+    assert l.slots[0].seat == Seat.Human(left)
+    assert l.press(LOBBY_KEYS, menu_of(.Confirm)) == Reply.Nothing
+    let keys = input.KeyState {}
+    keys.set(.K, true)
+    keys.tick()
+    let attack = input.MenuSet.from_player(input.Bindings.keyboard(.Right), input.PadState {}, keys)
+    assert l.press(right, attack) == Reply.Confirmed
+    assert l.slots[2].seat == Seat.Human(right)
+    // Nobody can take the whole keyboard back while both halves are used.
+    l.hands[0].row = .Seat
+    assert l.press(left, menu_of(.Left)) == Reply.Nothing
+}
+
+test "an unplugged pad leaves the match" {
+    let l = new_lobby()
+    let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
+    let _ = l.press(LOBBY_PAD, menu_of(.Confirm))
+    l.drop_missing(Devices.new(.Qwerty))
+    assert l.slots[2].seat == Seat.Closed
+    assert l.hands.len() == 1
+}
+
+test "training keeps one player and one dummy" {
+    let l = Lobby.new(LOBBY_PAD, two_pigments(), true)
+    assert l.press(LOBBY_KEYS, menu_of(.Confirm)) == Reply.Nothing
+    let _ = l.press(LOBBY_PAD, menu_of(.Next))
+    let _ = l.press(LOBBY_PAD, menu_of(.Up))
+    for _ in 0..12u64 {
+        let _ = l.press(LOBBY_PAD, menu_of(.Right))
+        assert l.slots[1].is_open()
+    }
+    let _ = l.press(LOBBY_PAD, menu_of(.Next))
+    assert l.hands[0].slot == 0
+}

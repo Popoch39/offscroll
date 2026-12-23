@@ -1,0 +1,77 @@
+namespace game
+
+priv const REFRESH_144: u64 = 6_944_444
+
+test "sixty ticks per second at any frame rate" {
+    for fps in [30u64, 59, 60, 75, 120, 144, 165, 240, 1000] {
+        let clock = TickClock {}
+        let ticks: u32 = 0
+        for _ in 0..fps * 10 { ticks += clock.advance(SECOND / fps, FULL_SPEED) }
+        assert ticks >= 599 && ticks <= 600
+    }
+}
+
+test "no drift over an hour" {
+    let clock = TickClock {}
+    let ticks: u64 = 0
+    for _ in 0..576_000u64 { ticks += clock.advance(6_250_000, FULL_SPEED).to_u64() }
+    assert ticks == 216_000
+}
+
+test "a stall is dropped instead of replayed" {
+    let clock = TickClock {}
+    assert clock.advance(20 * SECOND, FULL_SPEED) == MAX_CATCH_UP
+    assert clock.advance(REFRESH_144, FULL_SPEED) <= 1
+    let fresh = TickClock {}
+    assert fresh.advance(u64.MAX, FULL_SPEED) == MAX_CATCH_UP
+}
+
+test "slow motion scales ticks and keeps interpolating" {
+    let clock = TickClock {}
+    let last: f32 = 0.0
+    for _ in 0..4u64 {
+        assert clock.advance(REFRESH_144, FULL_SPEED / 4) == 0
+        assert clock.alpha() > last
+        last = clock.alpha()
+    }
+    let slow = TickClock {}
+    let ticks: u32 = 0
+    for _ in 0..1440u64 { ticks += slow.advance(REFRESH_144, FULL_SPEED / 4) }
+    assert ticks >= 149 && ticks <= 150
+}
+
+test "alpha stays inside one tick" {
+    let clock = TickClock {}
+    for i in 0..5000u64 {
+        clock.advance(i * 7919 % 40_000_000, FULL_SPEED)
+        assert clock.alpha() >= 0.0 && clock.alpha() < 1.0
+    }
+}
+
+test "limiter spaces frames evenly and never bursts" {
+    let limiter = FrameLimiter {}
+    let begin: u64 = 77_000_000_000
+    let period: u64 = 5_000_000
+    assert limiter.schedule(begin, period) == begin
+    // Work took 1 ms: the next frame waits for its slot.
+    assert limiter.schedule(begin + 1_000_000, period) == begin + period
+    // Work ran 2 ms over: the grid is kept.
+    assert limiter.schedule(begin + 12_000_000, period) == begin + period * 2
+    // A long stall: start now, and the grid restarts from here.
+    let late = begin + 500_000_000
+    assert limiter.schedule(late, period) == late
+    assert limiter.schedule(late, period) == late + period
+}
+
+test "lows average the slowest frames" {
+    let samples = Samples.new(1000)
+    for i in 0..1000u64 { samples.push_micros(if i < 10 { 9000.0 } else { 4000.0 }) }
+    samples.push_micros(1_000_000_000.0)
+    let s = samples.summary()
+    assert s.count == 1000
+    assert s.low_1 == 9.0
+    assert s.low_01 == 9.0
+    assert s.worst == 9.0
+    assert (s.average - 4.05).abs() < 0.001
+    assert Samples.new(0).summary() == Summary {}
+}

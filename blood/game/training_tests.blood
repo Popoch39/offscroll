@@ -1,0 +1,7 @@
+namespace game
+
+test "cycling wraps both ways" {
+    assert next_tech(ai.Tech.Random, true) == ai.Tech.Miss
+    assert next_tech(ai.Tech.Miss, false) == ai.Tech.Random
+    assert STANCES[ai.Stance.Shield.index()] == "Shield"
+}

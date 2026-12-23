@@ -1,0 +1,153 @@
+/// The screens of the game. Each one updates once per frame, then draws itself.
+namespace game
+
+@derive(Copy, Eq)
+pub enum Scene { Title, Menu, Rules, Stages, Select, Options, Controls, Online, Replays, Versus, Play, Results }
+
+/// The open page: the list of its kind holds it, the others are empty. A list, because the payload of an enum cannot be
+/// changed in place.
+pub struct Page {
+    pub scene: Scene
+    pub title: Vec<TitlePage> = []
+    pub menu: Vec<MainMenu> = []
+    pub rules: Vec<RulesPage> = []
+    pub stages: Vec<StagesPage> = []
+    pub select: Vec<SelectPage> = []
+    pub options: Vec<OptionsPage> = []
+    pub controls: Vec<ControlsPage> = []
+    pub online: Vec<OnlinePage> = []
+    pub replays: Vec<ReplaysPage> = []
+    pub versus: Vec<Versus> = []
+    pub play: Vec<Play> = []
+    pub results: Vec<ResultsPage> = []
+}
+
+/// Name of the capture scene.
+pub fn Page.name(p: Page) -> str {
+    match p.scene {
+        .Title => "title",
+        .Menu => "menu",
+        .Rules => "rules",
+        .Stages => "stages",
+        .Select => "select",
+        .Options => "options",
+        .Controls => "controls",
+        .Online => "online",
+        .Replays => "replays",
+        .Versus => "versus",
+        .Play => "match",
+        .Results => "results",
+    }
+}
+
+/// True when the page advances the devices itself, once per simulation tick.
+pub fn Page.reads_ticks(p: Page) -> bool {
+    match p.scene {
+        .Play => p.play[0].reads_ticks(),
+        .Versus => !p.versus[0].play.is_empty() && p.versus[0].play[0].reads_ticks(),
+        _ => false,
+    }
+}
+
+/// True while the player types with a real keyboard.
+pub fn Page.wants_text(p: Page) -> bool { p.scene == Scene.Online && p.online[0].step == Step.Address }
+
+pub fn Page.is_online_match(p: Page) -> bool { p.scene == Scene.Play && p.play[0].online }
+
+pub fn Page.update(mut p: Page, mut shared: Shared, time: Time) -> Go needs { Pump, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+    match p.scene {
+        .Title => p.title[0].update(mut shared, time),
+        .Menu => p.menu[0].update(mut shared, time),
+        .Rules => p.rules[0].update(mut shared, time),
+        .Stages => p.stages[0].update(mut shared, time),
+        .Select => p.select[0].update(mut shared, time),
+        .Options => p.options[0].update(mut shared, time),
+        .Controls => p.controls[0].update(mut shared, time),
+        .Online => p.online[0].update(mut shared, time),
+        .Replays => p.replays[0].update(mut shared, time),
+        .Versus => p.versus[0].update(mut shared, time),
+        .Play => p.play[0].update(mut shared, time),
+        .Results => p.results[0].update(mut shared, time),
+    }
+}
+
+pub fn Page.draw(mut p: Page, shared: Shared, mut list: draw.DrawList, canvas: Canvas) needs { std.sys.Net } {
+    match p.scene {
+        .Title => p.title[0].draw(shared, mut list, canvas),
+        .Menu => p.menu[0].draw(shared, mut list, canvas),
+        .Rules => p.rules[0].draw(shared, mut list, canvas),
+        .Stages => p.stages[0].draw(shared, mut list, canvas),
+        .Select => p.select[0].draw(shared, mut list, canvas),
+        .Options => p.options[0].draw(shared, mut list, canvas),
+        .Controls => p.controls[0].draw(shared, mut list, canvas),
+        .Online => p.online[0].draw(shared, mut list, canvas),
+        .Replays => p.replays[0].draw(shared, mut list, canvas),
+        .Versus => p.versus[0].draw(shared, mut list, canvas),
+        .Play => p.play[0].draw(shared, mut list, canvas),
+        .Results => p.results[0].draw(shared, mut list, canvas),
+    }
+}
+
+pub fn Page.focus_lost(mut p: Page) {
+    match p.scene {
+        .Play => p.play[0].focus_lost(),
+        .Versus => p.versus[0].focus_lost(),
+        _ => {},
+    }
+}
+
+/// What the page tells the player at the bottom.
+pub fn Page.message(p: Page) -> Option<str> {
+    match p.scene {
+        .Controls => p.controls[0].message.clone(),
+        .Online => p.online[0].message.clone(),
+        .Results => p.results[0].message.clone(),
+        _ => .None,
+    }
+}
+
+/// Starts a sheet in the colours of the interface.
+fn sheet(shared: Shared, mut list: draw.DrawList, canvas: Canvas) -> Ui from { shared } {
+    list.begin(sheet_view(canvas.size, canvas.clock))
+    if !shared.content.fighters.is_empty() && !shared.content.fighters[0].palettes.is_empty() {
+        list.pigments[ACCENT] = shared.content.fighters[0].palettes[0].pigment
+    }
+    Ui { atlas: shared.content.atlas, scenery: shared.scenery, age: canvas.age }
+}
+
+/// The interface on top of a frame drawn by a match.
+fn overlay_sheet(shared: Shared, mut list: draw.DrawList, canvas: Canvas) -> Ui from { shared } {
+    overlay(mut list)
+    Ui { atlas: shared.content.atlas, scenery: shared.scenery, age: canvas.age }
+}
+
+pub fn fighter_name(content: content.Content, fighter: u8) -> view str from { content } { content.game.fighters[fighter].name }
+
+/// The sound of a press in a list.
+fn click(mut shared: Shared, menu: input.MenuSet, moved: bool) {
+    if menu.has(.Confirm) || menu.has(.Start) {
+        shared.sound.play(.MenuConfirm)
+    } else if menu.has(.Cancel) {
+        shared.sound.play(.MenuBack)
+    } else if moved {
+        shared.sound.play(.MenuMove)
+    }
+}
+
+/// -1, 0 or 1.
+fn sideways(menu: input.MenuSet) -> i32 {
+    let right: i32 = if menu.has(.Right) { 1 } else { 0 }
+    let left: i32 = if menu.has(.Left) { 1 } else { 0 }
+    right - left
+}
+
+fn on_off(b: bool) -> str { if b { "On" } else { "Off" } }
+
+/// `now` moved by `by` on a circle of `count` positions.
+fn moved_by(now: u64, by: i32, count: u64) -> u64 { wrapped(now.to_i32(), by, 0, count.to_i32() - 1).to_u64() }
+
+/// `value` moved by `by`, staying between both ends by going around.
+fn wrapped(value: i32, by: i32, low: i32, high: i32) -> i32 {
+    let n = high - low + 1
+    low + ((value - low + by) % n + n) % n
+}

@@ -1,0 +1,39 @@
+namespace game
+
+priv fn ended(fighters: [(u8, u32)], winner: u8) -> sim.MatchState {
+    let s = sim.MatchState {}
+    s.rules.players = fighters.len().to_u8()
+    s.winner = winner
+    for i in 0..fighters.len() {
+        s.fighters[i].stocks = fighters[i].0
+        s.fighters[i].stats.out_at = fighters[i].1
+    }
+    s
+}
+
+priv fn ranks(state: sim.MatchState) -> str {
+    let out = ""
+    for p in standings(state) { out.push("${p.player}:${p.rank} ") }
+    out
+}
+
+test "last one standing then latest fall" {
+    assert ranks(ended([(0, 900), (2, 0), (0, 4000), (0, 100)], 1)) == "1:1 2:2 0:3 3:4 "
+}
+
+test "stocks decide at time up and the winner comes first" {
+    assert ranks(ended([(1, 0), (2, 0), (2, 0)], 2)) == "2:1 1:2 0:3 "
+}
+
+test "players left out of sudden death keep the order of their stocks" {
+    let s = ended([(1, 0), (0, 500), (0, 500), (0, 300)], 0)
+    let before: [u8; 4] = [3, 1, 2, 3]
+    for i in 0..4u64 { s.fighters[i].stats.stocks_before_sudden_death = before[i] }
+    assert ranks(s) == "0:1 3:2 2:3 1:4 "
+}
+
+test "a double fall is a draw" {
+    let s = ended([(0, 500), (0, 500)], sim.NONE)
+    assert ranks(s) == "0:1 1:1 "
+    assert is_draw(s)
+}

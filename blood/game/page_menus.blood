@@ -1,0 +1,213 @@
+/// Title, main menu, rules and stage select.
+namespace game
+
+pub struct TitlePage { pub fighters: Vec<Portrait> }
+
+pub fn TitlePage.new(content: content.Content) -> TitlePage {
+    let fighters: Vec<Portrait> = []
+    for f in 0..std.num.min(content.fighters.len(), 2) { fighters.push(Portrait.new(content, f, .Idle)) }
+    TitlePage { fighters }
+}
+
+pub fn TitlePage.update(mut p: TitlePage, mut shared: Shared, time: Time) -> Go {
+    for i in 0..p.fighters.len() { p.fighters[i].update(shared.content, time.dt) }
+    let menu = shared.devices.menu()
+    if menu.has(.Confirm) || menu.has(.Start) {
+        shared.sound.play(.MenuStart)
+        return .Menu
+    }
+    if menu.has(.Cancel) { .Quit } else { .Stay }
+}
+
+/// The largest scale at which all of them fit the same box.
+fn common_scale(portraits: [Portrait], width: f32, height: f32) -> f32 {
+    let scale = std.f32.MAX
+    for p in portraits { scale = scale.min(p.fit(width, height)) }
+    scale
+}
+
+pub fn TitlePage.draw(p: TitlePage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 1.0)
+    // The same scale for both, under the logo.
+    let scale = common_scale(p.fighters, 1050.0, 860.0)
+    for i in 0..p.fighters.len() {
+        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+        list.pigments[i] = shared.content.fighters[i].palettes[0].pigment
+        p.fighters[i].draw_centred(shared.content, mut list, [side * 700.0, 500.0], scale, -side, i.to_u8())
+    }
+    let shown = ease_out(canvas.age / 0.5)
+    ui.logo(mut list, [0.0, -350.0], 960.0, shown)
+    // Breathes slowly, never disappears.
+    let glow = 0.75 + 0.25 * (canvas.clock * 2.4).sin()
+    let button = prompt(shared.devices, shared.devices.last_used(), .Confirm)
+    let _ = ui.faded_text(mut list, "Press ${button}", [0.0, 610.0], 76.0, .Center, .Ink, glow * shown)
+}
+
+priv const ENTRIES: [(str, str); 7] = [
+    ("Versus", "Two to four fighters, players or CPU"),
+    ("Training", "Boxes, frame data, slow motion"),
+    ("Online", "Host a match or join by address"),
+    ("Replays", "Watch saved matches"),
+    ("Rules", "Stocks, time, Final Smash"),
+    ("Options", "Video, sound, controls"),
+    ("Quit", "Back to the desktop"),
+]
+
+pub struct MainMenu { pub list: List, pub fighter: Portrait }
+
+pub fn MainMenu.new(shared: Shared) -> MainMenu {
+    let fighter = shared.seed % std.num.max(shared.content.fighters.len(), 1)
+    MainMenu { list: List.new(ENTRIES.len), fighter: Portrait.new(shared.content, fighter, .Idle) }
+}
+
+pub fn MainMenu.update(mut p: MainMenu, mut shared: Shared, time: Time) -> Go {
+    p.fighter.update(shared.content, time.dt)
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) { return .Title }
+    if !(menu.has(.Confirm) || menu.has(.Start)) { return .Stay }
+    match p.list.cursor {
+        0 => .Select { training: false },
+        1 => .Select { training: true },
+        2 => .Online,
+        3 => .Replays,
+        4 => .Rules,
+        5 => .Options,
+        _ => .Quit,
+    }
+}
+
+pub fn MainMenu.draw(p: MainMenu, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 1.0)
+    list.pigments[0] = shared.content.fighters[p.fighter.fighter].palettes[0].pigment
+    let scale = p.fighter.fit(1400.0, 1120.0)
+    p.fighter.draw_centred(shared.content, mut list, [560.0, 520.0], scale, -1.0, 0)
+    let rows = Rows { left: -1100.0, right: -260.0, top: -400.0, step: 142.0, size: 116.0, list: p.list }
+    for i in 0..ENTRIES.len { ui.row(mut list, rows, i, ENTRIES[i].0, .None, true) }
+    let _ = ui.text(mut list, ENTRIES[p.list.cursor].1, [-1150.0, 590.0], 48.0, .Left, .Wash)
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Choose"), hint(.Cancel, "Back")])
+}
+
+pub struct RulesPage { pub list: List }
+
+pub fn RulesPage.update(mut p: RulesPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Stdio } {
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    let by = sideways(menu)
+    if by != 0 {
+        let r = shared.store.settings.rules
+        match p.list.cursor {
+            0 => { r.stocks = wrapped(r.stocks.to_i32(), by, 1, MAX_STOCKS.to_i32()).to_u8() },
+            1 => { r.minutes = wrapped(r.minutes.to_i32(), by, 0, MAX_MINUTES.to_i32()).to_u8() },
+            2 => { r.final_smash = !r.final_smash },
+            _ => {
+                let rate = r.launch_rate.to_i32() + by * 10
+                r.launch_rate = std.num.min(std.num.max(rate, LAUNCH_RATE_MIN.to_i32()), LAUNCH_RATE_MAX.to_i32()).to_u16()
+            },
+        }
+        shared.store.settings.rules = r
+        moved = true
+    }
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) || menu.has(.Confirm) || menu.has(.Start) {
+        shared.save()
+        return .Menu
+    }
+    .Stay
+}
+
+pub fn RulesPage.draw(p: RulesPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.7)
+    ui.title(mut list, "Rules")
+    let r = shared.store.settings.rules
+    let stocks = "${r.stocks}"
+    let rate = "${r.launch_rate}%"
+    let time = if r.minutes == 0 { "No limit" } else { "${r.minutes}:00" }
+    let rows = Rows { left: -760.0, right: 760.0, top: -230.0, step: 170.0, size: 104.0, list: p.list }
+    ui.row(mut list, rows, 0, "Stocks", .Some(stocks), true)
+    ui.row(mut list, rows, 1, "Time", .Some(time), true)
+    ui.row(mut list, rows, 2, "Final Smash", .Some(on_off(r.final_smash)), true)
+    ui.row(mut list, rows, 3, "Launch rate", .Some(rate), true)
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Done")])
+}
+
+pub struct StagesPage {
+    pub list: List
+    /// The start of a match on each stage, with the chosen fighters.
+    pub views: Vec<view.View>
+}
+
+pub fn StagesPage.new(shared: Shared) -> StagesPage {
+    // One more line than there are stages, for a random one.
+    let list = List.across(shared.content.stages.len() + 1)
+    list.cursor = std.num.min(shared.stage.to_u64(), list.len() - 1)
+    list.settle()
+    let views: Vec<view.View> = []
+    for stage in 0..shared.content.stages.len() {
+        let plan = lobby_plan(shared, stage.to_u8(), 0) ?? Plan.empty()
+        let state = sim.new_match(shared.content.game, plan.setup)
+        let looks = [
+            view.PlayerLook { palette: plan.palettes[0] },
+            view.PlayerLook { palette: plan.palettes[1] },
+            view.PlayerLook { palette: plan.palettes[2] },
+            view.PlayerLook { palette: plan.palettes[3] },
+        ]
+        views.push(view.View.new(shared.content, state, looks))
+    }
+    StagesPage { list, views }
+}
+
+pub fn StagesPage.update(mut p: StagesPage, mut shared: Shared, time: Time) -> Go {
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) { return .Reselect }
+    if !(menu.has(.Confirm) || menu.has(.Start)) { return .Stay }
+    shared.stage = p.list.cursor.to_u8()
+    let stage = shared.stage_for(shared.stage)
+    let seed = shared.next_seed()
+    if lobby_plan(shared, stage, seed) is .Some(plan) { .Fight(plan) } else { .Menu }
+}
+
+pub fn StagesPage.draw(mut p: StagesPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let on_stage = p.list.cursor < p.views.len()
+    if on_stage {
+        p.views[p.list.cursor].frame(shared.content, 1.0, canvas.dt, canvas.size, view.Overlay { no_hud: true }, mut list)
+    }
+    let ui = if on_stage { overlay_sheet(shared, mut list, canvas) } else { sheet(shared, mut list, canvas) }
+    if !on_stage { ui.backdrop(mut list, 1.0) }
+    ui.title(mut list, "Stage")
+    let count = p.list.len()
+    let step = 2280.0 / count.to_f32()
+    for i in 0..count {
+        let title: view str = if i < shared.content.stages.len() { shared.content.stages[i].title } else { "Random" }
+        let left = -1090.0 + step * i.to_f32()
+        let size = 92.0 * ((step - 150.0) / ui.width(title, 92.0).max(1.0)).min(1.0)
+        let rows = Rows { left, right: left + step - 120.0, top: 550.0, step: 0.0, size, list: p.list }
+        ui.row(mut list, rows, i, title, .None, true)
+    }
+    let r = shared.store.settings.rules
+    let training = if shared.lobby is .Some(lobby) { lobby.training } else { false }
+    if !training {
+        let time = if r.minutes == 0 { "no time limit" } else { "${r.minutes}:00" }
+        let stocks = if r.stocks == 1 { "1 stock" } else { "${r.stocks} stocks" }
+        let _ = ui.text(mut list, "${stocks} · ${time}", [1170.0, 668.0], 48.0, .Right, .Ink)
+    }
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Fight"), hint(.Cancel, "Back")])
+}
+
+/// The match the lobby asks for.
+priv fn lobby_plan(shared: Shared, stage: u8, seed: u64) -> Option<Plan> {
+    if shared.lobby is .Some(lobby) {
+        let rules = shared.store.settings.rules.rules()
+        rules.players = lobby.open_slots().to_u8()
+        rules.training = lobby.training
+        .Some(Plan.new(lobby, stage, rules, seed, shared.devices, shared.store.settings.profiles))
+    } else {
+        .None
+    }
+}

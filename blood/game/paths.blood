@@ -1,0 +1,95 @@
+/// Where the game finds its data and keeps the player's files.
+namespace game
+
+/// Something the player has to be told: the text of an error.
+@derive(Eq)
+pub struct Failure { pub why: str }
+
+priv const FOLDER: str = "platform-fighter"
+
+priv fn is_absolute(path: str) -> bool {
+    path.starts_with("/") || path.starts_with("\\") || (path.len > 2 && path.byte(1) == 58)
+}
+
+/// Path of `name` inside the folder `dir`.
+pub fn join_path(dir: str, name: str) -> str {
+    if name.is_empty() { return dir.clone() }
+    if dir.is_empty() || dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" }
+}
+
+/// Folder that holds a path, or nothing at the root.
+pub fn parent_path(path: str) -> Option<str> {
+    let .Ok(at) = try path.rfind("/") else { return .None }
+    if at == 0 { return if path.len > 1 { .Some("/") } else { .None } }
+    .Some(path[..at].clone())
+}
+
+priv fn absolute_variable(name: str) -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(path) {
+        if is_absolute(path) { return .Some(path.clone()) }
+    }
+    .None
+}
+
+/// The first of both variables that is set counts, even when it names no usable folder.
+priv fn home() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("HOME").is_some() { absolute_variable("HOME") } else { absolute_variable("USERPROFILE") }
+}
+
+/// A folder named by an environment variable, or a default below the home directory.
+priv fn user_dir(variable: str, below_home: str) -> Option<str> needs { std.sys.Env } {
+    if absolute_variable(variable) is .Some(named) { return .Some(join_path(named, FOLDER)) }
+    if home() is .Some(h) { return .Some(join_path(join_path(h, below_home), FOLDER)) }
+    .None
+}
+
+/// Settings. Nothing when the system names no home directory: the game then runs without saving.
+pub fn config_dir() -> Option<str> needs { std.sys.Env } {
+    if std.os.windows() { return user_dir("APPDATA", "AppData/Roaming") }
+    user_dir("XDG_CONFIG_HOME", if std.os.macos() { "Library/Application Support" } else { ".config" })
+}
+
+pub fn replay_dir() -> Option<str> needs { std.sys.Env } {
+    let base = if std.os.windows() || std.os.macos() {
+        config_dir()
+    } else {
+        user_dir("XDG_DATA_HOME", ".local/share")
+    }
+    if base is .Some(dir) { .Some(join_path(dir, "replays")) } else { .None }
+}
+
+/// Where `data/` and `assets/` can be, seen from a folder above the executable: beside it or in the source tree, in a
+/// Linux package (`/usr/bin` and `/usr/share`), in a macOS bundle (`Contents/MacOS` and `Contents/Resources`).
+priv const PLACES: [str; 3] = ["", "share/platform-fighter", "Resources"]
+
+/// The folder holding `data/` and `assets/`: around the executable, then above the current directory.
+pub fn content_root() -> Option<str> needs { std.sys.Fs, std.sys.FsSys } {
+    // The executable may be started through a link.
+    if (try std.sys.Fs.resolve("/proc/self/exe")) is .Ok(executable) {
+        if find_content(executable) is .Some(found) { return .Some(found.clone()) }
+    }
+    if (try std.sys.cwd()) is .Ok(here) { return find_content(here) }
+    .None
+}
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat(path)) is .Ok(s) { s.kind == std.sys.FileKind.Dir } else { false }
+}
+
+pub fn find_content(start: str) -> Option<str> needs { std.sys.Fs } {
+    let dir = start.clone()
+    loop {
+        for place in PLACES {
+            let folder = join_path(dir, place)
+            if is_folder(join_path(folder, "data")) && is_folder(join_path(folder, "assets")) { return .Some(folder) }
+        }
+        let .Some(above) = parent_path(dir) else { return .None }
+        dir = above
+    }
+}
+
+/// Writes next to the target then renames, so a crash or a full disk never leaves half a file.
+pub fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if parent_path(path) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.Fs.write_atomic(path, bytes)?
+}

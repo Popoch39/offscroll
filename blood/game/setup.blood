@@ -1,0 +1,136 @@
+/// Turns the command line into a match, and loads what every mode needs.
+namespace game
+
+/// Everything read from the disk.
+pub struct Loaded { pub content: content.Content, pub image: render.AtlasImage }
+
+pub fn load_all() -> Loaded needs { std.sys.Fs, std.sys.FsSys, std.tasks.Tasks } fails { Failure } {
+    let .Some(root) = content_root() else {
+        fail Failure { why: "cannot find the data and assets folders next to the game" }
+    }
+    let content = content.load(root) catch { e => fail Failure { why: "$e" } }
+    let image = render.AtlasImage.load(content.atlas, join_path(root, "assets")) catch { e => fail Failure { why: e.message() } }
+    Loaded { content: move content, image: move image }
+}
+
+/// A number, or a title whatever its case.
+pub fn find_title(name: str, titles: [str], what: str) -> u8 fails { Failure } {
+    let lower = name.lower()
+    let known: Option<u64> = .None
+    // "raft" is enough for "Drifting Raft", as long as nothing else has that word.
+    let partial: Option<u64> = .None
+    let matches: u64 = 0
+    for i in 0..titles.len {
+        let title = titles[i].lower()
+        if title == lower && known.is_none() { known = .Some(i) }
+        if !name.is_empty() && title.contains(lower) {
+            matches += 1
+            if partial.is_none() { partial = .Some(i) }
+        }
+    }
+    if known is .Some(i) { return i.to_u8() }
+    if matches == 1 && partial is .Some(i) { return i.to_u8() }
+    if read_number(name) is .Some(n) && n < titles.len { return n.to_u8() }
+    let all = ""
+    for title in titles {
+        if !all.is_empty() { all.push(", ") }
+        all.push(title)
+    }
+    fail Failure { why: "unknown ${what} ${name}: there are ${all}" }
+}
+
+/// A number for each pigment, the same for every fighter that has it.
+pub fn all_pigments(content: content.Content) -> Vec<[u8; 8]> {
+    let seen: Vec<[f32; 3]> = []
+    let table: Vec<[u8; 8]> = []
+    for look in content.fighters {
+        let row = [255u8; 8]
+        for i in 0..std.num.min(look.palettes.len(), 8) {
+            let pigment = look.palettes[i].pigment
+            let at: u64 = 0
+            while at < seen.len() && seen[at] != pigment { at += 1 }
+            if at == seen.len() { seen.push(pigment) }
+            row[i] = at.to_u8()
+        }
+        table.push(row)
+    }
+    table
+}
+
+/// Nearest palette whose pigment none of the earlier players has.
+priv fn unused_palette(pigments: [[u8; 8]], plan: Plan, fighter: u8) -> u8 {
+    for p in 0..PALETTES {
+        let used = false
+        for i in 0..PLAYERS {
+            if plan.setup.entrants[i] is .Some(e) {
+                if pigments[e.fighter][plan.palettes[i] % PALETTES] == pigments[fighter][p] { used = true }
+            }
+        }
+        if !used { return p }
+    }
+    0
+}
+
+pub fn fighter_names(data: sim.GameData) -> Vec<str> {
+    let names: Vec<str> = []
+    for f in data.fighters { names.push(f.name.clone()) }
+    names
+}
+
+pub fn stage_names(data: sim.GameData) -> Vec<str> {
+    let names: Vec<str> = []
+    for s in data.stages { names.push(s.name.clone()) }
+    names
+}
+
+/// Players without a CPU level get the controllers in order, then the keyboard.
+pub fn plan_match(options: MatchOptions, shared: Shared) -> Plan fails { Failure } {
+    let data = shared.content.game
+    let pigments = all_pigments(shared.content)
+    let plan = Plan.empty()
+    // Position in the controllers, then the keyboard.
+    let next: u64 = 0
+    let count = std.num.min(options.fighters.len(), PLAYERS)
+    for i in 0..count {
+        let f = options.fighters[i]
+        let fighter = find_title(f.fighter, fighter_names(data), "fighter")?
+        let controls = sim.Controls {}
+        if f.cpu is .Some(level) {
+            plan.drivers[i] = .Some(.Cpu(level))
+        } else {
+            let pads = shared.devices.pads.len()
+            if next > pads {
+                fail Failure { why: "there are more players than controllers: add :cpu5 to a fighter" }
+            }
+            let source: Source = if next < pads { .Pad(shared.devices.pads[next].id) } else { .Keys(.Alone) }
+            next += 1
+            controls = shared.controls(source, i)
+            plan.drivers[i] = .Some(.Human { source, profile: i })
+        }
+        plan.palettes[i] = f.palette ?? unused_palette(pigments, plan, fighter)
+        plan.setup.entrants[i] = .Some(sim.Entrant { fighter, controls })
+    }
+    if options.stage is .Some(stage) { plan.setup.stage = find_title(stage, stage_names(data), "stage")? }
+    let rules = sim.Rules {}
+    rules.players = count.to_u8()
+    rules.stocks = options.stocks ?? rules.stocks
+    rules.time = options.time ?? rules.time
+    plan.setup.rules = rules
+    plan.setup.seed = options.seed
+    plan
+}
+
+/// Four strong CPUs that never run out of stocks.
+pub fn bench_plan(content: content.Content) -> Plan {
+    let pigments = all_pigments(content)
+    let plan = Plan.empty()
+    for i in 0..PLAYERS {
+        let fighter = (i % std.num.max(content.fighters.len(), 1)).to_u8()
+        plan.palettes[i] = unused_palette(pigments, plan, fighter)
+        plan.setup.entrants[i] = .Some(sim.Entrant { fighter, controls: sim.Controls {} })
+        plan.drivers[i] = .Some(.Cpu(9))
+    }
+    plan.setup.rules = sim.Rules { players: 4, stocks: 99, time: 0, final_smash: true }
+    plan.setup.seed = 7
+    plan
+}

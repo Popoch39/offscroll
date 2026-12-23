@@ -1,0 +1,338 @@
+/// Menu drawing with the brush: paper, strokes, seals and painted letters.
+///
+/// Every screen is laid out on a 2560x1440 sheet centred on (0, 0), Y down, and scaled to fit the window.
+namespace game
+
+/// Pigment slots 0 to 3 belong to the players. This one belongs to the interface.
+pub const ACCENT: u8 = 4
+
+@derive(Copy, Eq)
+pub enum Tint {
+    Ink,
+    /// Diluted ink, for secondary text.
+    Wash,
+    Pigment(u8),
+    /// Bare paper, on top of a stroke.
+    Paper,
+}
+
+/// What the brush needs besides the list it paints in.
+pub struct Ui {
+    pub atlas: view draw.Atlas
+    /// Seconds since the screen opened.
+    pub age: f32
+    pub scenery: Scenery
+}
+
+/// Painted parts of the menu backdrop. Any of them may be missing.
+@derive(Copy)
+pub struct Scenery {
+    pub far: Option<draw.PartId> = .None
+    pub near: Option<draw.PartId> = .None
+    pub sun: Option<draw.PartId> = .None
+    pub temple: Option<draw.PartId> = .None
+    pub water: Option<draw.PartId> = .None
+    pub logo: Option<draw.PartId> = .None
+}
+
+pub fn Scenery.find(atlas: draw.Atlas) -> Scenery {
+    Scenery {
+        far: atlas.part("w.far"),
+        near: atlas.part("w.near"),
+        sun: atlas.part("w.sun"),
+        temple: atlas.part("w.temple"),
+        water: atlas.part("w.water"),
+        logo: atlas.part("logo"),
+    }
+}
+
+/// The whole sheet, whatever the shape of the window.
+pub fn sheet_view(size: [f32; 2], time: f32) -> draw.View { draw.View { center: [0.0, 0.0], zoom: 1.0, size, time } }
+
+/// Lays the sheet over a frame that was drawn through the camera of a match.
+pub fn overlay(mut list: draw.DrawList) {
+    let seen = list.view()
+    let scale = 1.0 / seen.zoom.max(0.000001)
+    list.transform = draw.Transform.new(seen.center, 0.0, [scale, scale])
+    list.reset()
+}
+
+/// Fast start, soft end. `t` is clamped to 0..1.
+pub fn ease_out(t: f32) -> f32 {
+    let left = 1.0 - t.clamp(0.0, 1.0)
+    1.0 - left * left * left
+}
+
+/// Progress of the `index`th element of a staggered entrance.
+pub fn Ui.enter(ui: Ui, index: u64) -> f32 { ease_out((ui.age - index.to_f32() * 0.035) / 0.22) }
+
+pub fn Ui.paper(ui: Ui, mut list: draw.DrawList) {
+    let _ = ui.age
+    list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
+}
+
+priv fn Ui.scene(ui: Ui, mut list: draw.DrawList, id: Option<draw.PartId>, at: [f32; 2], scale: f32, alpha: f32) {
+    if id is .Some(part) {
+        list.alpha = alpha
+        list.sprite(ui.atlas, part, at, 0.0, [scale, scale])
+    }
+}
+
+/// Paper with a pale valley at the bottom, so menus live in the same world as the matches.
+pub fn Ui.backdrop(ui: Ui, mut list: draw.DrawList, strength: f32) {
+    ui.paper(mut list)
+    let s = ui.scenery
+    list.pigment = ACCENT
+    ui.scene(mut list, s.sun, [820.0, -260.0], 1.0, 0.75 * strength)
+    ui.scene(mut list, s.far, [0.0, 240.0], 1.15, 0.8 * strength)
+    mist(mut list, 0.55 * strength, [-0.2, 0.9], 1.0)
+    ui.scene(mut list, s.temple, [-900.0, 420.0], 1.0, 0.7 * strength)
+    ui.scene(mut list, s.near, [0.0, 380.0], 1.15, 0.8 * strength)
+    ui.scene(mut list, s.water, [0.0, 700.0], 1.1, 0.8 * strength)
+    mist(mut list, 0.6 * strength, [0.1, 1.1], 2.0)
+    list.reset()
+    list.pigment = 0
+}
+
+priv fn mist(mut list: draw.DrawList, alpha: f32, height: [f32; 2], seed: f32) {
+    list.alpha = alpha
+    list.screen(.Mist, height, 1.6, seed)
+    list.alpha = 1.0
+}
+
+priv fn apply_tint(mut list: draw.DrawList, tint: Tint) {
+    list.reset()
+    match tint {
+        .Ink => {},
+        .Wash => { list.alpha = 0.62 },
+        .Pigment(p) => {
+            list.pigment = p
+            list.to_pigment = 1.0
+        },
+        .Paper => { list.to_pigment = -1.0 },
+    }
+}
+
+/// One line, baseline at `at`. Returns its width.
+pub fn Ui.text(ui: Ui, mut list: draw.DrawList, text: str, at: [f32; 2], size: f32, align: draw.Align, tint: Tint) -> f32 {
+    ui.faded_text(mut list, text, at, size, align, tint, 1.0)
+}
+
+pub fn Ui.faded_text(ui: Ui, mut list: draw.DrawList, text: str, at: [f32; 2], size: f32, align: draw.Align, tint: Tint, alpha: f32) -> f32 {
+    apply_tint(mut list, tint)
+    list.alpha = list.alpha * alpha
+    let width = list.text(ui.atlas, text, at, size, align)
+    list.reset()
+    width
+}
+
+pub fn Ui.width(ui: Ui, text: str, size: f32) -> f32 { draw.DrawList.text_width(ui.atlas, text, size) }
+
+/// Text shrunk to fit `width`.
+pub fn Ui.fitted(ui: Ui, mut list: draw.DrawList, text: str, at: [f32; 2], size: f32, width: f32, align: draw.Align, tint: Tint) {
+    let full = ui.width(text, size).max(1.0)
+    let _ = ui.text(mut list, text, at, size * (width / full).min(1.0), align, tint)
+}
+
+/// A brush stroke from `a` to `b`, painted up to `progress`. It starts loaded and ends dry.
+pub fn Ui.brush(ui: Ui, mut list: draw.DrawList, a: [f32; 2], b: [f32; 2], half_width: f32, progress: f32, seed: f32, tint: Tint) {
+    let _ = ui.age
+    stroke(mut list, a, b, half_width, progress, seed, tint, [0.02, 0.42])
+}
+
+priv const STROKE_ROWS: u64 = 20
+
+pub fn stroke(mut list: draw.DrawList, a: [f32; 2], b: [f32; 2], half_width: f32, progress: f32, seed: f32, tint: Tint, dryness: [f32; 2]) {
+    let painted = progress.clamp(0.0, 1.0)
+    if painted <= 0.0 { return }
+    let dx = b[0] - a[0]
+    let dy = b[1] - a[1]
+    let length = (dx * dx + dy * dy).sqrt().max(1.0)
+    let normal: [f32; 2] = [-dy / length, dx / length]
+    let rows = [draw.StrokeRow { at: [0.0, 0.0], half_width: 0.0, dryness: 0.0, length: 0.0 }; 20]
+    for i in 0..STROKE_ROWS {
+        // Rows are closer together near both ends, where the shape changes fastest.
+        let u = i.to_f32() / 19.0
+        let along = u * u * (3.0 - 2.0 * u)
+        let t = along * painted
+        // A hand is never quite straight.
+        let wobble = ((t * 5.1 + seed * 2.3).sin() + (t * 11.7 + seed * 5.9).sin() * 0.5) * half_width * 0.05
+        let press = 0.86 + 0.14 * (t * 3.0 + seed).sin()
+        let ends = (t / 0.03).min(1.0).sqrt() * ((1.0 - t) / 0.06).clamp(0.55, 1.0)
+        // Hairs leave the paper one by one: no stroke ends on a straight cut.
+        let dry = (dryness[0] + (dryness[1] - dryness[0]) * t * t)
+            .max(0.85 * (1.0 - along / 0.012))
+            .max(0.95 * (1.0 - (1.0 - along) / 0.045))
+        rows[i] = draw.StrokeRow {
+            at: [a[0] + dx * t + normal[0] * wobble, a[1] + dy * t + normal[1] * wobble],
+            half_width: half_width * press * (0.45 + 0.55 * ends),
+            dryness: dry,
+            length: length * t,
+        }
+    }
+    apply_tint(mut list, tint)
+    list.stroke(rows, seed, if tint == Tint.Wash { 0.45 } else { 1.0 })
+    list.reset()
+}
+
+/// The game's logo, centred on `at`.
+pub fn Ui.logo(ui: Ui, mut list: draw.DrawList, at: [f32; 2], width: f32, alpha: f32) {
+    let .Some(id) = ui.scenery.logo else { return }
+    let bounds = ui.atlas.get(id).bounds
+    let scale = width / (bounds[2] - bounds[0])
+    let x = (bounds[0] + bounds[2]) * 0.5 * scale
+    let y = (bounds[1] + bounds[3]) * 0.5 * scale
+    list.pigment = ACCENT
+    list.alpha = alpha
+    list.sprite(ui.atlas, id, [at[0] - x, at[1] - y], 0.0, [scale, scale])
+    list.pigment = 0
+    list.reset()
+}
+
+/// Screen title at the top left, underlined with one stroke.
+pub fn Ui.title(ui: Ui, mut list: draw.DrawList, text: str) { ui.title_at(mut list, -1160.0, text) }
+
+pub fn Ui.title_at(ui: Ui, mut list: draw.DrawList, left: f32, text: str) {
+    let p = ui.enter(0)
+    let width = ui.width(text, 150.0)
+    ui.brush(mut list, [left - 30.0, -520.0], [left + 30.0 + width, -526.0], 13.0, p, 3.0, .Pigment(ACCENT))
+    let _ = ui.faded_text(mut list, text, [left - (1.0 - p) * 40.0, -550.0], 150.0, .Left, .Ink, p)
+}
+
+/// A stamped seal with a short text on it.
+pub fn Ui.seal(ui: Ui, mut list: draw.DrawList, at: [f32; 2], text: str, size: f32, tint: Tint) -> f32 {
+    let width = (ui.width(text, size) + size * 0.7).max(size * 1.35)
+    let half = size * 0.68
+    let y = at[1] - size * 0.34
+    stroke(mut list, [at[0], y], [at[0] + width, y], half, 1.0, at[0] * 0.013, tint, [0.0, 0.02])
+    let _ = ui.text(mut list, text, [at[0] + width * 0.5, at[1]], size, .Center, .Paper)
+    width
+}
+
+/// One button and what it does.
+@derive(Copy)
+pub struct Prompt { pub menu: input.Menu, pub action: view str }
+
+pub fn hint(menu: input.Menu, action: str) -> Prompt { Prompt { menu, action } }
+
+/// What the buttons do, at the bottom of the screen.
+pub fn Ui.prompts(ui: Ui, mut list: draw.DrawList, devices: Devices, prompts: [Prompt]) {
+    ui.prompts_for(mut list, devices, devices.last_used(), prompts)
+}
+
+pub fn Ui.prompts_for(ui: Ui, mut list: draw.DrawList, devices: Devices, source: Source, prompts: [Prompt]) {
+    let x: f32 = -1160.0
+    for p in prompts {
+        let button = prompt(devices, source, p.menu)
+        x += ui.seal(mut list, [x, 668.0], button, 34.0, .Ink) + 22.0
+        x += ui.text(mut list, p.action, [x, 668.0], 40.0, .Left, .Wash) + 64.0
+    }
+}
+
+/// How much a value shrinks to leave the label and the arrows of its row alone. 1 when there is room.
+priv fn Ui.squeeze(ui: Ui, rows: Rows, label: str, value: str) -> f32 {
+    let room = rows.right - rows.left - ui.width(label, rows.size) - rows.size * 2.2
+    (room / ui.width(value, rows.size).max(1.0)).min(1.0)
+}
+
+/// The first `shown` names, then how many are left out.
+priv fn shortened(names: [str], shown: u64) -> str {
+    let out = ""
+    for i in 0..shown {
+        if i > 0 { out.push(", ") }
+        out.push(names[i])
+    }
+    if shown < names.len { out.push(" +${names.len - shown}") }
+    out
+}
+
+/// As many of these names as a row can show and still be read, then how many are left out.
+pub fn Ui.listed(ui: Ui, rows: Rows, label: str, names: [str]) -> str {
+    let shown = names.len
+    while shown > 1 && ui.squeeze(rows, label, shortened(names, shown)) < 0.6 { shown -= 1 }
+    shortened(names, shown)
+}
+
+/// A row of a settings list: the label on the left, the value between arrows on the right. No arrows without a value.
+pub fn Ui.row(ui: Ui, mut list: draw.DrawList, rows: Rows, index: u64, label: str, value: Option<view str>, enabled: bool) {
+    let left = rows.left
+    let right = rows.right
+    let size = rows.size
+    let enter = ui.enter(index + 1)
+    let y = rows.top + rows.step * index.to_f32()
+    let focus = rows.list.focus_of(index)
+    if focus > 0.01 {
+        let seed = 1.0 + index.to_f32() * 1.7
+        let middle = y - size * 0.33
+        // A value at the end of the row needs a stroke that is still loaded there.
+        let dryness: [f32; 2] = if value.is_some() { [0.0, 0.1] } else { [0.02, 0.42] }
+        stroke(mut list, [left - 50.0, middle], [right + 50.0, middle], size * 0.62, focus, seed, .Pigment(ACCENT), dryness)
+    }
+    let ink: Tint = if focus > 0.5 { .Paper } else if enabled { .Ink } else { .Wash }
+    let _ = ui.faded_text(mut list, label, [left + focus * 18.0, y], size, .Left, ink, enter)
+    if value is .Some(shown) {
+        let small = size * ui.squeeze(rows, label, shown)
+        let _ = ui.faded_text(mut list, shown, [right - size * 0.7, y], small, .Right, ink, enter)
+        if focus > 0.5 && enabled {
+            let width = ui.width(shown, small)
+            let _ = ui.text(mut list, ">", [right - size * 0.3, y], size * 0.8, .Center, .Paper)
+            let _ = ui.text(mut list, "<", [right - size * 1.1 - width, y], size * 0.8, .Center, .Paper)
+        }
+    }
+}
+
+/// Layout of a list of rows, and the list that says how strongly each one is selected.
+pub struct Rows {
+    pub left: f32
+    pub right: f32
+    pub top: f32
+    pub step: f32
+    pub size: f32
+    pub list: view List
+}
+
+/// A cursor in a list, with the animation of the selection.
+pub struct List {
+    pub cursor: u64 = 0
+    pub focus: Vec<f32>
+    /// Left and right move the cursor instead of up and down.
+    pub across: bool = false
+}
+
+pub fn List.new(count: u64) -> List {
+    let focus: Vec<f32> = []
+    for _ in 0..count { focus.push(0.0) }
+    List { focus }
+}
+
+pub fn List.across(count: u64) -> List {
+    let l = List.new(count)
+    l.across = true
+    l
+}
+
+pub fn List.len(l: List) -> u64 { l.focus.len() }
+
+/// Returns true when the cursor moved. It wraps at both ends.
+pub fn List.update(mut l: List, menu: input.MenuSet, dt: f32) -> bool {
+    let count = std.num.max(l.focus.len(), 1)
+    let before = l.cursor
+    if menu.has(if l.across { .Right } else { .Down }) { l.cursor = (l.cursor + 1) % count }
+    if menu.has(if l.across { .Left } else { .Up }) { l.cursor = (l.cursor + count - 1) % count }
+    l.animate(dt)
+    l.cursor != before
+}
+
+pub fn List.animate(mut l: List, dt: f32) {
+    // Same speed at any frame rate.
+    let keep = (-22.0 * dt).exp()
+    for i in 0..l.focus.len() {
+        let target: f32 = if i == l.cursor { 1.0 } else { 0.0 }
+        l.focus[i] = target + (l.focus[i] - target) * keep
+    }
+}
+
+/// Selection at rest, for the first frame of a capture.
+pub fn List.settle(mut l: List) { l.animate(10.0) }
+
+pub fn List.focus_of(l: List, index: u64) -> f32 { if index < l.focus.len() { l.focus[index] } else { 0.0 } }

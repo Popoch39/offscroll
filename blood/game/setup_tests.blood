@@ -1,0 +1,19 @@
+namespace game
+
+priv fn found_title(name: str) -> Option<u8> {
+    let titles: Vec<str> = ["Zibel", "Ghanta", "Brame"]
+    if (try find_title(name, titles, "fighter")) is .Ok(i) { .Some(i) } else { .None }
+}
+
+test "names and numbers are found" {
+    assert found_title("ghanta") == .Some(1) && found_title("0") == .Some(0)
+    assert found_title("ghan") == .Some(1) && found_title("bra") == .Some(2)
+    // Every name matches: no guess.
+    assert found_title("") == .None && found_title("3") == .None
+    let titles: Vec<str> = ["Zibel", "Ghanta", "Brame"]
+    let .Err(e) = try find_title("3", titles, "fighter") else {
+        assert false
+        return
+    }
+    assert e.why.contains("Zibel, Ghanta, Brame")
+}

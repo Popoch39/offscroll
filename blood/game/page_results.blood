@@ -1,0 +1,274 @@
+/// After a match: ranking, statistics, saving the replay. And the list of saved replays.
+namespace game
+
+/// What is left of a finished match.
+pub struct Outcome {
+    pub plan: Plan
+    pub state: sim.MatchState
+    pub replay: Option<Replay>
+    /// Played online: another match starts from a new lobby.
+    pub online: bool
+}
+
+pub struct ResultsPage {
+    pub outcome: Outcome
+    /// Best first.
+    pub ranking: Vec<Placed>
+    pub portraits: Vec<Portrait>
+    pub list: List
+    pub message: Option<str> = .None
+    pub started: bool = false
+    pub saved: bool = false
+}
+
+priv const CHOICES: [str; 4] = ["Rematch", "Save replay", "Fighters", "Main menu"]
+
+pub fn ResultsPage.new(content: content.Content, move outcome: Outcome) -> ResultsPage {
+    let ranking = standings(outcome.state)
+    let portraits: Vec<Portrait> = []
+    for placed in ranking {
+        let pose: sim.Anim = match placed.rank {
+            1 => .Victory,
+            2 => .Defeat,
+            3 => .Dizzy,
+            _ => .Crouch,
+        }
+        portraits.push(Portrait.new(content, outcome.state.fighters[placed.player].def.to_u64(), pose))
+    }
+    ResultsPage { outcome: move outcome, ranking, portraits, list: List.across(CHOICES.len) }
+}
+
+/// The player to celebrate. Nobody after a draw.
+priv fn ResultsPage.winner(p: ResultsPage) -> Option<u64> {
+    let winner = p.outcome.state.winner.to_u64()
+    if !is_draw(p.outcome.state) && winner < p.outcome.state.players() { .Some(winner) } else { .None }
+}
+
+priv fn ResultsPage.save(mut p: ResultsPage, shared: Shared) needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(replay) = p.outcome.replay.clone() else {
+        p.message = .Some(if p.saved { "Already saved" } else { "This match was not recorded" })
+        return
+    }
+    let .Some(dir) = shared.replay_dir else {
+        p.message = .Some("Not saved: no user folder on this system")
+        return
+    }
+    let name = stamp((std.sys.Clock.wall().ns / 1000000000).to_u64())
+    name.push(" ")
+    let first = true
+    for entrant in replay.setup.entrants {
+        if entrant is .Some(e) {
+            if !first { name.push(" - ") }
+            name.push(fighter_name(shared.content, e.fighter))
+            first = false
+        }
+    }
+    name.push(".inkreplay")
+    if (try write_file(join_path(dir, name), replay.to_bytes())) is .Err(e) {
+        p.message = .Some("Not saved: ${e}")
+        return
+    }
+    p.outcome.replay = .None
+    p.saved = true
+    p.message = .Some("Replay saved")
+}
+
+pub fn ResultsPage.update(mut p: ResultsPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Clock } {
+    if p.started {
+        // Real time, unlike `dt` after a slow frame: the cheer is timed to the animation.
+        for i in 0..p.portraits.len() { p.portraits[i].update(shared.content, to_seconds(time.elapsed)) }
+    } else {
+        // The time elapsed so far went into opening the page: the animation and its sound start now.
+        p.started = true
+        if p.winner() is .Some(winner) {
+            shared.sound.cheer(fighter_name(shared.content, p.outcome.state.fighters[winner].def))
+        }
+    }
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) { return if p.outcome.online { .Online } else { .Reselect } }
+    if !(menu.has(.Confirm) || menu.has(.Start)) { return .Stay }
+    match p.list.cursor {
+        0 if p.outcome.online => .OnlineAgain,
+        2 if p.outcome.online => .Online,
+        0 => .Fight(p.outcome.plan.with_seed(shared.next_seed())),
+        1 => {
+            p.save(shared)
+            .Stay
+        },
+        2 => .Reselect,
+        _ => .Menu,
+    }
+}
+
+priv fn percent_text(x: f32) -> str {
+    let text = ""
+    std.text.push_f32_ties_even(mut text, x, 1)
+    text.push("%")
+    text
+}
+
+pub fn ResultsPage.draw(p: ResultsPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.4)
+    for i in 0..p.outcome.state.players() {
+        let look = shared.content.fighters[p.outcome.state.fighters[i].def]
+        list.pigments[i] = look.palettes[p.outcome.plan.palettes[i].to_u64() % look.palettes.len()].pigment
+    }
+    let winner = p.winner()
+    // The winner takes the whole height on the left, and the headline stands above the others.
+    let first: f32 = if winner.is_some() { 1.9 } else { 1.0 }
+    let columns = p.ranking.len().to_f32() - 1.0 + first
+    let width = (2400.0 / columns).min(620.0)
+    let right = -width * columns * 0.5
+    if winner is .Some(w) {
+        let name = fighter_name(shared.content, p.outcome.state.fighters[w].def)
+        ui.title_at(mut list, right + width * first + 40.0, "${name} wins!")
+    } else {
+        ui.title(mut list, "Draw")
+    }
+    let largest = std.f32.MAX
+    for place in 0..p.ranking.len() {
+        let player = p.ranking[place].player
+        let rank = p.ranking[place].rank
+        let column = if place == 0 { width * first } else { width }
+        let x = right + column * 0.5
+        right += column
+        let shown = ui.enter(place * 3)
+        let feet = 130.0 + (1.0 - shown) * 60.0
+        ui.brush(mut list, [x - 190.0, feet + 6.0], [x + 200.0, feet], 24.0, shown, place.to_f32(), .Pigment(player.to_u8()))
+        let celebrated = place == 0 && winner.is_some()
+        let scale = p.portraits[place].fit(column - 20.0, if celebrated { 800.0 } else { 590.0 }).min(largest)
+        if celebrated { largest = scale * 0.72 }
+        p.portraits[place].draw_centred(shared.content, mut list, [x, feet], scale, 1.0, player.to_u8())
+        let who = "${rank}. P${player + 1}"
+        if p.outcome.plan.drivers[player] is .Some(.Cpu(level)) { who = "${rank}. CPU ${level}" }
+        let _ = ui.faded_text(mut list, who, [x, 226.0], 84.0, .Center, .Ink, shown)
+        let stats = p.outcome.state.fighters[player].stats
+        let lines: [(str, str); 5] = [
+            ("KOs", "${stats.kos}"),
+            ("Falls", "${stats.falls}"),
+            ("Self-destructs", "${stats.self_destructs}"),
+            ("Damage dealt", percent_text(stats.dealt)),
+            ("Damage taken", percent_text(stats.taken)),
+        ]
+        let half = (column * 0.5 - 36.0).min(250.0)
+        for i in 0..5u64 {
+            let y = 286.0 + i.to_f32() * 47.0
+            let _ = ui.faded_text(mut list, lines[i].0, [x - half, y], 42.0, .Left, .Wash, shown)
+            let _ = ui.faded_text(mut list, lines[i].1, [x + half, y], 42.0, .Right, .Ink, shown)
+        }
+    }
+    for i in 0..CHOICES.len {
+        let left = -1130.0 + 580.0 * i.to_f32()
+        let rows = Rows { left, right: left + 440.0, top: 565.0, step: 0.0, size: 74.0, list: p.list }
+        ui.row(mut list, rows, i, CHOICES[i], .None, i != 1 || p.outcome.replay.is_some())
+    }
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Choose")])
+    if p.message is .Some(message) { let _ = ui.text(mut list, message, [1170.0, 668.0], 48.0, .Right, .Ink) }
+}
+
+priv fn push_padded(mut text: str, n: u64, width: u64) {
+    let digits = "$n"
+    for _ in digits.len()..std.num.max(width, digits.len()) { text.push("0") }
+    text.push(digits)
+}
+
+/// Date and time in UTC, sortable by name: 2026-12-22 15-04-05.
+pub fn stamp(seconds: u64) -> str {
+    let days = seconds / 86400
+    let time = seconds % 86400
+    // Days since 0000-03-01, in eras of 400 years (Howard Hinnant's civil_from_days).
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z % 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 }
+    let text = ""
+    push_padded(mut text, year, 4)
+    text.push("-")
+    push_padded(mut text, month, 2)
+    text.push("-")
+    push_padded(mut text, day, 2)
+    text.push(" ")
+    push_padded(mut text, time / 3600, 2)
+    text.push("-")
+    push_padded(mut text, time / 60 % 60, 2)
+    text.push("-")
+    push_padded(mut text, time % 60, 2)
+    text
+}
+
+priv const SHOWN: u64 = 9
+priv const REPLAY_END: str = ".inkreplay"
+
+pub struct ReplaysPage {
+    pub files: Vec<str>
+    pub list: List
+    pub message: Option<str> = .None
+}
+
+pub fn ReplaysPage.new(dir: Option<str>) -> ReplaysPage needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    if dir is .Some(folder) {
+        if (try std.sys.Fs.list(folder)) is .Ok(entries) {
+            for entry in entries { if entry.name.ends_with(REPLAY_END) { files.push(join_path(folder, entry.name)) } }
+        }
+    }
+    // The date starts the name: newest first.
+    files.sort_by { a, b => b.cmp(a) }
+    ReplaysPage { list: List.new(files.len()), files }
+}
+
+/// Reads a replay for this version of the game.
+pub fn load_replay(path: str, shared: Shared) -> Replay needs { std.sys.Fs } fails { Failure } {
+    let bytes = std.sys.Fs.read(path) catch { e => fail Failure { why: "$e" } }
+    Replay.from_bytes(bytes, shared.content.game, shared.fingerprint) catch { e => fail Failure { why: e.message() } }
+}
+
+pub fn ReplaysPage.update(mut p: ReplaysPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs } {
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) { return .Menu }
+    if (menu.has(.Confirm) || menu.has(.Start)) && p.list.cursor < p.files.len() {
+        match (try load_replay(p.files[p.list.cursor], shared)) {
+            .Ok(replay) => return .Watch(std.Box.new(replay)),
+            .Err(e) => {
+                shared.sound.play(.MenuBack)
+                p.message = .Some(e.why)
+            },
+        }
+    }
+    .Stay
+}
+
+/// The name of a file, without its folder and its extension.
+priv fn file_stem(path: str) -> str {
+    let start = if (try path.rfind("/")) is .Ok(at) { at + 1 } else { 0 }
+    let end = if path.ends_with(REPLAY_END) { path.len() - REPLAY_END.len() } else { path.len() }
+    path[start..end].clone()
+}
+
+pub fn ReplaysPage.draw(p: ReplaysPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.6)
+    ui.title(mut list, "Replays")
+    if p.files.is_empty() {
+        let _ = ui.text(mut list, "No replay yet", [0.0, 0.0], 100.0, .Center, .Ink)
+        let _ = ui.text(mut list, "Save one from the results of a match", [0.0, 90.0], 56.0, .Center, .Wash)
+    }
+    // Keeps the cursor in the middle of a long list.
+    let count = p.files.len()
+    let first = std.num.min(p.list.cursor.saturating_sub(SHOWN / 2), count.saturating_sub(SHOWN))
+    let step: f32 = 108.0
+    let rows = Rows { left: -1000.0, right: 1000.0, top: -370.0 - step * first.to_f32(), step, size: 66.0, list: p.list }
+    for i in first..std.num.min(first + SHOWN, count) { ui.row(mut list, rows, i, file_stem(p.files[i]), .None, true) }
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Watch"), hint(.Cancel, "Back")])
+    if p.message is .Some(message) { let _ = ui.text(mut list, message, [1170.0, 668.0], 48.0, .Right, .Ink) }
+}

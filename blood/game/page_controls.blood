@@ -1,0 +1,256 @@
+/// Remapping, one profile per player number and one set of bindings per kind of device.
+namespace game
+
+/// Controller, whole keyboard, then its halves.
+priv const KIND_NAMES: [str; 4] = ["Controller", "Keyboard", "Left keys", "Right keys"]
+
+priv struct Bindable { action: input.Action, name: str }
+
+priv const ACTION_COUNT: u64 = 16
+
+priv const ACTIONS: [Bindable; 16] = [
+    Bindable { action: .Attack, name: "Attack" },
+    Bindable { action: .Special, name: "Special" },
+    Bindable { action: .Jump, name: "Jump" },
+    Bindable { action: .JumpAlt, name: "Second jump" },
+    Bindable { action: .Shield, name: "Shield" },
+    Bindable { action: .Grab, name: "Grab" },
+    Bindable { action: .Taunt, name: "Taunt" },
+    Bindable { action: .Modifier, name: "Walk" },
+    Bindable { action: .Up, name: "Up" },
+    Bindable { action: .Down, name: "Down" },
+    Bindable { action: .Left, name: "Left" },
+    Bindable { action: .Right, name: "Right" },
+    Bindable { action: .CUp, name: "C-stick up" },
+    Bindable { action: .CDown, name: "C-stick down" },
+    Bindable { action: .CLeft, name: "C-stick left" },
+    Bindable { action: .CRight, name: "C-stick right" },
+]
+
+/// Player and device, then the actions, then the options.
+priv const FIRST_ACTION: u64 = 2
+priv const TAP_JUMP: u64 = 18
+priv const CSTICK_ROW: u64 = 19
+priv const SHORTCUT_ROW: u64 = 20
+priv const DEFAULTS_ROW: u64 = 21
+priv const CONTROL_ROWS: u64 = 22
+priv const PER_COLUMN: u64 = 11
+/// Size of a row.
+priv const ROW_WIDTH: f32 = 1060.0
+priv const ROW_SIZE: f32 = 62.0
+/// Seconds to press the new button before the page gives up.
+priv const PATIENCE: f32 = 5.0
+
+/// An action waiting for its new button, and the time left.
+@derive(Copy)
+pub struct Listening { pub action: input.Action, pub left: f32 }
+
+pub struct ControlsPage {
+    pub list: List
+    pub player: u64 = 0
+    pub kind: u64
+    pub listening: Option<Listening> = .None
+    /// Why the last change was refused.
+    pub message: Option<str> = .None
+}
+
+/// Opens on the device in the player's hands.
+pub fn ControlsPage.new(shared: Shared) -> ControlsPage {
+    ControlsPage { list: List.new(CONTROL_ROWS), kind: if shared.leader() is .Keys(_) { 1 } else { 0 } }
+}
+
+/// Which part of the keyboard a kind is.
+priv fn kind_seat(kind: u64) -> input.KeyboardSeat { std.arena.Ordinal.of(kind - 1) }
+
+priv fn controls_style(shared: Shared) -> input.PadStyle {
+    match shared.leader() {
+        .Pad(id) => shared.devices.style(id),
+        .Keys(_) => if shared.devices.pads.is_empty() { .Xbox } else { shared.devices.pads[0].style },
+    }
+}
+
+priv fn ControlsPage.bindings(p: ControlsPage, shared: Shared) -> input.Bindings {
+    let profile = shared.store.settings.profiles[p.player]
+    if p.kind == 0 { profile.pad_bindings(controls_style(shared)) } else { profile.keys_bindings(kind_seat(p.kind)) }
+}
+
+/// Refuses a set of bindings that could not play a match, such as one without any attack. Returns whether it was kept.
+priv fn ControlsPage.try_store(mut p: ControlsPage, mut shared: Shared, move bindings: input.Bindings) -> bool {
+    p.message = match (try bindings.validate()) {
+        .Ok(_) => .None,
+        .Err(.Unbound { action, .. }) => {
+            let name = "an action"
+            for a in ACTIONS { if a.action == action { name = a.name.clone() } }
+            .Some("Not changed: nothing would be left for ${name}")
+        },
+        .Err(e) => .Some("Not changed: ${e}"),
+    }
+    if p.message.is_some() { return false }
+    p.keep(mut shared, .Some(bindings))
+    true
+}
+
+priv fn ControlsPage.keep(p: ControlsPage, mut shared: Shared, move bindings: Option<input.Bindings>) {
+    if p.kind == 0 {
+        shared.store.settings.profiles[p.player].pad = bindings
+    } else {
+        shared.store.settings.profiles[p.player].set_keys(kind_seat(p.kind), bindings)
+    }
+}
+
+/// Waits for the new button of an action.
+priv fn ControlsPage.listen(mut p: ControlsPage, mut shared: Shared, waiting: Listening, dt: f32) {
+    let pressed = shared.devices.keys.just_pressed()
+    let bindings = p.bindings(shared)
+    let bound = false
+    if p.kind == 0 {
+        // Start always opens the pause menu.
+        for pad in shared.devices.pads {
+            if !bound && pad.state.just_pressed() is .Some(button) {
+                if button != input.PadButton.Start { bindings.bind_button(waiting.action, button) }
+                bound = button != input.PadButton.Start
+                break
+            }
+        }
+    } else if pressed is .Some(key) {
+        if key != input.Key.Escape {
+            bindings.bind_key(waiting.action, key)
+            bound = true
+        }
+    }
+    if bound {
+        let kept = p.try_store(mut shared, bindings)
+        shared.sound.play(if kept { .MenuConfirm } else { .MenuBack })
+    }
+    let over = bound || pressed == .Some(input.Key.Escape) || waiting.left <= dt
+    p.listening = if over { .None } else { .Some(Listening { action: waiting.action, left: waiting.left - dt }) }
+}
+
+pub fn ControlsPage.update(mut p: ControlsPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Stdio } {
+    if p.listening is .Some(waiting) {
+        p.listen(mut shared, waiting, time.dt)
+        return .Stay
+    }
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    let confirm = menu.has(.Confirm) || menu.has(.Start)
+    let by = if confirm { 1 } else { sideways(menu) }
+    let row = p.list.cursor
+    click(mut shared, menu, moved)
+    if menu.has(.Cancel) {
+        shared.save()
+        return .Options
+    }
+    if by == 0 { return .Stay }
+    p.message = .None
+    let bindings = p.bindings(shared)
+    moved = !confirm
+    let option = false
+    match row {
+        0 => { p.player = moved_by(p.player, by, PLAYERS) },
+        1 => { p.kind = moved_by(p.kind, by, KIND_NAMES.len) },
+        18 => {
+            bindings.controls.tap_jump = !bindings.controls.tap_jump
+            option = true
+        },
+        19 => {
+            // Smashes, tilts, specials.
+            bindings.controls.cstick = std.arena.Ordinal.of(moved_by(bindings.controls.cstick.index(), by, 3))
+            option = true
+        },
+        20 => {
+            bindings.controls.smash_shortcut = !bindings.controls.smash_shortcut
+            option = true
+        },
+        _ => {
+            if confirm && row == DEFAULTS_ROW {
+                p.keep(mut shared, .None)
+            } else if confirm {
+                p.listening = .Some(Listening { action: ACTIONS[row - FIRST_ACTION].action, left: PATIENCE })
+            } else {
+                moved = false
+            }
+        },
+    }
+    if option && !p.try_store(mut shared, bindings) {
+        shared.sound.play(.MenuBack)
+    } else if moved {
+        shared.sound.play(.MenuMove)
+    }
+    .Stay
+}
+
+pub fn ControlsPage.draw(p: ControlsPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let style = controls_style(shared)
+    let bindings = p.bindings(shared)
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.3)
+    ui.title(mut list, "Controls")
+    let player = "${p.player + 1}"
+    for i in 0..CONTROL_ROWS {
+        let column = i / PER_COLUMN
+        let left = -1130.0 + 1180.0 * column.to_f32()
+        let step: f32 = 92.0
+        let top = -400.0 - step * (column * PER_COLUMN).to_f32()
+        let rows = Rows { left, right: left + ROW_WIDTH, top, step, size: ROW_SIZE, list: p.list }
+        match i {
+            0 => ui.row(mut list, rows, i, "Player", .Some(player), true),
+            1 => ui.row(mut list, rows, i, "Device", .Some(KIND_NAMES[p.kind]), true),
+            18 => ui.row(mut list, rows, i, "Tap jump", .Some(on_off(bindings.controls.tap_jump)), true),
+            19 => {
+                let name = match bindings.controls.cstick {
+                    .Smash => "Smashes",
+                    .Tilt => "Tilts",
+                    .Special => "Specials",
+                }
+                ui.row(mut list, rows, i, "C-stick", .Some(name), true)
+            },
+            20 => ui.row(mut list, rows, i, "Attack + Special smash", .Some(on_off(bindings.controls.smash_shortcut)), true),
+            21 => ui.row(mut list, rows, i, "Back to defaults", .None, true),
+            _ => {
+                let a = ACTIONS[i - FIRST_ACTION]
+                let waiting = if p.listening is .Some(l) { l.action == a.action } else { false }
+                let value = if waiting {
+                    "Press…"
+                } else {
+                    ui.listed(rows, a.name, bound_names(bindings, a.action, p.kind, style, shared.devices.layout))
+                }
+                ui.row(mut list, rows, i, a.name, .Some(value), true)
+            },
+        }
+    }
+    if p.listening.is_some() {
+        let text = if p.kind == 0 { "Press the new button" } else { "Press the new key · Esc to cancel" }
+        let _ = ui.text(mut list, text, [1170.0, 668.0], 48.0, .Right, .Ink)
+        return
+    }
+    if p.message is .Some(message) { ui.fitted(mut list, message, [1170.0, 668.0], 48.0, 1300.0, .Right, .Ink) }
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Change"), hint(.Cancel, "Save and leave")])
+}
+
+priv fn is_dpad(b: input.PadButton) -> bool { b is .DpadUp | .DpadDown | .DpadLeft | .DpadRight }
+
+/// Everything bound to an action. A stick direction without a button is the stick itself.
+priv fn bound_names(b: input.Bindings, action: input.Action, kind: u64, style: input.PadStyle, layout: input.Layout) -> Vec<str> {
+    let names: Vec<str> = []
+    if kind == 0 {
+        if b.pad.get_view(action) is .Some(bound) {
+            let directions: u64 = 0
+            for button in [input.PadButton.DpadUp, input.PadButton.DpadDown, input.PadButton.DpadLeft, input.PadButton.DpadRight] {
+                if bound.any({ x => x == button }) { directions += 1 }
+            }
+            if directions == 4 { names.push("D-pad") }
+            for button in bound.view_of() { if directions != 4 || !is_dpad(button) { names.push(button.label(style)) } }
+        }
+    } else if b.keys.get_view(action) is .Some(bound) {
+        for key in bound.view_of() { names.push(key.label(layout)) }
+    }
+    if names.is_empty() {
+        names.push(match action {
+            .Up | .Down | .Left | .Right if kind == 0 => "Stick",
+            .CUp | .CDown | .CLeft | .CRight if kind == 0 => "C-stick",
+            _ => "-",
+        })
+    }
+    names
+}

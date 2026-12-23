@@ -1,0 +1,50 @@
+/// A tiny game to test the loop, the replays and the match flow without reading `data/`.
+namespace game
+
+priv fn test_fighter(name: str) -> sim.FighterDef {
+    let f = sim.FighterDef { name: name.clone() }
+    for _ in 0..sim.Slot.COUNT { f.moves.push(sim.MoveDef { total: 20 }) }
+    for _ in 0..sim.Anim.COUNT + sim.Slot.COUNT { f.animations.push(sim.Animation { frames: 30 }) }
+    f
+}
+
+priv fn test_bounds(x: f32, y: f32) -> sim.Bounds { sim.Bounds { left: -x, right: x, top: y, bottom: -y } }
+
+pub fn test_data() -> sim.GameData {
+    let spawns: Vec<sim.Vec2> = [sim.vec2(-40.0, 0.0), sim.vec2(40.0, 0.0), sim.vec2(-15.0, 0.0), sim.vec2(15.0, 0.0)]
+    let stage = sim.StageDef {
+        name: "test",
+        floors: [sim.Floor { x0: -80.0, x1: 80.0, y: 0.0, soft: false }],
+        blast: test_bounds(240.0, 190.0),
+        camera: test_bounds(170.0, 130.0),
+        respawns: spawns.clone(),
+        spawns,
+    }
+    let data = sim.GameData {}
+    data.fighters.push(test_fighter("one"))
+    data.fighters.push(test_fighter("two"))
+    data.stages.push(stage)
+    data
+}
+
+/// Inputs that keep every fighter moving, different for each player.
+pub fn busy_inputs(tick: u32) -> [sim.Input; 4] {
+    let inputs = [sim.Input {}; 4]
+    let xs: [f32; 4] = [1.0, 0.0, -1.0, 0.4]
+    for i in 0..4u64 {
+        let t = tick.to_u64() / (7 + i * 3)
+        let buttons: u16 = if t % 5 == 0 { sim.button.JUMP } else { 0 }
+        inputs[i] = sim.Input.new(sim.vec2(xs[t % 4], 0.0), buttons)
+    }
+    inputs
+}
+
+test "the fingerprint is the one the Rust game computes" {
+    assert fingerprint(test_data()) == 0x332e_f87c_54c0_cd82
+}
+
+test "the fingerprint follows the frame data" {
+    let tuned = test_data()
+    tuned.fighters[0].moves[1].total += 1
+    assert fingerprint(tuned) != fingerprint(test_data())
+}

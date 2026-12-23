@@ -1,0 +1,247 @@
+/// The game in its window: events, frame pacing, and what the window has to follow.
+namespace game
+
+pub const TITLE: str = "Offscroll"
+
+pub layer Pump.Window: Pump needs { platform.Sdl, std.sys.Stdio } {
+    fn read(mut devices: Devices) { read_window(mut devices) }
+}
+
+/// Takes every event in, then sends the controllers what they should do.
+priv fn read_window(mut devices: Devices) needs { platform.Sdl, std.sys.Stdio } {
+    while platform.poll() is .Some(event) {
+        match event {
+            .Quit | .CloseRequested => { devices.asked.quit = true },
+            .FocusLost | .Minimized => { devices.asked.focus_lost = true },
+            .EnterFullscreen | .LeaveFullscreen => { devices.asked.resized = true },
+            .KeyDown { scancode: code, alt, repeat } => {
+                let wanted = code == scancode.F11 || (code == scancode.RETURN && alt)
+                if wanted && !repeat { devices.asked.fullscreen = true } else { devices.key(code, true) }
+            },
+            .KeyUp { scancode } => devices.key(scancode, false),
+            .Text(text) => devices.typed.push(text),
+            .PadAdded(id) => open_pad(mut devices, id),
+            .PadRemoved(id) => close_pad(mut devices, id),
+            .PadButton { pad, button, down } => devices.button(pad, button, down),
+            .PadAxis { pad, axis, value } => devices.axis(pad, axis, value),
+        }
+    }
+    shake_pads(mut devices)
+}
+
+priv fn open_pad(mut devices: Devices, id: u32) needs { platform.Sdl, std.sys.Stdio } {
+    if devices.pad_at(id).is_some() { return }
+    match (try platform.Gamepad.open(id)) {
+        .Ok(pad) => {
+            devices.plug(id, pad.name(), pad.style())
+            devices.opened.push(OpenPad { id, pad })
+        },
+        .Err(e) => std.sys.Stdio.eprintln("controller: ${e.why}"),
+    }
+}
+
+priv fn close_pad(mut devices: Devices, id: u32) needs { platform.Sdl } {
+    devices.unplug(id)
+    let at = devices.opened.view_of().find_index { o => o.id == id }
+    if at is .Some(i) { if (try devices.opened.remove(i)) is .Ok(gone) { gone.pad.close() } }
+}
+
+/// The motors a tick asked for.
+priv fn shake_pads(mut devices: Devices) needs { platform.Sdl } {
+    for r in devices.rumbles {
+        for o in devices.opened { if o.id == r.pad { o.pad.rumble(r.motor, r.milliseconds) } }
+    }
+    devices.rumbles.clear()
+}
+
+/// What the game needs from the system while it runs.
+pub bundle System = {
+    std.sys.Fs,
+    std.sys.FsSys,
+    std.sys.Env,
+    std.sys.Stdio,
+    std.sys.Clock,
+    std.sys.Net,
+    std.sys.Random,
+    std.tasks.Tasks,
+    net.Names,
+}
+
+pub fn run(options: CliOptions) needs { System, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
+    let started = std.perf.now_ns()
+    platform.start_video() catch { e => fail Failure { why: "no display: ${e.why}" } }
+    // A game without sound or controllers is still a game.
+    let heard = true
+    if (try platform.start_audio()) is .Err(e) {
+        std.sys.Stdio.eprintln("no sound: ${e.why}")
+        heard = false
+    }
+    if (try platform.start_gamepads()) is .Err(e) { std.sys.Stdio.eprintln("no controllers: ${e.why}") }
+    let done = try run_window(options, heard, started)
+    platform.quit()
+    done?
+}
+
+priv fn bench_length(options: CliOptions) -> Option<u32> {
+    if options.mode is .Bench { seconds, .. } { .Some(seconds) } else { .None }
+}
+
+priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { System, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
+    let bench = bench_length(options)
+    let store = if bench.is_some() { Store.in_memory() } else { Store.open() }
+    // Not `Off`: a compositor that forbids tearing then holds a full screen game to the display's rate.
+    if bench.is_some() { store.settings.video.vsync = .Mailbox }
+    // For this run only: the setting comes back before it is saved.
+    let forced = options.windowed && store.settings.video.fullscreen
+    if options.windowed { store.settings.video.fullscreen = false }
+    let video = store.settings.video
+    let window = open_window(TITLE, options.size, video.fullscreen)?
+    let Loaded { content, image } = load_all()?
+    let display = Display.new(window)
+    display.start(image, video.vsync)?
+    let (control, speaker) = open_speaker()
+    let audible = heard && bench.is_none()
+    if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
+    let seed = std.sys.Clock.wall().ns.to_u64()
+    let app = App.new(content, store, Devices.new(platform.layout()), move control, seed)
+    provide { Pump.Window } {
+        let done = try {
+            open_first(mut app, options)?
+            display.window.show()
+            std.sys.Stdio.eprintln("ready in ${(std.perf.now_ns() - started) / 1000000} ms")
+            loop_window(mut app, mut display, mut speaker, image, audible, bench)?
+            if bench.is_none() {
+                if forced { app.shared.store.settings.video.fullscreen = true }
+                // Nothing is drawn any more, so the caller shows this one.
+                app.shared.store.save() catch { e => fail Failure { why: "The settings could not be saved: ${e}" } }
+            }
+        }
+        while app.shared.devices.opened.try_pop() is .Some(o) { o.pad.close() }
+        app.close()
+        speaker.close()
+        display.close()
+        done?
+    }
+}
+
+/// Opens what the command line asks for.
+priv fn open_first(mut app: App, options: CliOptions) needs { System, Pump } fails { Failure } {
+    // Controllers already plugged in are announced as events.
+    Pump.read(mut app.shared.devices)
+    match options.mode {
+        .Match(m) => app.open(.Fight(plan_match(m, app.shared)?)),
+        .Replay(path) => {
+            let replay = load_replay(path, app.shared)?
+            print_text("${verify(replay, app.shared.content.game)}\n")
+            app.open(.Watch(std.Box.new(replay)))
+        },
+        .Bench { seconds, .. } => {
+            app.shared.timings.push(Ticks.new(seconds.to_u64() * 60 + 600))
+            let play = Play.local(app.shared, bench_plan(app.shared.content))
+            app.show(Page { scene: .Play, play: [play] }, .Some(.Battle))
+        },
+        _ => app.open(.Title),
+    }
+}
+
+priv fn loop_window(
+    mut app: App,
+    mut display: Display,
+    mut speaker: Speaker,
+    image: render.AtlasImage,
+    audible: bool,
+    bench: Option<u32>,
+) needs { System, Pump, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
+    let report = Report.new(bench ?? 0)
+    let list = draw.DrawList.new()
+    let limiter = FrameLimiter {}
+    let last = std.perf.now_ns()
+    let begin: Option<u64> = .None
+    let typing = false
+    while !app.quit && !app.shared.devices.asked.quit {
+        limiter.wait(if bench.is_some() { 0 } else { app.shared.store.settings.video.frame_limit })
+        let ready = match (try display.acquire()) {
+            .Ok(ready) => ready,
+            .Err(.DeviceLost) => {
+                std.sys.Stdio.eprintln("the graphics device was lost, starting it again")
+                display.start(image, app.shared.store.settings.video.vsync)?
+                false
+            },
+            .Err(e) => fail Failure { why: e.message() },
+        }
+        let now = std.perf.now_ns()
+        let elapsed = now - last
+        last = now
+        if elapsed > 0 {
+            // Smoothed over about a quarter of a second, so it can be read.
+            let rate = 1.0 / to_seconds(elapsed)
+            app.frame_rate += (rate - app.frame_rate) * (to_seconds(elapsed) * 4.0).min(1.0)
+        }
+        Pump.read(mut app.shared.devices)
+        // The system may name the keyboard after the window opens, and players switch layouts.
+        app.shared.devices.layout = platform.layout()
+        let asked = app.shared.devices.asked
+        app.shared.devices.asked = Asked { quit: asked.quit }
+        if asked.focus_lost && bench.is_none() { app.focus_lost() }
+        if audible { speaker.update(elapsed) }
+        // The window manager has the last word: the options show it, and no other setting undoes it.
+        if asked.resized { app.shared.store.settings.video.fullscreen = display.window.is_fullscreen() }
+        if asked.fullscreen {
+            // From what the window really is: the window manager may have changed it.
+            app.shared.store.settings.video.fullscreen = !display.window.is_fullscreen()
+            app.shared.video_changed = true
+        }
+        app.update(elapsed)
+        shake_pads(mut app.shared.devices)
+        if app.shared.video_changed {
+            app.shared.video_changed = false
+            display.apply(app.shared.store.settings.video)
+        }
+        if app.wants_text() != typing {
+            typing = !typing
+            if typing { display.window.start_text() } else { display.window.stop_text() }
+        }
+        let updated = std.perf.now_ns()
+        let drawn = updated
+        if ready {
+            app.draw(mut list, display.size(), to_seconds(elapsed))
+            drawn = std.perf.now_ns()
+            display.present(list)
+        } else {
+            // Minimised or hidden: nobody sees the frames, so do not burn a core on them.
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        if bench is .Some(seconds) {
+            // The first second covers the countdown and the window settling.
+            let start = begin ?? (now + SECOND)
+            begin = .Some(start)
+            if now >= start && ready {
+                let end = std.perf.now_ns()
+                report.frame.push(elapsed)
+                report.cpu.push(end - now)
+                report.draw.push(drawn - updated)
+                report.submit.push(end - drawn)
+                report.push_gpu(display.gpu[0].renderer.gpu_time())
+            }
+            if now >= start + seconds.to_u64() * SECOND { break }
+        }
+    }
+    if bench.is_some() {
+        let size = display.gpu[0].screen.size()
+        let mode = match display.gpu[0].screen.present_mode() {
+            .Mailbox => "Mailbox",
+            .Fifo => "Fifo",
+            .Immediate => "Immediate",
+        }
+        let title = "window ${size[0]}x${size[1]}, 4 CPU fighters, ${mode}, ${display.gpu[0].renderer.adapter().name}"
+        report.conclude(title, app.shared.timings)?
+    }
+}
+
+/// Plays the whole replay without drawing it.
+pub fn verify(replay: Replay, data: sim.GameData) -> str {
+    let bout = Bout.playback(data, replay.clone())
+    while bout.tick_with(data, { _, _ => sim.Input {} }) {}
+    if bout.diverged is .Some(tick) { return "replay differs from the recording at tick ${tick}" }
+    "replay verified: ${bout.state.tick} ticks, every hash matches"
+}

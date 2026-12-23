@@ -1,0 +1,51 @@
+/// Training mode: what the player can change. The frame counts are measured and drawn by `view`.
+namespace game
+
+/// Speeds of the match, in percent.
+pub const SPEEDS: [u32; 4] = [100, 50, 25, 10]
+
+@derive(Copy, Eq)
+pub enum Partner {
+    /// Repeats the drill.
+    Dummy,
+    /// Plays at this level.
+    Cpu(u8),
+    /// Fights with the first controller that is not the player's.
+    Human,
+}
+
+@derive(Copy, Eq)
+pub struct TrainingOptions {
+    pub boxes: bool = false
+    pub frame_data: bool = true
+    /// Counts the hits of true combos.
+    pub combos: bool = true
+    pub speed: u32 = 100
+    /// The match only moves one tick at a time.
+    pub frozen: bool = false
+    pub partner: Partner = Partner.Dummy
+    pub drill: ai.Drill = ai.Drill {}
+    /// Percent given back to the partner when it is reset, or after a combo when `hold` is on.
+    pub percent: u16 = 0
+    pub hold: bool = false
+}
+
+/// Names of the choices, in the order of the enums.
+pub const STANCES: [str; 4] = ["Stand", "Crouch", "Jump", "Shield"]
+pub const INFLUENCES: [str; 6] = ["None", "In", "Away", "Up", "Down", "Random"]
+pub const TECHS: [str; 5] = ["Miss", "In place", "Roll in", "Roll away", "Random"]
+
+/// Next position in a list of choices, wrapping.
+pub fn cycled(now: u64, count: u64, forward: bool) -> u64 { (now + if forward { 1 } else { count - 1 }) % count }
+
+pub fn next_stance(now: ai.Stance, forward: bool) -> ai.Stance {
+    std.arena.Ordinal.of(cycled(now.index(), STANCES.len, forward))
+}
+
+pub fn next_influence(now: ai.Influence, forward: bool) -> ai.Influence {
+    std.arena.Ordinal.of(cycled(now.index(), INFLUENCES.len, forward))
+}
+
+pub fn next_tech(now: ai.Tech, forward: bool) -> ai.Tech {
+    std.arena.Ordinal.of(cycled(now.index(), TECHS.len, forward))
+}
