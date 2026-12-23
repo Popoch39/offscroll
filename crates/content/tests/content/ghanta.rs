@@ -341,13 +341,86 @@ fn forward_and_back_air_hit_all_along_the_arm_and_hardest_at_the_bell() {
 
 #[test]
 fn aerials_keep_their_frame_data() {
-    const ROWS: [Row; 4] = [
+    const ROWS: [Row; 5] = [
         (Slot::AirNeutral, &[(6, 10), (11, 22)], 44),
         (Slot::AirForward, &[(12, 15), (12, 15)], 46),
         (Slot::AirBack, &[(9, 12), (9, 12)], 41),
         (Slot::AirUp, &[(9, 13)], 42),
+        (Slot::AirDown, &[(14, 18), (19, 53)], 69),
     ];
     check_frames(&load(), &ROWS);
+}
+
+/// Her down air sends down only as the fall begins, and only who is in the air. After that, everyone goes up.
+#[test]
+fn down_air_spikes_on_its_first_active_frames() {
+    let content = load();
+    let me = ghanta(&content);
+    for victim in 0..content.game.fighters.len() {
+        // Above ground, from level with her to well under her, then on the floor.
+        let blow = |below: f32, aside: f32, grounded: bool| {
+            let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, aside));
+            let height = if grounded { below } else { 100.0 };
+            sim.lift(0, vec2(0.0, height));
+            if !grounded {
+                sim.lift(1, vec2(aside, height - below));
+            }
+            sim.start(0, Slot::AirDown as u8);
+            for _ in 0..53 {
+                sim.tick(IDLE, IDLE);
+                if sim.hit() {
+                    let (f, v) = (&sim.state.fighters[0], &sim.state.fighters[1]);
+                    return (f.mv == Slot::AirDown as u8).then_some((f.frame, v.launch.y, v.meteor));
+                }
+            }
+            None
+        };
+        let (mut spikes, mut late, mut bounces) = (0, 0, 0);
+        for (below, aside) in (0..60).flat_map(|b| [-3.0, 0.0, 3.0].map(|x| (b as f32, x))) {
+            let case = format!("victim {victim}, {below} below and {aside} aside");
+            match blow(below, aside, false) {
+                Some((14..=18, up, meteor)) => {
+                    assert!(up < -1.0 && meteor, "{case}: sent {up} by the spike");
+                    spikes += 1;
+                }
+                Some((frame, up, meteor)) => {
+                    assert!(up > 0.0 && !meteor, "{case}: sent {up} on frame {frame}");
+                    late += 1;
+                }
+                None => {}
+            }
+            if let Some((frame, up, meteor)) = blow(below, aside, true) {
+                assert!(up >= 0.0 && !meteor, "{case}, on the floor: sent {up} on frame {frame}");
+                bounces += 1;
+            }
+        }
+        println!("victim {victim}: {spikes} spikes, {late} late hits, {bounces} on the floor");
+        assert!(spikes > 0 && late > 0 && bounces > 0, "{spikes} {late} {bounces}");
+    }
+}
+
+/// Whether she lands before the plunge or at the end of it.
+#[test]
+fn down_air_lands_with_twenty_frames_of_lag() {
+    let content = load();
+    let me = ghanta(&content);
+    let landing = content.game.fighters[me].moves.iter().find(|m| m.name == "Drowned").expect("her landing");
+    assert_eq!((landing.hitboxes[0].frames, landing.total), ((1, 3), 20));
+    for (height, plunging) in [(0.6, false), (30.0, true)] {
+        let mut sim = Sim::new(&content, arena(&content, me, 0, 0.0, 60.0));
+        sim.lift(0, vec2(0.0, height));
+        sim.start(0, Slot::AirDown as u8);
+        while !sim.state.fighters[0].grounded() {
+            sim.tick(IDLE, IDLE);
+        }
+        assert_eq!(sim.state.fighters[0].action == Action::Move, plunging, "from {height}");
+        let mut lag = 0;
+        while matches!(sim.state.fighters[0].action, Action::Move | Action::Land) {
+            sim.tick(IDLE, IDLE);
+            lag += 1;
+        }
+        assert!((19..=21).contains(&lag), "from {height}: {lag} frames");
+    }
 }
 
 /// Whoever stands in the whirl is still there when the bell comes down.

@@ -2,11 +2,11 @@
 
 use crate::common::{IDLE, Sim, arena, flat, load, press, reach};
 use content::Content;
-use sim::data::{Attributes, Effect, Mechanic, MoveKind, Slot};
+use sim::data::{Attributes, Effect, HitDef, Mechanic, MoveKind, Slot};
 use sim::events::Knockout;
 use sim::input::button;
 use sim::math::Capsule;
-use sim::{Action, Event, Fighter, Input, vec2};
+use sim::{Action, Event, Fighter, Input, Vec2, vec2};
 
 /// Adds a fighter with the middleweight attributes of the reference, and returns its index.
 fn add_middleweight(content: &mut Content) -> usize {
@@ -196,6 +196,64 @@ fn an_echo_never_prevents_a_ko() {
                 }
             }
         }
+    }
+}
+
+/// Lowest percent from which nothing brings a middleweight back from a spike, both fighters in the air at `from`. It
+/// holds the stick toward the stage, and spends its jump and its up special at the best of several moments.
+fn spike_ko_percent(content: &Content, attacker: usize, victim: usize, from: Vec2) -> u32 {
+    let returns = |percent: u32, jump_after: u32, up_after: u32| {
+        let mut sim = Sim::new(content, arena(content, attacker, victim, from.x, 0.0));
+        sim.lift(0, from);
+        sim.lift(1, from);
+        sim.state.fighters[1].percent = percent as f32;
+        sim.start(0, Slot::AirDown as u8);
+        let (mut hit, mut free) = (false, 0);
+        for _ in 0..300 {
+            let f = &sim.state.fighters[1];
+            free += u32::from(hit && matches!(f.action, Action::Air | Action::AirJump | Action::Tumble));
+            let input = match free {
+                0 => Input::new(vec2(-1.0, 0.0), 0),
+                n if n == jump_after => Input::new(vec2(-1.0, 0.0), button::JUMP),
+                n if n >= jump_after + up_after => Input::new(vec2(-0.5, 1.0), button::SPECIAL),
+                _ => Input::new(vec2(-1.0, 0.0), 0),
+            };
+            sim.tick(IDLE, if hit { input } else { IDLE });
+            hit |= sim.hit();
+            if sim.events.as_slice().iter().any(|e| matches!(e, Event::Knockout { fighter: 1, .. })) {
+                return false;
+            }
+            let f = &sim.state.fighters[1];
+            if hit && (f.grounded() || f.action.is_on_ledge()) {
+                return true;
+            }
+        }
+        panic!("neither back nor KO'd");
+    };
+    let saved = |percent| [1, 8, 16].iter().any(|jump| [4, 12, 20, 30].iter().any(|up| returns(percent, *jump, *up)));
+    (0..=200).rev().find(|p| saved(*p)).map_or(0, |p| p + 1)
+}
+
+/// Her down air used to spike with growth 76 and base 24. And like any bell hit it leaves an echo, which must not bring
+/// its victim back.
+#[test]
+fn ghanta_spikes_much_harder_than_she_did() {
+    let mut content = sweetspots(load());
+    let middle = add_middleweight(&mut content);
+    let me = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    for from in [vec2(100.0, 20.0), vec2(100.0, 0.0), vec2(100.0, -20.0)] {
+        let after = spike_ko_percent(&content, me, middle, from);
+        let mechanic = std::mem::replace(&mut content.game.fighters[me].mechanic, Mechanic::None);
+        let silent = spike_ko_percent(&content, me, middle, from);
+        content.game.fighters[me].mechanic = mechanic;
+        let hit = content.game.fighters[me].moves[Slot::AirDown as usize].hitboxes[0].hit;
+        content.game.fighters[me].moves[Slot::AirDown as usize].hitboxes[0].hit =
+            HitDef { growth: 76.0, base: 24.0, ..hit };
+        let before = spike_ko_percent(&content, me, middle, from);
+        content.game.fighters[me].moves[Slot::AirDown as usize].hitboxes[0].hit = hit;
+        println!("spiked from {from:?}: KO from {before}% before, {after}% now, {silent}% without the echo");
+        assert!(after + 15 <= before, "from {from:?}: {after}% after {before}%");
+        assert!(after <= silent, "from {from:?}: {after}% with the echo, {silent}% without");
     }
 }
 

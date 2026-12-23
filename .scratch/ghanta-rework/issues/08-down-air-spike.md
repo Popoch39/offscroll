@@ -10,10 +10,10 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Status:** ready-for-agent
 
-- [ ] Startup, active and total frames of every changed move are asserted to the exact frame
-- [ ] The percent at which the spike KOs an airborne middleweight off stage, before and after, is measured by a test and is clearly lower
-- [ ] Only the first active frames spike; the late hit sends upward
-- [ ] The new sound plays once when the spike connects in the air, and not on the late hit, on a grounded victim or on a shield
-- [ ] A spike that KOs still tolls the great bell
-- [ ] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
+- [x] Startup, active and total frames of every changed move are asserted to the exact frame
+- [x] The percent at which the spike KOs an airborne middleweight off stage, before and after, is measured by a test and is clearly lower
+- [x] Only the first active frames spike; the late hit sends upward
+- [x] The new sound plays once when the spike connects in the air, and not on the late hit, on a grounded victim or on a shield
+- [x] A spike that KOs still tolls the great bell
+- [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
