@@ -9,13 +9,15 @@ class ZibelRig {
   joints(q, J = {}) {
     const hip = [q.hx, q.hy], R = p => q.rot ? polar(hip, angOf(hip, p) + q.rot, len(hip, p)) : p, r = q.rot, a1 = q.a1 + r, a2 = q.a2 + r, a3 = q.a3 + r;
     J.hip = hip; J.w = polar(hip, a1, 108 * q.st); J.c = polar(J.w, a2, 132 * q.st); J.n = polar(J.c, a3, 95 * q.st); J.a1 = a1; J.a2 = a2; J.a3 = a3; J.hd = q.hd + r; J.head = frame(J.n, J.hd)(54, -40);
-    const C = frame(J.c, a2), B = frame(hip, a1); J.shN = C(-22, -10); J.shF = C(-8, 24);
-    [J.elN, J.haN] = limbIK(J.shN, q.nA + r, q.nR, 124, 126, q.nB); [J.elF, J.haF] = limbIK(J.shF, q.fA + r, q.fR, 124, 126, q.fB);
+    const C = frame(J.c, a2), B = frame(hip, a1); const sN = C(-22, -10), sF = C(-8, 24), tN = polar(sN, q.nA + r, q.nR * 250), tF = polar(sF, q.fA + r, q.fR * 250);
+    // A shoulder goes with the hand that reaches, and pulls the other one back. The hands stay where the clip puts them.
+    const gN = 30 * clamp((q.nR - .55) / .6), gF = 30 * clamp((q.fR - .55) / .6); J.shN = polar(polar(sN, q.nA + r, gN), q.fA + r, -.4 * gF); J.shF = polar(polar(sF, q.fA + r, gF), q.nA + r, -.4 * gN);
+    [J.elN, J.haN] = footIK(J.shN, tN, 124, 126, q.nB); [J.elF, J.haF] = footIK(J.shF, tF, 124, 126, q.fB);
     J.hipN = B(4, -10); J.hipF = B(8, 18); [J.knN, J.ftN] = footIK(J.hipN, R([q.lx, q.ly]), 172, 170, q.lb); [J.knF, J.ftF] = footIK(J.hipF, R([q.rx, q.ry]), 172, 170, q.rb); J.la = q.la + r; J.ra = q.ra + r;
     J.tail = B(-4, -44); J.scarf = frame(J.n, a3)(-34, -34); J.flap = B(118, -34); J.gourd = B(70, 34); J.rot = r; return J;
   }
   points(J, k) { const p = this.tail.build(J.tail[0], J.tail[1], k, this.tailLen || 1, this.floor); return { tail: [p[32], p[33]], tailMid: [p[20], p[21]], near: J.haN, far: J.haF, body: J.w, head: J.head, foot: J.ftN, farFoot: J.ftF, knee: J.knN, farKnee: J.knF }; }
-  low(J) { return [[J.head, 74], [J.c, 50], [J.hip, 50], [J.haN, 34], [J.haF, 34], [J.ftN, 26], [J.ftF, 26], [J.knN, 40]]; }
+  low(J) { return [[J.head, 74], [J.c, 50], [J.hip, 50], [J.haN, 34], [J.haF, 34], [J.elN, 30], [J.elF, 30], [J.ftN, 26], [J.ftF, 26], [J.knN, 40]]; }
   drive(q, r) { const s = [q.tA + r, q.tB + r, q.tC + r, q.tD + r]; return t => { const x = t * 3, i = Math.min(2, Math.floor(x)), u = x - i; return lerp(s[i], s[i + 1], u * u * (3 - 2 * u) * .5 + u * .5); }; }
   step(q, J, h, c) {
     const wx = c.face * c.X + J.tail[0], wy = c.Y + J.tail[1], first = !this.p; if (first) this.p = [wx, wy];
@@ -42,7 +44,8 @@ class ZibelRig {
     far(.85); arm(J.shF, J.elF, J.haF, q.fH, q.fh); leg(J.hipF, J.knF, J.ftF, J.ra); far(0);
     for (let i = 1; i >= 0; i--) { const c = this.scarf[i], p = c.build(J.scarf[0] + i * 5, J.scarf[1] + i * 7, k, 1, this.floor); R.ribbon('z.scarf', p, c.n + 1, 0, 392, t => 1 - .25 * Math.sin(t * 3)); }
     far(.6); R.ribbon('z.flap', this.flaps[1].build(J.flap[0] + 14, J.flap[1], k), 5, 0, 148); far(0);
-    R.ribbon('z.torso', b, through(b, [J.hip, J.w, J.c, J.n], 6), 0, 335);
+    // A folded back swells, a stretched one does not.
+    const fold = 1 + .5 * clamp(1 - len(J.hip, J.n) / (335 * q.st), 0, .32); R.ribbon('z.torso', b, through(b, [J.hip, J.w, J.c, J.n], 6), 0, 335, () => fold);
     leg(J.hipN, J.knN, J.ftN, J.la); R.ribbon('z.flap', this.flaps[0].build(J.flap[0] - 6, J.flap[1] + 4, k), 5, 0, 148);
     R.sprite('z.gourd', J.gourd[0], J.gourd[1], lerp(this.gourd.o[1], this.gourd.a[1], k) - 90, .8);
     if (q.tf > .5) tail();

@@ -69,9 +69,24 @@ priv fn zibel_delay(p: P) -> f32 {
 
 priv fn zibel_has_face(face: Face) -> bool { face != .Grit && face != .Roar }
 
-priv fn zibel_arm(q: Pose, turn: f32, from: [f32; 2], a: P, r: P, b: P) -> [[f32; 2]; 3] {
-    let (elbow, hand) = limb(from, q.get(a) + turn, q.get(r), ZIBEL_UPPER_ARM, ZIBEL_FOREARM, q.get(b))
-    [from, elbow, hand]
+/// How far a shoulder glides after a hand that reaches this far.
+priv fn shoulder_glide(reach: f32) -> f32 { 30.0 * ((reach - 0.55) / 0.6).clamp(0.0, 1.0) }
+
+/// Near arm, then far arm. A shoulder goes with the hand that reaches, and pulls the other one back. The hands stay where
+/// the clip puts them.
+priv fn zibel_arms(q: Pose, turn: f32, near: [f32; 2], far: [f32; 2]) -> [[[f32; 2]; 3]; 2] {
+    let near_angle = q.get(.NA) + turn
+    let far_angle = q.get(.FA) + turn
+    let near_glide = shoulder_glide(q.get(.NR))
+    let far_glide = shoulder_glide(q.get(.FR))
+    let near_shoulder = polar(polar(near, near_angle, near_glide), far_angle, -0.4 * far_glide)
+    let far_shoulder = polar(polar(far, far_angle, far_glide), near_angle, -0.4 * near_glide)
+    let length = ZIBEL_UPPER_ARM + ZIBEL_FOREARM
+    let near_to = polar(near, near_angle, q.get(.NR) * length)
+    let far_to = polar(far, far_angle, q.get(.FR) * length)
+    let (near_elbow, near_hand) = limb_to(near_shoulder, near_to, ZIBEL_UPPER_ARM, ZIBEL_FOREARM, q.get(.NB))
+    let (far_elbow, far_hand) = limb_to(far_shoulder, far_to, ZIBEL_UPPER_ARM, ZIBEL_FOREARM, q.get(.FB))
+    [[near_shoulder, near_elbow, near_hand], [far_shoulder, far_elbow, far_hand]]
 }
 
 priv fn zibel_leg(q: Pose, turn: f32, hip: [f32; 2], from: [f32; 2], x: P, y: P, b: P) -> [[f32; 2]; 3] {
@@ -93,6 +108,7 @@ priv fn zibel_joints(q: Pose) -> ZibelJoints {
     let neck = polar(chest, a3, 95.0 * stretch)
     let shoulders = Frame.new(chest, a2)
     let pelvis = Frame.new(hip, a1)
+    let arms = zibel_arms(q, turn, shoulders.at(-22.0, -10.0), shoulders.at(-8.0, 24.0))
     ZibelJoints {
         hip,
         waist,
@@ -101,8 +117,8 @@ priv fn zibel_joints(q: Pose) -> ZibelJoints {
         neck_angle: a3,
         head: Frame.new(neck, hd).at(54.0, -40.0),
         head_angle: hd,
-        near_arm: zibel_arm(q, turn, shoulders.at(-22.0, -10.0), .NA, .NR, .NB),
-        far_arm: zibel_arm(q, turn, shoulders.at(-8.0, 24.0), .FA, .FR, .FB),
+        near_arm: arms[0],
+        far_arm: arms[1],
         near_leg: zibel_leg(q, turn, hip, pelvis.at(4.0, -10.0), .Lx, .Ly, .Lb),
         far_leg: zibel_leg(q, turn, hip, pelvis.at(8.0, 18.0), .Rx, .Ry, .Rb),
         near_foot_angle: q.get(.La) + turn,
@@ -115,12 +131,25 @@ priv fn zibel_joints(q: Pose) -> ZibelJoints {
     }
 }
 
+/// The same body with the neck and the skull late by so many degrees.
+pub fn ZibelJoints.nodded(j: ZibelJoints, neck: f32, skull: f32) -> ZibelJoints {
+    let out = j
+    out.neck = turned(j.chest, j.neck, neck)
+    out.neck_angle = j.neck_angle + neck
+    out.head_angle = j.head_angle + skull
+    out.head = Frame.new(out.neck, out.head_angle).at(54.0, -40.0)
+    out.scarf = Frame.new(out.neck, out.neck_angle).at(-34.0, -34.0)
+    out
+}
+
 priv fn zibel_lowest(j: ZibelJoints, visit: ([f32; 2], f32) -> ()) {
     visit(j.head, 74.0)
     visit(j.chest, 50.0)
     visit(j.hip, 50.0)
     visit(j.near_arm[2], 34.0)
     visit(j.far_arm[2], 34.0)
+    visit(j.near_arm[1], 30.0)
+    visit(j.far_arm[1], 30.0)
     visit(j.near_leg[2], 26.0)
     visit(j.far_leg[2], 26.0)
     visit(j.near_leg[1], 40.0)
@@ -187,6 +216,10 @@ struct ZibelSprings {
     flutter: Clock = Clock {}
     wind: [f32; 2] = [0.0; 2]
     tail_root: [f32; 2] = [0.0; 2]
+    /// The wind of the last moments: only a change of pace makes her nod.
+    calm: [f32; 2] = [0.0; 2]
+    /// How late the neck, then the skull, follow the chest, in degrees.
+    nod: [Swing; 2] = [Swing {}; 2]
     floor: f32 = std.f32.MAX
 }
 
@@ -234,7 +267,23 @@ pub fn ZibelSprings.tail_line(s: ZibelSprings, q: Pose, j: ZibelJoints, blend: f
     line
 }
 
-pub fn ZibelSprings.step(mut s: ZibelSprings, q: Pose, j: ZibelJoints, air: Air) {
+/// The joints as they are drawn. Hitboxes and hurtboxes stay those of the clip.
+pub fn ZibelSprings.loosened(s: ZibelSprings, j: ZibelJoints, blend: f32) -> ZibelJoints {
+    j.nodded(s.nod[0].at(blend), s.nod[1].at(blend))
+}
+
+/// The head is late on the chest, and settles after the body has stopped.
+priv fn zibel_nod(mut s: ZibelSprings, air: Air) {
+    if air.first { s.calm = s.wind }
+    s.calm = mix(s.calm, s.wind, 1.0 - num.expf(-air.h * 8.0))
+    let rush: [f32; 2] = [s.wind[0] - s.calm[0], s.wind[1] - s.calm[1]]
+    let late = (rush[0] * -0.006 - rush[1] * 0.005).clamp(-13.0, 13.0)
+    set_swing(mut s.nod[0], air, late, 4.4, 0.42)
+    set_swing(mut s.nod[1], air, s.nod[0].s[0] * 0.9, 3.6, 0.34)
+}
+
+pub fn ZibelSprings.step(mut s: ZibelSprings, q: Pose, posed: ZibelJoints, air: Air) {
+    let j = posed
     if air.first {
         s.tail_root = j.tail
         s.wind = [0.0; 2]
@@ -251,6 +300,8 @@ pub fn ZibelSprings.step(mut s: ZibelSprings, q: Pose, j: ZibelJoints, air: Air)
         s.wind = mix(s.wind, speed, k)
     }
     let wind = s.wind
+    zibel_nod(mut s, air)
+    j = s.loosened(posed, 1.0)
     s.floor = air.floor - ZIBEL_SOLE
     s.sway.advance(air.h * (2.6 + zibel_rush(wind) * 11.0))
     s.flutter.advance(air.h * (5.0 + zibel_rush(wind) * 17.0))
@@ -371,7 +422,8 @@ priv fn draw_zibel_arm(p: ZibelParts, atlas: draw.Atlas, arm: [[f32; 2]; 3], til
 
 priv fn scarf_width(t: f32) -> f32 { 1.0 - 0.25 * wave(t * 3.0) }
 
-pub fn ZibelParts.draw(p: ZibelParts, s: ZibelSprings, atlas: draw.Atlas, q: Pose, j: ZibelJoints, k: f32, mut list: draw.DrawList) {
+pub fn ZibelParts.draw(p: ZibelParts, s: ZibelSprings, atlas: draw.Atlas, q: Pose, posed: ZibelJoints, k: f32, mut list: draw.DrawList) {
+    let j = s.loosened(posed, k)
     let line: [[f32; 2]; 24] = [[0.0; 2]; 24]
     let in_front = q.get(.Tf) > 0.5
     if !in_front { draw_tail(p, s, atlas, q, j, k, mut list) }
@@ -389,7 +441,10 @@ pub fn ZibelParts.draw(p: ZibelParts, s: ZibelSprings, atlas: draw.Atlas, q: Pos
     list.far = 0.0
     let trunk: [[f32; 2]; 4] = [j.hip, j.waist, j.chest, j.neck]
     let n = through(mut line, trunk, 6)
-    ribbon(mut list, atlas, p.torso, line[0..n], [0.0, 335.0]) { _ => 1.0 }
+    // A folded back swells, a stretched one does not.
+    let folded = 1.0 - distance(j.hip, j.neck) / (335.0 * q.get(.St))
+    let swell = 1.0 + 0.5 * folded.clamp(0.0, 0.32)
+    ribbon(mut list, atlas, p.torso, line[0..n], [0.0, 335.0]) { _ => swell }
     draw_zibel_leg(p, atlas, j.near_leg, j.near_foot_angle, mut list)
     s.flaps[0].build(mut line, [j.flap[0] - 6.0, j.flap[1] + 4.0], k, 1.0, s.floor)
     ribbon(mut list, atlas, p.flap, line[0..5], [0.0, 148.0]) { _ => 1.0 }

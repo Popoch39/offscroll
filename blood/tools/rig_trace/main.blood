@@ -39,7 +39,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { dra
     for arg in std.os.args() { by_clip = by_clip || arg == "--clips" }
     let atlas = draw.Atlas.parse(std.sys.Fs.read_text("../assets/atlas.ron")?)?
     let expected = [
-        Expected { fighter: "zibel", vertices: 0x6359_56de_63e8_6136, limp: 0x3e7a_d67f_3aaf_e61a },
+        Expected { fighter: "zibel", vertices: 0x82a0_c311_ddaa_df66, limp: 0xffff_4049_6ac7_38c5 },
         Expected { fighter: "ghanta", vertices: 0xbffb_2aef_2bbb_bd89, limp: 0x69d0_1ee7_9c08_a797 },
         Expected { fighter: "brame", vertices: 0xb7d2_41cc_be81_3fc5, limp: 0x0b21_fb98_6a7b_c532 },
     ]
