@@ -20,7 +20,9 @@ const PAGE = 4096, PADDING = 16, EM = 100;
 
 // Texels per part unit, as a factor on the design's own scale. The design was tuned for a demo camera; in the game a
 // fighter can fill the screen at 2560x1440, and the slab is stretched almost four times.
-const SCALES = [['z.', 1.6], ['g.', 1.6], ['g.rope', 1.35], ['w.slab', 2.65], ['w.plat', 2.4], ['w.temple', 1.5], ['w.far', 1.2], ['w.near', 1.2], ['f.', 1.5], ['d.', 1.8], ['n.', 1.8]];
+const SCALES = [['z.', 1.6], ['g.', 1.6], ['g.rope', 1.35], ['w.slab', 2.65], ['w.plat', 2.4], ['w.temple', 1.5], ['w.far', 1.2], ['w.near', 1.2], ['f.', 1.5], ['w.card', 1.5], ['h.', 1.3]];
+// The design demo's own damage plates. The game writes its numbers with `h.` and its names with `t.`.
+const DEMO_ONLY = ['d.', 'n.'];
 
 async function paint() {
   const parts = [], types = { '.html': 'text/html', '.js': 'text/javascript' };
@@ -33,7 +35,7 @@ async function paint() {
         const chunks = []; for await (const c of q) chunks.push(c); const body = Buffer.concat(chunks); r.end();
         if (url.pathname === '/part') { const o = Object.fromEntries(url.searchParams); for (const k in o) if (k !== 'name') o[k] = Number(o[k]); parts.push({ ...o, rgb: body }); process.stdout.write('\r' + parts.length + ' parts painted'); }
         else if (url.pathname === '/done') finish(); else fail(new Error(body.toString()));
-      } else if (url.pathname === '/settings') r.end(JSON.stringify({ only: '', scales: SCALES }));
+      } else if (url.pathname === '/settings') r.end(JSON.stringify({ only: '', skip: DEMO_ONLY, scales: SCALES }));
       else { const path = normalize(join(ROOT, url.pathname)); if (!path.startsWith(ROOT + sep)) throw new Error('outside'); const text = await readFile(path); r.setHeader('Content-Type', types[extname(path)] || 'application/octet-stream'); r.end(text); }
     } catch { r.statusCode = 404; r.end(); }
   });

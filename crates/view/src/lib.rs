@@ -101,6 +101,7 @@ impl View {
     pub fn new(content: &Content, state: &MatchState, looks: &[PlayerLook; MAX_FIGHTERS]) -> View {
         let mut pigments = draw::pigment::ALL.map(|(_, p)| p);
         pigments[usize::from(world::SCENERY)] = draw::pigment::CINNABAR;
+        pigments[usize::from(hud::HEAT)..].copy_from_slice(&hud::HEATED);
         for (i, look) in looks.iter().enumerate() {
             let palettes = &content.fighters[usize::from(state.fighters[i].def)].palettes;
             if let Some(palette) = palettes.get(usize::from(look.palette)) {

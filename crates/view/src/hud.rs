@@ -10,7 +10,7 @@ use crate::math::*;
 use crate::paint::{Brush, Load};
 use crate::parts::Parts;
 use content::Content;
-use draw::{Align, Atlas, DrawList, Mode, Transform, View};
+use draw::{Align, Atlas, DrawList, Mode, Pigment, Transform, View};
 use sim::consts::{COUNTDOWN, FINAL_SMASH_METER, TICKS_PER_SECOND};
 use sim::data::Mechanic;
 use sim::{MAX_FIGHTERS, MatchState, NONE, Phase};
@@ -241,68 +241,69 @@ impl Hud {
         let slot = i as u8;
         let out = f.stocks == 0;
         let faded = if out { 0.35 } else { 1.0 };
-        let jolt = polar(self.clock * 5200.0, plate.pop * plate.pop * 9.0);
-        screen.place(list, [seat.x + jolt[0], HALF_HEIGHT - 118.0 * seat.scale + jolt[1]], seat.scale);
-        list.pigment = slot;
+        let jolt = polar(self.clock * 5200.0, plate.pop * plate.pop * 7.0);
+        screen.place(list, [seat.x + jolt[0], HALF_HEIGHT - 122.0 * seat.scale + jolt[1]], seat.scale);
 
-        if let Some(part) = parts.plate {
+        let ready = f.meter_ready > 0;
+        let pulse = 0.5 + 0.5 * (self.clock * 7.0).sin();
+        if let Some(card) = parts.card {
+            // A rim of bare paper cuts the plate out of whatever is painted behind it, as it does the fighters.
             list.to_pigment = -1.0;
-            list.alpha = 0.92;
-            list.sprite(atlas, part, [0.0, 4.0], 0.0, [1.03, 1.42]);
+            list.alpha = if out { 0.5 } else { 1.0 };
+            list.sprite(atlas, card, [0.0, 14.0], 0.0, [1.03, 1.42]);
+            if ready && !out {
+                // The rim lights up while a Final Smash waits.
+                (list.pigment, list.to_pigment, list.alpha) = (HEAT, 1.0, 0.55 + 0.45 * pulse);
+                list.sprite(atlas, card, [0.0, 14.0], 0.0, [1.04, 1.45]);
+            }
+            // The player's colour, then ink over all of it but a band for the name and the stocks.
+            (list.pigment, list.to_pigment, list.alpha) = (slot, 1.0, faded);
+            let [x0, y0, x1, y1] = atlas.get(card).bounds;
+            let part = |list: &mut DrawList, top: f32, bottom: f32| {
+                let place = |u: f32, v: f32| [lerp(x0, x1, u), 14.0 + lerp(top, bottom, v) * 1.33];
+                list.patch(atlas, card, [1, 1], [x0, top, x1, bottom], place);
+            };
+            const BAND: f32 = 32.0;
+            part(list, BAND, y1);
             list.to_pigment = 0.0;
-            list.alpha = 0.2 * faded;
-            list.sprite(atlas, part, [0.0, 2.0], 0.0, [1.0, 1.2]);
-        }
-        list.reset();
-        if f.meter_ready > 0 {
-            let pulse = 0.5 + 0.5 * (self.clock * 7.0).sin();
-            list.to_pigment = 1.0;
-            list.shape(Mode::Bloom, [0.0, 0.0], [330.0, 130.0], 0.0, [0.72 + 0.06 * pulse, 0.2 + 0.14 * pulse, 2.0]);
+            part(list, y0, BAND);
             list.reset();
         }
 
+        list.pigment = slot;
         list.alpha = faded;
         let portrait = &content.fighters[usize::from(f.def)].portrait;
         let lean = plate.pop * 10.0 * (self.clock * 60.0).sin();
         list.sprite(atlas, portrait.part, portrait.at, portrait.angle + lean, portrait.scale);
         if !out {
-            self.draw_percent(list, atlas, plate, slot);
+            self.draw_percent(list, sheet, plate);
         }
 
-        // The line under the number is the Final Smash meter when the rule is on.
-        list.pigment = slot;
-        list.to_pigment = 1.0;
-        list.alpha = if state.rules.final_smash { 0.3 } else { 1.0 } * faded;
-        brush.line(
-            list,
-            [-250.0, 52.0],
-            [268.0, 48.0],
-            Load { half_width: 5.5, dryness: 0.12, done: 1.0, seed: 3.0 + i as f32 },
-        );
-        if state.rules.final_smash {
-            let full = if f.meter_ready > 0 { 1.0 } else { f32::from(f.meter) / f32::from(FINAL_SMASH_METER) };
-            list.alpha = faded;
+        if state.rules.final_smash && !out {
+            let full = if ready { 1.0 } else { f32::from(f.meter) / f32::from(FINAL_SMASH_METER) };
             if full > 0.02 {
-                brush.line(
-                    list,
-                    [-250.0, 52.0],
-                    [268.0, 48.0],
-                    Load { half_width: 8.0, dryness: 0.05, done: full, seed: 3.0 + i as f32 },
-                );
+                list.pigment = HEAT;
+                list.to_pigment = 1.0;
+                let half_width = if ready { 6.0 + 2.0 * pulse } else { 5.0 };
+                let load = Load { half_width, dryness: 0.0, done: full, seed: 3.0 + i as f32 };
+                brush.line(list, [-104.0, 57.0], [262.0, 57.0], load);
+                list.reset();
             }
         }
-        list.reset();
 
+        list.pigment = slot;
         list.alpha = faded;
-        list.text(atlas, &self.titles[i], [-112.0, 92.0], 40.0, Align::Left);
-        self.draw_stocks(list, plate, state.rules.stocks, slot, atlas);
+        list.to_pigment = -1.0;
+        list.text(atlas, &self.titles[i], [-104.0, 91.0], 36.0, Align::Left);
+        self.draw_stocks(list, plate, state.rules.stocks, atlas);
+        list.to_pigment = 0.0;
         if f.strokes_by != NONE && f.strokes != 0 {
             let owner = usize::from(f.strokes_by);
             let needed = state.fighters.get(owner).map(|o| content.game.fighters[usize::from(o.def)].mechanic);
             if let Some(Mechanic::Signature { strokes, .. }) = needed {
                 let seal = Seal {
-                    at: [236.0, -30.0],
-                    size: 36.0,
+                    at: [266.0, -92.0],
+                    size: 23.0,
                     done: plate.strokes,
                     needed: strokes,
                     slot: f.strokes_by,
@@ -314,67 +315,56 @@ impl Hud {
         list.reset();
     }
 
-    fn draw_percent(&self, list: &mut DrawList, atlas: &Atlas, plate: &Plate, slot: u8) {
+    fn draw_percent(&self, list: &mut DrawList, sheet: &Sheet, plate: &Plate) {
+        /// Where the whole part ends. The sign and the decimal never move, whatever the number.
+        const END: f32 = 178.0;
+        const BASE: f32 = 38.0;
+        const SIZE: f32 = 138.0;
         let (percent, pop) = (plate.percent, plate.pop);
-        // The number starts as diluted ink and darkens. Past 70% its own colour bleeds out from under it.
-        let ink = smoothstep(0.0, 60.0, percent);
-        let danger = smoothstep(70.0, 170.0, percent);
-        let size = 128.0 * (1.0 + danger * 0.1);
-        if danger > 0.0 {
-            list.pigment = slot;
-            list.to_pigment = 1.0;
-            list.shape(Mode::Bloom, [-10.0, -6.0], [190.0, 96.0], 0.0, [0.78, danger * 0.36, 5.0]);
-            list.to_pigment = 0.0;
-        }
-        let whole = label!("{}", percent.floor() as u32);
-        let mut x = -92.0;
+        let tenths = (percent * 10.0 + 0.01) as u32;
+        let whole = label!("{}", tenths / 10);
+        // A hit turns the number back to bare paper for an instant, then its heat returns.
+        let heat = heat(percent) * (1.0 - pop);
+        let tremble = pop * 9.0 + smoothstep(100.0, 180.0, percent) * 0.9;
+        let grown = SIZE * (1.0 + pop * 0.26);
+        let mut x = END - numeral_width(sheet, whole.as_str(), SIZE);
         for (k, c) in whole.as_str().chars().enumerate() {
-            let shake = pop * 10.0 + if percent >= 100.0 { danger * 0.7 } else { 0.0 };
-            let k = k as f32;
+            let phase = k as f32;
+            let advance = numeral_advance(sheet, c, SIZE);
+            // Each digit grows around its own middle, so a hit does not push the others away.
             let at = [
-                x + (self.clock * 91.0 + k * 2.1).sin() * shake,
-                34.0 - pop * 16.0 + (self.clock * 73.0 + k * 3.7).cos() * shake * 0.6,
+                x - advance * pop * 0.13 + (self.clock * 91.0 + phase * 2.1).sin() * tremble,
+                BASE + pop * 12.0 + (self.clock * 73.0 + phase * 3.7).cos() * tremble * 0.6,
             ];
-            let digit = label!("{c}");
-            list.alpha = lerp(0.68, 1.0, ink.max(pop.min(1.0)));
-            let size = size * (1.0 + pop * 0.28);
-            if danger > 0.0 {
-                list.to_pigment = 1.0;
-                list.text(atlas, digit.as_str(), add(at, [9.0 * danger, 6.0 * danger]), size, Align::Left);
-            }
-            list.to_pigment = if pop > 0.12 { 1.0 } else { 0.0 };
-            list.text(atlas, digit.as_str(), at, size, Align::Left);
-            x += DrawList::text_width(atlas, digit.as_str(), size) + 3.0;
+            draw_numeral(list, sheet, c, at, grown, heat);
+            x += advance;
         }
-        list.alpha = 1.0;
-        list.to_pigment = 1.0;
-        list.text(atlas, "%", [x + 6.0, 34.0], 62.0, Align::Left);
-        list.to_pigment = 0.0;
+        draw_numeral(list, sheet, '%', [END + 14.0, -20.0], 56.0, heat);
+        draw_numeral(list, sheet, '.', [END + 1.0, BASE], 62.0, heat);
+        let tenth = char::from_digit(tenths % 10, 10).unwrap_or('0');
+        draw_numeral(list, sheet, tenth, [END + 18.0, BASE], 62.0, heat);
     }
 
-    fn draw_stocks(&self, list: &mut DrawList, plate: &Plate, most: u8, slot: u8, atlas: &Atlas) {
-        let spot = |i: f32| [150.0 + i * 36.0, 78.0];
-        let dot = |list: &mut DrawList, at: P2, r: f32| {
-            list.pigment = slot;
-            list.to_pigment = 1.0;
-            list.shape(Mode::Drop, at, [r, r * 0.94], 0.0, [0.0; 3]);
-            list.to_pigment = 0.0;
-        };
+    /// Drops of bare paper on the player's band, from the right.
+    fn draw_stocks(&self, list: &mut DrawList, plate: &Plate, most: u8, atlas: &Atlas) {
+        const RADIUS: f32 = 11.5;
+        let spot = |i: f32| [238.0 - i * 31.0, 78.0];
+        let dot = |list: &mut DrawList, at: P2, r: f32| list.shape(Mode::Drop, at, [r, r], 0.0, [0.0; 3]);
         if most > 5 {
-            dot(list, spot(0.0), 14.0);
             let count = label!("{}", plate.stocks);
-            list.text(atlas, count.as_str(), [170.0, 92.0], 42.0, Align::Left);
+            let width = list.text(atlas, count.as_str(), [250.0, 91.0], 38.0, Align::Right);
+            dot(list, [250.0 - width - 18.0, 78.0], RADIUS);
             return;
         }
         for i in 0..plate.stocks {
-            dot(list, spot(f32::from(i)), 14.0);
+            dot(list, spot(f32::from(i)), RADIUS);
         }
         // The lost one swells and dries out.
         let u = plate.since_loss / 0.7;
         if u < 1.0 {
             let alpha = list.alpha;
             list.alpha = alpha * (1.0 - u) * (1.0 - u);
-            dot(list, spot(f32::from(plate.stocks)), 14.0 + 34.0 * ease_out(u));
+            dot(list, spot(f32::from(plate.stocks)), RADIUS + 34.0 * ease_out(u));
             list.alpha = alpha;
         }
     }
@@ -385,24 +375,69 @@ impl Hud {
         if state.rules.time == 0 || state.rules.training || state.sudden_death || state.phase == Phase::Countdown {
             return;
         }
+        const SIZE: f32 = 84.0;
         let seconds = state.time_left.div_ceil(TICKS_PER_SECOND);
         let last = state.phase == Phase::Fight && seconds <= 10;
-        list.pigment = crate::world::SCENERY;
         let beat = if last { 1.0 - (state.time_left % TICKS_PER_SECOND) as f32 / TICKS_PER_SECOND as f32 } else { 1.0 };
-        let grow = if last { 1.0 + 0.5 * (1.0 - ease_out(beat)) } else { 1.0 };
+        let grow = if last { 1.0 + 0.4 * (1.0 - ease_out(beat)) } else { 1.0 };
         let text = label!("{}:{:02}", seconds / 60, seconds % 60);
-        screen.place(list, [0.0, -HALF_HEIGHT + 104.0], grow);
-        if let Some(part) = sheet.parts.plate {
-            // Bare paper behind it, so nothing painted there tangles with the numbers.
+        // Every digit takes the same room, or the clock would shiver each second.
+        let cell = |c: char| if c == ':' { 24.0 } else { 54.0 };
+        let width: f32 = text.as_str().chars().map(cell).sum();
+        screen.place(list, [0.0, -HALF_HEIGHT + 72.0], grow);
+        if let Some(card) = sheet.parts.card {
+            let across = (width + 84.0) / 532.0;
             list.to_pigment = -1.0;
-            list.alpha = 0.85;
-            list.sprite(atlas, part, [-6.0, -34.0], 0.0, [0.46, 0.95]);
-            list.alpha = 1.0;
+            list.sprite(atlas, card, [-8.0 * across, 0.0], 0.0, [across + 0.028, 0.79]);
+            list.to_pigment = 0.0;
+            list.sprite(atlas, card, [-8.0 * across, 0.0], 0.0, [across, 0.68]);
         }
-        list.to_pigment = if last { 1.0 } else { 0.0 };
-        list.text(atlas, text.as_str(), [0.0, 0.0], 96.0, Align::Center);
+        let mut x = -width * 0.5;
+        for c in text.as_str().chars() {
+            let at = [x + (cell(c) - numeral_advance(sheet, c, SIZE)) * 0.5, SIZE * 0.36];
+            draw_numeral(list, sheet, c, at, SIZE, if last { 3.0 } else { 0.0 });
+            x += cell(c);
+        }
         list.reset();
     }
+}
+
+/// Pigment slots of a number that heats up: gold, orange, then vermilion. The players and the scenery use those before.
+pub const HEAT: u8 = 5;
+pub const HEATED: [Pigment; 3] = [[0.0, 0.085, 0.5], [0.0, 0.27, 0.78], [0.02, 0.53, 0.66]];
+
+/// How far a number has gone from bare paper (0) to vermilion (3).
+fn heat(percent: f32) -> f32 {
+    smoothstep(10.0, 45.0, percent) + smoothstep(45.0, 90.0, percent) + smoothstep(90.0, 140.0, percent)
+}
+
+fn numeral_advance(sheet: &Sheet, c: char, size: f32) -> f32 {
+    let atlas = &sheet.content.atlas;
+    sheet.parts.numeral(c).map_or(0.0, |id| atlas.get(id).advance * size / atlas.em())
+}
+
+fn numeral_width(sheet: &Sheet, text: &str, size: f32) -> f32 {
+    text.chars().map(|c| numeral_advance(sheet, c, size)).sum()
+}
+
+/// One heavy character with its pen position at `at`, tinted by its heat.
+fn draw_numeral(list: &mut DrawList, sheet: &Sheet, c: char, at: P2, size: f32, heat: f32) {
+    let Some(part) = sheet.parts.numeral(c) else { return };
+    let atlas = &sheet.content.atlas;
+    let scale = [size / atlas.em(); 2];
+    let step = heat.floor();
+    let mut layer = |step: f32, alpha: f32| {
+        list.to_pigment = if step < 1.0 { -1.0 } else { 1.0 };
+        list.pigment = HEAT + (step.max(1.0) as u8 - 1);
+        list.alpha = alpha;
+        list.sprite(atlas, part, at, 0.0, scale);
+    };
+    layer(step, 1.0);
+    // The next colour washes over the last one.
+    if heat > step {
+        layer(step + 1.0, heat - step);
+    }
+    list.reset();
 }
 
 fn draw_notice(list: &mut DrawList, sheet: &Sheet, brush: &mut Brush, notice: Notice, age: f32) {
@@ -507,10 +542,12 @@ fn draw_seal(list: &mut DrawList, brush: &mut Brush, seal: &Seal) {
         list.pigment = tint.slot;
         list.to_pigment = if tint.ink { 0.0 } else { 1.0 };
     };
-    if ready {
-        load(list, Tint::pigment(slot));
-        list.shape(Mode::Bloom, at, [size * 1.7; 2], 0.0, [0.75, 0.4, 3.0]);
-    }
+    // Stamped on a disc of bare paper, where every player's colour reads.
+    list.pigment = slot;
+    list.to_pigment = if ready { 1.0 } else { 0.0 };
+    list.shape(Mode::Drop, at, [size * 1.62; 2], 0.0, [0.0; 3]);
+    list.to_pigment = -1.0;
+    list.shape(Mode::Drop, at, [size * 1.45; 2], 0.0, [0.0; 3]);
     for (i, (from, to)) in SEAL.iter().take(usize::from(needed)).enumerate() {
         let place = |p: &P2| [at[0] + p[0] * size, at[1] + p[1] * size];
         let painted = i < usize::from(done);

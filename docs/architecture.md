@@ -41,6 +41,7 @@ draw ─> render ────────────────────┴
 - **Effects**: `tools/fx/film.sh` films each effect on a staged scene, and `tools/fx/index.html` (served by
   `tools/clips/serve.mjs`) plays the videos and reloads them. What a hit throws hangs while its fighters are frozen, then
   flies off with the victim: `view::particles::Beat`.
+- **HUD**: `cargo run -p view --example hud_sheet -- <folder>` draws the damage plates and the timer at every stage of a match.
 
 ## Contracts between crates
 

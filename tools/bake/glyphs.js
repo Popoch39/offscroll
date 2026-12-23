@@ -30,15 +30,15 @@ const GLYPH_PARTS = (() => {
     '\u00d9': [.66, [[[.1, .2], [.12, .76], [.5, 1], [.86, .76], [.9, .17]], [[.28, -.12], [.64, .06]]]], '\u00b2': [.42, [[[.08, .13], [.5, 0], [.92, .16], [.5, .37], [.06, .53]], [[.06, .53], [1, .5]]]],
   };
   const width = c => c === 'I' || c === '1' ? .4 : c === 'J' || c === 'L' ? .56 : c === 'M' || c === 'W' ? .9 : .66;
-  const part = (c, w, strokes, h, weight, seed) => {
+  const part = (c, w, strokes, h, weight, seed, family = 't.', clean = {}) => {
     const a = w * h, gap = .14 * h, slant = .1;
     const at = ([x, y]) => [gap / 2 + x * a - (y - 1) * h * slant, (y - 1) * h];
     const draw = P => strokes.forEach((s, i) => {
-      const o = { tone: 1.5, dry: [.04, .04, .16, .42], rough: .14, bristle: 5, edgeDry: .14, butt: true, seed: seed + i * 1.7 };
+      const o = { tone: 1.5, dry: [.04, .04, .16, .42], rough: .14, bristle: 5, edgeDry: .14, butt: true, seed: seed + i * 1.7, ...clean };
       if (s.dot) { const p = at(s.dot), r = weight * 1.15; P.wash(blob([[p[0] - r, p[1] - r * .2], [p[0] - r * .1, p[1] - r], [p[0] + r, p[1] - r * .1], [p[0], p[1] + r * .9]]), { tone: 1.5, rough: .8, halo: 0, mott: .2 }); return; }
       P.stroke(s.map(at), s.length > 2 ? [weight * .85, weight * 1.12, weight * .95, weight * .62] : [weight * 1.12, weight * .84, weight * .94, weight * .5], o);
     });
-    return { name: 't.' + c, ch: 'V', s: 1.6, x0: -14, x1: Math.ceil(a + gap + 18), y0: -Math.ceil(h * 1.14 + 14), y1: Math.ceil(h * .26 + 6), advance: a + gap, draw };
+    return { name: family + c, ch: 'V', s: 1.6, x0: -14, x1: Math.ceil(a + gap + 18), y0: -Math.ceil(h * 1.14 + 14), y1: Math.ceil(h * .26 + 6), advance: a + gap, draw };
   };
   const all = [];
   for (const [c, [w, strokes]] of Object.entries(signs)) all.push(part(c, w, strokes, CAP, 7.4, c.codePointAt(0) * .37));
@@ -46,5 +46,10 @@ const GLYPH_PARTS = (() => {
     all.push(part(c, width(c), GLYPH[c], CAP, 7.6, c.codePointAt(0) * .37));
     const low = c.toLowerCase(); if (low !== c) all.push(part(low, width(c), GLYPH[c], CAP * SMALL, 6.9, low.codePointAt(0) * .37));
   }
+  // Numerals of the damage plates and the timer: wider, heavier and painted with a wet brush, to be read from across the
+  // room. The percent sign is drawn small, so its strokes are thinner.
+  const wet = { dry: [0, .02, .12, .4], rough: .05, edgeDry: .06, butt: false };
+  for (const [c, w, weight] of [...[...'023456789'].map(c => [c, .74, 10.4]), ['1', .46, 10.8], ['%', 1.05, 8]]) all.push(part(c, w, GLYPH[c], CAP, weight, c.codePointAt(0) * .37, 'h.', wet));
+  for (const c of '.:') all.push(part(c, .2, signs[c][1], CAP, 9.6, c.codePointAt(0) * .37, 'h.', wet));
   return all.map(p => ({ ...p, em: EM }));
 })();

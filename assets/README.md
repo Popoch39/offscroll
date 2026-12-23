@@ -17,8 +17,8 @@ It needs Node and Chromium, and no package. `CHROME=/path/to/browser` picks anot
 and the same sources give the same bytes on the same browser. It never touches `data/clips/*_extra.ron`, which are
 written by hand.
 
-Names start with the owner of the part: `z.` Zibel, `g.` Ghanta, `w.` world, `f.` blots and dust, `d.` digits of
-the damage plates, `n.` names and seals, `t.` text. `logo` is the Offscroll logo, from `design/brand`. `SCALES` in `bake.mjs` sets the texels per unit of each family, so
+Names start with the owner of the part: `z.` Zibel, `g.` Ghanta, `w.` world, `f.` blots and dust, `h.` heavy
+numerals of the damage plates and the timer, `t.` text. `logo` is the Offscroll logo, from `design/brand`. `SCALES` in `bake.mjs` sets the texels per unit of each family, so
 that it stays sharp at 2560x1440 with the camera close.
 
 ## Origin and licence

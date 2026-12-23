@@ -42,7 +42,11 @@ const WORLD_PARTS = (() => {
   const brushSeal = P => { P.wash([[-48, -46], [46, -48], [48, 46], [-46, 48]], { ch: 'V', tone: 1.15, rough: 2.2, halo: 0, mott: .7, grain: .9, edge: .3, dry: .12, dryF: .3 }); const e = (p, w) => P.stroke(p, w, { erase: .97, rough: .15, dry: .08 }); e([[-26, 26], [4, 12], [20, -8], [14, -34]], [3, 6, 10, 1]); e([[-30, 34], [-12, 30]], [2, 4]); e([[-18, -26], [-6, -18]], [2, 3]); e([[-30, -14], [-14, -8]], [2, 3]); };
   const plate = P => P.stroke([[-240, 8], [-80, -4], [120, 5], [260, -4]], [42, 54, 50, 34], { tone: 1.7, dry: [.14, .02, .08, .5], bristle: 14, rough: .04, butt: true, halo: 0, edgeDry: .3 });
 
+  // The damage plate of the game: a slab of solid ink with clean edges, so that numbers stand out on it.
+  const card = P => P.wash([[-246, -66], [286, -66], [262, 66], [-270, 66]], { tone: 1.9, rough: .9, halo: 0, mott: .06, edge: 0 });
+
   const all = [
+    { name: 'w.card', x0: -280, x1: 296, y0: -74, y1: 74, s: 1, draw: card },
     { name: 'w.plate', x0: -280, x1: 310, y0: -66, y1: 70, s: 1, draw: plate }, { name: 'n.z', x0: -14, x1: 300, y0: -66, y1: 14, s: 1, draw: text('ZIBEL', 50) }, { name: 'n.g', x0: -14, x1: 360, y0: -66, y1: 14, s: 1, draw: text('GHANTA', 50) }, { name: 'n.sealz', x0: -56, x1: 56, y0: -56, y1: 56, s: 1, draw: brushSeal }, { name: 'n.sealg', x0: -56, x1: 56, y0: -56, y1: 56, s: 1, draw: P => seal(P, 0, 0, 48, 'V', 'b') },
     ...[...'0123456789%'].map(d => ({ name: 'd.' + d, x0: -56, x1: 56, y0: -104, y1: 18, s: 1, draw: P => brushText(P, d, 0, 0, 86, { align: 'center', w: .11, halo: 3, tone: 1.6 }) })),
     { name: 'w.far', x0: -1700, x1: 1700, y0: -360, y1: 560, s: .5, draw: range(far, 720, .15, { tex: 80 }) }, { name: 'w.near', x0: -1700, x1: 1700, y0: -70, y1: 700, s: .5, draw: range(near, 480, .2, { tex: 80 }) }, { name: 'w.sun', x0: -190, x1: 190, y0: -190, y1: 190, s: .7, draw: sun },
