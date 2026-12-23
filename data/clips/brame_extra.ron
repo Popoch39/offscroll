@@ -516,43 +516,17 @@
         ),
         // ------------------------------------------------------------ moves
         "jab1": (
-            len: 22, active: [(5, 6)], trail: [(pt: "blade", t: (3, 8), w: 70, rate: 4)],
+            len: 22, active: [(5, 7)], trail: [(pt: "blade", t: (4.7, 6.1), w: 92, rate: 6)],
             keys: [
-                // A flat cut from his right, across them, that leaves the blade ready to come back.
-                (0, (gd: 1)),
-                (2.6, (px: -58, py: -342, a1: -92, a2: -84, a3: -72, k1: -54, hd: 14, tw: -1.1, nA: 32, nR: 0.66, sA: 2, az: 108, aw: 36, face: "headHard", ear: 0.6), out),
-                (3.8, (px: -20, a1: -86, a2: -76, a3: -62, tw: -0.5, nR: 0.84, sA: 10, az: 74, aw: 38)),
-                (5, (px: 14, py: -342, a1: -82, a2: -72, a3: -58, k1: -48, k2: -38, hd: 10, tw: 0.4, nA: 28, nR: 1, sA: 12, az: 18, aw: 8, lx: 104)),
-                (7.4, (px: 20, a3: -66, tw: 1, nR: 0.96, az: -30, aw: -14)),
-                (11, (nA: 26, nR: 0.84, sA: 0, az: -36, aw: -16)),
-                (22, (like: "ready")),
-            ],
-        ),
-        "jab2": (
-            len: 24, active: [(5, 7)], fx: [(5, "dust", 0.5)], trail: [(pt: "blade", t: (3, 9), w: 84, rate: 3)],
-            keys: [
-                // The same road back, a step further.
-                (0, (like: "ready", gd: 1, px: 14, a1: -86, a2: -78, a3: -68, k1: -54, k2: -44, hd: 12, nA: 26, nR: 0.84, sA: 0, az: -36, aw: -16, tw: 1, lx: 104)),
-                (2.2, (px: 0, a3: -76, nR: 0.7, az: -58, aw: -42, tw: 1.2)),
-                (3.8, (px: 30, a1: -80, a2: -68, a3: -56, nR: 0.86, sA: 10, az: -46, aw: -44, tw: 0.8, lx: 130, ly: -12)),
-                (5, (px: 50, py: -324, a1: -76, a2: -62, a3: -48, k1: -40, k2: -32, hd: 14, nA: 24, nR: 1.02, sA: 12, az: -8, aw: -12, tw: 0.1, rx: -74, lx: 136, ly: 0)),
-                (7.4, (py: -318, nA: 28, nR: 0.98, sA: 4, az: 34, aw: 10, tw: -0.9)),
-                (11, (nR: 0.84, sA: -6, az: 40, aw: 12, tw: -1.1)),
-                (24, (like: "ready")),
-            ],
-        ),
-        "jab3": (
-            len: 34, active: [(6, 8)], fx: [(6, "dust", 0.8)], trail: [(pt: "tip", t: (4, 7.4), w: 34, rate: 3.4)],
-            keys: [
-                // A thrust that the gold makes longer.
-                (0, (like: "ready", gd: 1, px: 30, py: -318, a1: -80, a2: -66, a3: -52, k1: -44, k2: -34, nA: 60, nR: 0.8, sA: 40, tw: -1, lx: 120, rx: -84)),
-                (2.8, (px: -30, py: -322, a1: -96, a2: -88, a3: -72, k1: -56, k2: -42, hd: 16, nA: 108, nR: 0.46, sA: -2, tw: -1.3, rx: -116, lx: 110), out),
-                (4.2, (px: 20, a1: -82, a2: -68, a3: -52, tw: -0.4, nA: 96, nR: 0.54, sA: -1, lx: 180, ly: -18)),
-                (5.8, (px: 86, py: -306, a1: -66, a2: -48, a3: -34, k1: -26, k2: -18, hd: 6, nA: 6, nR: 1.02, sA: 1, tw: 0.8, sp: 1, lx: 210, ly: 0, rx: -110, ra: 30, jw: 0.5)),
-                (9, (px: 94, sp: 0.55, py: -300, sA: 2)),
-                (14, (px: 80, sp: 0, jw: 0, nA: 34, nR: 0.8, sA: -4)),
-                (25, (like: "ready")),
-                (34, (like: "stand")),
+                // A deep lunge with the blade behind him, one rising cut, and he holds the point at their face.
+                (0, (gd: 1, sA: 310)),
+                (2.4, (px: -36, py: -296, a1: -76, a2: -60, a3: -46, k1: -40, k2: -30, hd: 16, tw: -1.2, fg: 0, fA: 10, fR: 0.8, nA: 126, nR: 0.72, sA: 184, lx: 124, ly: -10, la: -10, rx: -136, ra: 20, face: "headHard", ear: 0.6), out),
+                (3.8, (px: -4, py: -286, a1: -72, a2: -56, a3: -42, tw: -0.5, nA: 80, nR: 0.84, sA: 124, fA: 60, lx: 150, ly: 0, la: 0)),
+                (5, (px: 24, py: -296, a1: -72, a2: -58, a3: -46, k1: -40, k2: -34, hd: 10, tw: 0.3, nA: 34, nR: 0.92, sA: 38, fA: 130, fR: 0.7, lx: 160, rx: -146, ra: 28)),
+                (6, (px: 30, py: -312, a1: -82, a2: -76, a3: -68, k1: -52, k2: -42, hd: 10, tw: 1, nA: -54, nR: 0.92, sA: -16, fA: 152, fR: 0.62)),
+                (7.5, (nA: -58, nR: 0.92, sA: -18), out),
+                (14, (px: 26, py: -308, nA: -54, nR: 0.88, sA: -6, tw: 1.1)),
+                (22, (like: "ready", az: 0, aw: 0)),
             ],
         ),
         "dash_attack": (

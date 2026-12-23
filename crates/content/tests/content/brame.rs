@@ -36,6 +36,23 @@ fn smashes_hit_harder_close_than_at_the_tip() {
     }
 }
 
+/// One rising cut: it lifts whoever is next to the guard, and only pokes at the tip.
+#[test]
+fn the_jab_is_a_single_cut_that_lifts_up_close() {
+    let content = load();
+    let me = brame(&content);
+    let jab = &content.game.fighters[me].moves[Slot::Jab as usize];
+    assert!(jab.follow_up.is_none());
+    assert_eq!(jab.total, 22);
+    assert!(jab.hitboxes.iter().all(|h| h.frames == (5, 7)));
+    for victim in 0..content.game.fighters.len() {
+        let close = blow(&content, victim, Slot::Jab, 8.0).expect("hits up close");
+        let tip = (10..40).rev().find_map(|gap| blow(&content, victim, Slot::Jab, gap as f32));
+        let tip = tip.expect("hits at the tip");
+        assert!(close.0 > tip.0 * 1.4 && close.1 > tip.1, "victim {victim}: {close:?} close, {tip:?} at the tip");
+    }
+}
+
 #[test]
 fn the_bellow_is_stronger_next_to_his_mouth() {
     let content = load();
