@@ -921,6 +921,38 @@
                 (60, (like: "stand", nA: 419, bA: 450)),
             ],
         ),
+        // From the air down to the floor. The wind-up of special_side up to 13.5, so that either can turn into the other.
+        "sounding_line": (
+            len: 68, air: true, active: [(18, 27)], boxes: [("bell", 170)], trail: [(pt: "bell", t: (6, 27.5), w: 104, dry: 0.18)], fx: [(27, "ring", 1)],
+            keys: [
+                (0, (bA: 90)),
+                (5, (px: -120, py: -318, body: -90, nx: 110, ny: -40, headAng: 14, nA: 196, nR: 0.86, nB: -1, fA: -10, fR: 0.9, fh: "open", fH: -10, bp: 0, bA: 170, rl: 90, lx: -240, cape: 8, face: "headGrit")),
+                (13.5, (px: -156, py: -330, body: -100, nA: 232, nR: 0.94, bA: 548, rl: 170, lx: -250, cape: 20, tail: 140), lin),
+                (17.5, (px: 0, py: -330, body: -14, nx: 104, ny: -44, headAng: 44, nA: 398, nR: 1.06, nB: 1, bA: 752, rl: 420, fA: 150, fR: 0.6, lx: -290, ly: -190, la: 60, rx: -60, ry: -130, ra: 44, cape: 70, tail: 196, sx: 1.04, sy: 0.96, face: "headRoar"), in2),
+                (26, (px: 10, rl: 1250, bA: 762, nA: 401, sx: 1, sy: 1), out),
+                (31, (rl: 1230, bA: 764, cape: 30)),
+                (35, (px: -30, body: -40, nA: 396, nR: 1, rl: 1120, face: "headGrit")),
+                (47, (px: -110, py: -340, body: -92, nx: 104, ny: -40, headAng: 14, nA: 404, nR: 0.5, fA: 30, fR: 0.7, fg: 1, rl: 210, bA: 780, cape: -20, lx: -190, ly: -120, la: 34, rx: 90, ry: -150, ra: 8), in2),
+                (54, (px: -90, rl: 120, bA: 806, cape: 4), out),
+                (68, (like: "apex", nA: 366, bA: 794)),
+            ],
+        ),
+        // Hand over hand from below, then the end of mooring_pull without a floor under her.
+        "sounding_haul": (
+            len: 60, air: true, active: [(27, 27)], fx: [(25.1, "toll", 1)], trail: [(pt: "bell", t: (18, 27), w: 128, dry: 0.1)],
+            keys: [
+                (0, (px: 10, py: -330, body: -14, nx: 104, ny: -44, headAng: 44, nA: 41, nR: 1.06, nB: 1, bp: 0, bA: 42, rl: 1250, fA: 150, fR: 0.6, fg: 0, lx: -290, ly: -190, la: 60, rx: -60, ry: -130, ra: 44, cape: 30, tail: 196, face: "headGrit")),
+                (4, (px: -50, py: -340, body: -62, nA: 46, nR: 0.7, rl: 1000, bA: 43, fA: 60, cape: -20, face: "headRoar"), out),
+                (8, (px: -10, body: -34, nA: 50, nR: 0.98, rl: 640, bA: 47, cape: 10)),
+                (14, (px: -110, py: -340, body: -92, nx: 104, ny: -40, headAng: 10, nA: 54, nR: 0.6, rl: 130, bA: 66, fA: 6, fR: 0.94, fH: 0, fh: "open", lx: -200, ly: -120, la: 34, rx: 90, ry: -160, ra: 6, cape: -30, tail: 90), in2),
+                (18, (px: -100, py: -346, body: -92, fA: 10, fR: 0.96, nA: 90, nR: 0.8, bA: 110, rl: 90, cape: 10, face: "headGrit"), io),
+                (22, (px: -110, py: -356, body: -102, headAng: -14, nA: 230, nR: 0.96, bA: 236, rl: 100, sy: 1.06, cape: 16, tail: 70)),
+                (25, (px: 10, py: -330, body: -30, nx: 112, ny: -20, headAng: 38, nA: 354, nR: 1, bA: 356, rl: 60, fA: 24, fR: 0.92, lx: -230, ly: -150, la: 60, rx: 20, ry: -120, ra: 40, cape: 90, tail: 178, sy: 0.94, sx: 1.06, face: "headRoar"), in),
+                (31, (nA: 376, bA: 392, cape: 40, sy: 0.98, sx: 1.01), out),
+                (42, (px: -10, body: -44, nA: 384, bA: 426, headAng: 32, cape: 8, face: "headGrit")),
+                (60, (like: "apex", nA: 366, bA: 434)),
+            ],
+        ),
         // The same hand over hand up to 18, then the far hand drives the body down and the bell lands on it.
         "mooring_slam": (
             len: 52, active: [(30, 30)], fx: [(4, "dust", 0.8), (10, "dust", 1), (27, "dust", 2.6), (27.1, "toll", 1)], trail: [(pt: "bell", t: (19, 29), w: 128, dry: 0.1), (pt: "far", t: (24, 28), w: 34, ink: true, rate: 4)],

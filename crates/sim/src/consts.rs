@@ -145,6 +145,8 @@ pub const GRAB_AIRBORNE_SIZE: f32 = 0.5;
 pub const GRAB_RELEASE_JUMPS: u8 = 4;
 pub const GRAB_RELEASE_AIR: Speed = Speed { x: 0.8, y: 2.0 };
 pub const GRAB_IMMUNITY: u8 = 60;
+/// A standing body dips this much under its floor at most: it still counts as above it.
+pub const HELD_FLOOR_SLACK: f32 = 2.0;
 pub const GRAB_CLASH: (u16, u16) = (10, 15);
 pub const GRAB_CLASH_DAMAGE: f32 = 1.0;
 pub const GRAB_CLASH_RECOIL: f32 = 0.8;
@@ -364,6 +366,8 @@ pub const STICK_SATURATION: f32 = 120.0;
 pub const TILT_STICK: f32 = 0.25;
 pub const AERIAL_STICK: f32 = 0.4;
 pub const SPECIAL_STICK: f32 = 0.5;
+/// A diagonal is at most this much steeper or flatter than 45 degrees: the tangent of 22.5 degrees.
+pub const DIAGONAL_STICK: f32 = 0.414_213_57;
 pub const SMASH_STICK: f32 = 0.8;
 pub const SMASH_FLICK_X: u8 = 6;
 pub const SMASH_FLICK_Y: u8 = 4;

@@ -1261,14 +1261,15 @@ fn resolve_grabs(
 
 /// Fighter `a` takes hold of fighter `v`. A command grab goes straight on to its own throw.
 fn seize(data: &GameData, state: &mut MatchState, events: &mut Events, a: usize, v: usize) {
-    let apart = (state.fighters[v].pos.x - state.fighters[a].pos.x) * state.fighters[a].facing;
+    let apart = (state.fighters[v].pos - state.fighters[a].pos).faced(state.fighters[a].facing);
+    let middle = data.fighters[usize::from(state.fighters[v].def)].attributes.height * 0.5;
     let holder = &mut state.fighters[a];
     let def = &data.fighters[usize::from(holder.def)];
     let follow_up = def.moves.get(usize::from(holder.mv)).and_then(|m| m.follow_up);
     if let Some(next) = follow_up.filter(|f| f.trigger == Trigger::Hit) {
         holder.chain_move(next.next, def, a, events);
         // The one it goes on to can differ on the ground.
-        holder.frame = def.moves.get(usize::from(holder.mv)).map_or(0, |throw| reeled_from(throw, apart));
+        holder.frame = def.moves.get(usize::from(holder.mv)).map_or(0, |throw| reeled_from(throw, apart, middle));
     } else {
         holder.start_late(Action::GrabHold, 0);
     }
@@ -1294,11 +1295,12 @@ fn seize(data: &GameData, state: &mut MatchState, events: &mut Events, a: usize,
 
 /// Frames of a command throw to skip, so that it takes its victim from where it was caught: a short cast is reeled in
 /// sooner than a long one. Never past the first thing the throw does to the victim, nor into the choice of another throw.
-fn reeled_from(throw: &MoveDef, apart: f32) -> u16 {
+/// `apart` goes from the feet of the holder to those of the victim, whose middle is `middle` above.
+fn reeled_from(throw: &MoveDef, apart: Vec2, middle: f32) -> u16 {
     let acts = |e: &&MoveEvent| matches!(e.kind, EventKind::Blow(_) | EventKind::Release);
     let first = throw.events.iter().find(acts).map_or(0, |e| e.frame);
     let first = throw.choice.map_or(first, |c| first.min(c.window.0));
-    let off = |c: &Carry| (c.at.x - apart).abs();
+    let off = |c: &Carry| (c.at - vec2(0.0, middle * c.middle) - apart).length();
     // `carry` starts on frame 1. A cast at full length skips nothing, not even what happens on that frame.
     let reel = (1..first).zip(&throw.carry);
     reel.min_by(|a, b| off(a.1).total_cmp(&off(b.1))).map_or(0, |(frame, _)| if frame == 1 { 0 } else { frame })
@@ -1330,7 +1332,9 @@ fn place(data: &GameData, state: &mut MatchState, v: usize) {
         _ => Carry { at: def.attributes.hold, ..Carry::default() },
     };
     let floors = &data.stages[usize::from(state.stage)].floors;
+    let lowest = |f: &Fighter| hurtboxes(data, f).map(|c| c.a.y.min(c.b.y) - c.r).fold(f32::MAX, f32::min);
     let f = &mut state.fighters[v];
+    let from = lowest(f);
     let middle = data.fighters[usize::from(f.def)].attributes.height * 0.5;
     let offset = carry.at - vec2(0.0, middle * carry.middle);
     f.pos = holder.pos + offset.faced(holder.facing);
@@ -1345,10 +1349,17 @@ fn place(data: &GameData, state: &mut MatchState, v: usize) {
         f.pos.y = holder.pos.y;
     }
     (f.grip, f.turn) = (carry.grip, carry.turn);
-    // Neither do the hands push a long body through it.
-    if f.grip == Grip::Carried && holder.grounded() && over_floor {
-        let lowest = hurtboxes(data, f).map(|c| c.a.y.min(c.b.y) - c.r).fold(f32::MAX, f32::min);
-        f.pos.y += (holder.pos.y - lowest).max(0.0);
+    // Neither do the hands push a long body through it, nor through solid ground it was above when the holder is in the air.
+    if f.grip == Grip::Carried {
+        let above = |fl: &&Floor| !fl.soft && f.pos.x >= fl.x0 && f.pos.x <= fl.x1 && from >= fl.y - HELD_FLOOR_SLACK;
+        let floor = if holder.grounded() {
+            over_floor.then_some(holder.pos.y)
+        } else {
+            floors.iter().filter(above).map(|fl| fl.y).reduce(f32::max)
+        };
+        if let Some(y) = floor {
+            f.pos.y += (y - lowest(f)).max(0.0);
+        }
     }
 }
 

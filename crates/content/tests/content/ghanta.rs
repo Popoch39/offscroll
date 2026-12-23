@@ -323,23 +323,27 @@ fn side_special_misses_a_jump_and_pays_for_it() {
     }
 }
 
-/// Whoever jumps over the bell toward her lands a blow before she can act again.
+/// Whoever jumps over the bell toward her lands a blow before she can act again, cast straight or down from the air.
 #[test]
 fn a_missed_hook_is_punished_out_of_a_jump() {
     let content = load();
     let me = ghanta(&content);
     for victim in 0..content.game.fighters.len() {
-        for gap in [20.0, 30.0, 40.0] {
-            let punishes = |(jump, wait): (u32, u32)| {
+        for (height, gap) in [0.0, 16.0, 22.0, 28.0].into_iter().flat_map(|h| [20.0, 30.0, 40.0].map(|gap| (h, gap))) {
+            let punishes = |(near, jump, wait): (f32, u32, u32)| {
                 let mut state = arena(&content, me, victim, -30.0, gap);
                 state.fighters[1].facing = -1.0;
                 let mut sim = Sim::new(&content, state);
-                sim.tick(press(Slot::SpecialSide), IDLE);
+                if height > 0.0 {
+                    sim.lift(0, vec2(-30.0, height));
+                }
+                let aim = if height > 0.0 { DIAGONAL } else { press(Slot::SpecialSide) };
+                sim.tick(Input { buttons: button::SPECIAL, ..aim }, IDLE);
                 for tick in 1.. {
                     let [her, me, ..] = &sim.state.fighters;
-                    // Over to her, no further, then down.
+                    // Over to her, no further than asked, then down.
                     let apart = her.pos.x - me.pos.x;
-                    let drift = if apart.abs() > 6.0 { apart.signum() } else { 0.0 };
+                    let drift = if apart.abs() > near { apart.signum() } else { 0.0 };
                     let fall = if me.vel.y < 0.0 { -1.0 } else { 0.0 };
                     let buttons = match tick {
                         t if t >= jump + wait => button::ATTACK,
@@ -349,15 +353,21 @@ fn a_missed_hook_is_punished_out_of_a_jump() {
                     let stick = if tick < jump { vec2(0.0, 0.0) } else { vec2(drift, fall) };
                     sim.tick(IDLE, Input::new(stick, buttons));
                     let struck = |e: &Event| matches!(e, Event::Hit { attacker: 1, victim: 0, .. });
-                    if grabbed(&sim) || sim.state.fighters[0].action != Action::Move {
+                    if grabbed(&sim) || !matches!(sim.state.fighters[0].action, Action::Move | Action::Land) {
                         return sim.events.as_slice().iter().any(struck);
                     }
                 }
                 false
             };
-            let found = (2..=14).flat_map(|jump| (6..40).map(move |wait| (jump, wait))).find(|&p| punishes(p));
-            println!("victim {victim} at {gap}: jump and attack {found:?}");
-            assert!(found.is_some(), "victim {victim} at {gap} cannot punish");
+            // Straight, she stays where she was. Down from the air, she lands, crouched under a blow that comes right over
+            // her: it takes one from the side.
+            let spots: &[f32] = if height > 0.0 { &[6.0, 12.0, 18.0] } else { &[6.0] };
+            let plans = spots
+                .iter()
+                .flat_map(|&near| (2..=14).flat_map(move |jump| (6..40).map(move |wait| (near, jump, wait))));
+            let found = plans.into_iter().find(|&p| punishes(p));
+            println!("victim {victim} at {gap}, cast from {height}: jump and attack {found:?}");
+            assert!(found.is_some(), "victim {victim} at {gap}, cast from {height}, cannot punish");
         }
     }
 }
@@ -377,6 +387,170 @@ fn side_special_works_in_the_air_and_lets_go_of_the_sky() {
     }
     assert!(caught, "misses a target that falls beside her");
     assert!(sim.state.fighters[0].grounded(), "hangs in the air");
+}
+
+/// Forward and down, for a fighter facing right.
+const DIAGONAL: Input = Input { stick: [90, -90], ..IDLE };
+
+fn mirrored(i: Input, facing: f32) -> Input {
+    Input { stick: [i.stick[0] * facing as i8, i.stick[1]], ..i }
+}
+
+/// Her above the floor, about to cast at a victim that stands `gap` away on the side she faces.
+fn overhead(content: &Content, victim: usize, height: f32, gap: f32, facing: f32) -> Sim<'_> {
+    let mut sim = Sim::new(content, arena(content, ghanta(content), victim, 0.0, gap * facing));
+    sim.lift(0, vec2(0.0, height));
+    sim.state.fighters[0].facing = facing;
+    sim
+}
+
+#[test]
+fn the_aimed_hook_keeps_the_frames_of_the_straight_one() {
+    let content = load();
+    assert_eq!(frames(&content, move_named(&content, "Sounding Line")), (vec![15, 24], 58));
+    assert_eq!(frames(&content, move_named(&content, "Deep Haul")), (vec![26, 27], 54));
+    let landing = |name| content.game.fighters[ghanta(&content)].moves[move_named(&content, name)].landing_lag;
+    assert_eq!(landing("Sounding Line"), 30);
+}
+
+/// Aimed by the press, or by a stick that gets there before the bell leaves. Never on the ground.
+#[test]
+fn the_hook_goes_down_only_in_the_air_and_with_the_stick() {
+    let content = load();
+    let aimed = move_named(&content, "Sounding Line");
+    let straight = Slot::SpecialSide as usize;
+    let cast = |height: f32, from: u32, stick: Input| {
+        let mut sim = overhead(&content, 0, height, 70.0, 1.0);
+        if height == 0.0 {
+            sim.state = arena(&content, ghanta(&content), 0, 0.0, 70.0);
+        }
+        let press = press(Slot::SpecialSide);
+        sim.tick(if from == 1 { Input { buttons: press.buttons, ..stick } } else { press }, IDLE);
+        for frame in 2..=14 {
+            // Let go after two frames: an aimed hook stays aimed.
+            sim.tick(if (from..from + 2).contains(&frame) { stick } else { IDLE }, IDLE);
+        }
+        let f = &sim.state.fighters[0];
+        assert_eq!((f.frame, f.attack), (14, Slot::SpecialSide as u8), "from {height}, aimed on frame {from}");
+        usize::from(f.mv)
+    };
+    let shallow = Input { stick: [110, -30], ..IDLE };
+    let steep = Input { stick: [30, -110], ..IDLE };
+    let up = Input { stick: [90, 90], ..IDLE };
+    for (height, from, stick, expected) in [
+        (60.0, 1, DIAGONAL, aimed),
+        (60.0, 6, DIAGONAL, aimed),
+        (60.0, 12, DIAGONAL, aimed),
+        (60.0, 13, DIAGONAL, straight),
+        (60.0, 6, IDLE, straight),
+        (60.0, 6, shallow, straight),
+        (60.0, 6, steep, straight),
+        (60.0, 6, up, straight),
+        (0.0, 1, DIAGONAL, straight),
+        (0.0, 6, DIAGONAL, straight),
+        // Lands during the wind-up.
+        (4.0, 1, DIAGONAL, straight),
+    ] {
+        assert_eq!(cast(height, from, stick), expected, "from {height}, {:?} on frame {from}", stick.stick);
+    }
+}
+
+/// Of every size, on either side, near or far, and all the way up without a jump. The stick still chooses the ending.
+#[test]
+fn the_aimed_hook_reels_in_from_the_floor() {
+    let content = load();
+    let [aimed, haul, back, up] =
+        ["Sounding Line", "Deep Haul", "Man Overboard", "High Tide"].map(|name| move_named(&content, name));
+    let endings = [
+        (IDLE, haul, 1.0),
+        (press(Slot::ThrowForward), haul, 1.0),
+        // Still held where it aimed.
+        (DIAGONAL, haul, 1.0),
+        (Input { stick: [85, -90], ..IDLE }, haul, 1.0),
+        (press(Slot::ThrowBack), back, -1.0),
+        (press(Slot::ThrowUp), up, 0.0),
+        (press(Slot::ThrowDown), Slot::ThrowDown as usize, 1.0),
+    ];
+    for victim in 0..content.game.fighters.len() {
+        let middle = content.game.fighters[victim].attributes.height * 0.5;
+        let (mut worst_catch, mut worst_step) = (0.0f32, 0.0f32);
+        for (height, gap) in [
+            (16.0, 8.0),
+            (16.0, 14.0),
+            (12.0, 8.0),
+            (12.0, 12.0),
+            (24.0, 12.0),
+            (24.0, 20.0),
+            (32.0, 20.0),
+            (32.0, 26.0),
+        ] {
+            for (stick, ending, way) in endings {
+                for facing in [1.0, -1.0] {
+                    let case = format!("victim {victim}, {height} up, {gap} away, {:?}, {facing}", stick.stick);
+                    let mut sim = overhead(&content, victim, height, gap, facing);
+                    let center = |sim: &Sim| {
+                        let f = &sim.state.fighters[1];
+                        f.pos + vec2(0.0, if f.grip == Grip::Carried || f.pos.y == 0.0 { middle } else { 0.0 })
+                    };
+                    sim.tick(mirrored(Input { buttons: button::SPECIAL, ..DIAGONAL }, facing), IDLE);
+                    let (mut last, mut caught, mut launched) = (center(&sim), false, None);
+                    for _ in 0..130 {
+                        let holds = |sim: &Sim| sim.state.fighters[1].action == Action::Grabbed;
+                        let (held, grip) = (holds(&sim), sim.state.fighters[1].grip);
+                        let casting = usize::from(sim.state.fighters[0].mv) == aimed;
+                        let input = if casting { DIAGONAL } else { stick };
+                        sim.tick(if launched.is_none() { mirrored(input, facing) } else { IDLE }, IDLE);
+                        let [holder, body, ..] = &sim.state.fighters;
+                        if grabbed(&sim) {
+                            caught = true;
+                            assert_eq!(usize::from(holder.mv), haul, "{case}");
+                            worst_catch = worst_catch.max((center(&sim) - last).length());
+                        } else if held && holds(&sim) && grip == body.grip {
+                            worst_step = worst_step.max((center(&sim) - last).length());
+                        } else if held && launched.is_none() {
+                            launched = (!holds(&sim)).then_some((usize::from(holder.mv), body.launch));
+                        }
+                        if holds(&sim) {
+                            let bottom = |c: sim::math::Capsule| c.a.y.min(c.b.y) - c.r;
+                            let lowest =
+                                sim::combat::hurtboxes(&content.game, body).map(bottom).fold(f32::MAX, f32::min);
+                            assert!(lowest > -1.5, "{case}: {lowest} into the floor on frame {}", holder.frame);
+                        }
+                        last = center(&sim);
+                    }
+                    assert!(caught, "{case}: misses");
+                    let (mv, launch) = launched.unwrap_or_else(|| panic!("{case}: never let go"));
+                    assert_eq!(mv, ending, "{case}");
+                    let along = launch.x * facing;
+                    let sideways = if way == 0.0 { along.abs() < 0.1 } else { along * way > 0.0 };
+                    assert!(sideways && launch.y > 0.0, "{case}: launched {launch:?}");
+                    assert_eq!((sim.state.fighters[0].partner, sim.state.fighters[1].partner), (NONE, NONE), "{case}");
+                }
+            }
+        }
+        println!(
+            "victim {victim} from the floor: {worst_catch:.1} at the catch, then up to {worst_step:.1} in one tick"
+        );
+        assert!(worst_catch < 14.0 && worst_step < 14.0, "victim {victim}: {worst_catch}, {worst_step}");
+    }
+}
+
+/// The same push of the stick would make her fall fast, and land before the bell leaves.
+#[test]
+fn aiming_the_hook_does_not_make_her_fall_fast() {
+    let content = load();
+    for already in [false, true] {
+        let mut sim = overhead(&content, 0, 45.0, 70.0, 1.0);
+        sim.state.fighters[0].vel.y = -0.5;
+        if already {
+            sim.tick(Input { stick: [0, -120], ..IDLE }, IDLE);
+            assert!(sim.state.fighters[0].fast_fall);
+        }
+        sim.tick(Input { buttons: button::SPECIAL, ..DIAGONAL }, IDLE);
+        (0..13).for_each(|_| sim.tick(DIAGONAL, IDLE));
+        let f = &sim.state.fighters[0];
+        assert!(!f.fast_fall && f.frame == 14 && f.pos.y > 15.0, "{already}: {} up, frame {}", f.pos.y, f.frame);
+    }
 }
 
 /// The stick, held only until she leaves, chooses the side. Without it she goes almost straight up.

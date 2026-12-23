@@ -1227,6 +1227,18 @@ fn run_move(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
             f.vel.x = -f.vel.x;
         }
     }
+    let aim = mv.aim_down.filter(|a| f.frame <= a.until && !grounded && aims_down(f));
+    let mv = match aim.and_then(|a| Some((a.next, def.moves.get(usize::from(a.next))?))) {
+        Some((next, aimed)) => {
+            // Everything else goes on: only what comes out of the wind-up changes.
+            (f.mv, f.length) = (next, aimed.total);
+            f.fast_fall = false;
+            f.vel.y = f.vel.y.max(-def.attributes.fall_speed);
+            f.input.spend_down_flick();
+            aimed
+        }
+        None => mv,
+    };
     if mv.charge == Some(f.frame) && f.input.holds_attack() {
         f.charging = true;
         ctx.events.push(Event::ChargeStarted { fighter: ctx.id() });
@@ -1261,6 +1273,8 @@ fn run_move(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
         let entry = match throw_toward(f) {
             Some(Slot::ThrowBack) => choice.back,
             Some(Slot::ThrowUp) => choice.up,
+            // Still held from the aim.
+            Some(Slot::ThrowDown) if !grounded && aims_down(f) => return,
             Some(Slot::ThrowDown) => choice.down,
             _ => return,
         };
@@ -1268,6 +1282,13 @@ fn run_move(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
         f.frame = entry.from;
         run_move(f, ctx, def);
     }
+}
+
+/// The stick is held diagonally down, on the side the fighter faces.
+fn aims_down(f: &Fighter) -> bool {
+    let s = f.input.stick.faced(f.facing);
+    let (along, down) = (s.x, -s.y);
+    s.length() >= SPECIAL_STICK && along > 0.0 && down >= along * DIAGONAL_STICK && along >= down * DIAGONAL_STICK
 }
 
 fn run_event(f: &mut Fighter, ctx: &mut Ctx, event: EventKind) {
@@ -2236,6 +2257,15 @@ fn land(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, floor: u8, velocity: V
             return;
         }
         _ => {}
+    }
+
+    // Down before the choice of a version was over: on the ground there is only the first one.
+    let straight = def
+        .moves
+        .get(usize::from(f.attack))
+        .filter(|m| f.action == Action::Move && m.aim_down.is_some_and(|a| a.next == f.mv && f.frame <= a.until));
+    if let Some(mv) = straight {
+        (f.mv, f.length) = (f.attack, mv.total);
     }
 
     let lag = match f.action {

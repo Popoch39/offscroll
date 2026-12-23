@@ -173,7 +173,32 @@
             id: "SpecialSide", name: "Mooring Line", clip: "special_side", total: 58, landing_lag: 22, landing: Continue,
             hits: [(frames: (15, 24), kind: Grab, point: "bell", to: "body", radius: 3.6)],
             follow_up: (next: "MooringPull", window: (15, 24), trigger: Hit),
+            aim_down: ("SoundingLine", 12),
             events: [(1, Air(gravity: 0.8, drift: 0.3)), (14, Cue("cast"))],
+        ),
+        (
+            // The same cast, from the air down to the floor. Landing cuts it short.
+            id: "SoundingLine", kind: Special, name: "Sounding Line", clip: "sounding_line", total: 58, landing_lag: 30,
+            hits: [(frames: (15, 24), kind: Grab, point: "bell", to: "body", radius: 3.6)],
+            follow_up: (next: "SoundingHaul", window: (15, 24), trigger: Hit),
+            events: [(1, Air(gravity: 0.8, drift: 0.3)), (14, Cue("cast"))],
+        ),
+        (
+            // Hauled up from the floor, then the same end as "Dead Reckoning".
+            id: "SoundingHaul", kind: Throw, name: "Deep Haul", clip: "sounding_haul", total: 54, landing: Continue,
+            throw: (
+                release: 27,
+                holds: [
+                    (1, (by: Some("bell"), offset: (2.25, 0), grip: Carried, turn: 340)),
+                    (15, (by: Some("bell"), offset: (2.25, 0), grip: Carried, turn: 372, ease: in2)),
+                    (19, (by: Some("far"), offset: (3, 0), grip: Carried, turn: 366, ease: out)),
+                    (26, (by: Some("far"), offset: (3, 0.75), grip: Carried, turn: 372)),
+                ],
+                blows: [(26, (damage: 8, hitlag: 2, effect: Toll))],
+                choice: (window: (19, 24), back: ("MooringBack", 10), up: ("MooringUp", 8), down: ("ThrowDown", 3)),
+                hit: (damage: 6, angle: 40, growth: 78, base: 62),
+            ),
+            events: [(2, Cue("reel")), (26, Cue("toll")), (26, Cue("plant"))],
         ),
         (
             // Reeled in from wherever the bell caught it, held at arm's length, and rung.

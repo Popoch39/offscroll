@@ -10,12 +10,12 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Status:** ready-for-agent
 
-- [ ] Startup, active and total frames of every changed move are asserted to the exact frame
-- [ ] From the air, the aimed hook catches a standing fighter of every size, on either side
-- [ ] Without the stick, or on the ground, the hook goes straight
-- [ ] The victim moves smoothly through the whole reel, with the same limit per tick as the straight hook
-- [ ] Back, up and down endings work after a diagonal catch
-- [ ] A missed diagonal hook is punishable
+- [x] Startup, active and total frames of every changed move are asserted to the exact frame
+- [x] From the air, the aimed hook catches a standing fighter of every size, on either side
+- [x] Without the stick, or on the ground, the hook goes straight
+- [x] The victim moves smoothly through the whole reel, with the same limit per tick as the straight hook
+- [x] Back, up and down endings work after a diagonal catch
+- [x] A missed diagonal hook is punishable
 - [ ] Tick cost and 1% lows are reported before and after
-- [ ] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+- [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision

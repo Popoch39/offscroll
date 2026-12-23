@@ -20,6 +20,10 @@ _Avoid_: Sound wave, echo
 Ghanta's side special, Mooring Line: the bell thrown at the end of its rope to catch a fighter from afar.
 _Avoid_: Grapple, tether, rope grab
 
+**Aimed hook**:
+A hook cast down and forward from the air, to catch a fighter on the floor. On the ground a hook is always straight.
+_Avoid_: Diagonal grab, down special
+
 **Reel**:
 The part of a hook that follows a catch, while the victim is drawn back into Ghanta's hands.
 _Avoid_: Pull

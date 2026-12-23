@@ -181,6 +181,9 @@ pub struct MoveFile {
     /// The move played instead when it starts on the ground.
     #[serde(default)]
     pub on_ground: Option<String>,
+    /// The move that this one becomes while the stick is held diagonally down in the air, and the last frame to do so.
+    #[serde(default)]
+    pub aim_down: Option<(String, u16)>,
     /// Throws only: what the released fighter takes.
     #[serde(default)]
     pub throw: Option<ThrowFile>,

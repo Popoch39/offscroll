@@ -252,6 +252,16 @@ pub struct MoveDef {
     pub once_per_air: bool,
     /// Move that takes the place of this one when its user stands on the ground. Both count as the same attack.
     pub on_ground: Option<u8>,
+    /// Other version of the move, for a stick held diagonally down in the air.
+    pub aim_down: Option<AimDown>,
+}
+
+/// Both versions count as the same attack, and share their frames until the choice is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AimDown {
+    pub next: u8,
+    /// Last frame on which the stick is read, and on which landing straightens the move again.
+    pub until: u16,
 }
 
 /// How the body of a held fighter hangs from its holder.

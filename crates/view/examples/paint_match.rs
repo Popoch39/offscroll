@@ -201,6 +201,20 @@ fn aimed(name: &'static str, stick: [f32; 2]) -> Scene {
     }
 }
 
+/// Ghanta casts her hook down from the air, then throws whoever it caught toward `stick`.
+fn sounding(name: &'static str, stick: [f32; 2]) -> Scene {
+    let down = [0.71, -0.71];
+    Scene {
+        script: vec![Hold(0, 3, 4, down, SPECIAL), Hold(0, 5, 17, down, 0), Hold(0, 22, 60, stick, 0)],
+        shots: (4..=76).step_by(2).collect(),
+        ..crash(name, &[1, 0], |s| {
+            above(s);
+            s.fighters[1].pos.x = 14.0;
+            s.fighters[1].last_pos.x = 14.0;
+        })
+    }
+}
+
 /// The first fighter closes its hands on nothing: standing, out of a run, then out of a turnaround.
 fn grabs(name: &'static str, fighters: &'static [u8]) -> Scene {
     Scene {
@@ -400,6 +414,8 @@ fn scenes() -> Vec<Scene> {
         ferry("ghanta_mooring", true, R),
         ferry("ghanta_mooring_close", false, R),
         ferry("ghanta_maelstrom", false, D),
+        sounding("ghanta_sounding", N),
+        sounding("ghanta_sounding_back", L),
         aimed("ghanta_mooring_back", L),
         aimed("ghanta_mooring_up", U),
         aimed("ghanta_mooring_down", D),
