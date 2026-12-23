@@ -1,0 +1,77 @@
+namespace view
+
+fn wide_stage() -> sim.GameData {
+    let bounds = sim.Bounds { left: -240.0, right: 240.0, top: 192.0, bottom: -140.0 }
+    let floor = sim.Floor { x0: -80.0, x1: 80.0, y: 0.0, soft: false }
+    sim.GameData {
+        fighters: [sim.FighterDef {}],
+        stages: [sim.StageDef { floors: [floor], blast: bounds, camera: bounds }],
+    }
+}
+
+fn launched(launch: sim.Vec2) -> sim.Fighter {
+    sim.Fighter {
+        action: .Hitstun,
+        tumble: true,
+        launch,
+        launch_decay: sim.launch_decay(launch),
+        clock: sim.HitstunClock { total: 40.0, left: 40.0 },
+        pos: sim.vec2(0.0, 0.01),
+    }
+}
+
+test "a predicted path ends on the floor or past a blast line" {
+    let data = wide_stage()
+    let path = [sim.Vec2.ZERO; 150]
+    let (near, _) = predict(data, 0, launched(sim.vec2(0.8, 1.5)), mut path)
+    let last = path[near - 1]
+    assert near < LOOK_AHEAD && last.y >= 0.0 && last.y < 3.0
+    let (far, stunned) = predict(data, 0, launched(sim.vec2(9.0, 4.0)), mut path)
+    assert path[far - 1].x > 200.0 && stunned < far
+}
+
+test "a fighter in control has no path" {
+    let path = [sim.Vec2.ZERO; 150]
+    assert predict(wide_stage(), 0, sim.Fighter {}, mut path) == (0, 0)
+}
+
+fn traces_shown(mut traces: Traces, data: content.Content, state: sim.MatchState) -> u64 {
+    let list = draw.DrawList.new()
+    traces.tick(data.game, state)
+    list.begin(draw.View {})
+    traces.draw(mut list)
+    list.quads()
+}
+
+test "a hitbox leaves a mark that fades" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0], sim.Rules {})
+        // The forward tilt.
+        let tilt: u64 = 2
+        let first: u16 = 60_000
+        let last: u16 = 0
+        for h in data.game.fighters[state.fighters[0].def.to_u64()].moves[tilt].hitboxes {
+            first = std.num.min(first, h.frames.0)
+            last = std.num.max(last, h.frames.1)
+        }
+        state.fighters[0].action = .Move
+        state.fighters[0].mv = tilt.to_u8()
+        state.fighters[0].action_serial = 9
+        let traces = Traces.new()
+        // Nothing before the first active frame, then the hitbox itself is on screen.
+        state.fighters[0].frame = first - 1
+        assert traces_shown(mut traces, data, state) == 0
+        state.fighters[0].frame = first
+        assert traces_shown(mut traces, data, state) == 0
+        let once = traces_shown(mut traces, data, state)
+        assert once > 0
+        // A freeze adds nothing.
+        assert traces_shown(mut traces, data, state) == once
+        // Still there once the move no longer hits.
+        state.fighters[0].frame = last + 1
+        assert traces_shown(mut traces, data, state) == once
+        for _ in 0..Traces.LIFE { traces_shown(mut traces, data, state) }
+        assert traces_shown(mut traces, data, state) == 0
+    }
+}

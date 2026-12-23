@@ -262,7 +262,8 @@ fn View.painting_order(v: View) -> [u64; 4] {
 }
 
 fn View.draw_overlay(mut v: View, content: content.Content, overlay: Overlay, mut list: draw.DrawList) {
-    let (data, stage) = (content.game, v.now.stage.to_u64())
+    let data = content.game
+    let stage = v.now.stage.to_u64()
     if overlay.ledges {
         draw_ledges(mut list, data, stage)
     }

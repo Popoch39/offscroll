@@ -134,7 +134,7 @@ pub fn Actor.new(slot: u8, look: content.FighterLook, atlas: draw.Atlas, f: sim.
         since_wake: 0.0,
         since_charge: 0.0,
         squash: Wobble {},
-        limp: rig.Limp {},
+        limp: rig.Limp.new(),
         smear: [0.0; 2],
         since_scrape: 0.0,
         hit: 0.0,
@@ -491,7 +491,7 @@ fn Actor.weapon(a: Actor, look: content.FighterLook) -> Option<[f32; 2]> {
     let found: Option<[f32; 2]> = if info.trails.len() > 0 {
         a.point(look, info.trails[0].point)
     } else if info.boxes.len() > 0 {
-        a.point(look, info.boxes[0].0)
+        a.point(look, info.boxes[0].point)
     } else {
         .None
     }

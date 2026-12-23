@@ -1,0 +1,28 @@
+/// Showing a match must never touch the heap.
+namespace view
+
+test "showing a match never allocates" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 1, 0, 1], sim.Rules { stocks: 9, final_smash: true })
+        let players = [ai.Cpu.new(9, 1), ai.Cpu.new(9, 2), ai.Cpu.new(9, 3), ai.Cpu.new(9, 4)]
+        let view = View.new(data, state, plain_looks())
+        let list = draw.DrawList.new()
+        let events = sim.Events {}
+        let overlay = Overlay { hitboxes: true, hurtboxes: true, frames: true, inputs: true, combos: true }
+        let allocated: u64 = 0
+        for _ in 0..3600 {
+            let held = [sim.Input {}; 4]
+            for i in 0..4 { held[i] = players[i].think(data.game, state, i.to_u8()) }
+            events.clear()
+            sim.step(data.game, mut state, held, mut events)
+            let before = std.perf.heap_allocs()
+            view.tick(data, state, events.as_slice())
+            for alpha in [0.5f32, 1.0] { view.frame(data, alpha, 1.0 / 120.0, SIZE, overlay, mut list) }
+            allocated += std.perf.heap_allocs() - before
+        }
+        // The counter does count.
+        assert std.perf.heap_allocs() > 0
+        assert allocated == 0
+    }
+}

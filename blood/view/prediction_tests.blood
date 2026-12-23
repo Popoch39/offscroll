@@ -1,0 +1,149 @@
+/// What an online match shows while some of its ticks were guessed wrong.
+namespace view
+
+struct Frame { state: sim.MatchState, events: Vec<sim.Event> }
+
+/// Past the top of the stage, for a fall to the background or to the screen, or past its side.
+fn throw_out(data: content.Content, mut f: sim.Fighter, up: bool) {
+    let blast = data.game.stages[0].blast
+    f.floor = sim.NONE
+    f.start_late(.Hitstun, 60)
+    if up {
+        f.pos.y = blast.top + 1.0
+        f.tumble = true
+        f.launch_speed = 3.5
+        f.launch = sim.vec2(0.0, 3.5)
+    } else {
+        f.pos.x = blast.right + 1.0
+    }
+}
+
+/// A match played by two computers: the state and events of each tick.
+fn record(data: content.Content, rules: sim.Rules, seed: u64) -> Vec<Frame> {
+    let state = new_match_of(data, 0, [0, 1], rules)
+    let players = [ai.Cpu.new(9, seed * 2), ai.Cpu.new(9, seed * 2 + 1)]
+    let events = sim.Events {}
+    let film: Vec<Frame> = [Frame { state, events: [] }]
+    while state.phase != sim.Phase.Over && film.len() < 3000 {
+        // Falls on purpose, in turn, so that their number does not depend on how well the fighters play.
+        let turn = film.len() / 170
+        if state.phase == sim.Phase.Fight && state.rules.stocks > 2 && film.len() % 170 == 0 {
+            throw_out(data, mut state.fighters[turn % 2], turn % 4 < 2)
+        }
+        let held = [sim.Input {}; 4]
+        for i in 0..2 { held[i] = players[i].think(data.game, state, i.to_u8()) }
+        sim.step(data.game, mut state, held, mut events)
+        let happened: Vec<sim.Event> = []
+        for e in events.as_slice() { happened.push(e) }
+        film.push(Frame { state, events: move happened })
+    }
+    // Everyone waits there for the results.
+    for _ in 0..100 { film.push(Frame { state, events: [] }) }
+    film
+}
+
+/// What a view says of the match beyond the state itself.
+@derive(Eq)
+struct Told {
+    notice: Option<Notice>
+    /// Percent, stocks, strokes, and whether the last loss is recent.
+    plates: Vec<(f32, u8, u8, bool)>
+    falls: Vec<Option<(sim.Knockout, f32, f32)>>
+    slips: Vec<u8>
+    visible: Vec<bool>
+}
+
+fn told(view: View) -> Told {
+    let out = Told { notice: notice_of(view), plates: [], falls: [], slips: [], visible: [] }
+    for p in view.hud.plates { out.plates.push((p.percent, p.stocks, p.strokes, p.since_loss <= 0.8)) }
+    for fall in view.falls {
+        out.falls.push(if fall is .Some(f) { .Some((f.kind, f.x, f.done)) } else { .None })
+    }
+    for s in view.effects.slips.items { if s.live && s.cut.is_none() { out.slips.push(s.slot) } }
+    for i in 0..4 { out.visible.push(view.actors[i].visible) }
+    out
+}
+
+fn ko_within(film: Vec<Frame>, from: u64, ticks: u64) -> bool {
+    for t in from..std.num.min(film.len(), from + ticks) {
+        for e in film[t].events { if e is .Knockout { .. } | .SuddenDeath { return true } }
+    }
+    false
+}
+
+/// The move whose clip draws the dash as a line.
+fn dash_move(data: content.Content) -> Option<u8> {
+    for mv in 0..data.game.fighters[0].moves.len() {
+        let anim = data.game.fighters[0].move_animation(mv.to_u8())
+        for cue in data.fighters[0].rig.clip_info(data.fighters[0].clips[anim]).cues {
+            if cue.name == "slip" { return .Some(mv.to_u8()) }
+        }
+    }
+    .None
+}
+
+fn random_input(mut dice: sim.Rng) -> sim.Input {
+    let x = (dice.below(255).to_i32() - 127).to_i8()
+    let y = (dice.below(255).to_i32() - 127).to_i8()
+    sim.Input { stick: [x, y], buttons: dice.below(64).to_u16() }
+}
+
+/// Online, up to 8 ticks are shown before the inputs that make them wrong arrive. The events of those ticks are lost
+/// here, and the wrong ones shown, which is worse than what the session does.
+test "a wrong prediction leaves nothing behind" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let dash = dash_move(data)
+        assert dash.is_some()
+        let corrections: u64 = 0
+        let lost_kos: u64 = 0
+        let wrong_ends: u64 = 0
+        let dashes: u64 = 0
+        for seed in 0u64..8 {
+            let rules = sim.Rules { stocks: (1 + seed % 2 * 2).to_u8(), time: (12 + seed * 4).to_u16() }
+            let film = record(data, rules, seed)
+            let dice = sim.Rng.new(seed + 5)
+            let events = sim.Events {}
+            let truth = View.new(data, film[0].state, plain_looks())
+            let online = View.new(data, film[0].state, plain_looks())
+            // First tick shown wrong, first tick shown right again, and the prediction between them.
+            let from: u64 = 0
+            let to: u64 = 1
+            let guess = film[0].state
+            for t in 1..film.len() {
+                let phase = film[t].state.phase
+                show(mut truth, data, film[t].state, film[t].events)
+                let wrong = ko_within(film, t, 1 + dice.below(7).to_u64()) || (!ko_within(film, t, 80) && dice.below(40) == 0)
+                if t > to + 65 && phase != sim.Phase.Over && wrong {
+                    from = t
+                    to = t + 1 + dice.below(8).to_u64()
+                    guess = film[t - 1].state
+                    let who = dice.below(2).to_u64()
+                    let kind = dice.below(5)
+                    if kind < 2 {
+                        throw_out(data, mut guess.fighters[who], kind == 1)
+                    } else if kind == 2 {
+                        guess.fighters[0].start_late(.Move, 62)
+                        guess.fighters[0].mv = dash.unwrap_or(0)
+                        guess.fighters[0].frame = 11
+                        guess.fighters[0].hitlag = 0
+                        dashes += 1
+                    }
+                    corrections += 1
+                }
+                if t >= from && t < to {
+                    let first = random_input(mut dice)
+                    let second = random_input(mut dice)
+                    sim.step(data.game, mut guess, [first, second, sim.Input {}, sim.Input {}], mut events)
+                    show(mut online, data, guess, events.as_slice())
+                    for e in film[t].events { if e is .Knockout { .. } { lost_kos += 1 } }
+                    if guess.phase == sim.Phase.Finish && phase == sim.Phase.Fight { wrong_ends += 1 }
+                } else {
+                    show(mut online, data, film[t].state, film[t].events)
+                }
+                if t >= to + 60 { assert told(truth) == told(online) }
+            }
+        }
+        assert corrections > 60 && lost_kos > 3 && wrong_ends > 10 && dashes > 5
+    }
+}

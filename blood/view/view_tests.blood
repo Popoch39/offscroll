@@ -1,0 +1,428 @@
+namespace view
+
+/// Box around everything painted for one fighter: left, top, right, bottom.
+fn silhouette(view: View, data: content.Content, i: u64, mut list: draw.DrawList) -> [f32; 4] {
+    list.begin(draw.View {})
+    view.actors[i].draw(mut list, data, view.now.fighters[i], view.time)
+    let b = [std.f32.MAX, std.f32.MAX, std.f32.MIN, std.f32.MIN]
+    for v in list.vertices() {
+        b = [b[0].min(v.pos[0]), b[1].min(v.pos[1]), b[2].max(v.pos[0]), b[3].max(v.pos[1])]
+    }
+    b
+}
+
+/// Plays a long match between computers: the shares of fighters inside the camera bounds that were cropped.
+fn cropped_share(data: content.Content, stage: u8, size: [f32; 2]) -> f32 {
+    let list = draw.DrawList.new()
+    let probe = draw.DrawList.new()
+    let events = sim.Events {}
+    let state = new_match_of(data, stage, [0, 1, 0, 1], sim.Rules { stocks: 9 })
+    let players = [ai.Cpu.new(9, 11), ai.Cpu.new(9, 12), ai.Cpu.new(9, 13), ai.Cpu.new(9, 14)]
+    let view = View.new(data, state, plain_looks())
+    let bounds = data.game.stages[stage.to_u64()].camera
+    let from = paint(sim.vec2(bounds.left, bounds.top))
+    let to = paint(sim.vec2(bounds.right, bounds.bottom))
+    let inside: u64 = 0
+    let cropped: u64 = 0
+    for _ in 0..3000 {
+        let held = [sim.Input {}; 4]
+        for i in 0..4 { held[i] = players[i].think(data.game, state, i.to_u8()) }
+        events.clear()
+        sim.step(data.game, mut state, held, mut events)
+        view.tick(data, state, events.as_slice())
+        view.frame(data, 1.0, 1.0 / 60.0, size, Overlay {}, mut list)
+        // The shake is meant to move the picture.
+        let shot = view.camera.shot(0.0).view(size, 0.0)
+        let half = shot.half_extent()
+        for i in 0..4 {
+            if !view.actors[i].visible { continue }
+            let b = silhouette(view, data, i, mut probe)
+            if b[0] < from[0] || b[1] < from[1] || b[2] > to[0] || b[3] > to[1] { continue }
+            inside += 1
+            let past: f32 = 0.0
+            past = past.max(shot.center[0] - half[0] - b[0])
+            past = past.max(shot.center[1] - half[1] - b[1])
+            past = past.max(b[2] - shot.center[0] - half[0])
+            past = past.max(b[3] - shot.center[1] - half[1])
+            if past / rig.PAINT_PER_UNIT > 0.5 { cropped += 1 }
+        }
+    }
+    cropped.to_f32() / inside.to_f32()
+}
+
+test "nobody inside the camera bounds is cropped" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        assert cropped_share(data, 0, SIZE) < 0.003
+        assert cropped_share(data, 1, [3440.0, 1440.0]) < 0.003
+        assert cropped_share(data, 0, [1280.0, 960.0]) < 0.003
+    }
+}
+
+/// Plays one action from standing, straight from its data, and calls `look` on every frame drawn.
+fn act(data: content.Content, fighter: u8, turned: bool, wanted: sim.Fighter, look: View -> ()) {
+    let state = new_match_of(data, 0, [fighter, 0], training())
+    state.phase = .Fight
+    state.fighters[1].pos = sim.vec2(70.0, 0.0)
+    state.fighters[0].action = .Idle
+    state.fighters[0].floor = 0
+    state.fighters[0].pos = sim.vec2(0.0, 0.0)
+    state.fighters[0].facing = 1.0
+    let view = View.new(data, state, plain_looks())
+    for _ in 0..5 {
+        state.tick += 1
+        state.fighters[0].frame += 1
+        view.tick(data, state, [])
+        for alpha in [0.5f32, 1.0] { view.advance(data, alpha, 1.0 / 120.0, SIZE) }
+    }
+    let f = state.fighters[0]
+    f.action = wanted.action
+    f.mv = wanted.mv
+    f.floor = wanted.floor
+    f.tumble = wanted.tumble
+    f.action_serial += 1
+    f.facing = if turned { -1.0 } else { 1.0 }
+    let mv = f.mv.to_u64()
+    if mv < data.game.fighters[fighter.to_u64()].moves.len() {
+        f.length = data.game.fighters[fighter.to_u64()].moves[mv].total
+    } else {
+        let anim = sim.pose(f, data.game.fighters[fighter.to_u64()]).anim
+        f.length = std.num.max(data.game.fighters[fighter.to_u64()].animations[anim].frames, 2)
+    }
+    state.fighters[0] = f
+    for frame in 1u16..=f.length {
+        state.tick += 1
+        state.fighters[0].frame = frame
+        view.tick(data, state, [])
+        for alpha in [0.5f32, 1.0] {
+            view.advance(data, alpha, 1.0 / 120.0, SIZE)
+            look(view)
+        }
+    }
+}
+
+fn seen_in(action: sim.Action, mv: u8, floor: u8) -> sim.Fighter {
+    sim.Fighter { action, mv, floor, tumble: floor == sim.NONE }
+}
+
+/// Every action a fighter can be seen in, and every move it has.
+fn everything(data: content.Content, fighter: u8) -> Vec<sim.Fighter> {
+    let ground: [sim.Action; 32] = [
+        .Idle, .Walk, .Dash, .Run, .RunStop, .RunTurn, .Turn, .Crouch, .JumpSquat, .Land, .GrabHold, .Rebound,
+        .Shield, .ShieldStun, .ShieldDrop, .SpotDodge, .RollForward, .RollBack, .Hitstun, .Bounce, .Lying, .JabLock,
+        .GetupStand, .GetupRoll, .TechPlace, .TechRoll, .Trip, .Grabbed, .GrabRelease, .BreakStand, .Dizzy, .Taunt,
+    ]
+    let air: [sim.Action; 19] = [
+        .Air, .AirJump, .PlatformDrop, .WallJump, .Helpless, .AirDodge, .Hitstun, .Tumble, .TechWall, .TechCeiling,
+        .BreakLaunch, .LedgeSnap, .LedgeHang, .LedgeGetup, .LedgeRoll, .LedgeJump, .LedgeTrumped, .RespawnDescent,
+        .RespawnWait,
+    ]
+    let all: Vec<sim.Fighter> = []
+    for a in ground { all.push(seen_in(a, sim.NONE, 0)) }
+    for a in air { all.push(seen_in(a, sim.NONE, sim.NONE)) }
+    let moves = data.game.fighters[fighter.to_u64()].moves.len()
+    for i in 0..moves {
+        let aerial = data.game.fighters[fighter.to_u64()].moves[i].kind == sim.MoveKind.Aerial
+        all.push(seen_in(.Move, i.to_u8(), if aerial { sim.NONE } else { 0 }))
+    }
+    all
+}
+
+fn is_inked(view: View, slot: u8) -> bool {
+    for s in view.effects.slips.items { if s.slot == slot && s.cut.is_none() { return true } }
+    false
+}
+
+/// A turning body may be seen edge-on for an instant, and a stroke of ink may replace it for 3 ticks. Nothing else
+/// takes a fighter off the screen.
+test "a fighter in play is always drawn" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let probe = draw.DrawList.new()
+        for fighter in 0..data.fighters.len() {
+            for wanted in everything(data, fighter.to_u8()) {
+                for turned in [false, true] {
+                    let thin: u64 = 0
+                    let longest: u64 = 0
+                    let hidden: u64 = 0
+                    let longest_hidden: u64 = 0
+                    act(data, fighter.to_u8(), turned, wanted) { view =>
+                        let b = silhouette(view, data, 0, mut probe)
+                        let seen = b[2] - b[0] >= view.actors[0].reach * 0.25 && b[3] - b[1] >= view.actors[0].height * 0.1
+                        thin = if seen || is_inked(view, 0) { 0 } else { thin + 1 }
+                        longest = std.num.max(longest, thin)
+                        hidden = if seen { 0 } else { hidden + 1 }
+                        longest_hidden = std.num.max(longest_hidden, hidden)
+                    }
+                    // One picture is half a tick here.
+                    assert longest <= 1 && longest_hidden <= 6
+                }
+            }
+        }
+    }
+}
+
+fn dash_input() -> sim.Input { sim.Input { stick: [127, 0], buttons: sim.button.SPECIAL } }
+
+fn say(
+    mut view: View,
+    data: content.Content,
+    mut state: sim.MatchState,
+    moment: (sim.Phase, u16, bool),
+    events: [sim.Event],
+) -> Option<Notice> {
+    state.tick += 1
+    state.phase = moment.0
+    state.phase_ticks = moment.1
+    state.sudden_death = moment.2
+    show(mut view, data, state, events)
+    notice_of(view)
+}
+
+fn notice_of(view: View) -> Option<Notice> {
+    if view.hud.notice is .Some((notice, _)) { .Some(notice) } else { .None }
+}
+
+test "the last word follows the match and not its events" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 1], sim.Rules { time: 60 })
+        state.time_left = 0
+        state.phase = .Fight
+        state.phase_ticks = 500
+        let view = View.new(data, state, plain_looks())
+        let ended = [sim.Event.MatchEnded { winner: 0 }]
+        assert say(mut view, data, mut state, (.Fight, 501, false), []).is_none()
+        // Online, a KO that a late input takes back, then the same one a little later, with its event lost.
+        assert say(mut view, data, mut state, (.Finish, 0, false), ended).is_some()
+        assert say(mut view, data, mut state, (.Fight, 503, false), []).is_none()
+        assert say(mut view, data, mut state, (.Finish, 1, false), []) == .Some(Notice.Time)
+        // The time was already up when sudden death began.
+        assert say(mut view, data, mut state, (.Countdown, 0, true), [sim.Event.SuddenDeath]) == .Some(Notice.SuddenDeath)
+        assert say(mut view, data, mut state, (.Fight, 400, true), []).is_none()
+        assert say(mut view, data, mut state, (.Finish, 0, true), ended) == .Some(Notice.Game)
+    }
+}
+
+test "a match that is over keeps its last picture" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 1], sim.Rules { time: 0 })
+        state.phase = .Finish
+        state.phase_ticks = 0
+        let view = View.new(data, state, plain_looks())
+        state.tick += 1
+        show(mut view, data, state, [sim.Event.MatchEnded { winner: 0 }])
+        state.phase = .Over
+        state.tick += 1
+        show(mut view, data, state, [sim.Event.Jumped { fighter: 0, at: sim.vec2(0.0, 0.0), in_air: true }])
+        let drops = view.effects.drops.items.len() + view.effects.rings.items.len()
+        assert drops > 0 && view.hud.notice.is_some()
+        // The simulation no longer counts: online, the same tick comes again until everyone has the result.
+        show(mut view, data, state, [])
+        assert view.effects.drops.items.len() + view.effects.rings.items.len() == drops
+        assert notice_of(view) == .Some(Notice.Game)
+    }
+}
+
+test "an eliminated player stays faded in sudden death" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 1, 0], sim.Rules {})
+        state.sudden_death = true
+        state.fighters[2].stocks = 0
+        state.fighters[2].action = .Out
+        let vertices = [0u64; 2]
+        for (i, phase) in [(0u64, sim.Phase.Countdown), (1, sim.Phase.Fight)] {
+            state.phase = phase
+            let view = View.new(data, state, plain_looks())
+            let list = draw.DrawList.new()
+            list.begin(view.seen)
+            view.hud.notice = .None
+            view.hud.draw(mut list, data, state, view.parts, mut view.brush)
+            vertices[i] = list.vertices().len()
+        }
+        assert vertices[0] == vertices[1]
+    }
+}
+
+test "a strike is marked when it connects and when a frame plays two ticks" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let hits: u64 = 0
+        for (ticks_per_frame, late) in [(1u64, 0u64), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2)] {
+            for x in [20.0f32, 40.0, 60.0, 75.0, -20.0, -40.0, 0.0] {
+                let state = new_match_of(data, 0, [0, 1], training())
+                state.phase = .Fight
+                for i in 0..2 {
+                    state.fighters[i].pos = sim.vec2(if i == 0 { -60.0 } else { x }, 0.0)
+                    state.fighters[i].last_pos = state.fighters[i].pos
+                    state.fighters[i].facing = 1.0
+                }
+                let view = View.new(data, state, plain_looks())
+                let events = sim.Events {}
+                let cut = false
+                for t in 0..75 {
+                    tick_with(data, mut state, if t == 5 { dash_input() } else { sim.Input {} }, mut events)
+                    let connects = false
+                    for e in events.as_slice() { if e is .Hit { .. } { connects = true } }
+                    if connects { hits += 1 }
+                    view.tick(data, state, events.as_slice())
+                    if t % ticks_per_frame == late {
+                        view.advance(data, 1.0, ticks_per_frame.to_f32() / 60.0, SIZE)
+                    }
+                    for s in view.effects.slips.items { if s.cut.is_some() { cut = true } }
+                }
+                assert cut
+            }
+        }
+        // The dash connects.
+        assert hits > 0
+    }
+}
+
+/// Where the first dash line ends, and whether it cut.
+fn dash_line(view: View) -> Option<([f32; 2], bool)> {
+    if view.effects.slips.items.is_empty() { return .None }
+    let s = view.effects.slips.items[0]
+    .Some((s.to, s.cut.is_some()))
+}
+
+test "an interrupted dash leaves its line behind" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 1], training())
+        state.phase = .Fight
+        let view = View.new(data, state, plain_looks())
+        let events = sim.Events {}
+        let left: u64 = 60
+        while dash_line(view).is_none() && left > 0 {
+            tick_with(data, mut state, if left == 55 { dash_input() } else { sim.Input {} }, mut events)
+            show(mut view, data, state, events.as_slice())
+            left -= 1
+        }
+        let before = dash_line(view)
+        assert before.is_some()
+        // Hit out of it, then back to attack at once.
+        state.fighters[0].action = .Hitstun
+        state.fighters[0].floor = sim.NONE
+        state.fighters[0].tumble = true
+        state.fighters[0].length = 30
+        state.fighters[0].frame = 0
+        state.fighters[0].action_serial += 1
+        for _ in 0..8 {
+            state.tick += 1
+            state.fighters[0].pos = state.fighters[0].pos.add(sim.vec2(3.0, 3.0))
+            state.fighters[0].frame += 1
+            show(mut view, data, state, [])
+        }
+        assert dash_line(view) == before
+        let jab = data.game.fighters[0].moves[0].hitboxes[0].frames.0
+        state.fighters[0].action = .Move
+        state.fighters[0].mv = 0
+        state.fighters[0].floor = 0
+        state.fighters[0].pos = sim.vec2(0.0, 0.0)
+        state.fighters[0].length = 20
+        state.fighters[0].frame = 0
+        state.fighters[0].action_serial += 1
+        for _ in 0..=jab {
+            state.tick += 1
+            state.fighters[0].frame += 1
+            show(mut view, data, state, [])
+        }
+        assert dash_line(view) == before
+    }
+}
+
+test "a slow KO falls even if its event was lost" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for action in [sim.Action.StarKo, sim.Action.ScreenKo] {
+            let state = new_match_of(data, 0, [0, 1], sim.Rules {})
+            state.phase = .Fight
+            let view = View.new(data, state, plain_looks())
+            state.fighters[1].action = action
+            state.fighters[1].length = sim.STAR_KO_FRAMES
+            state.fighters[1].pos = sim.vec2(30.0, 200.0)
+            state.fighters[1].action_serial += 1
+            for _ in 0..40 {
+                state.tick += 1
+                state.fighters[1].frame += 1
+                show(mut view, data, state, [])
+            }
+            let list = draw.DrawList.new()
+            list.begin(view.seen)
+            view.draw_star_falls(data, mut list)
+            view.draw_screen_falls(data, mut list)
+            assert list.quads() > 0
+        }
+    }
+}
+
+test "a fast fall glints once" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 1], training())
+        state.fighters[0].action = .Air
+        state.fighters[0].floor = sim.NONE
+        state.fighters[0].pos = sim.vec2(0.0, 90.0)
+        state.fighters[0].last_pos = state.fighters[0].pos
+        let view = View.new(data, state, plain_looks())
+        let list = draw.DrawList.new()
+        let events = sim.Events {}
+        let seen: u64 = 0
+        for tick in 0u64..40 {
+            let stick = sim.vec2(0.0, if tick >= 5 { -1.0 } else { 0.0 })
+            tick_with(data, mut state, sim.Input.new(stick, 0), mut events)
+            view.tick(data, state, events.as_slice())
+            view.frame(data, 1.0, 1.0 / 60.0, SIZE, Overlay {}, mut list)
+            let corners: u64 = 0
+            for v in list.vertices() { if v.tag[0] == draw.Mode.Glint.index().to_u8() { corners += 1 } }
+            assert corners == 0 || corners == 4
+            // It starts with the fast fall and shows once.
+            if corners == 4 {
+                assert tick == 5 + seen
+                seen += 1
+            }
+        }
+        assert seen >= 12 && seen <= 15
+    }
+}
+
+/// On a hit both fighters freeze. The limb must freeze on its hitbox, not where it was a tick before.
+test "the limb freezes on the hitbox" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for attacker in 0..data.fighters.len() {
+            let state = new_match_of(data, 0, [attacker.to_u8(), 0], training())
+            state.fighters[0].pos = sim.vec2(-8.0, 0.0)
+            state.fighters[0].last_pos = state.fighters[0].pos
+            state.fighters[1].pos = sim.vec2(6.0, 0.0)
+            state.fighters[1].last_pos = state.fighters[1].pos
+            let view = View.new(data, state, plain_looks())
+            let list = draw.DrawList.new()
+            let events = sim.Events {}
+            let ticks: u64 = 0
+            while ticks < 90 && state.fighters[0].hitlag == 0 {
+                let held = if ticks == 3 { sim.Input.new(sim.vec2(1.0, 0.0), sim.button.ATTACK) } else { sim.Input {} }
+                events.clear()
+                sim.step(data.game, mut state, [held, sim.Input {}, held, held], mut events)
+                view.tick(data, state, events.as_slice())
+                for alpha in [0.4f32, 0.8] { view.frame(data, alpha, 1.0 / 120.0, SIZE, Overlay {}, mut list) }
+                ticks += 1
+            }
+            let f = state.fighters[0]
+            assert f.hitlag > 0
+            let anim = sim.pose(f, data.game.fighters[attacker]).anim
+            let clip = data.fighters[attacker].rig.clip_info(data.fighters[attacker].clips[anim])
+            let at = view.actors[0].point(data.fighters[attacker], clip.trails[0].point).unwrap_or([0.0, 0.0])
+            let limb = sim.vec2(at[0] / rig.PAINT_PER_UNIT, -at[1] / rig.PAINT_PER_UNIT)
+            let gap = std.f32.MAX
+            for hitbox in sim.visible_hitboxes(data.game, f) {
+                let c = hitbox.shape
+                gap = gap.min(sim.closest_on_segment(limb, c.a, c.b).sub(limb).length() - c.r)
+            }
+            assert gap < 1.0
+        }
+    }
+}

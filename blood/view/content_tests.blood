@@ -1,0 +1,71 @@
+/// The view against the real game data.
+namespace view
+
+/// Every character the view writes, player tags included.
+const TEXT: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789%:!.+-/ "
+
+test "the atlas has every drawing the view uses" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let parts = Parts.find(data.atlas)
+        for p in parts.spikes { assert p.is_some() }
+        for p in parts.blots { assert p.is_some() }
+        for p in parts.dust { assert p.is_some() }
+        assert parts.card.is_some() && parts.platform.is_some()
+        for c in NUMERALS.chars() { assert parts.numeral(c).is_some() }
+        for c in TEXT.chars() { assert data.atlas.glyph(c).is_some() }
+    }
+}
+
+/// Lists what a layer covers for a camera pressed into each corner of its bounds, near and far.
+test "no horizon shows its end" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let checked: u64 = 0
+        for s in 0..data.stages.len() {
+            let bounds = data.game.stages[s].camera
+            let b = [
+                bounds.left * rig.PAINT_PER_UNIT,
+                bounds.right * rig.PAINT_PER_UNIT,
+                -bounds.top * rig.PAINT_PER_UNIT,
+                -bounds.bottom * rig.PAINT_PER_UNIT,
+            ]
+            let sizes: [[f32; 2]; 4] = [[1280.0, 960.0], [2560.0, 1440.0], [3440.0, 1440.0], [5120.0, 1440.0]]
+            for size in sizes {
+                let widest = ((b[1] - b[0]) * size[1] / size[0]).max((b[3] - b[2]) / 0.79)
+                for height in [96.0f32 * rig.PAINT_PER_UNIT, widest] {
+                    let half = [height * size[0] / size[1] * 0.5, height * 0.5]
+                    let corners: [(u64, u64); 4] = [(0, 2), (1, 2), (0, 3), (1, 3)]
+                    for (x, y) in corners {
+                        let side_x: f32 = if x == 0 { 1.0 } else { -1.0 }
+                        let side_y: f32 = if y == 2 { 1.0 } else { -1.0 }
+                        let center = [b[x] + side_x * half[0], b[y] + side_y * half[1]]
+                        let shot = Shot { center, zoom: LINES / height }
+                        let list = draw.DrawList.new()
+                        let lowest = std.f32.MIN
+                        for sprite in data.stages[s].sprites {
+                            if sprite.depth.is_none() || !is_horizon(data.atlas, sprite) { continue }
+                            let alone = content.Sprite { mist: .None, ..sprite }
+                            let one = content.StageLook { title: "", sprites: [alone] }
+                            list.begin(shot.view(size, 0.0))
+                            draw_distance(mut list, data.atlas, one)
+                            let left = std.f32.MAX
+                            let right = std.f32.MIN
+                            // The first quad is the paper.
+                            let vertices = list.vertices()
+                            for v in vertices[4..vertices.len()] {
+                                lowest = lowest.max(v.pos[1])
+                                left = left.min(v.pos[0])
+                                right = right.max(v.pos[0])
+                            }
+                            assert left <= center[0] - half[0] && right >= center[0] + half[0]
+                            checked += 1
+                        }
+                        assert lowest >= center[1] + half[1]
+                    }
+                }
+            }
+        }
+        assert checked > 0
+    }
+}

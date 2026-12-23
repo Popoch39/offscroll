@@ -1,0 +1,203 @@
+namespace view
+
+fn combo_hit(victim: u8, damage: f32) -> sim.Event {
+    sim.Event.Hit {
+        attacker: 0,
+        victim,
+        at: sim.vec2(0.0, 0.0),
+        damage,
+        knockback: 50.0,
+        angle: 45.0,
+        effect: .Normal,
+        hitlag: 0,
+        lethal: false,
+        signed: false,
+    }
+}
+
+fn suffering(action: sim.Action, frame: u16, length: u16) -> sim.MatchState {
+    let state = sim.MatchState {}
+    state.fighters[1] = sim.Fighter { action, frame, length }
+    state
+}
+
+fn count(mut combos: Combos, state: sim.MatchState, events: [sim.Event]) {
+    combos.tick(sim.MatchState {}, state, events)
+}
+
+/// Hits, waits until `frame` of a hitstun of 20, then hits again.
+fn hits_after(frame: u16) -> u16 {
+    let combos = Combos {}
+    let hit = [combo_hit(1, 5.0)]
+    count(mut combos, suffering(.Hitstun, 0, 20), hit)
+    for i in 1..=frame { count(mut combos, suffering(.Hitstun, i, 20), []) }
+    count(mut combos, suffering(.Hitstun, 0, 20), hit)
+    combos.all()[1].hits
+}
+
+test "a combo is true to the exact frame" {
+    assert hits_after(19) == 2
+    // The victim acts on frame 21, the very tick of the second hit.
+    assert hits_after(20) == 1
+}
+
+test "a landing keeps the combo only out of hitstun" {
+    let combos = Combos {}
+    let first = [combo_hit(1, 5.0)]
+    let second = [combo_hit(1, 4.0)]
+    count(mut combos, suffering(.Hitstun, 0, 20), first)
+    count(mut combos, suffering(.Land, 0, 12), [])
+    count(mut combos, suffering(.Hitstun, 0, 20), second)
+    assert combos.all()[1].hits == 2
+    assert combos.all()[1].damage == 9.0
+    count(mut combos, suffering(.Air, 1, 0), [])
+    // The last combo stays readable.
+    assert !combos.all()[1].running && combos.all()[1].hits == 2
+    count(mut combos, suffering(.Land, 0, 12), [])
+    count(mut combos, suffering(.Hitstun, 0, 20), second)
+    assert combos.all()[1].hits == 1
+}
+
+test "a grab starts over and its throw counts" {
+    let combos = Combos {}
+    count(mut combos, suffering(.Hitstun, 0, 20), [combo_hit(1, 5.0)])
+    count(mut combos, suffering(.Idle, 1, 0), [])
+    count(mut combos, suffering(.Grabbed, 0, 0), [])
+    assert combos.all()[1].hits == 0
+    count(mut combos, suffering(.Grabbed, 9, 0), [combo_hit(1, 1.0)])
+    count(mut combos, suffering(.Hitstun, 0, 20), [combo_hit(1, 7.0)])
+    assert combos.all()[1].hits == 2
+}
+
+/// Hits, lets the victim meet the floor with this launch, then hits again on the first tick or `later`.
+/// Gives what the victim was doing then, and the hits counted.
+fn hits_on_a_bounce(data: content.Content, launch: sim.Vec2, untechable: bool, later: u16) -> (sim.Action, u16) {
+    let state = new_match_of(data, 0, [0, 0], training())
+    let events = sim.Events {}
+    let idle = [sim.Input {}; 4]
+    while state.phase != sim.Phase.Fight {
+        events.clear()
+        sim.step(data.game, mut state, idle, mut events)
+    }
+    state.fighters[1].start_late(.Hitstun, 60)
+    state.fighters[1].floor = sim.NONE
+    state.fighters[1].tumble = true
+    state.fighters[1].launch = launch
+    state.fighters[1].untechable = untechable
+    state.fighters[1].pos.y += 5.0
+    let combos = Combos {}
+    count(mut combos, state, [combo_hit(1, 5.0)])
+    let since: Option<u16> = .None
+    while since != .Some(later) && state.fighters[1].frame < 60 {
+        let before = state
+        events.clear()
+        sim.step(data.game, mut state, idle, mut events)
+        combos.tick(before, state, events.as_slice())
+        if since is .Some(t) {
+            since = .Some(t + 1)
+        } else {
+            for e in events.as_slice() {
+                if e is .Bounced { fighter: 1, .. } { since = .Some(0) }
+            }
+        }
+    }
+    let met = state.fighters[1].action
+    // It never met the floor.
+    if since != .Some(later) { return (met, 99) }
+    count(mut combos, suffering(.Hitstun, 0, 20), [combo_hit(1, 5.0)])
+    (met, combos.all()[1].hits)
+}
+
+test "a missed tech ends the combo" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        // Knocked down, then sent back up by a harder landing.
+        assert hits_on_a_bounce(data, sim.vec2(1.0, -0.5), false, 0) == (sim.Action.Bounce, 1)
+        assert hits_on_a_bounce(data, sim.vec2(1.0, -0.5), false, 20) == (sim.Action.Bounce, 1)
+        assert hits_on_a_bounce(data, sim.vec2(0.5, -2.0), false, 0) == (sim.Action.Hitstun, 1)
+        assert hits_on_a_bounce(data, sim.vec2(0.5, -2.0), false, 10) == (sim.Action.Hitstun, 1)
+    }
+}
+
+test "a bounce nobody could tech keeps the combo" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        assert hits_on_a_bounce(data, sim.vec2(1.0, -0.5), true, 0) == (sim.Action.Bounce, 2)
+        // The victim lies down on tick 26 of the bounce, and can act.
+        assert hits_on_a_bounce(data, sim.vec2(1.0, -0.5), true, 24) == (sim.Action.Bounce, 2)
+        assert hits_on_a_bounce(data, sim.vec2(1.0, -0.5), true, 25) == (sim.Action.Bounce, 1)
+        // Too fast.
+        assert hits_on_a_bounce(data, sim.vec2(0.5, -4.0), false, 0) == (sim.Action.Hitstun, 2)
+    }
+}
+
+fn paint_combos(data: content.Content, mut combos: Combos, state: sim.MatchState, victim: u8) -> Vec<draw.Vertex> {
+    let twice = [combo_hit(victim, 5.0), combo_hit(victim, 5.0)]
+    count(mut combos, state, twice)
+    let list = draw.DrawList.new()
+    list.begin(draw.View { size: SMALL, zoom: 1.0 })
+    draw_combos(mut list, data.atlas, combos)
+    let out: Vec<draw.Vertex> = []
+    for v in list.vertices() { out.push(v) }
+    out
+}
+
+test "a row stays in place whoever else is hit" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = suffering(.Hitstun, 0, 20)
+        state.fighters[2] = state.fighters[1]
+        let combos = Combos {}
+        let alone = paint_combos(data, mut combos, state, 2)
+        let both = paint_combos(data, mut combos, state, 1)
+        assert !alone.is_empty() && both.len() > alone.len()
+        let skipped = both.len() - alone.len()
+        for i in 0..alone.len() { assert both[skipped + i] == alone[i] }
+    }
+}
+
+/// The counter and the rules agree on when a launched victim is free: a dummy that dodges as soon as it can does
+/// so on the tick the combo ends, and never sooner.
+test "a dodging dummy gets out exactly when the combo ends" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 0], training())
+        let cpu = ai.Cpu.new(9, 5)
+        let dummy = ai.Dummy.new(ai.Drill { air_dodge: true }, 7)
+        let combos = Combos {}
+        let events = sim.Events {}
+        let dodges: u64 = 0
+        // A bounce the dummy could have teched ends the combo too, but leaves it in hitstun.
+        let bounced = false
+        for _ in 0..20_000 {
+            let last = state
+            let before = last.fighters[1]
+            let stuck = combos.all()[1].running
+            let first = cpu.think(data.game, state, 0)
+            let second = dummy.think(data.game, state, 1)
+            events.clear()
+            sim.step(data.game, mut state, [first, second, sim.Input {}, sim.Input {}], mut events)
+            combos.tick(last, state, events.as_slice())
+            let f = state.fighters[1]
+            for event in events.as_slice() {
+                match event {
+                    sim.Event.Hit { victim: 1, .. } => bounced = false,
+                    sim.Event.Bounced { fighter: 1, .. } => bounced = true,
+                    _ => {}
+                }
+            }
+            if before.action != sim.Action.Hitstun {
+                bounced = false
+                continue
+            }
+            let dodged = f.action == sim.Action.AirDodge
+            assert !(stuck && dodged)
+            let left_alone = !f.grounded() && f.is_present() && f.hitlag == 0 && f.action != sim.Action.LedgeSnap && !bounced
+            if !stuck && !before.grounded() && !before.air_dodged && left_alone {
+                assert dodged
+                dodges += 1
+            }
+        }
+        assert dodges > 20
+    }
+}
