@@ -5,9 +5,43 @@ pub struct StageLook {
     pub title: str
     /// Back to front.
     pub sprites: Vec<Sprite>
-    /// Pigments of this stage alone, for [[Ink.Light]] and [[Ink.Dusk]]. They give it its own time of day.
-    pub light: [f32; 3]
-    pub dusk: [f32; 3]
+    /// The colours of this stage alone, as the match goes on. Empty for a stage that only uses the scenery's pigment.
+    pub hours: Vec<Hour>
+}
+
+/// A moment of the match, and the pigments of the scenery at that moment.
+@derive(Copy, Eq)
+pub struct Hour {
+    /// Share of the match already played, 0 to 1.
+    pub at: f32 = 0.0
+    pub sky: [f32; 3] = [0.0; 3]
+    pub light: [f32; 3] = [0.0; 3]
+    pub dusk: [f32; 3] = [0.0; 3]
+    /// Share of the copies of a [[Motion.Rise]] that are in the air.
+    pub risen: f32 = 1.0
+}
+
+/// The colours after this share of the match, blended between the two nearest hours.
+pub fn StageLook.hour(l: StageLook, played: f32) -> Hour {
+    if l.hours.is_empty() { return Hour {} }
+    let after: u64 = 0
+    while after < l.hours.len() && l.hours[after].at <= played { after += 1 }
+    if after == 0 { return l.hours[0] }
+    let a = l.hours[after - 1]
+    if after == l.hours.len() { return a }
+    let b = l.hours[after]
+    let u = (played - a.at) / (b.at - a.at)
+    Hour {
+        at: played,
+        sky: between(a.sky, b.sky, u),
+        light: between(a.light, b.light, u),
+        dusk: between(a.dusk, b.dusk, u),
+        risen: a.risen + (b.risen - a.risen) * u,
+    }
+}
+
+priv fn between(a: [f32; 3], b: [f32; 3], u: f32) -> [f32; 3] {
+    [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]
 }
 
 /// Which pigment colours a part of the scenery.
@@ -17,6 +51,7 @@ pub enum Ink {
     Scenery
     Light
     Dusk
+    Sky
 }
 
 /// A halo of bare paper behind a part, which reads as light.
@@ -141,9 +176,22 @@ priv fn build_stage(move file: StageFile, atlas: draw.Atlas, report: Report) -> 
         })
     }
 
-    let StageFile { name, floors, solids, ledges, spawns, respawns, light, dusk, .. } = move file
+    let hours: Vec<Hour> = Vec.with_capacity(file.hours.len())
+    for i in 0..file.hours.len() {
+        let h = file.hours[i]
+        let last: f32 = if i > 0 { file.hours[i - 1].at } else { -1.0 }
+        check(report, h.at > last && h.at >= 0.0 && h.at <= 1.0, "hours[$i].at", "must grow from 0 to 1")?
+        hours.push(Hour {
+            at: h.at,
+            sky: [h.sky.0, h.sky.1, h.sky.2],
+            light: [h.light.0, h.light.1, h.light.2],
+            dusk: [h.dusk.0, h.dusk.1, h.dusk.2],
+            risen: h.risen,
+        })
+    }
+    let StageFile { name, floors, solids, ledges, spawns, respawns, .. } = move file
     let title = name.clone()
-    let look = StageLook { title, sprites, light: [light.0, light.1, light.2], dusk: [dusk.0, dusk.1, dusk.2] }
+    let look = StageLook { title, sprites, hours }
     (sim.StageDef { name, floors, solids, ledges, blast, camera, spawns, respawns }, look)
 }
 

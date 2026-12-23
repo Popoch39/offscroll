@@ -372,9 +372,29 @@ priv struct StageFile {
     spawns: Vec<sim.Vec2>
     respawns: Vec<sim.Vec2>
     sprites: Vec<SpriteFile>
-    /// What the slots `light` and `dusk` absorb, see `StageLook`.
+    hours: Vec<HourFile>
+}
+
+/// See `Hour`.
+priv struct HourFile {
+    at: f32
+    sky: (f32, f32, f32)
     light: (f32, f32, f32)
     dusk: (f32, f32, f32)
+    risen: f32
+}
+
+impl Read for HourFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("HourFile", ["at", "sky", "light", "dusk", "risen"], ["at", "sky", "light", "dusk"])?
+        HourFile {
+            at: need(v, "at")?,
+            sky: need(v, "sky")?,
+            light: need(v, "light")?,
+            dusk: need(v, "dusk")?,
+            risen: opt(v, "risen", 1.0)?,
+        }
+    }
 }
 
 priv struct SpriteFile {
@@ -398,14 +418,14 @@ priv struct SpriteFile {
 }
 
 impl Read for Ink {
-    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "Ink", ["Scenery", "Light", "Dusk"])? }
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "Ink", ["Scenery", "Light", "Dusk", "Sky"])? }
 }
 
 impl Read for StageFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         v.check_fields(
             "StageFile",
-            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "light", "dusk"],
+            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "hours"],
             ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites"],
         )?
         StageFile {
@@ -418,8 +438,7 @@ impl Read for StageFile {
             spawns: need(v, "spawns")?,
             respawns: need(v, "respawns")?,
             sprites: need(v, "sprites")?,
-            light: opt(v, "light", (0.0, 0.0, 0.0))?,
-            dusk: opt(v, "dusk", (0.0, 0.0, 0.0))?,
+            hours: opt(v, "hours", [])?,
         }
     }
 }

@@ -5,6 +5,8 @@ namespace view
 @derive(Copy)
 pub struct Air {
     pub time: f32 = 0.0
+    /// Share of the things that rise already let go, 0 to 1.
+    pub risen: f32 = 1.0
     /// The gust of a blow: `at` in degrees, for something that hangs freely.
     gust: Wobble = Wobble {}
     /// 1 when a fighter has just been knocked out: every light flares.
@@ -55,6 +57,20 @@ fn Air.swing(a: Air, degrees: f32, seconds: f32, seed: f32) -> f32 {
     degrees * idle + a.gust.at * (degrees / 4.0).min(1.0) * (0.75 + 0.25 * (seed * 5.1).sin())
 }
 
+/// Ticks of a whole evening when the match has no timer. It then goes back the way it came.
+const EVENING: u32 = 420 * sim.TICKS_PER_SECOND
+
+/// How far the match has come, 0 to 1. Read from the state alone, so a replay shows the same sky at the same moment.
+fn played(state: sim.MatchState) -> f32 {
+    if state.sudden_death { return 1.0 }
+    if state.rules.time > 0 && !state.rules.training {
+        let whole = state.rules.time.to_u32() * sim.TICKS_PER_SECOND
+        return (1.0 - state.time_left.to_f32() / whole.to_f32()).clamp(0.0, 1.0)
+    }
+    let turn = state.tick % (2 * EVENING)
+    std.num.min(turn, 2 * EVENING - turn).to_f32() / EVENING.to_f32()
+}
+
 fn draw_moving(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, air: Air) {
     match sprite.motion {
         .Still => draw_lit(mut list, atlas, sprite, sprite.at, sprite.angle, 1.0, air, 0.0),
@@ -65,7 +81,10 @@ fn draw_moving(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprit
         }
         .Garland { end, sag, count } => draw_garland(mut list, atlas, sprite, end, sag, count, air),
         .Rise { count, size, seconds } => {
-            for i in 0..count.to_u64() { draw_riser(mut list, atlas, sprite, i, size, seconds, air) }
+            for i in 0..count.to_u64() {
+                let share = (air.risen * count.to_f32() - i.to_f32()).clamp(0.0, 1.0)
+                draw_riser(mut list, atlas, sprite, i, size, seconds, share, air)
+            }
         }
     }
 }
@@ -122,7 +141,7 @@ priv fn rope_at(from: [f32; 2], end: [f32; 2], sag: f32, drift: f32, u: f32) -> 
 }
 
 /// One of the copies that rise. Each has its own column, pace and size, and starts again from below, unseen.
-fn draw_riser(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, i: u64, size: [f32; 2], seconds: f32, air: Air) {
+fn draw_riser(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite, i: u64, size: [f32; 2], seconds: f32, share: f32, air: Air) {
     // The golden ratio spreads any number of them evenly.
     let k = i.to_f32()
     let column = (k * 0.618034 + 0.31).fract() - 0.5
@@ -133,7 +152,7 @@ fn draw_riser(mut list: draw.DrawList, atlas: draw.Atlas, sprite: content.Sprite
         sprite.at[0] + column * size[0] + sway * 26.0 * sprite.scale[0] - air.gust.at * 2.0,
         sprite.at[1] + (0.5 - u) * size[1],
     ]
-    list.alpha = smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.82, 1.0, u))
+    list.alpha = share * smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.82, 1.0, u))
     draw_lit(mut list, atlas, sprite, at, sway * 5.0, 0.7 + 0.6 * (k * 0.3819660 + 0.4).fract(), air, k)
     list.alpha = 1.0
 }

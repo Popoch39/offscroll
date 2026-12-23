@@ -109,7 +109,7 @@ pub struct Globals {
     pub negative: f32 = 0.0
     pub time: f32 = 0.0
     pub dawn: [f32; 4] = [0.0; 4]
-    pub pigments: [[f32; 4]; 10] = [[0.0; 4]; 10]
+    pub pigments: [[f32; 4]; 11] = [[0.0; 4]; 11]
 }
 
 /// One binding of a layout: only the member that applies is not 0.

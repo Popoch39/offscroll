@@ -17,11 +17,17 @@
     camera: (left: -175, right: 175, top: 130, bottom: -75),
     spawns: [(-46, 0), (46, 0), (-15, 0), (15, 0)],
     respawns: [(-22, 66), (22, 66), (-60, 60), (60, 60)],
-    // Apricot for everything lit, a violet slate for the sky and the rock.
-    light: (0.02, 0.36, 0.86),
-    dusk: (0.8, 0.62, 0.27),
+    // The evening follows the timer: sunset, dusk, night with every lantern in the air, then dawn for the last minute.
+    // How much red, green and blue each pigment absorbs. The lanterns keep the same flame all along.
+    hours: [
+        (at: 0, sky: (0.02, 0.3, 0.8), light: (0.02, 0.36, 0.86), dusk: (0.52, 0.62, 0.4), risen: 0.2),
+        (at: 0.3, sky: (0.03, 0.4, 0.78), light: (0.02, 0.36, 0.86), dusk: (0.8, 0.62, 0.27), risen: 0.55),
+        (at: 0.55, sky: (0.85, 0.6, 0.22), light: (0.02, 0.36, 0.86), dusk: (1.5, 1.1, 0.5), risen: 1),
+        (at: 0.8, sky: (0.85, 0.6, 0.22), light: (0.02, 0.36, 0.86), dusk: (1.5, 1.1, 0.5), risen: 1),
+        (at: 0.93, sky: (0.03, 0.5, 0.36), light: (0.02, 0.36, 0.86), dusk: (0.6, 0.66, 0.24), risen: 0.35),
+    ],
     sprites: [
-        (part: "k.ember", at: (0, 0), scale: (1, 1), depth: (0.015, 0.05), ink: Light),
+        (part: "k.ember", at: (0, 0), scale: (1, 1), depth: (0.015, 0.05), ink: Sky),
         (part: "k.sky", at: (0, 0), scale: (1, 1), depth: (0.01, 0.05), ink: Dusk),
         (part: "k.wish", at: (0, -120), scale: (0.5, 0.5), depth: (0.025, 0.1), ink: Light, rise: (16, 2300, 1300, 95), glow: ("k.glow", (0, 6), 0.42, 0.5)),
         (part: "k.far", at: (0, 40), scale: (1, 1), depth: (0.04, 0.14), ink: Dusk, mist: (0.5, (0.35, -0.35, 0.8, 1.6))),

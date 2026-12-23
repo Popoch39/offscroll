@@ -111,11 +111,13 @@ pub const SCENERY: u8 = 4
 /// Slots of the pigments a stage brings along. The plates use the ones before.
 pub const LIGHT: u8 = 8
 pub const DUSK: u8 = 9
+pub const SKY: u8 = 10
 
 fn slot_of(ink: content.Ink) -> u8 {
     match ink {
         .Scenery => SCENERY,
         .Light => LIGHT,
         .Dusk => DUSK,
+        .Sky => SKY,
     }
 }

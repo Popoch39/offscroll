@@ -47,7 +47,7 @@ pub struct View {
     scratch: draw.DrawList
     falls: [Option<Fall>; 4]
     tags: [str; 4]
-    pigments: [[f32; 3]; 10]
+    pigments: [[f32; 3]; 11]
     air: Air
     before: sim.MatchState
     now: sim.MatchState
@@ -69,8 +69,6 @@ priv fn actor_of(content: content.Content, state: sim.MatchState, i: u64) -> Act
 pub fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerLook; 4]) -> View {
     let pigments = pigment.set()
     pigments[SCENERY.to_u64()] = pigment.CINNABAR
-    pigments[LIGHT.to_u64()] = content.stages[state.stage.to_u64()].light
-    pigments[DUSK.to_u64()] = content.stages[state.stage.to_u64()].dusk
     for i in 0..HEATED.len { pigments[HEAT.to_u64() + i] = HEATED[i] }
     for i in 0..sim.MAX_FIGHTERS {
         let def = state.fighters[i].def.to_u64()
@@ -199,6 +197,11 @@ pub fn View.frame(
 fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size: [f32; 2]) {
     v.time += dt
     v.air.step(dt)
+    let hour = content.stages[v.now.stage.to_u64()].hour(played(v.now))
+    v.pigments[SKY.to_u64()] = hour.sky
+    v.pigments[LIGHT.to_u64()] = hour.light
+    v.pigments[DUSK.to_u64()] = hour.dusk
+    v.air.risen = hour.risen
     v.negative = (v.negative - dt).max(0.0)
     let stage = content.game.stages[v.now.stage.to_u64()]
     let lowest = -stage.blast.bottom * rig.PAINT_PER_UNIT

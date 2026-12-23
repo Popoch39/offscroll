@@ -46,7 +46,7 @@ test "no horizon shows its end" {
                         for sprite in data.stages[s].sprites {
                             if sprite.depth.is_none() || !is_horizon(data.atlas, sprite) { continue }
                             let alone = content.Sprite { mist: .None, ..sprite }
-                            let one = content.StageLook { title: "", sprites: [alone], light: [0.0; 3], dusk: [0.0; 3] }
+                            let one = content.StageLook { title: "", sprites: [alone], hours: [] }
                             list.begin(shot.view(size, 0.0))
                             draw_distance(mut list, data.atlas, one, Air {})
                             let left = std.f32.MAX
@@ -68,4 +68,34 @@ test "no horizon shows its end" {
         }
         assert checked > 0
     }
+}
+
+test "the evening follows the timer, and comes from the state alone" {
+    let state = sim.MatchState { rules: sim.Rules { time: 60 }, time_left: 60 * sim.TICKS_PER_SECOND }
+    assert played(state) == 0.0
+    state.time_left /= 2
+    assert played(state) == 0.5
+    state.time_left = 0
+    assert played(state) == 1.0
+    state.sudden_death = true
+    assert played(state) == 1.0
+    // Without a timer the sky never jumps: it goes back the way it came.
+    let endless = sim.MatchState { rules: sim.Rules { time: 0 }, tick: EVENING }
+    assert played(endless) == 1.0
+    endless.tick = 2 * EVENING - 1
+    assert played(endless) < 0.001
+    endless.tick = 2 * EVENING
+    assert played(endless) == 0.0
+}
+
+test "the hours of a stage blend into each other" {
+    let look = content.StageLook {
+        title: "",
+        sprites: [],
+        hours: [content.Hour { at: 0.2, risen: 0.0 }, content.Hour { at: 0.6, light: [1.0; 3], risen: 1.0 }],
+    }
+    assert look.hour(0.0) == look.hours[0]
+    assert (look.hour(0.4).light[1] - 0.5).abs() < 0.0001
+    assert (look.hour(0.4).risen - 0.5).abs() < 0.0001
+    assert look.hour(1.0) == look.hours[1]
 }
