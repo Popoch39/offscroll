@@ -13,7 +13,7 @@ priv fn move_on_ground(mut f: Fighter, ctx: Ctx, def: FighterDef) {
     let walks = f.input.stick.x.abs() >= TILT_STICK && !f.input.springs_back()
     match f.action {
         .Run => {
-            let target = f.facing * a.run_speed * f.input.stick.x.abs().max(RUN_MIN)
+            let target = f.facing * a.run_speed * lightness(f, def) * f.input.stick.x.abs().max(RUN_MIN)
             f.vel.x = approach(f.vel.x, target, a.run_accel + a.traction * 0.5)
             falls_off = true
         }
@@ -129,6 +129,7 @@ priv fn move_in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: E
         .AirDodge => f.dodge_direction != Vec2.ZERO && f.frame <= dodge_windup(f) + AIR_DODGE_BURST,
         .WallJump => f.frame <= WALL_JUMP_STARTUP,
         .PlatformDrop => true,
+        .Move => runs_on_page(f, def),
         _ => false,
     }
     if !weightless { steer_air(mut f, a) }

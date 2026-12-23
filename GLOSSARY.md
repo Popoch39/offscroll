@@ -58,6 +58,40 @@ _Avoid_: Explosion, finisher
 The quills on Istra's back. The number of threaded ones left in it is always what is not out on the stage.
 _Avoid_: Ammo, mane
 
+## Vellum
+
+**Moult**:
+The empty skin Vellum leaves behind him, in blank paper outlined with ink. It stands where it was laid and repeats his tilts and smashes.
+_Avoid_: Clone, decoy, puppet, shell
+
+**Shed**:
+To leave a moult, with the first use of Vellum's down special, Second Skin.
+_Avoid_: Summon, spawn
+
+**Trade**:
+Vellum and his moult changing places, with the next uses of Second Skin.
+_Avoid_: Teleport, swap
+
+**Copy**:
+The attack a moult repeats, 14 frames after Vellum's.
+_Avoid_: Echo, mirror attack
+
+**Page**:
+One of the two halves of Close the Book: Vellum's palms, and those of his moult.
+_Avoid_: Side, wall
+
+**Clap**:
+Two pages meeting on the same victim. It uses up the moult.
+_Avoid_: Slam, crush
+
+**Dropped tail**:
+Vellum's tail after Loose Leaf, squirming on the floor until somebody steps on it or sweeps it.
+_Avoid_: Mine, trap, banana
+
+**Short move**:
+The version of a move that Vellum plays while he has no tail.
+_Avoid_: Weak version
+
 ## Ghanta
 
 **Bell hit**:

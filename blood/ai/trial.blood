@@ -91,6 +91,7 @@ priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> {
             .Any => true,
             .Grounded => moment.grounded,
             .Airborne => !moment.grounded,
+            .Unshielded => true,
         }
         if !blocked && !(right_target && moment.body.overlaps(hitbox.shape)) { continue }
         let side = sim.sign(moment.body.center().x - f.pos.x)
@@ -179,7 +180,7 @@ priv fn fly(h: Hunt, def: sim.ProjectileDef, f: sim.Fighter, shot: Fired, from: 
             pos.y = y
             match def.on_ground {
                 .Vanish | .Plant => return .None,
-                .Stick => vel = sim.Vec2.ZERO,
+                .Stick | .Squirm => vel = sim.Vec2.ZERO,
                 .Slide => vel.y = 0.0,
                 .Bounce => vel.y *= -0.8,
                 .Pass => {},

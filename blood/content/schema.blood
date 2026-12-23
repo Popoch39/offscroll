@@ -37,6 +37,18 @@ priv enum MechanicFile {
     Echo { projectile: str }
     /// See `sim.ThreadsDef`. The projectiles are names here.
     Threads { rules: sim.ThreadsDef, recall: str, burst: str }
+    /// See `sim.MoultDef`. The moves and the projectiles are names here.
+    Moult(MoultFile)
+}
+
+priv struct MoultFile {
+    rules: sim.MoultDef
+    shell: str
+    trade: str
+    empty: str
+    cling: str
+    tail: str
+    spring: str
 }
 
 struct MoveFile {
@@ -63,6 +75,8 @@ struct MoveFile {
     on_ground: Option<str>
     /// The move that this one becomes while the stick is held diagonally down in the air, and the last frame to do so.
     aim_down: Option<(str, u16)>
+    /// The move played instead while its user has no tail.
+    tailless: Option<str>
     /// Throws only: what the released fighter takes.
     throw: Option<ThrowFile>
 }
@@ -141,6 +155,10 @@ priv enum EventKindFile {
     Pull
     Haul { frames: u16, reach: f32 }
     Shed(u16)
+    Moult
+    Trade
+    Fold
+    KickOff { speed: f32, angle: f32, drop: f32 }
 }
 
 priv struct ProjectileFile { name: str, def: sim.ProjectileDef }
@@ -156,16 +174,16 @@ priv const HIT_KINDS: [str; 3] = ["Strike", "Grab", "Wind"]
 priv const EFFECTS: [str; 5] = ["Normal", "Slash", "Electric", "Toll", "Cleave"]
 priv const CLANKS: [str; 3] = ["Normal", "Transcendent", "Trample"]
 priv const DIRECTIONS: [str; 4] = ["Away", "Forward", "Backward", "Toward"]
-priv const TARGETS: [str; 3] = ["Any", "Grounded", "Airborne"]
-priv const TRIGGERS: [str; 5] = ["Attack", "Special", "Hit", "Always", "Land"]
-priv const ON_GROUNDS: [str; 6] = ["Vanish", "Stick", "Slide", "Bounce", "Pass", "Plant"]
-priv const LOOKS: [str; 3] = ["Dart", "Echo", "Quill"]
+priv const TARGETS: [str; 4] = ["Any", "Grounded", "Airborne", "Unshielded"]
+priv const TRIGGERS: [str; 6] = ["Attack", "Special", "Hit", "Always", "Land", "LetGo"]
+priv const ON_GROUNDS: [str; 7] = ["Vanish", "Stick", "Slide", "Bounce", "Pass", "Plant", "Squirm"]
+priv const LOOKS: [str; 4] = ["Dart", "Echo", "Quill", "Tail"]
 priv const ARMORS: [str; 4] = ["None", "Super", "Damage", "Knockback"]
-priv const MECHANICS: [str; 4] = ["None", "Signature", "Echo", "Threads"]
+priv const MECHANICS: [str; 5] = ["None", "Signature", "Echo", "Threads", "Moult"]
 priv const EASES: [str; 9] = ["lin", "in", "in2", "out", "out2", "snap", "io", "back", "hold"]
-priv const EVENTS: [str; 16] = [
+priv const EVENTS: [str; 20] = [
     "Velocity", "Aim", "Air", "Traction", "Intangible", "Armor", "Reflect", "Counter", "Projectile", "Flip", "Cue",
-    "Pull", "Haul", "Shed", "OnGround", "InAir",
+    "Pull", "Haul", "Shed", "Moult", "Trade", "Fold", "KickOff", "OnGround", "InAir",
 ]
 
 impl Read for sim.MoveKind {
@@ -251,7 +269,8 @@ impl Read for MechanicFile {
                 v.check_fields("Echo", ["projectile"], ["projectile"])?
                 .Echo { projectile: need(v, "projectile")? }
             },
-            _ => read_threads(v)?,
+            3 => read_threads(v)?,
+            _ => .Moult(read_moult(v)?),
         }
     }
 }
@@ -283,14 +302,49 @@ priv fn read_threads(v: ron.Value) -> MechanicFile fails { ron.Bad } {
     }
 }
 
+priv fn read_moult(v: ron.Value) -> MoultFile fails { ron.Bad } {
+    v.check_fields(
+        "Moult",
+        [
+            "shell", "trade", "empty", "cling", "tail", "spring", "delay", "share", "life", "toughness", "regrow",
+            "trade_lock", "reach", "level", "page", "clap", "tail_regrow", "light", "trips_below",
+        ],
+        ["shell", "trade", "empty", "cling", "tail", "spring", "clap"],
+    )?
+    let d = sim.MoultDef {}
+    MoultFile {
+        rules: sim.MoultDef {
+            delay: opt(v, "delay", d.delay)?,
+            share: opt(v, "share", d.share)?,
+            life: opt(v, "life", d.life)?,
+            toughness: opt(v, "toughness", d.toughness)?,
+            regrow: opt(v, "regrow", d.regrow)?,
+            trade_lock: opt(v, "trade_lock", d.trade_lock)?,
+            reach: opt(v, "reach", d.reach)?,
+            level: opt(v, "level", d.level)?,
+            page: opt(v, "page", d.page)?,
+            clap: need(v, "clap")?,
+            tail_regrow: opt(v, "tail_regrow", d.tail_regrow)?,
+            light: opt(v, "light", d.light)?,
+            trips_below: opt(v, "trips_below", d.trips_below)?,
+        },
+        shell: need(v, "shell")?,
+        trade: need(v, "trade")?,
+        empty: need(v, "empty")?,
+        cling: need(v, "cling")?,
+        tail: need(v, "tail")?,
+        spring: need(v, "spring")?,
+    }
+}
+
 impl Read for EventFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         let i = v.variant_index("EventFile", EVENTS)?
-        if i < 14 { return EventFile { when: .Any, nested: false, kind: event_kind(v, i)? } }
+        if i < 18 { return EventFile { when: .Any, nested: false, kind: event_kind(v, i)? } }
         let under = inner(v)?
         let e: EventFile = Read.read(under) catch { e => fail e.at(under.line()) }
         e.nested = e.when != .Any
-        e.when = if i == 14 { .Ground } else { .Air }
+        e.when = if i == 18 { .Ground } else { .Air }
         e
     }
 }
@@ -359,6 +413,22 @@ priv fn event_kind(v: ron.Value, i: u64) -> EventKindFile fails { ron.Bad } {
             v.check_fields("Haul", ["frames", "reach"], ["frames", "reach"])?
             .Haul { frames: need(v, "frames")?, reach: need(v, "reach")? }
         },
-        _ => .Shed(Read.read(inner(v)?)?),
+        13 => .Shed(Read.read(inner(v)?)?),
+        14 => {
+            bare(v)?
+            .Moult
+        },
+        15 => {
+            bare(v)?
+            .Trade
+        },
+        16 => {
+            bare(v)?
+            .Fold
+        },
+        _ => {
+            v.check_fields("KickOff", ["speed", "angle", "drop"], ["speed", "angle", "drop"])?
+            .KickOff { speed: need(v, "speed")?, angle: need(v, "angle")?, drop: need(v, "drop")? }
+        },
     }
 }

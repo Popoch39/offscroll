@@ -139,6 +139,40 @@ pub enum Event {
         fighter: u8,
         at: Vec2,
     },
+    /// An empty skin stands where its owner was.
+    MoultLaid {
+        owner: u8,
+        at: Vec2,
+    },
+    /// The skin begins to repeat this move.
+    MoultCopied {
+        owner: u8,
+        mv: u8,
+        at: Vec2,
+    },
+    MoultStruck {
+        owner: u8,
+        at: Vec2,
+        damage: f32,
+    },
+    /// Torn, worn out, or spent on a clap.
+    MoultGone {
+        owner: u8,
+        at: Vec2,
+        torn: bool,
+    },
+    /// A fighter and its skin have changed places.
+    Traded {
+        fighter: u8,
+        from: Vec2,
+        to: Vec2,
+    },
+    /// Two pages have closed on the same victim.
+    Clapped {
+        owner: u8,
+        victim: u8,
+        at: Vec2,
+    },
     Knockout {
         fighter: u8,
         by: u8,

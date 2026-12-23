@@ -323,7 +323,11 @@ priv fn special(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, s
         f.facing = f.input.last_side
     }
     if !f.grounded() && once_per_air(def, slot) { f.specials_spent = f.specials_spent | special_bit(slot) }
-    use_slot(mut f, ctx, def, mut events, slot)
+    if in_place_of(f, ctx, def, slot) is .Some(id) {
+        f.start_move(id, def, ctx.me, mut events)
+    } else {
+        use_slot(mut f, ctx, def, mut events, slot)
+    }
 }
 
 priv fn special_available(f: Fighter, def: FighterDef, slot: Slot) -> bool {

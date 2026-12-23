@@ -137,6 +137,12 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
                 emit(mut c, q.caught, Shape { pan: side_of(data, state, at) })
             }
         }
+        .MoultLaid { .. }
+        | .MoultCopied { .. }
+        | .MoultStruck { .. }
+        | .MoultGone { .. }
+        | .Traded { .. }
+        | .Clapped { .. } => {}
         .Knockout { fighter, at, kind, .. } => {
             let sound: Sound = match kind {
                 .Side => .KoSide,

@@ -1,0 +1,474 @@
+/// The empty skin, see `sim/moult.blood`: laid, copying, torn, worn out, traded, and lost with its owner. The tail, the
+/// clap, the page and the walls are in `forger_tests.blood`.
+namespace sim_fixture
+
+priv const FORGER: sim.MoultDef = sim.MoultDef {
+    shell: 29,
+    trade: 30,
+    empty: 31,
+    cling: 32,
+    tail: 0,
+    spring: 1,
+    clap: sim.HitDef { damage: 9.0, angle: 80, growth: 90.0, base: 60.0 },
+}
+priv const HOLD: u8 = 33
+priv const KICK: u8 = 34
+priv const WALL_KICK: u8 = 35
+priv const STUB: u8 = 36
+
+/// Fighter 0 has the rules of Vellum over the plain moves of the fixture. The others stay as they are.
+priv fn forgery() -> Game {
+    let g = Game.new()
+    forge(mut g.data)
+    g
+}
+
+priv fn event(frame: u16, kind: sim.EventKind) -> sim.MoveEvent { sim.MoveEvent { frame, when: .Any, kind } }
+
+priv fn forge(mut data: sim.GameData) {
+    let d: view sim.FighterDef = data.fighters[0]
+    let moves = d.moves.clone()
+    let animations = d.animations.clone()
+    let shed = special(40, at(10, .Moult))
+    shed.landing = .Continue
+    moves[sim.Slot.SpecialDown.index()] = move shed
+    let toss = sim.EventKind.Projectile { id: 0, offset: sim.vec2(-4.0, 5.0), angle: 40.0, spread: 0.0 }
+    moves[sim.Slot.SpecialNeutral.index()] = special(44, at(13, toss))
+    let close = special(
+        52,
+        [
+            event(1, .Fold),
+            event(1, .Traction(0.0)),
+            event(12, .Velocity { x: .Some(1.2), y: .None }),
+            event(21, .Velocity { x: .Some(0.0), y: .None }),
+        ],
+    )
+    close.hitboxes = [front((14, 24), hit(7.0, 361, 60.0, 40.0))]
+    close.landing = .Continue
+    moves[sim.Slot.SpecialSide.index()] = move close
+    let climb = special(
+        29,
+        [
+            event(9, .Aim { speed: 2.3, angle: 90.0, spread: 180.0 }),
+            event(9, .Air { gravity: 0.0, drift: 0.0 }),
+            event(9, .Traction(0.0)),
+        ],
+    )
+    climb.hitboxes = [front((9, 12), hit(5.0, 60, 40.0, 40.0))]
+    climb.landing = .Continue
+    climb.once_per_air = true
+    climb.ledge_from = 12
+    climb.follow_up = .Some(sim.FollowUp { next: HOLD, window: (29, 29), trigger: .Always })
+    moves[sim.Slot.SpecialUp.index()] = move climb
+    let stop = event(1, .Velocity { x: .Some(0.0), y: .Some(0.0) })
+    let stuck = event(1, .Air { gravity: 0.0, drift: 0.0 })
+    let trade = special(31, [event(4, .Intangible(3)), event(5, .Trade)])
+    trade.landing = .Continue
+    let cling = special(61, [stop, stuck])
+    cling.follow_up = .Some(sim.FollowUp { next: WALL_KICK, window: (4, 61), trigger: .LetGo })
+    let hold = special(25, [stop, stuck])
+    hold.follow_up = .Some(sim.FollowUp { next: KICK, window: (3, 25), trigger: .LetGo })
+    let kick = special(20, at(1, .KickOff { speed: 2.4, angle: 50.0, drop: 2.0 }))
+    kick.helpless = true
+    let off = special(20, at(1, .KickOff { speed: 2.4, angle: 50.0, drop: 0.5 }))
+    let short = moves[sim.Slot.TiltDown.index()].clone()
+    short.hitboxes[0].shapes = [sim.Capsule.circle(sim.vec2(3.0, 3.0), 2.0)]
+    moves[sim.Slot.TiltDown.index()].tailless = .Some(STUB)
+    // In the order of the numbers above.
+    let extra: Vec<sim.MoveDef> = [
+        special(1, []), move trade, special(22, []), move cling, move hold, move kick, move off, move short,
+    ]
+    assert moves.len() == FORGER.shell.to_u64()
+    for mv in move extra {
+        moves.push(mv)
+        animations.push(still(sim.Capsule { a: sim.vec2(0.0, 3.0), b: sim.vec2(0.0, 12.0), r: 3.0 }))
+    }
+    data.fighters[0].moves = move moves
+    data.fighters[0].animations = move animations
+    data.fighters[0].mechanic = .Moult(FORGER)
+    data.fighters[0].projectiles = [
+        sim.ProjectileDef {
+            hit: sim.HitDef { trip: 100, ..hit(4.0, 0, 0.0, 66.0) },
+            radius: 2.5,
+            speed: 1.6,
+            gravity: 0.1,
+            lifetime: 240,
+            on_ground: .Squirm,
+            max_active: 1,
+        },
+        sim.ProjectileDef { hit: hit(4.0, 85, 20.0, 60.0), radius: 2.5, lifetime: 1 },
+    ]
+}
+
+/// A skin of fighter 0 that has just been laid.
+priv fn lay(mut g: Game, x: f32, y: f32, facing: f32) {
+    let floor = sim.NONE
+    for k in 0..g.data.stages[0].floors.len() {
+        let fl = g.data.stages[0].floors[k]
+        if floor == sim.NONE && fl.y == y && x >= fl.x0 && x <= fl.x1 { floor = k.to_u8() }
+    }
+    let at = sim.vec2(x, y)
+    g.state.moults[0] = sim.Moult { stage: .Standing, pos: at, last_pos: at, laid: facing, facing, floor }
+}
+
+priv fn skin(g: Game) -> sim.Moult { g.state.moults[0] }
+
+/// He stands far to the left, the other one far to the right.
+priv fn spread_out(mut g: Game) {
+    g.stand(0, -60.0, 0.0, 1.0)
+    g.stand(1, 70.0, 0.0, -1.0)
+}
+
+test "the skin stands on frame 10, where he was, the way he looked" {
+    let g = forgery()
+    spread_out(mut g)
+    g.start_move(0, .SpecialDown)
+    g.run(9)
+    assert skin(g).stage == .Worn
+    g.step()
+    assert skin(g).stage == .Standing && skin(g).pos == sim.vec2(-60.0, 0.0) && skin(g).facing == 1.0
+    assert g.saw({ e => (e is .MoultLaid { owner: 0, .. }) })
+    g.run(30)
+    assert g.f(0).action == .Move
+    g.step()
+    assert g.f(0).action == .Idle
+}
+
+test "a tilt is repeated on the spot 14 frames later for 60%" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 60.0, 0.0, 1.0)
+    g.start_move(0, .TiltForward)
+    // He is on frame 1 now, and the skin will be 14 ticks from here.
+    g.step()
+    for _ in 0..13u64 {
+        g.step()
+        assert skin(g).mv == sim.NONE
+    }
+    g.step()
+    assert g.saw({ e => (e is .MoultCopied { owner: 0, .. }) })
+    assert skin(g).mv == sim.Slot.TiltForward.index().to_u8() && skin(g).frame == 1
+    // Active on frame 5, like his.
+    g.run(3)
+    assert g.f(1).percent == 0.0
+    g.step()
+    assert g.saw({ e => (e is .Hit { attacker: 0, victim: 1, .. }) })
+    assert_close(g.f(1).percent, 10.0 * 0.6 * sim.FRESH_BONUS * sim.ONE_VS_ONE_DAMAGE, 0.001)
+    assert g.f(1).launch.x > 0.0
+    // The skin stops on the blow, he does not.
+    assert skin(g).hitlag > 0 && g.f(0).hitlag == 0
+    assert skin(g).pos == sim.vec2(60.0, 0.0)
+}
+
+test "the blow and its copy are one use of the move" {
+    let g = forgery()
+    g.stand(0, -5.0, 0.0, 1.0)
+    g.stand(1, 5.0, 0.0, -1.0)
+    lay(mut g, 24.0, 0.0, -1.0)
+    g.state.fighters[1].percent = 20.0
+    g.start_move(0, .TiltForward)
+    let hits: u64 = 0
+    for _ in 0..40u64 {
+        g.step()
+        hits += g.count({ e => (e is .Hit { attacker: 0, .. }) })
+        if hits == 1 { g.stand(1, 16.0, 0.0, 1.0) }
+    }
+    assert hits == 2 && g.uses(0, .TiltForward) == 1
+}
+
+test "every tilt and smash is repeated, and nothing else" {
+    for i in 0..sim.Slot.COUNT {
+        let slot: sim.Slot = std.arena.Ordinal.of(i)
+        if slot is .SpecialDown | .SpecialSide | .ThrowForward | .ThrowBack | .ThrowUp | .ThrowDown { continue }
+        let g = forgery()
+        spread_out(mut g)
+        lay(mut g, 0.0, 0.0, 1.0)
+        g.start_move(0, slot)
+        let copied: u64 = 0
+        for _ in 0..70u64 {
+            g.step()
+            copied += g.count({ e => (e is .MoultCopied { .. }) })
+        }
+        let wanted = slot is .TiltForward | .TiltUp | .TiltDown | .SmashForward | .SmashUp | .SmashDown
+        assert copied == if wanted { 1 } else { 0u64 }
+    }
+}
+
+test "a charged smash is held as long, and hits as hard" {
+    let landed: [f32; 2] = [0.0; 2]
+    for k in 0..2u64 {
+        let g = forgery()
+        spread_out(mut g)
+        lay(mut g, 60.0, 0.0, 1.0)
+        g.start_move(0, .SmashForward)
+        if k == 1 { g.held[0] = ATTACK }
+        let held = 20 * k
+        // Frame 8 is held for as many ticks as he holds it.
+        for t in 1..=14 + 15 + held {
+            if t == 8 + held + 1 { g.held[0] = NEUTRAL }
+            g.step()
+            let hit = g.saw({ e => (e is .Hit { victim: 1, .. }) })
+            assert hit == (t == 14 + 15 + held)
+        }
+        landed[k] = g.f(1).percent
+    }
+    let bonus = 1.0 + sim.CHARGE_BONUS * 20.0 / 60.0
+    assert_close(landed[1], landed[0] * bonus, 0.01)
+}
+
+test "the skin goes on when he is stopped" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 60.0, 0.0, 1.0)
+    g.start_move(0, .TiltForward)
+    g.run(3)
+    g.stand(0, -60.0, 0.0, 1.0)
+    let copied = g.until("copied", { now => now.saw({ e => (e is .MoultCopied { .. }) }) })
+    assert copied == 12
+    let _ = g.until("hit", { now => now.saw({ e => (e is .Hit { victim: 1, .. }) }) })
+}
+
+test "it stands for 10 seconds, and another one grows in 5" {
+    let g = forgery()
+    spread_out(mut g)
+    g.start_move(0, .SpecialDown)
+    g.run(10)
+    g.run(FORGER.life.to_u64() - 1)
+    assert skin(g).stage == .Standing
+    g.step()
+    assert skin(g).stage == .Regrowing && g.saw({ e => (e is .MoultGone { owner: 0, torn: false, .. }) })
+    // Nothing to shed yet: an empty gesture.
+    g.tap(0, with(DOWN, SPECIAL))
+    assert g.f(0).mv == FORGER.empty
+    g.run(FORGER.regrow.to_u64() - 2)
+    assert skin(g).stage == .Regrowing
+    g.step()
+    assert skin(g).stage == .Worn
+    g.tap(0, with(DOWN, SPECIAL))
+    assert g.f(0).mv == sim.Slot.SpecialDown.index().to_u8()
+}
+
+test "12% tears it, and any blow stops its copy" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 0.0, 0.0, 1.0)
+    g.stand(1, 8.0, 0.0, -1.0)
+    g.start_move(0, .TiltForward)
+    g.run(15)
+    assert skin(g).mv != sim.NONE
+    // A jab, 4%.
+    g.state.fighters[1].pos.x = 8.0
+    g.start_move(1, .Jab)
+    let _ = g.until("struck", { now => now.saw({ e => (e is .MoultStruck { owner: 0, .. }) }) })
+    assert skin(g).stage == .Standing && skin(g).mv == sim.NONE
+    assert_close(skin(g).damage, 4.0 * sim.FRESH_BONUS, 0.001)
+    // Whoever strikes paper is stopped by it all the same.
+    assert g.f(1).hitlag > 0 && g.f(1).percent == 0.0
+    g.run(40)
+    g.stand(1, 8.0, 0.0, -1.0)
+    g.start_move(1, .TiltForward)
+    let _ = g.until("torn", { now => now.saw({ e => (e is .MoultGone { owner: 0, torn: true, .. }) }) })
+    assert skin(g).stage == .Regrowing
+}
+
+test "one blow strikes the skin once, and the body behind it too" {
+    let g = forgery()
+    g.stand(0, 0.0, 0.0, 1.0)
+    lay(mut g, 0.0, 0.0, 1.0)
+    g.stand(1, 8.0, 0.0, -1.0)
+    g.start_move(1, .Jab)
+    let struck: u64 = 0
+    let hits: u64 = 0
+    for _ in 0..20u64 {
+        g.step()
+        struck += g.count({ e => (e is .MoultStruck { .. }) })
+        hits += g.count({ e => (e is .Hit { victim: 0, .. }) })
+    }
+    assert struck == 1 && hits == 1
+}
+
+test "a shot breaks on the skin" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 0.0, 0.0, 1.0)
+    g.stand(1, 40.0, 0.0, -1.0)
+    g.start_move(1, .SpecialNeutral)
+    // Fighter 1 has the projectiles of the same data: a dart of its own.
+    let _ = g.until("fired", { now => now.shots() == 1 })
+    g.state.projectiles[0].vel = sim.vec2(-2.0, 0.0)
+    g.state.projectiles[0].pos = sim.vec2(12.0, 7.0)
+    g.state.projectiles[0].last_pos = g.state.projectiles[0].pos
+    let _ = g.until("struck", { now => now.saw({ e => (e is .MoultStruck { .. }) }) })
+    assert g.shots() == 0 && g.f(0).percent == 0.0
+}
+
+test "a trade on the ground: places on frame 5, intangible on 4 to 6, 31 in all" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 30.0, 0.0, -1.0)
+    g.tap(0, with(DOWN, SPECIAL))
+    assert g.f(0).mv == FORGER.trade
+    g.state.fighters[0].vel.x = 1.0
+    g.run(2)
+    assert !g.f(0).is_untouchable()
+    g.step()
+    let before = g.f(0).pos
+    assert g.f(0).is_untouchable() && before.x < 0.0 && skin(g).pos.x == 30.0
+    g.step()
+    assert g.f(0).is_untouchable()
+    assert g.f(0).pos.x == 30.0 && g.f(0).last_pos == g.f(0).pos
+    assert skin(g).pos.x > -60.0 && skin(g).pos.x < 0.0 && skin(g).last_pos == skin(g).pos
+    // He keeps his speed and the way he looks, and so does the skin.
+    assert g.f(0).vel.x > 0.0 && g.f(0).facing == 1.0 && skin(g).facing == -1.0
+    assert g.saw({ e => (e is .Traded { fighter: 0, .. }) })
+    g.step()
+    assert g.f(0).is_untouchable()
+    g.step()
+    assert !g.f(0).is_untouchable()
+    g.run(24)
+    assert g.f(0).action == .Move && g.f(0).frame == 31
+    g.step()
+    assert g.f(0).action == .Idle
+}
+
+test "a trade in the air, both ways" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 30.0, 0.0, -1.0)
+    g.float(0, -30.0, 60.0, 1.0)
+    g.state.fighters[0].vel = sim.vec2(0.8, 0.0)
+    g.start_id(0, FORGER.trade.to_u64())
+    g.run(5)
+    assert g.f(0).grounded() && g.f(0).pos == sim.vec2(30.0, 0.0) && g.f(0).vel.x > 0.5
+    assert g.f(0).action == .Move && g.f(0).frame == 5
+    // The skin hangs where he was, and sinks to the first floor like paper.
+    let high = skin(g).pos.y
+    assert skin(g).floor == sim.NONE && high > 50.0
+    g.step()
+    assert skin(g).pos.y < high && skin(g).pos.y > high - 1.0
+    let _ = g.until("down", { now => skin(now).floor != sim.NONE })
+    assert skin(g).pos.y == 24.1
+    // From the ground to a skin in the air.
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 0.0, 90.0, 1.0)
+    g.start_id(0, FORGER.trade.to_u64())
+    g.run(5)
+    assert !g.f(0).grounded() && g.f(0).pos.y > 80.0 && skin(g).floor == 0
+}
+
+test "one trade every 90 frames" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 30.0, 0.0, -1.0)
+    g.start_id(0, FORGER.trade.to_u64())
+    g.run(5)
+    g.run(88)
+    let early = g.clone()
+    early.tap(0, with(DOWN, SPECIAL))
+    assert early.f(0).mv == FORGER.empty
+    g.step()
+    g.tap(0, with(DOWN, SPECIAL))
+    assert g.f(0).mv == FORGER.trade
+}
+
+test "a copy waits for nobody: it comes out where the trade has put the skin" {
+    let g = forgery()
+    g.stand(0, -60.0, 0.0, 1.0)
+    g.stand(1, -50.0, 0.0, -1.0)
+    g.state.fighters[1].percent = 0.0
+    lay(mut g, 40.0, 0.0, 1.0)
+    g.start_move(0, .TiltDown)
+    g.run(1)
+    g.start_id(0, FORGER.trade.to_u64())
+    let _ = g.until("copied", { now => now.saw({ e => (e is .MoultCopied { .. }) }) })
+    assert skin(g).pos.x == -60.0 && g.f(0).pos.x == 40.0
+    let _ = g.until("hit", { now => now.saw({ e => (e is .Hit { attacker: 0, victim: 1, .. }) }) })
+}
+
+test "it goes with its owner, and he comes back with a new one" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 0.0, 0.0, 1.0)
+    g.float(0, 0.0, -160.0, 1.0)
+    g.step()
+    assert g.f(0).action == .Dead
+    g.step()
+    assert skin(g) == sim.Moult {} && g.saw({ e => (e is .MoultGone { owner: 0, torn: false, .. }) })
+    let _ = g.until("back", { now => now.f(0).action == .RespawnWait })
+    g.tap(0, RIGHT)
+    let _ = g.until_action(0, .Idle)
+    g.tap(0, with(DOWN, SPECIAL))
+    assert g.f(0).mv == sim.Slot.SpecialDown.index().to_u8()
+}
+
+test "a skin that sinks past the stage is lost" {
+    let g = forgery()
+    spread_out(mut g)
+    lay(mut g, 120.0, -100.0, 1.0)
+    let _ = g.until("gone", { now => skin(now).stage == .Regrowing })
+}
+
+test "in a mirror, skins strike fighters and other skins, never their own side" {
+    let data = data()
+    forge(mut data)
+    let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { time: 0 }, seed: 5 }
+    for i in 0..4u64 { setup.entrants[i] = .Some(sim.Entrant { fighter: 0 }) }
+    let g = Game { data, state: sim.new_match(data, setup), events: sim.Events {}, held: [NEUTRAL; 4] }
+    g.run(200)
+    g.stand(0, -70.0, 0.0, 1.0)
+    g.stand(1, 8.0, 0.0, -1.0)
+    g.stand(2, -40.0, 0.0, 1.0)
+    g.stand(3, 70.0, 0.0, -1.0)
+    lay(mut g, 0.0, 0.0, 1.0)
+    // The skin of fighter 3, within reach of the one of fighter 0, which reaches fighter 1 as well.
+    g.state.moults[3] = g.state.moults[0]
+    g.state.moults[3].pos.x = 11.0
+    g.state.moults[3].last_pos.x = 11.0
+    g.start_move(0, .TiltForward)
+    let _ = g.until("struck", { now => now.saw({ e => (e is .MoultStruck { .. }) }) })
+    assert g.saw({ e => (e is .MoultStruck { owner: 3, .. }) }) && !g.saw({ e => (e is .MoultStruck { owner: 0, .. }) })
+    assert g.f(1).percent > 0.0 && g.f(0).percent == 0.0 && g.f(2).percent == 0.0
+}
+
+/// Four of them shedding, trading, closing and throwing tails at random: nothing breaks, nothing is allocated, and a saved
+/// match goes on the same way.
+test "a crowd of skins is deterministic through save and restore" {
+    let data = data()
+    forge(mut data)
+    let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { time: 0, stocks: 99 }, seed: 9 }
+    for i in 0..4u64 { setup.entrants[i] = .Some(sim.Entrant { fighter: 0 }) }
+    let state = sim.new_match(data, setup)
+    let twin = state
+    let players = Players.new(21)
+    let rng = sim.Rng.new(22)
+    let events = sim.Events {}
+    let quiet = sim.Events {}
+    let seen: [u64; 6] = [0; 6]
+    let before = std.perf.heap_allocs()
+    for tick in 0..12000u64 {
+        let inputs = players.inputs(state)
+        // They seldom think of it by themselves.
+        for i in 0..4u64 { if rng.below(90) == 0 { inputs[i] = with(DOWN, SPECIAL) } }
+        sim.step(data, mut state, inputs, mut events)
+        for e in events.as_slice() {
+            match e {
+                .MoultLaid { .. } => seen[0] += 1,
+                .MoultCopied { .. } => seen[1] += 1,
+                .MoultStruck { .. } => seen[2] += 1,
+                .MoultGone { .. } => seen[3] += 1,
+                .Traded { .. } => seen[4] += 1,
+                .Clapped { .. } => seen[5] += 1,
+                _ => {}
+            }
+        }
+        sim.step(data, mut twin, inputs, mut quiet)
+        assert state.hash() == twin.hash() && state == twin
+        if tick % 500 == 499 { twin = state }
+        for m in state.moults { assert m.pos.is_finite() && m.damage < FORGER.toughness }
+    }
+    assert std.perf.heap_allocs() == before
+    // Laid, copied, struck, gone, traded, clapped.
+    let wanted: [u64; 6] = [20, 20, 20, 20, 20, 0]
+    for i in 0..6u64 { assert seen[i] > wanted[i] }
+}

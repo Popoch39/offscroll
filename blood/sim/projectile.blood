@@ -146,6 +146,11 @@ priv fn fly_shot(def: ProjectileDef, stage: StageDef, mut shot: Projectile, mut 
                 }
                 .Slide => shot.vel.y = 0.0,
                 .Bounce => shot.vel.y = -vel.y * PROJECTILE_BOUNCE,
+                .Squirm => {
+                    shot.vel = Vec2.ZERO
+                    shot.resting = true
+                    shot.age = 0
+                }
                 .Vanish | .Pass | .Plant => {}
             }
         }
@@ -233,6 +238,14 @@ priv fn clank_attack(
     for active in active_hitboxes(data, fighter) {
         let mv: view MoveDef = current_move(data, fighter)
         let h: view HitboxDef = mv.hitboxes[active.index]
+        if def.on_ground is .Squirm {
+            // Swept away without a thought.
+            if h.kind == .Strike && active.shape.overlaps(body) {
+                clashes.destroyed[p] = true
+                return
+            }
+            continue
+        }
         if h.kind != .Strike || h.hit.clank == .Transcendent || !active.shape.overlaps(body) { continue }
         let mine = attack_damage(fighter, h.hit)
         let theirs = shot_damage(state, def, state.projectiles[p])

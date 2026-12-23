@@ -16,6 +16,7 @@ priv fn gather_grabs(data: GameData, state: MatchState) -> [u8; 4] {
                 let distance = gap(attacker, victim)
                 let closer = distance < nearest || (distance == nearest && odd(state.tick))
                 if v == a || !closer || !can_be_grabbed(victim) { continue }
+                if mv.hitboxes[active.index].hit.target is .Unshielded && shield_shape(data, victim).is_some() { continue }
                 let size: f32 = if victim.grounded() { 1.0 } else { GRAB_AIRBORNE_SIZE }
                 let shape = Capsule { r: active.shape.r * size, ..active.shape }
                 let swept = Capsule { r: active.swept.r * size, ..active.swept }

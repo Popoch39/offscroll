@@ -71,9 +71,11 @@ pub enum ProjectileLook {
     Echo
     /// A quill on its thread: flying, planted, hanging in somebody, or on its way home.
     Quill
+    /// A leaf tail that left its owner: tossed, then squirming on the floor.
+    Tail
 }
 
-pub const ProjectileLook.COUNT: u64 = 3
+pub const ProjectileLook.COUNT: u64 = 4
 
 pub fn ProjectileLook.from_id(id: u8) -> Option<ProjectileLook> {
     if id.to_u64() < ProjectileLook.COUNT { .Some(std.arena.Ordinal.of(id.to_u64())) } else { .None }

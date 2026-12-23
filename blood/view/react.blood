@@ -267,6 +267,12 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         sim.Event.MoveStarted { .. }
         | sim.Event.ChargeStarted { .. }
         | sim.Event.Cue { .. }
+        | sim.Event.MoultLaid { .. }
+        | sim.Event.MoultCopied { .. }
+        | sim.Event.MoultStruck { .. }
+        | sim.Event.MoultGone { .. }
+        | sim.Event.Traded { .. }
+        | sim.Event.Clapped { .. }
         | sim.Event.Countdown(_)
         | sim.Event.SuddenDeath
         | sim.Event.MatchEnded { .. } => {}

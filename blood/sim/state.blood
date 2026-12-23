@@ -330,6 +330,8 @@ pub struct Fighter {
     /// per stroke, the move id plus one, so no two ids can be confused.
     pub strokes: [u8; 16] = [0; 16]
     pub strokes_by: u8 = NONE
+    /// Ticks before the tail that this fighter threw has grown back, see `Mechanic.Moult`.
+    pub tailless: u16 = 0
 }
 
 pub fn Fighter.digest(s: Fighter, mut h: Digester) {
@@ -455,6 +457,8 @@ pub fn Fighter.digest(s: Fighter, mut h: Digester) {
     h.write(s.offscreen.to_u64())
     h.bytes16(s.strokes)
     h.write(s.strokes_by.to_u64())
+    // Only where there is something to tell, like `Moult`: a match without one keeps the fingerprint it always had.
+    if s.tailless > 0 { h.write(s.tailless.to_u64()) }
 }
 
 /// Where a quill is in its life, see `Mechanic.Threads`.
@@ -529,6 +533,79 @@ pub fn Projectile.digest(s: Projectile, mut h: Digester) {
     h.vec(s.heading)
 }
 
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum MoultStage {
+    /// Still on the back of its owner.
+    Worn,
+    Standing,
+    /// Torn or worn out: the next one is growing.
+    Regrowing,
+}
+
+/// The empty skin of one fighter, see `Mechanic.Moult`.
+@derive(Copy, Eq)
+pub struct Moult {
+    pub stage: MoultStage = MoultStage.Worn
+    pub pos: Vec2 = Vec2.ZERO
+    pub last_pos: Vec2 = Vec2.ZERO
+    /// The way it was laid, and the way it looks now: it turns to its owner to close on him.
+    pub laid: f32 = 1.0
+    pub facing: f32 = 1.0
+    /// Floor it stands on, `NONE` while it sinks through the air.
+    pub floor: u8 = NONE
+    /// Ticks since it was laid, or left before the next one can be.
+    pub age: u16 = 0
+    pub damage: f32 = 0.0
+    pub trade_lock: u16 = 0
+    pub hitlag: u16 = 0
+    pub frozen: bool = false
+
+    /// Move it is playing, `NONE` when it only stands, and its frame.
+    pub mv: u8 = NONE
+    pub frame: u16 = 0
+    pub hit_mask: [u8; 8] = [0; 8]
+    /// Attack that it will repeat, and in how many ticks.
+    pub next: u8 = NONE
+    pub wait: u16 = 0
+    /// `Fighter.action_serial` of the attack it repeats: while its owner is still in it, both are one use of the move.
+    pub serial: u16 = 0
+    pub counted: bool = false
+    pub staleness: f32 = 1.0
+    /// Charge of its owner, and how much of it the skin has held so far.
+    pub charge: u16 = 0
+    pub held: u16 = 0
+    /// Closing on its owner: who each of them has already slapped, he first.
+    pub folding: bool = false
+    pub pages: [u8; 2] = [0; 2]
+}
+
+pub fn Moult.digest(s: Moult, mut h: Digester) {
+    if s.stage is .Worn { return }
+    h.write(s.stage.index())
+    h.vec(s.pos)
+    h.vec(s.last_pos)
+    h.float(s.laid)
+    h.float(s.facing)
+    h.write(s.floor.to_u64())
+    h.write(s.age.to_u64())
+    h.float(s.damage)
+    h.write(s.trade_lock.to_u64())
+    h.write(s.hitlag.to_u64())
+    h.flag(s.frozen)
+    h.write(s.mv.to_u64())
+    h.write(s.frame.to_u64())
+    for x in s.hit_mask { h.write(x.to_u64()) }
+    h.write(s.next.to_u64())
+    h.write(s.wait.to_u64())
+    h.write(s.serial.to_u64())
+    h.flag(s.counted)
+    h.float(s.staleness)
+    h.write(s.charge.to_u64())
+    h.write(s.held.to_u64())
+    h.flag(s.folding)
+    for x in s.pages { h.write(x.to_u64()) }
+}
+
 /// Everything that changes during a match.
 @derive(Copy, Eq)
 pub struct MatchState {
@@ -546,6 +623,8 @@ pub struct MatchState {
     pub fighters: [Fighter; 4] = [Fighter {}; 4]
     pub projectiles: [Projectile; 24] = [Projectile {}; 24]
     pub projectile_serial: u16 = 0
+    /// One per fighter, in the same order.
+    pub moults: [Moult; 4] = [Moult {}; 4]
 }
 
 pub fn MatchState.digest(s: MatchState, mut h: Digester) {
@@ -561,6 +640,11 @@ pub fn MatchState.digest(s: MatchState, mut h: Digester) {
     for x in s.fighters { x.digest(mut h) }
     for x in s.projectiles { x.digest(mut h) }
     h.write(s.projectile_serial.to_u64())
+    for i in 0..4u64 {
+        // The slot too: the same skin is not the same thing in other hands.
+        if s.moults[i].stage != .Worn { h.write(i) }
+        s.moults[i].digest(mut h)
+    }
 }
 
 @derive(Copy, Eq)

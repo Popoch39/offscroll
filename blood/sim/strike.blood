@@ -17,12 +17,13 @@ priv fn apply(
         .Invincible => {
             let electric = hit.def.effect == .Electric
             let lag = hitlag(damage, hit.def.hitlag, electric, false, false, state.players())
-            freeze_source(mut state, hit.source, lag)
+            freeze_source(mut state, hit, lag)
             events.push(.Armored { victim: hit.victim, at: hit.at })
         }
         .Wind => blow_away(mut state.fighters[hit.victim.to_u64()], hit),
     }
     if hit.source is .Projectile(p) { after_hit(data, mut state, p.to_u64(), hit, mut events) }
+    if hit.claps && hit.outcome is .Strike | .Shield { spend_moult(data, mut state, hit, mut events) }
 }
 
 priv fn blow_away(mut v: Fighter, hit: Hit) {
@@ -42,6 +43,7 @@ priv fn counter(data: GameData, mut state: MatchState, mut events: Events, hit: 
     let toward = match hit.source {
         .Fighter(a) => sign(state.fighters[a.to_u64()].pos.x - state.fighters[v].pos.x),
         .Projectile(_) => if hit.def.direction == .Toward { hit.direction } else { -hit.direction },
+        .Moult(o) => sign(state.moults[o.to_u64()].pos.x - state.fighters[v].pos.x),
     }
     if move_of(data, state.fighters[v]) is .Some(mv) {
         for e in mv.events {
@@ -54,7 +56,7 @@ priv fn counter(data: GameData, mut state: MatchState, mut events: Events, hit: 
             }
         }
     }
-    freeze_source(mut state, hit.source, COUNTER_HITLAG)
+    freeze_source(mut state, hit, COUNTER_HITLAG)
 }
 
 priv fn answer(mut f: Fighter, def: FighterDef, v: u64, mut events: Events, toward: f32, next: u8, damage: f32) {
@@ -68,8 +70,12 @@ priv fn answer(mut f: Fighter, def: FighterDef, v: u64, mut events: Events, towa
     f.hitlag_total = COUNTER_HITLAG
 }
 
-priv fn freeze_source(mut state: MatchState, source: Source, frames: u16) {
-    if source is .Fighter(a) { freeze_attacker(mut state.fighters[a.to_u64()], frames) }
+priv fn freeze_source(mut state: MatchState, hit: Hit, frames: u16) {
+    match hit.source {
+        .Fighter(a) => freeze_attacker(mut state.fighters[a.to_u64()], if hit.passes { 0 } else { frames }),
+        .Moult(o) => if !hit.passes { freeze_moult(mut state.moults[o.to_u64()], frames) },
+        .Projectile(_) => {}
+    }
 }
 
 priv fn freeze_attacker(mut f: Fighter, frames: u16) {
@@ -92,7 +98,9 @@ priv fn credit(mut state: MatchState, hit: Hit, on_shield: bool) {
             // One pull is one use of the move, however many quills come back.
             if state.projectiles[p.to_u64()].thread is .Recalled { count_pull(mut state, hit.owner) }
         }
+        .Moult(_) => if !count_copy(mut state, o) { return },
         .Fighter(_) => {
+            if counted_by_moult(mut state, o) { return }
             // In a trade, the attack may be over already.
             state.fighters[o].counted = state.fighters[o].counted || state.fighters[o].action is .Move
         }
@@ -119,7 +127,7 @@ priv fn block(
     let broken = (shields.broken & mask_of(v)) != 0
     let parried = (shields.parried & mask_of(v)) != 0 || can_parry(state.fighters[v])
     let lag = hitlag(damage, hit.def.hitlag, electric, true, false, state.players())
-    let melee = hit.source is .Fighter(_)
+    let melee = !(hit.source is .Projectile(_))
     let (push_defender, push_attacker) = shield_pushback(damage, hit.class, hit.def.shieldstun, parried)
     credit(mut state, hit, true)
 
@@ -149,7 +157,7 @@ priv fn block(
             events.push(.Shielded { attacker: hit.owner, victim: hit.victim, at: hit.at, damage })
         }
     }
-    freeze_source(mut state, hit.source, lag + (if parried && melee { PARRY_HITLAG_ATTACKER } else { 0 }))
+    freeze_source(mut state, hit, lag + (if parried && melee { PARRY_HITLAG_ATTACKER } else { 0 }))
     if hit.source is .Fighter(a) { state.fighters[a.to_u64()].push = -push_attacker * hit.direction }
 }
 
@@ -233,7 +241,7 @@ priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut event
 
     if resists(mut state.fighters[v], hit, damage, force, lag, mut events) ||
         locked_down(mut state.fighters[v], hit, damage, force, lag, mut events) {
-        freeze_source(mut state, hit.source, lag)
+        freeze_source(mut state, hit, lag)
         echo(data, mut state, hit)
         sew(data, mut state, hit, damage, mut events)
         return
@@ -253,7 +261,7 @@ priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut event
         lethal = will_die(stage, state.fighters[v], victim_def)
     }
     events.push(hit_event(hit, damage, force, angle_of(launch), lag, lethal))
-    freeze_source(mut state, hit.source, lag)
+    freeze_source(mut state, hit, lag)
     echo(data, mut state, hit)
     sew(data, mut state, hit, damage, mut events)
 }

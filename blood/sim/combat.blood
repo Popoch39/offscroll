@@ -6,6 +6,8 @@ namespace sim
 pub enum Source {
     Fighter(u8),
     Projectile(u8),
+    /// The empty skin of this fighter, see `Mechanic.Moult`.
+    Moult(u8),
 }
 
 @derive(Copy)
@@ -38,6 +40,10 @@ pub struct Hit {
     pub outcome: Outcome = Outcome.Strike
     /// Fighter who held the victim when the tick was judged, whatever has happened to it since.
     pub holder: u8 = NONE
+    /// Nothing holds back whoever strikes: the first of two pages, on its way to the other one.
+    pub passes: bool = false
+    /// The second of two pages.
+    pub claps: bool = false
 }
 
 /// Everything but the 1v1 bonus.
@@ -82,6 +88,9 @@ pub fn resolve(data: GameData, stage: StageDef, mut state: MatchState, mut event
     let hits = Hits {}
     gather_fighter_hits(data, mut state, clashes, mut hits)
     gather_projectile_hits(data, stage, mut state, clashes, mut hits, mut events)
+    gather_moult_hits(data, mut state, mut hits)
+    close_pages(data, mut state, mut hits)
+    let blows = gather_moult_blows(data, mut state, mut events)
     let reaches = gather_grabs(data, state)
 
     order(mut hits, state)
@@ -107,6 +116,7 @@ pub fn resolve(data: GameData, stage: StageDef, mut state: MatchState, mut event
     }
     let shields = Shields {}
     for i in 0..hits.len { apply(data, stage, mut state, mut events, mut shields, hits.list[i]) }
+    wear_moults(data, mut state, blows, mut events)
     resolve_grabs(data, mut state, mut events, reaches, struck)
 }
 
@@ -179,10 +189,11 @@ priv fn serial_of(h: Hit, state: MatchState) -> u16 {
     match h.source {
         .Fighter(_) => 0,
         .Projectile(p) => state.projectiles[p.to_u64()].serial,
+        .Moult(_) => 1,
     }
 }
 
-/// Never equal: a fighter hits a victim once in a tick, and every shot has its own serial.
+/// Never equal: a fighter hits a victim once in a tick, like its skin, and every shot has its own serial.
 priv fn comes_before(a: Hit, b: Hit, state: MatchState) -> bool {
     let ra = rank(a.outcome)
     let rb = rank(b.outcome)

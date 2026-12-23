@@ -121,6 +121,7 @@ priv fn follows_up(mut f: Fighter, next: FollowUp) -> bool {
         .Hit => f.connected,
         .Always => f.frame == next.window.1,
         .Land => false,
+        .LetGo => f.frame == next.window.1 || lets_go(mut f),
     }
 }
 
@@ -171,6 +172,10 @@ priv fn run_event(mut f: Fighter, mut ctx: Ctx, mut events: Events, event: Event
             ctx.interactions.push(.Haul { by: me, frames })
         }
         .Shed(frames) => ctx.interactions.push(.Shed { by: me, frames }),
+        .Moult => ctx.interactions.push(.Moult { by: me }),
+        .Trade => ctx.interactions.push(.Trade { by: me }),
+        .Fold => ctx.interactions.push(.Fold { by: me }),
+        .KickOff { speed, angle, drop } => kick_off(mut f, ctx, speed, angle, drop),
         .Flip => f.facing = -f.facing,
         .Release => ctx.interactions.push(.Release { by: me }),
         .Blow(hitbox) => ctx.interactions.push(.Blow { by: me, hitbox }),

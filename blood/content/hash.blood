@@ -134,6 +134,29 @@ priv fn put_fighter(mut f: Fnv, d: sim.FighterDef) {
             float(mut f, ", shaken: ", r.shaken)
             text(mut f, " }")
         },
+        .Moult(r) => {
+            whole(mut f, "Moult { shell: ", r.shell.to_u64())
+            whole(mut f, ", trade: ", r.trade.to_u64())
+            whole(mut f, ", empty: ", r.empty.to_u64())
+            whole(mut f, ", cling: ", r.cling.to_u64())
+            whole(mut f, ", tail: ", r.tail.to_u64())
+            whole(mut f, ", spring: ", r.spring.to_u64())
+            whole(mut f, ", delay: ", r.delay.to_u64())
+            float(mut f, ", share: ", r.share)
+            whole(mut f, ", life: ", r.life.to_u64())
+            float(mut f, ", toughness: ", r.toughness)
+            whole(mut f, ", regrow: ", r.regrow.to_u64())
+            whole(mut f, ", trade_lock: ", r.trade_lock.to_u64())
+            float(mut f, ", reach: ", r.reach)
+            float(mut f, ", level: ", r.level)
+            float(mut f, ", page: ", r.page)
+            text(mut f, ", clap: ")
+            put_hit(mut f, r.clap)
+            whole(mut f, ", tail_regrow: ", r.tail_regrow.to_u64())
+            float(mut f, ", light: ", r.light)
+            float(mut f, ", trips_below: ", r.trips_below)
+            text(mut f, " }")
+        },
     }
     text(mut f, " }")
 }
@@ -251,6 +274,11 @@ priv fn put_move(mut f: Fnv, m: sim.MoveDef) {
         text(mut f, ")")
     } else {
         text(mut f, "None")
+    }
+    // Only when there is one: every other move keeps the text it always had.
+    if m.tailless is .Some(next) {
+        whole(mut f, ", tailless: Some(", next.to_u64())
+        text(mut f, ")")
     }
     text(mut f, ", aim_down: ")
     if m.aim_down is .Some(aim) {
@@ -386,6 +414,15 @@ priv fn put_event(mut f: Fnv, kind: sim.EventKind) {
         .Shed(frames) => {
             whole(mut f, "Shed(", frames.to_u64())
             text(mut f, ")")
+        },
+        .Moult => text(mut f, "Moult"),
+        .Trade => text(mut f, "Trade"),
+        .Fold => text(mut f, "Fold"),
+        .KickOff { speed, angle, drop } => {
+            float(mut f, "KickOff { speed: ", speed)
+            float(mut f, ", angle: ", angle)
+            float(mut f, ", drop: ", drop)
+            text(mut f, " }")
         },
         .Flip => text(mut f, "Flip"),
         .Release => text(mut f, "Release"),
