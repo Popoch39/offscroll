@@ -31,8 +31,15 @@ const DRAG_WIDEN: f32 = 4.0
 const MARGIN: f32 = 9.0 * rig.PAINT_PER_UNIT
 const UNDER: f32 = 14.0 * rig.PAINT_PER_UNIT
 
+/// Ticks before the end of a freeze when the camera starts after the victim: the blow is seen from where it landed, and
+/// the flight does not start off screen.
+const HOLD: (f32, f32) = (3.0, 13.0)
+
+/// Growth of a push while it lasts, per second: the camera keeps closing in on a long freeze instead of stopping.
+const CREEP: f32 = 1.4
+
 /// Fastest the push toward a finishing hit lets go when it would crop someone, per second.
-const LEAN_DROP: f32 = 1.5
+const LEAN_DROP: f32 = 2.6
 
 /// A fighter the camera has to show.
 @derive(Copy)
@@ -133,6 +140,7 @@ pub fn Camera.step(mut c: Camera, subjects: [Subject], size: [f32; 2], dt: f32) 
         axis.step(70.0, 17.0, dt)
     }
     c.push_left -= dt
+    c.push_goal *= 1.0 + CREEP * dt
     let (goal, rate) = if c.push_left > 0.0 { (c.push_goal, 26.0f32) } else { (0.0f32, 7.0f32) }
     c.push.follow(goal, rate, dt)
     let wanted = c.push.at / (1.0 + c.push.at)
@@ -195,6 +203,11 @@ fn Camera.drag(mut c: Camera, subjects: [Subject], aspect: f32, dt: f32) {
 priv fn Spring.drag_into(mut s: Spring, lo: f32, hi: f32, share: f32, hurry: f32) {
     let goal = keep(s.at, lo, hi)
     s.at += ((goal - s.at) * share).clamp(-DRAG_SPEED * hurry, DRAG_SPEED * hurry)
+}
+
+/// Share of the coming flight the camera already follows, with this much of a freeze left.
+pub fn foresight(hitlag: u16) -> f32 {
+    1.0 - smoothstep(HOLD.0, HOLD.1, hitlag.to_f32())
 }
 
 /// `shake` scales the shake, 0 to turn it off.

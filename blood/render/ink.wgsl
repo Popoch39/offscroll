@@ -9,6 +9,7 @@ struct Globals {
     size: vec2f, // pixels
     negative: f32,
     time: f32,
+    dawn: vec4f, // centre and radius of the hole in the negative, pixels
     pigments: array<vec4f, 8>,
 }
 
@@ -33,6 +34,9 @@ const GLINT = 8u;
 const SMOKE = 9u;
 const SPLAT = 10u;
 const SHOCK = 11u;
+
+// How much of the negative this pixel shows.
+var<private> night: f32;
 
 struct Varyings {
     @builtin(position) clip: vec4f,
@@ -77,12 +81,12 @@ fn coverage(distance: f32, pixel: f32) -> f32 {
 // Colour of a layer of ink and pigment over paper, premultiplied. Transmittance 1 lets all the paper through.
 fn paint(ink: f32, pigment: f32, absorption: vec3f, alpha: f32) -> vec4f {
     var color = PAPER * ink * pow(vec3f(max(pigment, 0.003)), absorption);
-    if globals.negative > 0.0 {
+    if night > 0.0 {
         // White ink on a black sheet, with the pigment glowing.
         let glow = PAPER * exp(-2.6 * absorption) * 1.12;
         var flash = mix(PAPER * 0.98, NIGHT, smoothstep(0.0, 1.0, ink));
         flash = mix(flash, glow, smoothstep(0.12, 0.75, 1.0 - pigment) * mix(0.35, 1.0, ink));
-        color = mix(color, flash, globals.negative);
+        color = mix(color, flash, night);
     }
     return vec4f(color * alpha, alpha);
 }
@@ -118,7 +122,7 @@ fn part(in: Varyings, absorption: vec3f) -> vec4f {
     var color = paint(ink, pigment, absorption, alpha * in.params.x);
     let far = in.params.z;
     if far > 0.0 {
-        let haze = mix(vec3f(0.63, 0.61, 0.57), vec3f(0.3), globals.negative);
+        let haze = mix(vec3f(0.63, 0.61, 0.57), vec3f(0.3), night);
         color = vec4f(mix(color.rgb, haze * color.a, far * 0.42), color.a);
     }
     return color;
@@ -133,9 +137,12 @@ fn stroke(in: Varyings, absorption: vec3f) -> vec4f {
         + grain(in.at * 0.006) * 0.18;
     let side = abs(v);
     let edge = 1.0 - 0.1 * grain(vec2f(s * 0.004, seed + step(0.0, v) * 0.5));
-    var alpha = coverage(edge - side, pixel_size(v));
-    let dry = in.params.z + smoothstep(0.62, 1.0, side) * 0.28;
-    alpha *= smoothstep(dry - 0.09, dry + 0.05, bristles * 1.02 + 0.02) * in.params.x;
+    let pixel = pixel_size(v);
+    var alpha = coverage(edge - side, pixel);
+    // The edges dry first. A stroke a few pixels wide has no room for that: it would only turn into a staircase.
+    let dry = in.params.z + smoothstep(0.62, 1.0, side) * 0.28 * falling(0.2, 0.7, pixel);
+    let blur = min(pixel, 1.0) * 0.16;
+    alpha *= smoothstep(dry - 0.09 - blur, dry + 0.05 + blur, bristles * 1.02 + 0.02) * in.params.x;
     let tone = 0.82 + 0.35 * (grain(vec2f(v * 0.3 + seed * 3.0, s * 0.0006)) - 0.5);
     if in.params.y > 0.5 {
         return paint(1.0, exp(-2.6 * tone), absorption, alpha);
@@ -295,7 +302,10 @@ fn shock(in: Varyings, absorption: vec3f) -> vec4f {
     let age = in.params.z;
     let way = in.uv / max(r, 1e-3);
     let ahead = 0.5 + 0.5 * way.x;
-    let thick = in.params.w * mix(0.12, 1.0, ahead * ahead) * (1.0 - 0.75 * age);
+    let pixel = pixel_size(r);
+    // Under a pixel and a half the front gets lighter instead of thinner, or it would fall between pixels.
+    let wanted = in.params.w * mix(0.12, 1.0, ahead * ahead) * (1.0 - 0.75 * age);
+    let thick = max(wanted, 1.5 * pixel);
     let edge = 0.99 - 0.04 * grain(way * 0.045 + in.seed);
     let depth = (edge - r) / max(thick, 1e-3);
     if depth < -0.2 || depth > 1.0 {
@@ -305,7 +315,7 @@ fn shock(in: Varyings, absorption: vec3f) -> vec4f {
     let bristles = grain(vec2f(depth * 0.16, 0.0) + way * 0.05 + in.seed) * 0.6
         + grain(vec2f(depth * 0.4, 0.3) + way * 0.16 + in.seed * 2.0) * 0.4;
     let dry = age * 0.95 + depth * 0.6 - 0.16;
-    let alpha = coverage(edge - r, pixel_size(r)) * smoothstep(dry - 0.08, dry + 0.05, bristles)
+    let alpha = coverage(edge - r, pixel) * smoothstep(dry - 0.08, dry + 0.05, bristles) * (wanted / thick)
         * falling(0.75, 1.0, age) * smoothstep(0.0, 0.5, ahead + 0.35 - 0.5 * age) * in.params.x;
     if in.params.y > 0.5 {
         return paint(1.0, 0.06, absorption, alpha);
@@ -335,8 +345,30 @@ fn capsule(in: Varyings) -> vec4f {
     return vec4f(in.params.yzw * alpha, alpha);
 }
 
+// The paper comes back through the negative as a stain does: from one point, with a ragged front.
+fn negative_at(at: vec2f) -> f32 {
+    if globals.negative <= 0.0 || globals.dawn.z <= 0.0 {
+        return globals.negative;
+    }
+    let p = (at - globals.dawn.xy) / globals.size.y;
+    let front = globals.dawn.z / globals.size.y;
+    // The ragged part moves the front by less than a quarter. Away from it there is nothing to read.
+    let far = length(p);
+    if far * 0.76 > front + 0.004 {
+        return globals.negative;
+    }
+    if far * 1.24 < front - 0.002 {
+        return 0.0;
+    }
+    // Read from blurred levels: the finest grain would leave islands ahead of the front.
+    let ragged = (textureSampleLevel(noise, tile_sampler, p * 0.35 + 0.37, 3.5).r - 0.5) * 0.42
+        + (textureSampleLevel(noise, tile_sampler, p * 1.3 + 0.61, 2.0).r - 0.5) * 0.05;
+    return globals.negative * smoothstep(-0.002, 0.004, far * (1.0 + ragged) - front);
+}
+
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4f {
+    night = negative_at(in.clip.xy);
     let absorption = globals.pigments[in.tag.y].rgb;
     switch in.tag.x {
         case ATLAS: { return part(in, absorption); }

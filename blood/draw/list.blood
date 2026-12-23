@@ -68,6 +68,9 @@ pub struct DrawList {
     pub pigment: u8 = 0
     /// Whole frame, 0..1: the KO flash, ink turned white on black. Back to 0 at every `begin`.
     pub negative: f32 = 0.0
+    /// Where the paper has already come back through the negative: a round hole at x, y, of this radius, in paint space.
+    /// Back to none at every `begin`.
+    pub dawn: [f32; 3] = [0.0; 3]
     /// Whole frame. Kept from one frame to the next.
     pub pigments: [[f32; 3]; 8] = pigment.set()
     priv camera: View = View {}
@@ -104,6 +107,7 @@ pub fn DrawList.begin(mut list: DrawList, seen: View) {
     list.quads.clear()
     list.camera = seen
     list.negative = 0.0
+    list.dawn = [0.0; 3]
     list.pigment = 0
     list.transform = Transform.IDENTITY
     list.reset()

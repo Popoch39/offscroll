@@ -115,6 +115,7 @@ fn mixer(sample_rate: u32) -> (Control, Mixer) needs { std.tasks.Tasks }   // Co
 fn Control.release(move c: Control)
 fn Control.cues(mut c: Control, def: u64, names: [str])   // names behind Event.Cue
 fn Control.events(mut c: Control, data: sim.GameData, state: sim.MatchState, events: [sim.Event])   // after every tick, even with no events
+fn Control.chains(mut c: Control, hits: [u16; 4])   // before events: each hit of a combo plays a higher note
 fn Control.play(mut c: Control, sound: Sound)
 fn Control.pick(mut c: Control, fighter: str)   // fighter confirmed on the select screen
 fn Control.cheer(mut c: Control, fighter: str)   // winner's animation starts on the results screen
@@ -138,6 +139,7 @@ fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerLook;
 fn View.tick(mut v: View, content: content.Content, state: sim.MatchState, events: [sim.Event])   // after each simulation tick
 fn View.reset(mut v: View, state: sim.MatchState)   // replay seek or training reset
 fn View.meter(v: View) -> view Meter from { v }   // frame data
+fn View.chains(v: View) -> [u16; 4]   // hits in a row each fighter has taken with no way out, for the sound
 fn View.frame(mut v: View, content: content.Content, alpha: f32, dt: f32, size: [f32; 2], overlay: Overlay, mut list: draw.DrawList)
 
 // net
@@ -172,7 +174,7 @@ fn Gamepad.open(id: u32) -> Gamepad needs { Sdl } fails { Failed }
 fn Gamepad.close(move g: Gamepad) needs { Sdl }
 fn Gamepad.name(g: Gamepad) -> str needs { Sdl }
 fn Gamepad.style(g: Gamepad) -> input.PadStyle needs { Sdl }
-fn Gamepad.rumble(g: Gamepad, motor: u16, milliseconds: u32) needs { Sdl }
+fn Gamepad.rumble(g: Gamepad, heavy: u16, sharp: u16, milliseconds: u32) needs { Sdl }
 fn Playing.open(device: Option<u32>, rate: u32, fill: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, user: u64) -> Playing needs { Sdl } fails { Failed }
 fn Playing.stop(move p: Playing) needs { Sdl }
 fn playback_devices() -> Vec<u32> needs { Sdl }

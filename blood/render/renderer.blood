@@ -195,8 +195,9 @@ pub fn Renderer.render(mut r: Renderer, list: draw.DrawList, target: u64) needs 
     }
     Gpu.write_globals(r.queue, r.globals, 0, globals_for(r, list), std.mem.size_of<Globals>())
 
-    // The pass clears to bare paper already, which makes a leading sheet of paper redundant.
-    let first: u32 = if !vertices.is_empty() && vertices[0].tag[0].to_u64() == draw.Mode.Paper.index() { 1 } else { 0 }
+    // The pass clears to bare paper already, which makes a leading sheet of paper redundant. Not while the negative
+    // leaves: a clear has one colour.
+    let first: u32 = if list.dawn[2] <= 0.0 && !vertices.is_empty() && vertices[0].tag[0].to_u64() == draw.Mode.Paper.index() { 1 } else { 0 }
     let count = (vertices.len() / 4).to_u32()
     let _ = r.timer.newest()
     let slot = r.timer.free_slot()
@@ -289,6 +290,7 @@ priv fn globals_for(r: Renderer, list: draw.DrawList) -> Globals {
     let scale = v.scale()
     let x = 2.0 * scale / v.size[0].max(1.0)
     let y = -2.0 * scale / v.size[1].max(1.0)
+    let hole = v.to_screen([list.dawn[0], list.dawn[1]])
     let pigments: [[f32; 4]; 8] = [[0.0; 4]; 8]
     for i in 0..8u64 {
         let p = list.pigments[i]
@@ -299,6 +301,7 @@ priv fn globals_for(r: Renderer, list: draw.DrawList) -> Globals {
         size: [r.pixels[0].to_f32(), r.pixels[1].to_f32()],
         negative: list.negative.clamp(0.0, 1.0),
         time: v.time,
+        dawn: [hole[0], hole[1], list.dawn[2] * scale, 0.0],
         pigments,
     }
 }

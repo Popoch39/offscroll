@@ -94,6 +94,8 @@ fn Notice.of(state: sim.MatchState) -> Option<Notice> {
 
 pub struct Hud {
     pub plates: [Plate; 4]
+    /// The combo each fighter takes.
+    pub tallies: [Tally; 4]
     titles: [str; 4]
     /// What is announced, and for how many seconds.
     pub notice: Option<(Notice, f32)>
@@ -121,6 +123,7 @@ priv fn title_of(content: content.Content, state: sim.MatchState, i: u64) -> str
 pub fn Hud.new(content: content.Content, state: sim.MatchState) -> Hud {
     let hud = Hud {
         plates: [Plate {}; 4],
+        tallies: [Tally {}; 4],
         titles: [title_of(content, state, 0), title_of(content, state, 1), title_of(content, state, 2), title_of(content, state, 3)],
         notice: .None,
         called: .None,
@@ -138,6 +141,7 @@ pub fn Hud.reset(mut h: Hud, state: sim.MatchState) {
         plate.since_loss = SETTLED
         plate.since_stroke = SETTLED
     }
+    h.tallies = [Tally {}; 4]
     h.called = Notice.of(state)
     h.notice = if h.called is .Some(notice) { .Some((notice, SETTLED)) } else { .None }
 }
@@ -149,6 +153,12 @@ pub fn Hud.tick(mut h: Hud, state: sim.MatchState) {
         h.called = called
         h.notice = if called is .Some(notice) { .Some((notice, 0.0)) } else { .None }
     }
+}
+
+/// Follows the combos of the last tick.
+pub fn Hud.count(mut h: Hud, combos: Combos) {
+    let all = combos.all()
+    for i in 0..sim.MAX_FIGHTERS { h.tallies[i].follow(all[i]) }
 }
 
 fn Hud.read(mut h: Hud, state: sim.MatchState) {
@@ -177,6 +187,7 @@ priv fn Plate.read(mut plate: Plate, f: sim.Fighter) {
 
 pub fn Hud.step(mut h: Hud, dt: f32) {
     h.clock += dt
+    for tally in mut h.tallies { tally.step(dt) }
     for plate in mut h.plates {
         plate.pop *= (-9.0 * dt).exp()
         plate.since_loss += dt
@@ -295,6 +306,8 @@ fn Hud.draw_plate(
             list.reset()
         }
     }
+
+    draw_tally(mut list, mut brush, h.tallies[i])
 
     list.pigment = slot
     list.alpha = faded

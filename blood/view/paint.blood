@@ -292,10 +292,11 @@ fn Effects.draw_trail(fx: Effects, mut list: draw.DrawList, mut brush: Brush, t:
             let u = j.to_f32() / steps.to_f32()
             let p = [spline(p0[0], p1[0], p2[0], p3[0], u), spline(p0[1], p1[1], p2[1], p3[1], u)]
             // The time of the passage travels in the dryness until the length is known.
-            brush.row(p, 0.0, lerp(row.time, next.time, u))
+            // So does the pressure, in the width.
+            brush.row(p, lerp(row.press, next.press, u), lerp(row.time, next.time, u))
         }
     }
-    brush.row(t.rows[last].at, 0.0, t.rows[last].time)
+    brush.row(t.rows[last].at, t.rows[last].press, t.rows[last].time)
     let total = brush.length()
     if total < 12.0 {
         return
@@ -308,7 +309,7 @@ fn Effects.draw_trail(fx: Effects, mut list: draw.DrawList, mut brush: Brush, t:
         let f = row.length / total
         let age = fx.time - row.dryness
         let shape = (0.12 + (f * 2.6).pow(0.8)).min(1.0) * (1.0 - tail * smoothstep(0.8, 1.0, f))
-        row.half_width = style.width * shape * swell * round_end(total - row.length, style.width * 0.8)
+        row.half_width *= style.width * shape * swell * round_end(total - row.length, style.width * 0.8)
         row.dryness =
             style.dry + age * style.rate * (0.75 + 0.5 * (1.0 - f)) + 0.34 * (1.0 - f) * (1.0 - f) + ended * 0.35
     }
@@ -316,8 +317,11 @@ fn Effects.draw_trail(fx: Effects, mut list: draw.DrawList, mut brush: Brush, t:
     brush.paint(mut list, t.seed, 1.0)
     if style.core is .Some(slot) {
         load(mut list, Tint.pigment(slot))
+        // Loaded next to the body, and spent before the ink around it.
         for row in mut brush.rows {
-            row.half_width *= 0.3
+            let f = row.length / total
+            row.half_width *= 0.14 + 0.28 * f
+            row.dryness += 0.3 * (1.0 - f)
         }
         brush.paint(mut list, t.seed + 1.0, 1.0)
     }

@@ -22,6 +22,7 @@ pub enum Sound {
     Spark,
     Knell,
     Seal,
+    Chain,
     Finish,
     // Defence
     Guard,
@@ -188,9 +189,9 @@ pub enum Sound {
     MenuStart,
 }
 
-pub const Sound.COUNT: u64 = 163
+pub const Sound.COUNT: u64 = 164
 
-pub const Sound.ALL: [Sound; 163] = [
+pub const Sound.ALL: [Sound; 164] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -199,6 +200,7 @@ pub const Sound.ALL: [Sound; 163] = [
     Sound.Spark,
     Sound.Knell,
     Sound.Seal,
+    Sound.Chain,
     Sound.Finish,
     Sound.Guard,
     Sound.Parry,
@@ -368,7 +370,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 163] = [
+priv const TRAITS: [Traits; 164] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -377,6 +379,7 @@ priv const TRAITS: [Traits; 163] = [
     Traits { bus: .Effects, priority: 6, send: 0.10, takes: 4 }, // Spark
     Traits { bus: .Effects, priority: 9, send: 0.60, takes: 2 }, // Knell
     Traits { bus: .Effects, priority: 7, send: 0.25, takes: 2 }, // Seal
+    Traits { bus: .Effects, priority: 6, send: 0.28, takes: 1 }, // Chain
     Traits { bus: .Effects, priority: 9, send: 0.30, takes: 2 }, // Finish
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // Guard
     Traits { bus: .Effects, priority: 9, send: 0.30, takes: 2 }, // Parry
@@ -544,6 +547,7 @@ pub fn Sound.name(s: Sound) -> str {
         .Spark => "Spark",
         .Knell => "Knell",
         .Seal => "Seal",
+        .Chain => "Chain",
         .Finish => "Finish",
         .Guard => "Guard",
         .Parry => "Parry",
@@ -715,7 +719,7 @@ pub fn Sound.looseness(s: Sound) -> f32 {
         .Knell | .Seal | .Parry => 0.002,
         .Counter | .Reflect | .Respawn => 0.004,
         .ShotToll | .Cut | .String | .KoStar | .GuardBreak => 0.006,
-        .Count | .Go | .SuddenDeath | .GameEnd | .FinalSmash => 0.0,
+        .Chain | .Count | .Go | .SuddenDeath | .GameEnd | .FinalSmash => 0.0,
         .MenuConfirm | .MenuBack | .MenuStart => 0.0,
         .ScribeStroke | .ScribeSealed | .ScribeStamp | .ScribeFlurry => 0.0,
         .ScribeLine | .ScribeFlourish | .ScribeTaunt | .ScribePick => 0.0,

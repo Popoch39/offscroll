@@ -13,7 +13,7 @@ pub fn Effects.impact(mut fx: Effects, hit: Impact) {
     fx.shine(at, [star, star * 0.8], angle, freeze * 0.8 + 0.16, slot)
     fx.flash(at, 1.2 + power * 2.2, (freeze * 0.55 + 0.03).min(0.2))
     if power > 0.15 {
-        fx.splat(at, [150.0 + power * 300.0, 120.0 + power * 220.0], angle, freeze + 0.34, pigment)
+        fx.splat(at, [150.0 + power * 300.0, 120.0 + power * 220.0], angle, freeze + 0.26, pigment)
     }
     fx.spikes_around(
         at,
@@ -50,7 +50,7 @@ pub fn Effects.impact(mut fx: Effects, hit: Impact) {
             let i = i.to_f32()
             let ahead = add(at, polar(angle + fx.dice.spread() * 14.0, 60.0 + i * (90.0 + power * 110.0)))
             let radius = (150.0 + power * 170.0) * (1.0 - i * 0.24)
-            fx.bloom(ahead, radius, 0.2 + power * 0.08, 0.6 + power * 0.5, pigment)
+            fx.bloom(ahead, radius, 0.2 + power * 0.08, freeze + 0.4 + power * 0.35, pigment)
         }
     }
     match effect {
@@ -121,7 +121,7 @@ fn Effects.let_go(mut fx: Effects, impact: Impact) {
             speed: force.speed((500.0 + 2900.0 * along) * (0.4 + power)),
             stretch: 1.0 + along * 0.8,
             density: 0.75,
-            life: 0.5 + power * 0.35,
+            life: 0.38 + power * 0.26,
             tint: Tint { slot, ink: i % 3 == 1 },
         }
         fx.smoke(at, toward, billow, freeze + along * 0.03)
