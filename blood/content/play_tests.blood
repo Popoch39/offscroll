@@ -47,8 +47,8 @@ test "a bell hit rings again" {
         let content = shipped()?
         for a in 0..content.game.fighters.len() {
             if content.game.fighters[a].mechanic is .Echo { projectile } {
-                let slot = id(.TiltForward)
-                for h in content.game.fighters[a].moves[slot.to_u64()].hitboxes { assert h.hit.effect == .Toll }
+                let slot = id(.SmashForward)
+                assert content.game.fighters[a].moves[slot.to_u64()].hitboxes[0].hit.effect == .Toll
                 let (_, gap) = reach(content, a, a, slot) ?? (0.0, 0.0)
                 let duel = Duel.new(content, arena(content, a, a, 0.0, gap))
                 duel.start(0, slot)

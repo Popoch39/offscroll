@@ -8,6 +8,8 @@ pub fn data() -> sim.GameData {
     let echo = fighter()
     echo.mechanic = .Echo { projectile: 1 }
     echo.moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.effect = .Toll
+    // Quick moves leave no echo.
+    echo.moves[sim.Slot.TiltForward.index()].kind = .Special
     echo.moves[sim.Slot.SpecialSide.index()] = slide()
     sim.GameData { fighters: [fighter(), move signature, move echo], stages: [stage()] }
 }

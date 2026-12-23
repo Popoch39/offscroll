@@ -43,9 +43,9 @@ test "attacks keep their frame data" {
         let content = shipped()?
         assert frame_sheet(content, sim.Slot.Jab.index()) == "5-6 of 23"
         assert frame_sheet(content, sim.Slot.DashAttack.index()) == "11-14 15-20 11-20 of 40"
-        assert frame_sheet(content, sim.Slot.TiltForward.index()) == "10-12 13-16 of 36"
-        assert frame_sheet(content, sim.Slot.TiltUp.index()) == "7-11 12-14 of 30"
-        assert frame_sheet(content, sim.Slot.TiltDown.index()) == "7-9 8-9 of 25"
+        assert frame_sheet(content, sim.Slot.TiltForward.index()) == "8-10 11-14 of 34"
+        assert frame_sheet(content, sim.Slot.TiltUp.index()) == "6-10 11-13 of 27"
+        assert frame_sheet(content, sim.Slot.TiltDown.index()) == "6-8 7-8 of 23"
         assert frame_sheet(content, sim.Slot.SmashForward.index()) == "20-23 20-23 of 61"
         assert frame_sheet(content, sim.Slot.SmashUp.index()) == "10-14 10-14 of 47"
         assert frame_sheet(content, sim.Slot.SmashDown.index()) == "11-13 12-14 of 49"
@@ -183,6 +183,34 @@ test "down tilt and up tilt are safer on shield" {
     }
 }
 
+/// Quick bell hits only hit.
+test "only smashes, throws and specials leave an echo" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = ghanta(content)
+        for slot in [sim.Slot.TiltForward, .TiltUp, .AirBack, .SmashForward, .SmashDown, .SpecialNeutral] {
+            let hits: u64 = 0
+            for gap in [-16.0f32, -10.0, 8.0, 12.0, 16.0] {
+                let duel = Duel.new(content, arena(content, me, me, 0.0, gap))
+                duel.start(0, id(slot))
+                let rung = false
+                while !rung && duel.state.fighters[0].action == .Move {
+                    duel.tick(IDLE, IDLE)
+                    for e in duel.events.as_slice() {
+                        if e is .Hit { effect, .. } { rung = rung || effect == .Toll }
+                    }
+                }
+                if !rung { continue }
+                hits += 1
+                let echo = false
+                for p in duel.state.projectiles { echo = echo || (p.active && p.def == 0) }
+                assert echo == (slot is .SmashForward | .SmashDown | .SpecialNeutral)
+            }
+            assert hits > 0
+        }
+    }
+}
+
 /// From either side, and even once she has walked past her victim. A shield slides the same way.
 test "an echo draws in from both sides" {
     provide { std.sys.Host } {
@@ -194,7 +222,7 @@ test "an echo draws in from both sides" {
                 for owner in [-20.0f32, 20.0] {
                     let guard = if guarded { hold(sim.button.SHIELD) } else { IDLE }
                     let duel = Duel.new(content, arena(content, me, victim, -16.0, 16.0))
-                    duel.start(0, id(.TiltForward))
+                    duel.start(0, id(.SmashForward))
                     while !duel.hit() { duel.tick(IDLE, IDLE) }
                     while duel.state.fighters[1].hitlag > 0 { duel.tick(IDLE, IDLE) }
                     // Back where it was struck, with her on the chosen side.

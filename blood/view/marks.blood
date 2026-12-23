@@ -489,25 +489,3 @@ pub fn Effects.flare(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
     }
     fx.spray(at, -90.0, Spray { count: 6, speed: 1300.0, spread: 120.0, radius: 8.0, tint: .None, slot })
 }
-
-/// The bell's voice: wide rings that cross the stage.
-pub fn Effects.toll(mut fx: Effects, at: [f32; 2], slot: u8) {
-    for i in 0..3 {
-        let i = i.to_f32()
-        let seed = fx.dice.range(0.0, 5.0)
-        fx.rings.push(Ring {
-            at,
-            from: 90.0,
-            to: 760.0 + i * 330.0,
-            width: 46.0 - i * 11.0,
-            angle: 0.0,
-            squash: 1.0,
-            tint: Tint.pigment(slot),
-            layer: Layer.Behind,
-            seed,
-            age: -i * 0.07,
-            life: 0.62 + i * 0.12,
-        })
-    }
-    fx.bloom(at, 760.0, 0.4, 1.1, Tint.pigment(slot))
-}

@@ -250,6 +250,7 @@ fn View.paint_match(mut v: View, content: content.Content, alpha: f32, overlay: 
     v.effects.draw_washes(mut list)
     draw_ground(mut list, atlas, content.stages[stage], v.air)
     v.effects.draw_behind(mut list, atlas, v.parts, mut v.brush)
+    v.draw_shots(content, alpha, .Behind, mut list)
     v.draw_respawn_platforms(content, mut list)
     v.draw_shields(content, mut list)
     v.draw_threads(content, alpha, mut list)
@@ -258,7 +259,7 @@ fn View.paint_match(mut v: View, content: content.Content, alpha: f32, overlay: 
             v.actors[i].draw(mut list, content, v.now.fighters[i], v.time)
         }
     }
-    v.draw_shots(content, alpha, mut list)
+    v.draw_shots(content, alpha, .Front, mut list)
     v.draw_hundred(content, alpha, mut list)
     v.effects.draw_front(mut list, atlas, v.parts, mut v.brush)
     for actor in v.actors {

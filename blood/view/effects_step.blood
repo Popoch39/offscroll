@@ -18,6 +18,7 @@ pub fn Effects.new() -> Effects {
         puffs: Pool.new(96),
         flashes: Pool.new(12),
         slashes: Pool.new(32),
+        swells: Pool.new(32),
         slips: Pool.new(8),
         trails: Vec.from_fn(TRAILS) { _ => Trail {
             rows: Vec.with_capacity<TrailRow>(TRAIL_ROWS),
@@ -46,6 +47,7 @@ pub fn Effects.clear(mut fx: Effects) {
     fx.puffs.clear()
     fx.flashes.clear()
     fx.slashes.clear()
+    fx.swells.clear()
     fx.slips.clear()
     for t in mut fx.trails {
         t.rows.clear()
@@ -57,6 +59,7 @@ pub fn Effects.step(mut fx: Effects, floors: [sim.Floor], lowest: f32, dt: f32) 
     fx.time += dt
     let time = fx.time
     fx.step_drops(floors, lowest, dt)
+    fx.step_swells(dt)
     fx.motes.keep { p => p.step(time, dt) }
     fx.smokes.keep { p => p.step(time, dt) }
     fx.splats.keep { p => older(mut p.age, p.life, dt) }
@@ -292,9 +295,9 @@ fn Effects.flash(mut fx: Effects, at: [f32; 2], scale: f32, life: f32) {
 
 /// Spikes all around a point, longer toward `angle`.
 fn Effects.spikes_around(mut fx: Effects, at: [f32; 2], angle: f32, burst: Burst) {
-    let Burst { count, radius, power, slot, hold } = burst
+    let Burst { count, radius, power, slot, hold, fan } = burst
     for i in 0..count {
-        let a = angle + (i.to_f32() + (fx.dice.unit() - 0.5) * 0.8) / count.to_f32() * 360.0
+        let a = angle + ((i.to_f32() + (fx.dice.unit() - 0.5) * 0.8) / count.to_f32() - 0.5) * fan
         let toward = (0.5 + 0.5 * num.to_radians(a - angle).cos()).pow(1.6)
         let reach = radius * (0.35 + 0.7 * fx.dice.unit()) * (0.45 + 1.05 * toward)
         let width = 0.5 + 1.3 * squared(fx.dice.unit()) + toward * 0.5 + power * 0.3

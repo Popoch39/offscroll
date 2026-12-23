@@ -62,7 +62,7 @@ pub struct Palette {
 pub enum ProjectileLook {
     /// A flicked drop of ink, stretched along its flight.
     Dart
-    /// The second ring of a bell hit: invisible at first, then a growing circle.
+    /// The water a bell raises: a wave that runs ahead, or two currents that meet where the bell hit.
     Echo
     /// A quill on its thread: flying, planted, hanging in somebody, or on its way home.
     Quill

@@ -733,7 +733,7 @@ Sources: https://www.ssbwiki.com/Reflection · https://www.ssbwiki.com/Counterat
 
 ### Echoes (our own rule)
 
-A bell hit leaves an echo at its point of impact.
+A bell hit of a smash, a throw or a special leaves an echo at its point of impact. Jabs, tilts, dash attacks and aerials leave none: quick moves pay for themselves with their frame data.
 
 - The echo waits until its victim leaves the hitlag of that hit, then 16 frames more, and rings. Nothing shows or sounds during the hitlag. Counted from the hit, it would strike a victim still frozen in place and replace its launch.
 - It sends whoever is still there toward the current position of its owner, not toward where she stood at the hit. A shield slides the same way. On the exact same spot, it sends opposite to her facing.

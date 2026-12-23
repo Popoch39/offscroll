@@ -225,8 +225,11 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         }
         sim.Event.ProjectileEnded { owner, look, at } => {
             let by = slot(owner, 0)
-            // An echo fades by itself, the others burst.
-            if !(look_of(look) is .Some(.Echo)) {
+            // Water falls back, the others burst.
+            if look_of(look) is .Some(.Echo) {
+                let line = water_line(content.game.stages[v.now.stage.to_u64()].floors, paint(at), 420.0)
+                v.effects.ebb(paint(at), line, by)
+            } else {
                 v.effects.spray(
                     paint(at),
                     -90.0,

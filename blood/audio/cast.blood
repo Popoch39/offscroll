@@ -349,6 +349,7 @@ priv fn ferry_cue(cue: str) -> Option<Sound> {
         "plant" => .Some(.FerryPlant),
         "toll" => .Some(.FerryPlant),
         "slam" => .Some(.FerrySlam),
+        "wave" => .Some(.FerryWave),
         "final" => .Some(.FerryTemple),
         _ => .None,
     }

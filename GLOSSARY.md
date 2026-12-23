@@ -57,7 +57,7 @@ A blow landed by Ghanta's bell itself, not by her body, her horns or a projectil
 _Avoid_: Toll hit, sweetspot
 
 **Echo**:
-The second, delayed hit that a bell hit leaves at its point of impact, and that draws its victim toward Ghanta. An echo never leaves another echo.
+The second, delayed hit that a bell hit of a smash, a throw or a special leaves at its point of impact, and that draws its victim toward Ghanta. An echo never leaves another echo.
 _Avoid_: Shockwave, resonance
 
 **Wave**:

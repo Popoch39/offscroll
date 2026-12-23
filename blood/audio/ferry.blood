@@ -529,6 +529,22 @@ priv fn ferry_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             t.bubbles(0.267, 0.3, 8, (500.0, 1800.0), 0.12)
             t.finish(-22.0)
         }
+        .FerryWave => {
+            // Under the blow, never over it: the water draws breath, folds over, and leaves a few bubbles.
+            let t = recipe(sound, take, rate, 1.6)
+            t.air(Air {
+                path: [420.0 + 30.0 * n, 1500.0 + 120.0 * n, 520.0],
+                q: 0.8,
+                length: 0.62 + 0.03 * n,
+                rise: 0.32,
+                fall: 1.5,
+                gain: 0.8,
+                grain: (0.35, 26.0)
+            })
+            flood(mut t, 0.16, 0.42, 0.45)
+            t.bubbles(0.24, 0.5, 14, (420.0, 1700.0), 0.1)
+            t.finish(-25.0)
+        }
         .FerryTemple => {
             // The drowned temple: the river bed gives way, then the river itself. Its bell waits for a KO.
             let t = recipe(sound, take, rate, 6.0)

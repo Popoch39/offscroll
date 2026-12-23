@@ -363,7 +363,7 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
     a.shown = alpha
     let tick = look.timelines[to.anim].tick(frame)
     a.paint_limbs(look, to.anim, tick, mut fx)
-    a.play_cues(look, to.anim, tick, def.attributes.weight, (f.action_serial, f.mv), mut fx)
+    a.play_cues(look, to.anim, tick, def.attributes.weight, (f.action_serial, f.mv), f.grounded(), mut fx)
     a.tick = tick
     if a.slip is .Some((serial, mv)) && (serial != f.action_serial || mv != f.mv || f.action != sim.Action.Move) {
         a.end_slip(mut fx)
@@ -475,6 +475,7 @@ fn Actor.play_cues(
     tick: f32,
     weight: f32,
     dash: (u16, u8),
+    grounded: bool,
     mut fx: Effects,
 ) {
     let info = look.rig.clip_info(look.clips[anim])
@@ -498,7 +499,38 @@ fn Actor.play_cues(
             // "cut", "crack" and "roar" are painted along the hitbox they belong to.
             "toll" => {
                 let at = a.weapon(look).unwrap_or(a.at)
-                fx.toll(at, a.slot)
+                fx.toll(at, a.facing, a.slot)
+                a.puppet.ring(1.0)
+            }
+            "surge" => {
+                let at = a.weapon(look).unwrap_or(a.at)
+                // In the air there is no floor to run along: the river falls.
+                if grounded {
+                    fx.surge([at[0], a.at[1]], cue.strength, a.slot)
+                } else {
+                    fx.pour(at, cue.strength, a.slot)
+                }
+                a.puppet.ring(1.0)
+            }
+            "breaker" => fx.breaker(a.under(look), a.facing, cue.strength, a.slot),
+            "skim" => fx.skim(a.at, cue.strength, a.slot),
+            "crescent" => fx.crescent(a.at, a.facing, cue.strength, a.slot),
+            "leap" => fx.leap(a.weapon(look).unwrap_or(a.at), a.facing, 38.0, cue.strength, a.slot),
+            "cascade" => fx.leap(a.weapon(look).unwrap_or(a.at), a.facing, -30.0, cue.strength, a.slot),
+            "roller" => fx.roller(a.at, -a.facing, cue.strength, a.slot),
+            "spout" => fx.spout(a.at, cue.strength, a.slot),
+            "plume" => fx.plume(a.at, a.facing, cue.strength, a.slot),
+            "engulf" => fx.engulf(a.under(look), cue.strength, a.slot),
+            // The river only runs over a floor.
+            "backwash" if grounded => fx.backwash(a.at, -a.facing, cue.strength, a.slot),
+            "indraft" if grounded => fx.engulf(a.at, cue.strength, a.slot),
+            "train" if grounded => fx.train(a.at, a.facing, a.slot),
+            "deluge" if grounded => {
+                fx.deluge(a.under(look), cue.strength, a.slot)
+                a.puppet.ring(1.0)
+            }
+            "deluge" => {
+                fx.pour(a.weapon(look).unwrap_or(a.at), cue.strength, a.slot)
                 a.puppet.ring(1.0)
             }
             "ring" => a.puppet.ring(cue.strength),
@@ -529,9 +561,11 @@ fn Actor.weapon(a: Actor, look: content.FighterLook) -> Option<[f32; 2]> {
     if found.is_some() { found } else { a.point(look, "tail") }
 }
 
+/// The floor under the weapon.
+fn Actor.under(a: Actor, look: content.FighterLook) -> [f32; 2] { [a.weapon(look).unwrap_or(a.at)[0], a.at[1]] }
+
 fn Actor.gather(a: Actor, look: content.FighterLook, mut fx: Effects) {
     if a.weapon(look) is .Some(at) {
-        fx.ring(at, (230.0, 20.0), 14.0, 0.22, Tint.pigment(a.slot))
         fx.gather(at, 300.0, 14, a.slot)
     }
 }

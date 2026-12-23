@@ -54,7 +54,8 @@ fn View.draw_shields(mut v: View, content: content.Content, mut list: draw.DrawL
     }
 }
 
-fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, mut list: draw.DrawList) {
+/// What flies, on one side of the fighters: water runs behind them, so that it never hides anyone.
+fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, layer: Layer, mut list: draw.DrawList) {
     for i in 0..v.now.projectiles.len {
         let now = v.now.projectiles[i]
         let before = v.before.projectiles[i]
@@ -67,11 +68,13 @@ fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, mut list: 
         let .Some(look) = look_of(def.look) else {
             continue
         }
+        if (look == .Echo) != (layer == .Behind) { continue }
         let known = before.active && before.serial == now.serial
         let at = if known { mix(paint(before.pos), paint(now.pos), alpha) } else { paint(now.pos) }
         let ball = sim.shape(def, now)
         let radius = ball.r * rig.PAINT_PER_UNIT
         list.pigment = std.num.min(now.owner, 3)
+        let line = water_line(content.game.stages[v.now.stage.to_u64()].floors, at, radius)
         match look {
             .Dart => {
                 let angle = angle_of(paint(now.vel))
@@ -83,26 +86,36 @@ fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, mut list: 
                 list.shape(draw.Mode.Drop, middle, [long * 0.8, radius * 0.45], angle, [0.8, 0.0, 0.0])
             }
             .Quill => v.draw_quill(content, i, radius, alpha, mut list),
-            .Echo => {
-                list.to_pigment = 1.0
-                if now.age <= def.delay {
-                    // A thin ring closes in on the place where the echo will sound.
-                    let left = 1.0 - now.age.to_f32() / std.num.max(def.delay, 1).to_f32()
-                    list.alpha = 0.6 * (1.0 - left)
-                    v.brush.enso(
-                        mut list,
-                        at,
-                        radius * (1.0 + left),
-                        Load { half_width: 5.0, dryness: 0.3, done: 1.0, seed: 1.0 },
-                    )
-                } else {
-                    v.brush.enso(
-                        mut list,
-                        at,
-                        radius,
-                        Load { half_width: 20.0, dryness: 0.12, done: 1.0, seed: 1.0 },
-                    )
+            .Echo if def.speed > 0.0 => {
+                // The voice of the bell, a wave that rolls ahead and breaks where it dies.
+                let age = now.age.to_f32() + alpha
+                let left = (def.lifetime.to_f32() - age).max(0.0)
+                let crest = Crest {
+                    at: [at[0], line],
+                    way: if now.vel.x < 0.0 { -1.0 } else { 1.0 },
+                    height: radius * 2.5 * (0.45 + 0.55 * (age / 5.0).min(1.0)),
+                    stage: (age / 6.0).min(1.0) + 0.8 * smoothstep(8.0, 0.0, left) + 0.1 * (age * 0.4).sin(),
+                    dryness: 0.04 + 0.5 * smoothstep(7.0, 0.0, left),
+                    slot: list.pigment,
+                    seed: 1.0,
                 }
+                v.brush.crest(mut list, crest, v.time)
+            }
+            .Echo => {
+                let age = now.age.to_f32() + (if now.age > 0 { alpha } else { 0.0 })
+                let delay = std.num.max(def.delay, 1).to_f32()
+                let near = (age / delay).min(1.0)
+                list.alpha = smoothstep(0.0, 0.35, near)
+                v.brush.undertow(
+                    mut list,
+                    at,
+                    line,
+                    radius,
+                    near,
+                    ((age - delay) / 6.0).clamp(0.0, 1.0),
+                    v.time,
+                    list.pigment,
+                )
             }
         }
         list.reset()

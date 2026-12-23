@@ -451,10 +451,11 @@ priv fn release_ties(mut state: MatchState, i: u64) {
     if partner < MAX_FIGHTERS && state.fighters[partner].partner.to_u64() == i { state.fighters[partner].partner = NONE }
 }
 
-/// Bell hits ring again, a delay after the victim leaves hitlag.
+/// The bell hits of the slow, committed moves ring again, a delay after the victim leaves hitlag.
 priv fn echo(data: GameData, mut state: MatchState, hit: Hit) {
     if hit.def.effect != .Toll || !(hit.source is .Fighter(_)) { return }
     let def = state.fighters[hit.owner.to_u64()].def.to_u64()
+    if !(data.fighters[def].moves[hit.mv.to_u64()].kind is .Smash | .Throw | .Special) { return }
     if data.fighters[def].mechanic is .Echo { projectile } {
         let _ = spawn(data, mut state, hit.owner, projectile, hit.at, 0.0, .Some(hit))
     }

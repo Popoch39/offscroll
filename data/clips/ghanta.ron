@@ -47,7 +47,7 @@
             ],
         ),
         "usmash": (
-            len: 66, active: [(15, 20)], charge: (9, 12), boxes: [("horn", 150), ("hornN", 120)], trail: [(pt: "horn", t: (12.6, 21), w: 62), (pt: "hornN", t: (12.6, 21), w: 40, ink: true)], fx: [(14, "dust", 0.8), (28, "dust", 1.2)],
+            len: 66, active: [(15, 20)], charge: (9, 12), boxes: [("horn", 150), ("hornN", 120)], trail: [(pt: "horn", t: (12.6, 21), w: 62), (pt: "hornN", t: (12.6, 21), w: 40, ink: true)], fx: [(14, "dust", 0.8), (15, "crescent", 1.05), (28, "dust", 1.2)],
             keys: [
                 (0, ()),
                 (9, (px: -90, py: -272, body: -38, nx: 116, ny: 96, headAng: 70, nA: 40, nR: 0.7, fA: 60, fR: 0.4, sy: 0.94, cape: 14, tail: 150, face: "headGrit"), out),

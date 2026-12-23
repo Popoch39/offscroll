@@ -226,11 +226,13 @@ pub enum Sound {
     NeedleHundred,
     NeedlePick,
     NeedleCheer,
+    // After the others for the same reason.
+    FerryWave,
 }
 
-pub const Sound.COUNT: u64 = 202
+pub const Sound.COUNT: u64 = 203
 
-pub const Sound.ALL: [Sound; 202] = [
+pub const Sound.ALL: [Sound; 203] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -433,6 +435,7 @@ pub const Sound.ALL: [Sound; 202] = [
     Sound.NeedleHundred,
     Sound.NeedlePick,
     Sound.NeedleCheer,
+    Sound.FerryWave,
 ]
 
 @derive(Copy)
@@ -447,7 +450,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 202] = [
+priv const TRAITS: [Traits; 203] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -650,6 +653,7 @@ priv const TRAITS: [Traits; 202] = [
     Traits { bus: .Effects, priority: 9, send: 0.35, takes: 1 }, // NeedleHundred
     Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // NeedlePick
     Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // NeedleCheer
+    Traits { bus: .Effects, priority: 4, send: 0.30, takes: 4 }, // FerryWave
 ]
 
 pub fn Sound.name(s: Sound) -> str {
@@ -767,6 +771,7 @@ pub fn Sound.name(s: Sound) -> str {
         .FerrySlam => "FerrySlam",
         .FerrySpike => "FerrySpike",
         .FerryEcho => "FerryEcho",
+        .FerryWave => "FerryWave",
         .FerryTemple => "FerryTemple",
         .FerryPick => "FerryPick",
         .FerryCheer => "FerryCheer",
@@ -899,7 +904,7 @@ pub fn Sound.yields(s: Sound) -> f32 {
     match s {
         .HitLight | .HitMedium | .HitHeavy => 0.5,
         // What a bell sends ahead comes often and adds up.
-        .ShotToll | .FerryEcho => 2.0,
+        .ShotToll | .FerryEcho | .FerryWave => 2.0,
         _ => 1.5,
     }
 }
@@ -931,7 +936,7 @@ pub fn Sound.named(name: str) -> Option<Sound> {
         "rattle" => { return .Some(.Paper) },
         "lunge" => { return .Some(.WhooshMedium) },
         "pluck" | "taut" | "tug" => { return .Some(.String) },
-        "slam" | "plant" | "toll" | "crack" => { return .Some(.Stomp) },
+        "slam" | "plant" | "toll" | "crack" | "wave" => { return .Some(.Stomp) },
         "scrape" | "charge" | "tear" => { return .Some(.Gust) },
         "bellow" => { return .Some(.Reflect) },
         "final" => { return .Some(.Go) },

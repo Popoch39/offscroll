@@ -1,0 +1,416 @@
+/// The river the ferrywoman's bell raises: waves of ink that swell, curl over and break. They always run somewhere, and
+/// none of them is a ring.
+namespace view
+
+/// Points along the back of a wave, from its tail to the tip of its curl.
+const SPINE: u64 = 9
+/// Cross-sections between two of them.
+const SPINE_STEPS: u64 = 6
+
+/// Outlines of a wave one unit high that runs to the right, from its birth to its end. Heights go up.
+const LOW: [[f32; 2]; 9] =
+    [[-2.3, 0.0], [-1.7, 0.03], [-1.15, 0.1], [-0.68, 0.22], [-0.25, 0.34], [0.12, 0.38], [0.44, 0.3], [0.68, 0.16], [0.84, 0.03]]
+const CURLED: [[f32; 2]; 9] =
+    [[-2.3, 0.0], [-1.65, 0.05], [-1.05, 0.17], [-0.6, 0.42], [-0.26, 0.74], [0.12, 0.93], [0.48, 0.86], [0.66, 0.62], [0.5, 0.44]]
+const BROKEN: [[f32; 2]; 9] =
+    [[-2.5, 0.0], [-1.75, 0.02], [-1.05, 0.08], [-0.45, 0.22], [0.02, 0.42], [0.44, 0.5], [0.82, 0.36], [1.02, 0.16], [1.06, 0.02]]
+/// Half the thickness of the wave at each of these points.
+const FLESH: [f32; 9] = [0.0, 0.04, 0.1, 0.18, 0.24, 0.22, 0.155, 0.085, 0.0]
+
+/// A wave as it is painted at one moment.
+@derive(Copy)
+pub struct Crest {
+    /// Under its crest, on the water line.
+    pub at: [f32; 2]
+    /// The way it runs: 1 to the right, -1 to the left.
+    pub way: f32
+    /// Degrees it climbs: 0 along the floor, 90 straight up. Below 0 it falls.
+    pub tilt: f32 = 0.0
+    pub height: f32
+    /// 0 for a low swell, 1 once it curls over, 2 when it has broken.
+    pub stage: f32
+    pub dryness: f32
+    pub slot: u8
+    pub seed: f32
+}
+
+/// A wave that runs by itself.
+@derive(Copy)
+pub struct Swell {
+    pub from: [f32; 2]
+    pub way: f32
+    /// See `Crest`.
+    pub tilt: f32 = 0.0
+    /// How far it runs.
+    pub reach: f32
+    pub height: f32
+    /// Stage it starts from, see `Crest`.
+    pub stage: f32
+    /// Its tail stays where it started, instead of its crest.
+    pub rooted: bool = false
+    pub slot: u8
+    pub seed: f32
+    /// Below 0, it has not risen yet.
+    pub age: f32
+    pub life: f32
+}
+
+/// Where a wave as deep as this under a point lies: that deep, or on the floor if it comes first.
+fn water_line(floors: [sim.Floor], at: [f32; 2], depth: f32) -> f32 {
+    let ground = if ground_below(floors, at) is .Some(d) { d } else { depth }
+    at[1] + ground.min(depth)
+}
+
+/// This far along the way of a wave.
+priv fn heading(way: f32, tilt: f32, far: f32) -> [f32; 2] {
+    let ahead = polar(-tilt, far)
+    [way * ahead[0], ahead[1]]
+}
+
+fn Swell.crest(s: Swell) -> Crest {
+    let u = (s.age / s.life).clamp(0.0, 1.0)
+    // It rises fast, holds its curl for as long as it can be read, then falls.
+    let stage = smoothstep(0.0, 0.3, u) + smoothstep(0.42, 1.0, u)
+    let risen = if s.stage > 0.0 { 1.0 } else { ease_out((u / 0.26).min(1.0)) }
+    let tail = if s.rooted { 2.3 * s.height * risen } else { 0.0 }
+    Crest {
+        at: add(s.from, heading(s.way, s.tilt, s.reach * ease_out(u) + tail)),
+        way: s.way,
+        tilt: s.tilt,
+        height: s.height * risen,
+        stage: stage.max(s.stage),
+        dryness: 1.05 * squared(smoothstep(0.4, 1.0, u)),
+        slot: s.slot,
+        seed: s.seed,
+    }
+}
+
+fn Effects.swell(mut fx: Effects, from: [f32; 2], run: (f32, f32), height: f32, times: (f32, f32), stage: f32, slot: u8) {
+    let (way, reach) = run
+    let (delay, life) = times
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.swells.push(Swell { from, way, reach, height, stage, slot, seed, age: -delay, life })
+}
+
+/// A wave that leaves the floor. `run` is the way it goes, the degrees it climbs and how far.
+fn Effects.rear(mut fx: Effects, from: [f32; 2], run: (f32, f32, f32), height: f32, times: (f32, f32), slot: u8) {
+    let (way, tilt, reach) = run
+    let (delay, life) = times
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.swells.push(Swell { from, way, tilt, reach, height, stage: 0.0, slot, seed, age: -delay, life })
+}
+
+/// The same, with its tail held on the floor it climbs from.
+fn Effects.climb(mut fx: Effects, from: [f32; 2], run: (f32, f32, f32), height: f32, times: (f32, f32), slot: u8) {
+    let (way, tilt, reach) = run
+    let (delay, life) = times
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.swells.push(Swell { from, way, tilt, reach, height, stage: 0.0, rooted: true, slot, seed, age: -delay, life })
+}
+
+/// The waves run, and the wind tears drops off their crests.
+fn Effects.step_swells(mut fx: Effects, dt: f32) {
+    fx.swells.keep { p => older(mut p.age, p.life, dt) }
+    for i in 0..fx.swells.items.len() {
+        let s = fx.swells.items[i]
+        let u = s.age / s.life
+        // As many whatever the frame rate.
+        if u < 0.16 || u > 0.7 || fx.dice.unit() > 1.0 - (-52.0 * dt).exp() { continue }
+        let c = s.crest()
+        let speed = s.reach / s.life
+        fx.drops.push(Drop {
+            at: c.place([fx.dice.range(0.1, 0.6), fx.dice.range(0.8, 1.05)]),
+            velocity: add(heading(c.way, c.tilt, speed * fx.dice.range(0.5, 1.3)), [0.0, -fx.dice.range(300.0, 1300.0)]),
+            radius: s.height * fx.dice.range(0.012, 0.034),
+            tint: Tint { slot: s.slot, ink: fx.dice.unit() < 0.3 },
+            beat: Beat {},
+            age: 0.0,
+        })
+    }
+}
+
+fn Effects.draw_swells(fx: Effects, mut list: draw.DrawList, mut brush: Brush) {
+    for s in fx.swells.items {
+        if s.age >= 0.0 { brush.crest(mut list, s.crest(), fx.time) }
+    }
+}
+
+/// One of the points of the outline, at any stage.
+priv fn spine(i: u64, stage: f32) -> [f32; 2] {
+    if stage <= 1.0 { mix(LOW[i], CURLED[i], stage.max(0.0)) } else { mix(CURLED[i], BROKEN[i], (stage - 1.0).min(1.0)) }
+}
+
+/// One stroke of a wave.
+@derive(Copy)
+struct Fold {
+    /// Size next to the whole wave, and how far it trails behind it.
+    size: f32
+    behind: f32
+    /// Share of the thickness, and how far off the middle the stroke is, 1 for the outer edge.
+    flesh: f32
+    off: f32
+    dry: f32
+}
+
+/// Five strokes: the fold in its hollow, the wave, a rope of darker water in its belly, a line of foam left bare, and a
+/// contour on its back that the brush gives up halfway.
+pub fn Brush.crest(mut b: Brush, mut list: draw.DrawList, c: Crest, time: f32) {
+    let alpha = list.alpha
+    b.fold(mut list, c, Fold { size: 0.62, behind: 0.34, flesh: 0.8, off: 0.0, dry: 0.4 }, Tint.pigment(c.slot), time)
+    b.fold(mut list, c, Fold { size: 1.0, behind: 0.0, flesh: 1.0, off: 0.0, dry: 0.22 }, Tint.pigment(c.slot), time)
+    b.fold(mut list, c, Fold { size: 1.0, behind: 0.0, flesh: 0.3, off: -0.55, dry: 0.44 }, Tint.ink(c.slot), time)
+    b.fold(mut list, c, Fold { size: 1.0, behind: 0.0, flesh: 0.17, off: 0.92, dry: 0.3 }, Tint.ink(c.slot), time)
+    b.trace(c, Fold { size: 1.0, behind: 0.0, flesh: 0.12, off: 0.3, dry: 0.34 }, time)
+    list.pigment = c.slot
+    list.to_pigment = -1.0
+    b.paint(mut list, c.seed + 3.0, 1.0)
+    // Claws of foam, thrown forward off the lip.
+    load(mut list, Tint.pigment(c.slot))
+    let open = smoothstep(0.55, 1.0, c.stage) * (1.0 - smoothstep(1.5, 2.0, c.stage))
+    if open > 0.02 {
+        for k in 0..4 {
+            let k = k.to_f32()
+            let root = c.place(along_spine(4.7 + k * 0.62, c.stage))
+            let long = c.height * (0.3 - 0.035 * k) * open
+            // Each one hangs a little lower than the one before, and shivers.
+            let droop = 8.0 + k * 27.0 + 7.0 * (time * 13.0 + k * 1.9 + c.seed).sin()
+            b.claw(mut list, root, c.way, droop - c.tilt, long, c.dryness, c.seed + k)
+        }
+    }
+    list.reset()
+    list.alpha = alpha
+}
+
+priv fn Brush.fold(mut b: Brush, mut list: draw.DrawList, c: Crest, f: Fold, tint: Tint, time: f32) {
+    load(mut list, tint)
+    b.trace(c, f, time)
+    b.paint(mut list, c.seed + f.behind + f.off, 1.0)
+}
+
+/// From wave space, one unit high and running to the right, to the paper.
+priv fn Crest.place(c: Crest, p: [f32; 2]) -> [f32; 2] {
+    let (ahead, up) = (heading(c.way, c.tilt, p[0] * c.height), heading(c.way, c.tilt + 90.0, p[1] * c.height))
+    add(c.at, add(ahead, up))
+}
+
+/// The outline between two of its points: 2.5 is halfway between the third and the fourth.
+priv fn along_spine(at: f32, stage: f32) -> [f32; 2] {
+    let i = std.num.min(at.max(0.0).to_u64(), SPINE - 2)
+    let u = at - i.to_f32()
+    let (a, d) = (spine(i.saturating_sub(1), stage), spine(std.num.min(i + 2, SPINE - 1), stage))
+    let (p, q) = (spine(i, stage), spine(i + 1, stage))
+    [spline(a[0], p[0], q[0], d[0], u), spline(a[1], p[1], q[1], d[1], u)]
+}
+
+/// Fills the brush with one fold of a wave.
+priv fn Brush.trace(mut b: Brush, c: Crest, f: Fold, time: f32) {
+    let n = (SPINE - 1) * SPINE_STEPS
+    b.clear()
+    let before = along_spine(0.0, c.stage)
+    for k in 0..=n {
+        let t = k.to_f32() / SPINE_STEPS.to_f32()
+        let i = std.num.min(k / SPINE_STEPS, SPINE - 2)
+        let p = along_spine(t, c.stage)
+        let flesh = lerp(FLESH[i], FLESH[i + 1], t - i.to_f32())
+        // Out of the wave, square to its back.
+        let run = sub(p, before)
+        let l = length(run).max(0.0001)
+        let out: [f32; 2] = if k > 0 { [-run[1] / l, run[0] / l] } else { [0.0, 1.0] }
+        before = p
+        // The tail keeps rippling while the crest runs ahead.
+        let ripple = 0.035 * (p[0] * 5.0 + time * 11.0 + c.seed).sin() * smoothstep(0.4, -1.2, p[0])
+        let x = (p[0] + out[0] * flesh * f.off) * f.size - f.behind
+        let y = (p[1] + ripple + out[1] * flesh * f.off) * f.size
+        let half = flesh * f.flesh * f.size
+        // It lies on the floor and never sinks into it. The tail dries first.
+        let dry = c.dryness + f.dry + 0.34 * squared(1.0 - k.to_f32() / n.to_f32())
+        b.row(c.place([x, y.max(half * 0.9)]), half * c.height, dry)
+    }
+}
+
+/// A hooked stroke, broad where it leaves the lip and drawn out to a point.
+priv fn Brush.claw(mut b: Brush, mut list: draw.DrawList, root: [f32; 2], way: f32, droop: f32, long: f32, dry: f32, seed: f32) {
+    let n: u64 = 9
+    let at = root
+    b.clear()
+    for i in 0..=n {
+        let u = i.to_f32() / n.to_f32()
+        b.row(at, long * 0.15 * (1.0 - u).pow(0.8) * (0.55 + 0.45 * (u * 5.0).min(1.0)), dry + 0.1 * u)
+        let step = polar(droop - 34.0 + 86.0 * u * u, long / n.to_f32())
+        at = [at[0] + way * step[0], at[1] + step[1]]
+    }
+    b.paint(mut list, seed, 1.0)
+}
+
+// ------------------------------------------------------------ what the bell does with them
+
+/// The bell struck like a gong: its voice leaves to one side, in long strokes.
+pub fn Effects.toll(mut fx: Effects, at: [f32; 2], way: f32, slot: u8) {
+    let ahead = 90.0 - 90.0 * way
+    fx.flash(at, 1.5, 0.1)
+    fx.streaks(at, ahead, 13.0, 0.75, slot, 0.0)
+    fx.streaks(at, ahead, 8.0, 0.4, slot, 0.07)
+    fx.spray(at, ahead - 14.0 * way, Spray { count: 26, speed: 3000.0, spread: 20.0, radius: 13.0, tint: .None, slot })
+    for i in 0..3 {
+        let along = i.to_f32() / 2.0
+        let billow = Billow {
+            radius: (60.0, 190.0 - 60.0 * along),
+            speed: 1500.0 + 2300.0 * along,
+            stretch: 1.9,
+            density: 0.5,
+            life: 0.46,
+            tint: Tint { slot, ink: i == 1 },
+        }
+        fx.smoke(at, ahead + fx.dice.spread() * 7.0, billow, 0.0)
+    }
+}
+
+/// The bell comes down on the floor, and the river leaves it on both sides.
+pub fn Effects.surge(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    for way in [-1.0f32, 1.0] {
+        let foot = [at[0] + way * 60.0 * strength, at[1]]
+        fx.swell(foot, (way, 1250.0 * strength), 640.0 * strength, (0.0, 0.8), 0.0, slot)
+        fx.swell(foot, (way, 600.0 * strength), 350.0 * strength, (0.1, 0.66), 0.0, slot)
+        let sheet = Spray { count: 24, speed: 2700.0 * strength, spread: 17.0, radius: 15.0, tint: .None, slot }
+        fx.spray([foot[0], at[1] - 20.0], -90.0 + way * 48.0, sheet)
+        let billow = Billow {
+            radius: (60.0 * strength, 200.0 * strength),
+            speed: 3000.0 * strength,
+            stretch: 2.0,
+            density: 0.4,
+            life: 0.5,
+            tint: Tint.ink(slot),
+        }
+        fx.smoke([foot[0], at[1] - 50.0], 90.0 - way * 86.0, billow, 0.0)
+    }
+}
+
+/// The same blow with no floor under it: everything goes down with the bell.
+pub fn Effects.pour(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    fx.streaks(at, 90.0, 12.0, 0.7 * strength, slot, 0.0)
+    fx.spray(at, 90.0, Spray { count: 30, speed: 2800.0 * strength, spread: 20.0, radius: 14.0, tint: .None, slot })
+}
+
+/// Forward smash: one tall breaker runs ahead, and two lower ones chase it.
+pub fn Effects.breaker(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    for (behind, reach, height, delay) in [(0.0f32, 1500.0f32, 760.0f32, 0.0f32), (230.0, 1250.0, 460.0, 0.07), (430.0, 950.0, 290.0, 0.14)] {
+        fx.swell([at[0] - way * behind, at[1]], (way, reach * strength), height * strength, (delay, 0.84 - delay), 0.0, slot)
+    }
+    fx.spray([at[0], at[1] - 40.0], -90.0 + way * 55.0, Spray { count: 26, speed: 2900.0 * strength, spread: 14.0, radius: 14.0, tint: .None, slot })
+}
+
+/// Down smash: the river only skims the floor, far on both sides.
+pub fn Effects.skim(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    for way in [-1.0f32, 1.0] {
+        for (reach, height, delay) in [(1600.0f32, 430.0f32, 0.0f32), (1050.0, 330.0, 0.05), (520.0, 230.0, 0.1)] {
+            fx.swell([at[0] + way * 70.0, at[1]], (way, reach * strength), height * strength, (delay, 0.6), 0.0, slot)
+        }
+    }
+}
+
+/// Up smash: a wave hooks up from under her feet, like her horns, and a smaller one follows.
+pub fn Effects.crescent(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    fx.climb([at[0] + way * 160.0, at[1]], (way, 66.0, 240.0 * strength), 520.0 * strength, (0.0, 0.7), slot)
+    fx.climb([at[0] + way * 300.0, at[1]], (way, 50.0, 200.0 * strength), 330.0 * strength, (0.07, 0.6), slot)
+}
+
+/// A wave that leaves the floor along a launch, with a smaller one under its belly.
+pub fn Effects.leap(mut fx: Effects, at: [f32; 2], way: f32, tilt: f32, strength: f32, slot: u8) {
+    fx.rear(at, (way, tilt, 900.0 * strength), 560.0 * strength, (0.0, 0.7), slot)
+    fx.rear(at, (way, tilt - 16.0, 620.0 * strength), 330.0 * strength, (0.08, 0.6), slot)
+    let angle = if way > 0.0 { -tilt } else { 180.0 + tilt }
+    fx.spray(at, angle, Spray { count: 24, speed: 3000.0 * strength, spread: 16.0, radius: 13.0, tint: .None, slot })
+}
+
+/// Back throw: a roller comes from the front, passes behind her and breaks where the body lands.
+pub fn Effects.roller(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    fx.swell([at[0] - way * 650.0, at[1]], (way, 1900.0 * strength), 820.0 * strength, (0.0, 0.95), 0.0, slot)
+    fx.swell([at[0] - way * 900.0, at[1]], (way, 1700.0 * strength), 420.0 * strength, (0.09, 0.8), 0.0, slot)
+}
+
+/// Up special: two waves climb back to back and fall open at the top, over two lower ones.
+pub fn Effects.spout(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    for way in [-1.0f32, 1.0] {
+        // The back of a wave this steep is almost its whole height away from its foot, toward the other one.
+        let (tall, short) = (620.0 * strength, 380.0 * strength)
+        fx.climb([at[0] + way * tall * 0.9, at[1]], (way, 86.0, 420.0 * strength), tall, (0.0, 0.8), slot)
+        fx.climb([at[0] + way * short, at[1]], (way, 68.0, 200.0 * strength), short, (0.07, 0.64), slot)
+    }
+    fx.spray(at, -90.0, Spray { count: 34, speed: 3800.0 * strength, spread: 13.0, radius: 14.0, tint: .None, slot })
+}
+
+/// Up throw: one tall wave stands up under the bell and hooks forward, with a small one against its back.
+pub fn Effects.plume(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    let (tall, short) = (800.0 * strength, 340.0 * strength)
+    fx.climb([at[0] + way * tall * 0.75, at[1]], (way, 80.0, 500.0 * strength), tall, (0.0, 0.84), slot)
+    fx.climb([at[0] - way * short * 0.4, at[1]], (-way, 62.0, 260.0 * strength), short, (0.1, 0.6), slot)
+    fx.spray(at, -90.0, Spray { count: 26, speed: 4200.0 * strength, spread: 9.0, radius: 13.0, tint: .None, slot })
+}
+
+/// Two walls of water close in on a point of the floor and fall over it.
+pub fn Effects.engulf(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    for way in [-1.0f32, 1.0] {
+        fx.swell([at[0] - way * 1150.0 * strength, at[1]], (way, 900.0 * strength), 620.0 * strength, (0.0, 0.62), 0.0, slot)
+        fx.swell([at[0] - way * 1350.0 * strength, at[1]], (way, 820.0 * strength), 330.0 * strength, (0.06, 0.56), 0.0, slot)
+    }
+}
+
+/// The hook comes home: low waves run back to her, one after the other. `way` is toward her.
+pub fn Effects.backwash(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    for (far, height, delay) in [(1000.0f32, 260.0f32, 0.0f32), (1300.0, 330.0, 0.07), (1600.0, 420.0, 0.14)] {
+        fx.swell([at[0] - way * far * strength, at[1]], (way, (far - 220.0) * strength), height * strength, (delay, 0.55), 0.0, slot)
+    }
+}
+
+/// The voice of the bell runs over the floor as well: a train of small waves behind the big one.
+pub fn Effects.train(mut fx: Effects, at: [f32; 2], way: f32, slot: u8) {
+    for i in 0..4 {
+        let i = i.to_f32()
+        fx.swell([at[0] + way * 160.0, at[1]], (way, 1500.0 - 300.0 * i), 330.0 - 55.0 * i, (0.06 + 0.07 * i, 0.72), 0.0, slot)
+    }
+}
+
+/// The end of the maelstrom: the river stands up on both sides, higher the further it goes.
+pub fn Effects.deluge(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
+    fx.surge(at, strength, slot)
+    for way in [-1.0f32, 1.0] {
+        fx.swell([at[0] + way * 420.0 * strength, at[1]], (way, 1500.0 * strength), 860.0 * strength, (0.12, 0.9), 0.0, slot)
+    }
+}
+
+/// Final smash: a tidal wave that comes from behind her and sweeps everything ahead.
+pub fn Effects.tide(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    for i in 0..5 {
+        let i = i.to_f32()
+        let from = [at[0] - way * (900.0 - 330.0 * i) * strength, at[1]]
+        fx.swell(from, (way, 1900.0 * strength), (1050.0 - 150.0 * i) * strength, (0.05 * i, 1.0), 0.0, slot)
+    }
+    fx.spray([at[0], at[1] - 200.0], -90.0 + way * 50.0, Spray { count: 40, speed: 4200.0, spread: 26.0, radius: 17.0, tint: .None, slot })
+}
+
+/// Two currents that ran into each other fall back, each on its own side. `line` is their water line.
+pub fn Effects.ebb(mut fx: Effects, at: [f32; 2], line: f32, slot: u8) {
+    let height = (line - at[1] + 330.0) * 0.8
+    for way in [-1.0f32, 1.0] {
+        fx.swell([at[0] + way * 120.0, line], (way, 420.0), height, (0.0, 0.44), 1.0, slot)
+    }
+    fx.spray([at[0], line - height * 0.7], -90.0, Spray { count: 22, speed: 2100.0, spread: 24.0, radius: 13.0, tint: .None, slot })
+}
+
+/// Where the echo of a bell hit will sound: two currents close in on it, meet, and leap. `near` goes from 0 to 1 until
+/// they meet, and `leap` from there on.
+fn Brush.undertow(mut b: Brush, mut list: draw.DrawList, at: [f32; 2], line: f32, radius: f32, near: f32, leap: f32, time: f32, slot: u8) {
+    let full = line - at[1] + radius * 0.8
+    for way in [-1.0f32, 1.0] {
+        let crest = Crest {
+            at: [at[0] - way * radius * lerp(2.3, 0.62, near * near), line],
+            way,
+            height: full * (0.22 + 0.5 * near + 0.28 * ease_out(leap)),
+            stage: 0.1 + 0.9 * near,
+            dryness: 0.42 - 0.36 * near,
+            slot,
+            seed: 2.0 + way,
+        }
+        b.crest(mut list, crest, time)
+    }
+}

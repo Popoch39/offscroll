@@ -15,10 +15,12 @@ pub fn Effects.impact(mut fx: Effects, hit: Impact) {
     if power > 0.15 {
         fx.splat(at, [150.0 + power * 300.0, 120.0 + power * 220.0], angle, freeze + 0.26, pigment)
     }
+    // A bell throws everything one way.
+    let fan: f32 = if effect == .Toll { 96.0 } else { 360.0 }
     fx.spikes_around(
         at,
         angle,
-        Burst { count: (10.0 + power * 18.0).to_u64(), radius, power, slot, hold: freeze * 0.7 },
+        Burst { count: (10.0 + power * 18.0).to_u64(), radius, power, slot, hold: freeze * 0.7, fan },
     )
     let forward = Spray {
         count: force.count(14.0 + power * 34.0),
@@ -89,21 +91,19 @@ pub fn Effects.impact(mut fx: Effects, hit: Impact) {
             }
         }
         sim.Effect.Toll => {
-            // The bell shakes the ink off the victim, in three beats.
+            // The bell shakes the ink off the victim, in three beats, each one further along the launch.
             for i in 0..3 {
                 let i = i.to_f32()
                 let cloud = Cloud {
                     count: (10.0 + power * 12.0).to_u64(),
                     speed: 2300.0 + i * 700.0,
-                    spread: 180.0,
+                    spread: 38.0 - i * 9.0,
                     radius: 9.0 - i * 1.5,
                     life: 0.5,
                     slot,
                 }
                 fx.motes(at, angle, cloud, Timing.after(i * 0.07))
-                // Upwards, or they would run through the floor.
-                let across = -90.0 + (i - 1.0) * 55.0
-                fx.streaks(at, across, 34.0, 0.3, slot, i * 0.07)
+                fx.streaks(at, angle, 20.0 - i * 5.0, 0.3, slot, i * 0.07)
             }
         }
     }

@@ -23,7 +23,7 @@
             air_directional_total: (95, 88, 75, 67, 63),
         ),
     ),
-    // Every bell hit rings again where it landed, and draws in whoever is still there.
+    // The bell hits of her smashes, throws and specials ring again where they landed, and draw in whoever is still there.
     mechanic: Echo(projectile: "echo"),
     palettes: [
         (name: "Malachite", pigment: "malachite"),
@@ -71,27 +71,27 @@
         ),
         (
             // A smash without the charge, and nearly the lag of one.
-            id: "TiltForward", name: "Low Swing", clip: "tilt_forward", total: 36,
+            id: "TiltForward", name: "Low Swing", clip: "tilt_forward", total: 34,
             hits: [
-                (frames: (10, 12), point: "bell", to: "body", radius: 3.6, hit: (damage: 15, angle: 361, growth: 86, base: 40, hitlag: 1.25, effect: Toll, direction: Forward)),
+                (frames: (8, 10), point: "bell", to: "body", radius: 3.6, hit: (damage: 15, angle: 361, growth: 86, base: 40, hitlag: 1.25, effect: Toll, direction: Forward)),
                 // Its weight carries the bell over her head.
-                (frames: (13, 16), point: "bell", radius: 3, hit: (damage: 8, angle: 75, growth: 60, base: 40, effect: Toll)),
+                (frames: (11, 14), point: "bell", radius: 3, hit: (damage: 8, angle: 75, growth: 60, base: 40, effect: Toll)),
             ],
         ),
         (
-            id: "TiltUp", name: "Weigh Anchor", clip: "tilt_up", total: 30,
+            id: "TiltUp", name: "Weigh Anchor", clip: "tilt_up", total: 27,
             hits: [
-                (frames: (7, 11), point: "bell", to: "near", radius: 3.45, hit: (damage: 11, angle: 86, growth: 60, base: 50, hitlag: 1.1, effect: Toll)),
+                (frames: (6, 10), point: "bell", to: "near", radius: 3.45, hit: (damage: 11, angle: 86, growth: 60, base: 50, hitlag: 1.1, effect: Toll)),
                 // The end of the arc, down her back.
-                (frames: (12, 14), point: "bell", radius: 3, hit: (damage: 7, angle: 70, growth: 56, base: 44, effect: Toll)),
+                (frames: (11, 13), point: "bell", radius: 3, hit: (damage: 7, angle: 70, growth: 56, base: 44, effect: Toll)),
             ],
         ),
         (
             // Her combo starter. The ripple only reaches feet on the ground.
-            id: "TiltDown", name: "Hull Breaker", clip: "tilt_down", total: 25,
+            id: "TiltDown", name: "Hull Breaker", clip: "tilt_down", total: 23,
             hits: [
-                (frames: (7, 9), point: "foot", radius: 3.3, hit: (damage: 8, angle: 84, growth: 42, base: 72)),
-                (frames: (8, 9), point: "foot", offset: (2.63, 0.38), reach: (4.13, 0), radius: 1.5, hit: (damage: 5, angle: 86, growth: 40, base: 64, target: Grounded)),
+                (frames: (6, 8), point: "foot", radius: 3.3, hit: (damage: 8, angle: 84, growth: 42, base: 72)),
+                (frames: (7, 8), point: "foot", offset: (2.63, 0.38), reach: (4.13, 0), radius: 1.5, hit: (damage: 5, angle: 86, growth: 40, base: 64, target: Grounded)),
             ],
         ),
         // ---------------------------------------------------------------- smashes
@@ -101,6 +101,7 @@
                 (frames: (20, 23), point: "bell", radius: 4.05, hit: (damage: 22, angle: 361, growth: 84, base: 36, effect: Toll, direction: Forward)),
                 (frames: (20, 23), point: "near", to: "body", radius: 2.7, hit: (damage: 15, angle: 361, growth: 80, base: 32, direction: Forward)),
             ],
+            events: [(22, Cue("wave"))],
         ),
         (
             // Where her combos end: fast, and it KOs straight up.
@@ -109,6 +110,7 @@
                 (frames: (10, 14), point: "horn", to: "head", radius: 3.3, hit: (damage: 17, angle: 88, growth: 98, base: 46)),
                 (frames: (10, 14), point: "hornN", radius: 2.7, hit: (damage: 17, angle: 88, growth: 98, base: 46)),
             ],
+            events: [(10, Cue("wave"))],
         ),
         (
             // The bell in front, and behind her the floor shakes as far as her back foot stamps.
@@ -117,6 +119,7 @@
                 (frames: (11, 13), point: "bell", radius: 4.05, hit: (damage: 18, angle: 34, growth: 80, base: 42, effect: Toll)),
                 (frames: (12, 14), point: "bell", offset: (0, -1.5), reach: (-17.5, 0), radius: 2.25, hit: (damage: 13, angle: 40, growth: 76, base: 40, target: Grounded)),
             ],
+            events: [(12, Cue("wave"))],
         ),
         // ---------------------------------------------------------------- aerials
         (
@@ -184,6 +187,7 @@
                 (7, Reflect(frames: 12, damage: 1.3, speed: 1.3)),
                 (13, Cue("toll")),
                 (13, Projectile(name: "wave", point: "bell", offset: (2.25, -2.25), angle: 0)),
+                (14, Cue("wave")),
             ],
         ),
         (
@@ -216,7 +220,7 @@
                 choice: (window: (19, 24), back: ("MooringBack", 10), up: ("MooringUp", 8), down: ("ThrowDown", 3)),
                 hit: (damage: 6, angle: 40, growth: 78, base: 62),
             ),
-            events: [(2, Cue("reel")), (26, Cue("toll")), (26, Cue("plant"))],
+            events: [(2, Cue("reel")), (4, Cue("wave")), (26, Cue("toll")), (26, Cue("plant")), (27, Cue("wave"))],
         ),
         (
             // Reeled in from wherever the bell caught it, held at arm's length, and rung.
@@ -234,7 +238,7 @@
                 choice: (window: (19, 24), back: ("MooringBack", 10), up: ("MooringUp", 8), down: ("ThrowDown", 3)),
                 hit: (damage: 6, angle: 40, growth: 78, base: 62),
             ),
-            events: [(2, Cue("reel")), (26, Cue("toll")), (26, Cue("plant"))],
+            events: [(2, Cue("reel")), (4, Cue("wave")), (26, Cue("toll")), (26, Cue("plant")), (27, Cue("wave"))],
         ),
         (
             // Caught on the ground: the same reel, then the bell crushes the body on the floor. It bounces up within reach.
@@ -253,7 +257,7 @@
                 // The same bounce for a light body and a heavy one, so that the follow-ups are learnt once.
                 hit: (damage: 4, angle: 80, growth: 40, base: 60, weight_independent: true),
             ),
-            events: [(2, Cue("reel")), (24, Cue("hurl")), (28, Cue("slam")), (28, Cue("toll"))],
+            events: [(2, Cue("reel")), (4, Cue("wave")), (24, Cue("hurl")), (28, Cue("slam")), (28, Cue("toll"))],
         ),
         (
             // Her back throw, out of the hook: harder.
@@ -271,7 +275,7 @@
                 blows: [(34, (damage: 7, hitlag: 1.6))],
                 hit: (damage: 5, angle: 42, growth: 154, base: 52, direction: Backward),
             ),
-            events: [(26, Cue("hurl")), (34, Cue("slam"))],
+            events: [(22, Cue("wave")), (26, Cue("hurl")), (34, Cue("slam"))],
         ),
         (
             // Her up throw, out of the hook: harder.
@@ -289,7 +293,7 @@
                 blows: [(9, (damage: 3, hitlag: 0.9))],
                 hit: (damage: 7, angle: 90, growth: 120, base: 62, effect: Toll),
             ),
-            events: [(17, Cue("cast")), (29, Cue("hurl"))],
+            events: [(17, Cue("cast")), (29, Cue("hurl")), (32, Cue("wave"))],
         ),
         (
             // Goes where the stick leans, on either side, and almost straight up without it. Armored as it leaves, helpless after.
@@ -304,6 +308,7 @@
                 (9, Aim(speed: 3.1, angle: 88, spread: 40)),
                 (9, Air(gravity: 1.13, drift: 0.6)),
                 (9, Cue("hurl")),
+                (10, Cue("wave")),
             ],
         ),
         (
@@ -322,7 +327,9 @@
                 (1, Air(gravity: 0.4, drift: 0.6)),
                 (3, Armor(frames: 28, armor: Damage(12))),
                 (8, Cue("whirl")),
+                (9, Cue("wave")),
                 (17, Cue("whirl")),
+                (18, Cue("wave")),
                 (29, InAir(Velocity(y: -2.4))),
                 (29, Air(gravity: 1, drift: 0.3)),
                 (31, Cue("toll")),
@@ -361,7 +368,7 @@
                 blows: [(26, (damage: 6, hitlag: 1.3))],
                 hit: (damage: 5, angle: 45, growth: 122, base: 52),
             ),
-            events: [(23, Cue("hurl"))],
+            events: [(23, Cue("hurl")), (28, Cue("wave"))],
         ),
         (
             id: "ThrowBack", name: "Overboard", clip: "throw_back", total: 58, landing: Continue,
@@ -380,7 +387,7 @@
                 blows: [(34, (damage: 7, hitlag: 1.6))],
                 hit: (damage: 5, angle: 42, growth: 144, base: 47, direction: Backward),
             ),
-            events: [(26, Cue("hurl")), (34, Cue("slam"))],
+            events: [(22, Cue("wave")), (26, Cue("hurl")), (34, Cue("slam"))],
         ),
         (
             id: "ThrowUp", name: "Bell Tower", clip: "throw_up", total: 60, landing: Continue,
@@ -398,7 +405,7 @@
                 blows: [(9, (damage: 3, hitlag: 0.9))],
                 hit: (damage: 7, angle: 90, growth: 104, base: 55, effect: Toll),
             ),
-            events: [(17, Cue("cast")), (29, Cue("hurl"))],
+            events: [(17, Cue("cast")), (29, Cue("hurl")), (32, Cue("wave"))],
         ),
         (
             id: "ThrowDown", name: "Riverbed", clip: "throw_down", total: 52, landing: Continue,
@@ -414,7 +421,7 @@
                 blows: [(20, (damage: 4, hitlag: 1)), (36, (damage: 3, hitlag: 1.6))],
                 hit: (damage: 2, angle: 80, growth: 60, base: 70),
             ),
-            events: [(15, Cue("hurl")), (20, Cue("slam")), (36, Cue("plant"))],
+            events: [(15, Cue("hurl")), (20, Cue("slam")), (25, Cue("wave")), (36, Cue("plant"))],
         ),
         // ---------------------------------------------------------------- getting up
         (

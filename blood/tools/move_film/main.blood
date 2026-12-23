@@ -1,7 +1,8 @@
 /// Films the moves of a fighter as a match shows them, strokes and effects included, one folder of pictures for each.
 ///
-/// blood run --release tool_move_film.main -- <folder> <fighter> [move,move,...]
+/// blood run --release tool_move_film.main -- <folder> <fighter> [move,move,...] [gap]
 ///
+/// With a gap, in simulation units, a Zibel stands that far in front, to be hit.
 /// Moves have the names of `sim.Slot`, such as AirNeutral, or their own when they only follow another: Bell-Butt.
 /// `ffmpeg` turns the pictures into videos.
 namespace tool_move_film
@@ -23,10 +24,11 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { con
     if args.len() > 2 {
         for name in args[2].split(",") { only.push(name.clone()) }
     }
+    let gap: Option<f32> = if args.len() > 3 { (try std.num.parse_f32(args[3])).ok() } else { .None }
     let data = content.load("..")?
     for i in 0..data.game.fighters.len() {
         if data.game.fighters[i].name.eq_ignore_ascii_case(args[1]) {
-            provide { render.Gpu, std.tasks.PoolTasks } { run(data, i, args[0], only)? }
+            provide { render.Gpu, std.tasks.PoolTasks } { run(data, i, args[0], only, gap)? }
             return 0
         }
     }
@@ -39,6 +41,7 @@ priv fn run(
     fighter: u64,
     folder: str,
     only: Vec<str>,
+    gap: Option<f32>,
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
     let pages = render.AtlasImage.load(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
@@ -46,7 +49,7 @@ priv fn run(
     for i in 0..data.game.fighters[fighter].moves.len() {
         let name = folder_name(data.game.fighters[fighter].moves[i].name, i)
         if !only.is_empty() && !(only.any { o => o == name }) { continue }
-        film(data, mut renderer, fighter, i, std.path.join(folder, name))?
+        film(data, mut renderer, fighter, i, gap, std.path.join(folder, name))?
         renderer.check()?
         std.sys.Stdio.write_out("$name\n")?
     }
@@ -59,11 +62,13 @@ priv fn film(
     mut renderer: render.Renderer,
     fighter: u64,
     mv: u64,
+    gap: Option<f32>,
     folder: str,
 ) needs { render.Gpu, std.sys.Fs } fails { render.Error, std.sys.IoError } {
     std.sys.Fs.make_dir_all(folder)?
     let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
     entrants[0] = .Some(sim.Entrant { fighter: fighter.to_u8() })
+    if gap.is_some() { entrants[1] = .Some(sim.Entrant { fighter: 0 }) }
     let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
     state.phase = .Fight
     state.phase_ticks = 500
@@ -80,10 +85,19 @@ priv fn film(
     }
     state.fighters[0].pos = at
     state.fighters[0].last_pos = at
+    if gap is .Some(ahead) {
+        state.fighters[1].start(.Idle, 0)
+        state.fighters[1].floor = 0
+        state.fighters[1].facing = -1.0
+        state.fighters[1].pos = sim.vec2(ahead, 0.0)
+        state.fighters[1].last_pos = state.fighters[1].pos
+        state.fighters[1].percent = 40.0
+    }
+    let after = if gap.is_some() { AFTER + 30 } else { AFTER }
     let shown = view.View.new(data, state, [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}])
     let list = draw.DrawList.new()
     let events = sim.Events {}
-    for tick in 0..BEFORE + def.moves[mv].total.to_u32() + AFTER {
+    for tick in 0..BEFORE + def.moves[mv].total.to_u32() + after {
         events.clear()
         if tick == BEFORE { state.fighters[0].start_move(mv.to_u8(), def, 0, mut events) }
         sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
