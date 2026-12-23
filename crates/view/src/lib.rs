@@ -495,6 +495,7 @@ mod tests {
         let state = |action, mv, floor| Fighter { action, mv, floor, tumble: floor == sim::NONE, ..Fighter::default() };
         let mut all: Vec<_> = ground.iter().map(|&a| (format!("{a:?}"), state(a, sim::NONE, 0))).collect();
         all.extend(air.iter().map(|&a| (format!("{a:?} in the air"), state(a, sim::NONE, sim::NONE))));
+        all.push(("backflip".to_owned(), Fighter { jumps_back: true, ..state(AirJump, sim::NONE, sim::NONE) }));
         for (i, mv) in content.game.fighters[usize::from(fighter)].moves.iter().enumerate() {
             let floor = if mv.kind == sim::data::MoveKind::Aerial { sim::NONE } else { 0 };
             all.push((mv.name.clone(), state(Move, i as u8, floor)));

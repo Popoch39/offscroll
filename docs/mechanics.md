@@ -856,6 +856,7 @@ No source gives these values. They are ours: tune them by feel, here first, then
 | Signature | at most 16 strokes. Every hit of a chain counts as the move that started it |
 | Ground jump | keeps 0.85 of the ground speed, plus 0.25 * stick, limited to max(air speed, 0.85 * run speed). A squat that reaches an edge stops there and keeps the speed for the jump |
 | Air jump | horizontal speed 0.9 * air speed * stick. Keeps 0.5 of the speed with a neutral stick |
+| Backward air jump | stick held away from the facing: a backflip, with its own animation and hurtboxes. Same height, speed and facing as any air jump |
 | Recovery under a stage | a rising move that can grab the ledge follows a sloped underside outward at its full speed. A flat one stops it, like any other move |
 | Hitting a surface in tumble | freeze `2 + 2 * speed`, at most 20 frames. A knockdown keeps 0.4 of the speed |
 | Body height, for ceilings and footstools | 0.65 crouching, 0.35 lying |

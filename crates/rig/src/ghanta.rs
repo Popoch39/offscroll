@@ -548,13 +548,16 @@ impl Parts {
 
     /// Belt to hem. The hem follows the knees and swings late.
     fn skirt(&self, b: &mut Brush<'_>, s: &Springs, j: &Joints, k: f32) {
-        let (near, far) = (j.near_leg[1], j.far_leg[1]);
+        // Worked out as if she stood upright, then turned over with her: the hem stays on the side of the hooves.
+        let hip = j.body.at(0.0, 0.0);
+        let upright = |p: Vec2| turned(hip, p, -j.turn);
+        let (near, far) = (upright(j.near_leg[1]), upright(j.far_leg[1]));
         let (back, front) = if near[0] < far[0] { (near, far) } else { (far, near) };
         let sweep = lerp(s.hem[2], s.hem[0], k);
         let hem = [[back[0] - 104.0 + sweep, back[1] + 38.0], [front[0] + 74.0 + sweep * 0.7, front[1] + 30.0]];
-        let belt = [j.body.at(54.0, -186.0), j.body.at(68.0, 216.0)];
+        let belt = [j.body.at(54.0, -186.0), j.body.at(68.0, 216.0)].map(upright);
         let low = hem[0][1].max(hem[1][1]) + 10.0;
-        let (_, lean) = sin_cos(j.body_angle);
+        let (_, lean) = sin_cos(j.body_angle - j.turn);
         b.patch(self.skirt, [8, 5], [-14.0, -10.0, 414.0, 262.0], |u, v| {
             let x = ((u * 428.0 - 14.0) / 400.0).clamp(-0.03, 1.03);
             let y = (v * 272.0 - 10.0) / 250.0;
@@ -564,7 +567,8 @@ impl Parts {
             top[0] -= lean * middle * 14.0;
             let bow = wave(y.clamp(0.0, 1.0) * PI);
             let out = (x - 0.5) * 34.0 * bow;
-            [lerp(top[0], bottom[0], y) + out - sweep * 0.22 * bow, lerp(top[1], bottom[1], y)]
+            let cloth = [lerp(top[0], bottom[0], y) + out - sweep * 0.22 * bow, lerp(top[1], bottom[1], y)];
+            turned(hip, cloth, j.turn)
         });
         let sash = [[74.0, -184.0], [46.0, -60.0], [50.0, 80.0], [76.0, 206.0]];
         let mut line = [[0.0; 2]; 24];

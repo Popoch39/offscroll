@@ -38,8 +38,9 @@ pub fn pose(f: &Fighter, def: &FighterDef) -> Pose {
             }
         }
         Action::AirJump => {
-            if frame <= frames_of(Anim::AirJump) {
-                once(Anim::AirJump)
+            let jump = if f.jumps_back { Anim::AirJumpBack } else { Anim::AirJump };
+            if frame <= frames_of(jump) {
+                once(jump)
             } else {
                 let fall = (-f.vel.y / def.attributes.fall_speed.max(0.1)).clamp(0.0, 1.0);
                 Pose::new(Anim::Fall, 1.0 + fall * (frames_of(Anim::Fall) - 1.0))

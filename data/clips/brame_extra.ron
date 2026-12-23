@@ -110,6 +110,24 @@
                 (28, (like: "apex")),
             ],
         ),
+        "air_jump_back": (
+            len: 28, air: true, fx: [(1, "puddle", 1)], trail: [(pt: "farFoot", t: (4, 18), w: 11, dry: 0.3, rate: 3.5)],
+            keys: [
+                // A slow, open backflip, one knee up and the other leg long, as a stag clears a hedge. The sword lies along his
+                // legs, out of the way, and comes back up in guard as he settles. The mantle follows.
+                (1, (like: "apex", px: -20, py: -346, rot: 0, a1: -72, a2: -54, a3: -40, k1: -40, k2: -34, hd: 22, nA: 60, nR: 0.8, sA: -40, fA: 80, fR: 0.76, lx: 60, ly: -130, la: 20, rx: -70, ry: -120, ra: 40, sy: 0.86, sx: 0.98)),
+                (4.5, (a1: -96, a2: -108, a3: -116, k1: -128, k2: -138, hd: -50, nA: 72, nR: 0.94, sA: 30, fA: -86, fR: 0.98, lx: 20, ly: -20, la: 48, rx: -60, ry: 4, ra: 64, ear: 1, sy: 1, sx: 0.89)),
+                (9, (a1: -94, a2: -98, a3: -100, k1: -104, k2: -106, hd: -30, nA: 92, nR: 0.9, sA: 84, fA: -40, fR: 0.9, lx: 112, ly: -216, la: 14, rx: -34, ry: -40, ra: 60, sy: 0.93, sx: 0.93)),
+                (15, (a1: -86, a2: -80, a3: -74, k1: -68, k2: -60, hd: 4, nA: 90, nR: 0.88, sA: 78, fA: -24, fR: 0.92, lx: 110, ly: -210, la: 16, rx: -50, ry: -50, ra: 56, ear: 0.6)),
+                (21, (a1: -86, a2: -76, a3: -66, k1: -54, k2: -44, hd: 16, nA: 70, nR: 0.86, sA: 4, fA: -14, fR: 0.9, lx: 76, ly: -140, la: 22, rx: -66, ry: -80, ra: 50)),
+                (28, (like: "apex", px: -20, py: -386, rot: -360)),
+                // The hips circle the middle of the body, which is what really turns over.
+                (2.5, (px: -7, py: -375, rot: -6)), (4, (px: 21, py: -419, rot: -18)), (5.5, (px: 65, py: -435, rot: -38)), (7, (px: 115, py: -474, rot: -67)),
+                (8.5, (px: 136, py: -535, rot: -99)), (10, (px: 113, py: -609, rot: -135)), (11.5, (px: 42, py: -658, rot: -174)), (13, (px: -42, py: -653, rot: -211)),
+                (14.5, (px: -107, py: -599, rot: -248)), (16, (px: -128, py: -526, rot: -280)), (17.5, (px: -112, py: -460, rot: -309)), (19, (px: -76, py: -416, rot: -333)),
+                (21, (px: -40, py: -394, rot: -351)), (23, (px: -17, py: -387, rot: -361)),
+            ],
+        ),
         "helpless": (
             len: 52, loop: true, air: true,
             keys: [

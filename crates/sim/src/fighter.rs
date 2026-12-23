@@ -1081,6 +1081,7 @@ fn air_jump(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
     f.short_hop = false;
     f.fast_fall = false;
     f.jump_rise = 0;
+    f.jumps_back = f.input.stick.x * f.facing <= -TILT_STICK;
     f.vel.y = jump_speed(a.air_jump, a.gravity);
     f.vel.x = if f.input.stick.x.abs() >= TILT_STICK {
         f.input.stick.x * a.air_speed * AIR_JUMP_STICK

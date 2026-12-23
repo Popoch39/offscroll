@@ -225,6 +225,8 @@ state! {
 
         // Air
         pub jumps_left: u8 = 0,
+        /// The midair jump in progress was made with the stick held backward, so it is a backflip.
+        pub jumps_back: bool = false,
         pub jump_rise: u8 = 0,
         pub rise_speed: f32 = 0.0,
         pub rise_after: f32 = 0.0,
