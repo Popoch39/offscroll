@@ -1,4 +1,7 @@
 Package {
     name: "game"
-    deps: [Dep { name: "sim" }, Dep { name: "draw" }, Dep { name: "rig" }, Dep { name: "content" }, Dep { name: "input" }, Dep { name: "ai" }, Dep { name: "net" }, Dep { name: "audio" }, Dep { name: "render" }, Dep { name: "view" }, Dep { name: "ron" }, Dep { name: "num" }]
+    entry: "game.main"
+    deps: [Dep { name: "sim" }, Dep { name: "draw" }, Dep { name: "rig" }, Dep { name: "content" }, Dep { name: "input" }, Dep { name: "ai" }, Dep { name: "net" }, Dep { name: "audio" }, Dep { name: "render", allow_ffi: true }, Dep { name: "view" }, Dep { name: "platform", allow_ffi: true }, Dep { name: "ron" }, Dep { name: "num" }]
+    // The sound thread of SDL calls it: see `speaker.blood`.
+    ffi: .Some { value: Ffi { symbols: ["game_fill"] } }
 }
