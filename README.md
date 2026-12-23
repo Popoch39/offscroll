@@ -17,6 +17,10 @@ A platform fighter painted in living ink, on an engine written from scratch in [
 
 </div>
 
+[![Trailer: Ghanta rings Brame off the page, Zibel lands a combo of 23 hits with its frame data, and Brame's sword turns the world to its negative](docs/images/trailer.webp)](docs/video/trailer.mp4)
+
+<div align="center"><sub><a href="docs/video/trailer.mp4">Watch it with sound</a>. Every picture and every sound comes from the game.</sub></div>
+
 ![Zibel the ermine and Ghanta the buffalo fight across a torn scroll](docs/images/key-art.webp)
 
 Every fighter is a brush, and every hit leaves a mark. Damage makes you easier to launch. Get launched far enough and
