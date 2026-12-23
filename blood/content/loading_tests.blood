@@ -108,15 +108,64 @@ priv fn find_stray(content: Content, f: u64, i: u64, mut stray: str) {
     }
 }
 
-/// Online play compares this number first, and every machine must compute the same one. It changes with any clip, move
-/// or stage: after such a change, copy the new value here. If nothing changed, some arithmetic is not deterministic.
-test "the fingerprint only changes with the data" {
+/// One number per fighter, and one per stage for all its forms. After a change to a clip, a move or a stage, copy the new
+/// numbers that the test prints. If nothing changed, some arithmetic is not deterministic. Each number is on a line of its
+/// own, between lines that stay the same, so that git can merge changes to two of them.
+priv const PINS: [(str, u64); 7] = [
+    (
+        "Zibel",
+        4499549912651994879,
+    ),
+    (
+        "Ghanta",
+        5049681489494169593,
+    ),
+    (
+        "Brame",
+        12314272942566635209,
+    ),
+    (
+        "Istra",
+        7655988634876894475,
+    ),
+    (
+        "Unfinished Scroll",
+        9611021425132297176,
+    ),
+    (
+        "Drifting Raft",
+        12091261945590233673,
+    ),
+    (
+        "Lantern Gorge",
+        2250494368337072159,
+    ),
+]
+
+/// Online play compares the hash of all the data first, and every machine must compute the same one.
+test "the fingerprints only change with the data" {
     provide { std.sys.Host } {
         let first = shipped()?
-        let second = shipped()?
-        assert first.hash() == second.hash()
-        assert first.hash() == 0xd34d_7a5a_794c_dd93
+        assert first.hash() == shipped()?.hash()
+        let changed = ""
+        for d in first.game.fighters {
+            let f = Fnv {}
+            put_fighter(mut f, d)
+            compare(d.name, f.h, mut changed)
+        }
+        for world in 0..first.worlds() {
+            let f = Fnv {}
+            for form in 0..Form.COUNT { put_stage(mut f, first.game.stages[first.stage_in(world, std.arena.Ordinal.of(form))]) }
+            compare(first.stages[world].title, f.h, mut changed)
+        }
+        assert changed == ""
+        assert PINS.len() == first.game.fighters.len() + first.worlds()
     }
+}
+
+priv fn compare(name: str, hash: u64, mut changed: str) {
+    for pin in PINS { if pin.0 == name && pin.1 == hash { return } }
+    changed.push("$name: $hash\n")
 }
 
 test "the competitive forms are the same on every stage" {

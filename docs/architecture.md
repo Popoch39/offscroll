@@ -207,7 +207,7 @@ fn layout() -> input.Layout needs { Sdl }
 ```
 
 `Pose.blend`, `Pose.blend_thrown` and `Pose.turn_around` are for drawing only. Whatever feeds the baked capsules uses `num`,
-never `std` trigonometry, so that every machine gets the same bits. `Content.game` is hashed by a test: update the pinned value
-on purpose after a data change.
+never `std` trigonometry, so that every machine gets the same bits. `Content.game` is hashed by a test, one number
+per fighter and per stage: update the pinned one on purpose after a data change.
 
 Signatures may gain parameters. A change that breaks another package is announced to its owner.

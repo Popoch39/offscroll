@@ -1,7 +1,5 @@
-/// The bits of every pose, against the Rust game. Hitboxes and hurtboxes are baked from them, so one bit of difference is
-/// a different game. The expected fingerprints come from the Rust crates, fed with the same clips in the same order,
-/// but for Brame's and Istra's: his flinch has been drawn again since, she never was in the Rust game, and theirs were
-/// taken from this code.
+/// The bits of every pose. Hitboxes and hurtboxes are baked from them, so one bit of difference is a different game. After
+/// a change to a fighter's clips, copy the new fingerprints here.
 namespace rig
 
 /// FNV-1a on 32-bit words.
@@ -118,13 +116,16 @@ priv fn fingerprints(fighter: str) -> [u64; 3] needs { std.sys.Fs } fails { Bad 
     [infos.h, poses.h, traces.h]
 }
 
-/// Long in a build that is not optimised. Ghanta's bell has swung on its rope since: her values are this build's own.
+/// Long in a build that is not optimised. The blank lines let git merge changes to two fighters.
 @timeout(ms: 300000)
-test "every clip of every fighter has the bits of the Rust game" {
+test "every clip of every fighter keeps its bits" {
     provide { std.sys.Host } {
         assert fingerprints("zibel")? == [0x5979_318b_998f_3a65, 0x8a2f_9f9c_d26c_6ef1, 0x58f9_17ad_7039_49d6]
+
         assert fingerprints("ghanta")? == [0x945f_3176_fb7b_f1af, 0xc9a8_1430_1971_8cad, 0xbd7a_b1ac_8400_4cdf]
+
         assert fingerprints("istra")? == [0x4969_a43b_8971_20d0, 0x27ad_7dca_908b_dd97, 0xee1c_00c0_c888_fea6]
+
         assert fingerprints("brame")? == [0xb1ee_a061_a5f9_4ec6, 0xc7a7_211c_18d3_d6b0, 0xa3d6_e016_a214_a331]
     }
 }
