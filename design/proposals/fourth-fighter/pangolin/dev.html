@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Kawara: review strips and film frames</title><style>html,body{margin:0;background:#777}canvas{display:block}</style><body>
+<script src="../../ink-wash/src/engine.js"></script>
+<script src="../../ink-wash/src/fx.js"></script>
+<script src="../../ink-wash/src/ghanta.js"></script>
+<script src="../../../living-ink/src/bake/part.js"></script>
+<script src="../../../living-ink/src/bake/zibel.js"></script>
+<script src="../../../living-ink/src/bake/ghanta.js"></script>
+<script src="../../../living-ink/src/bake/world.js"></script>
+<script src="../../../living-ink/src/gl.js"></script>
+<script src="../../../living-ink/src/rig.js"></script>
+<script src="../../../living-ink/src/clips/zibel.js"></script>
+<script src="../../../living-ink/src/clips/ghanta.js"></script>
+<script src="../../../living-ink/src/zibel.js"></script>
+<script src="../../../living-ink/src/ghanta.js"></script>
+<script src="../../../living-ink/src/fx.js"></script>
+<script src="../../../living-ink/src/scene.js"></script>
+<script src="src/parts.js"></script>
+<script src="src/rig.js"></script>
+<script src="src/clips.js"></script>
+<script src="src/scenes.js"></script>
+<script src="src/load.js"></script>
+<script>
+// ?scene=fsmash&t=20,30&cols=4&w=640&boxes=1&zoom=&x=&y= draws a scene at a list of ticks.
+// ?parts=1 is the contact sheet. ?film=fsmash sends every frame of a scene to film.mjs.
+const q = new URLSearchParams(location.search), cv = document.createElement('canvas'); window.ready = (async () => {
+  if (q.get('parts')) { const o = document.createElement('div'); o.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;background:#cdd0cc'; for (const p of KAWARA_PARTS) o.append(previewPart(bakePart(p), 'V')); document.body.append(o); return; }
+  if (q.get('hero') || q.get('sil')) { // the portrait: Kawara alone, painted finer than in play
+    const sil = !!q.get('sil'), W = sil ? 420 : 1300, HH = sil ? 500 : 1500; for (const p of KAWARA_PARTS) p.s *= sil ? 1 : 1.7; const R = await loadKawara(cv, () => {}, sil), S = new Scene({ who: 'k', move: 'hero', len: 200, actors: { k: [{ t: 0, clip: 'hero', x: 0, y: 0, face: 1 }] }, cam: { x: 0, y: 0, zoom: 1 } }); S.seek(90); R.size(W, HH);
+    const z = sil ? .4 : 1.2, A = S.actors[0]; R.begin({ x: +(q.get('x') || -22), y: +(q.get('y') || (sil ? -400 : -440)), zoom: z / Math.min(HH / 1440, W / 2560) }); R.pig = 2; R.screenQuad(MODE.LINE); R.reset();
+    if (!sil) { R.pig = 3; for (let i = 0; i < 2; i++) R.sprite('w.sun', 90, -560, 0, 2.2); R.pig = 2; R.sprite('f.ground', -40, 6, 0, 1.25, 1); R.reset(); }
+    if (sil) Object.defineProperty(R, 'far', { get: () => 0, set() {} }); S.sample(A, S.F); const p = A.pose; R.m = [p.sx, 0, 0, p.sy, 0, 0]; R.pig = 3; A.rig.draw(R, p, A.J, 1); R.end(0); const o = document.createElement('canvas'); o.width = W; o.height = HH; o.getContext('2d').drawImage(cv, 0, 0); document.body.append(o); return; }
+  const R = window.R = await loadKawara(cv); if (q.get('film')) {
+    const spec = KAWARA_SCENES.find(s => s.id === q.get('film')), S = new Scene(spec); R.size(960, 540); let held = 0; const end = spec.endless ? 132 : 600;
+    for (let i = 0; i < end; i++) { for (let n = 0; n < 4; n++) S.step(); S.sounds.length = 0; if (S.done && ++held > 14) break; S.draw(R, 1, { hud: false }); const b = await new Promise(r => { const o = document.createElement('canvas'); o.width = 960; o.height = 540; o.getContext('2d').drawImage(cv, 0, 0); o.toBlob(r, 'image/jpeg', .96); }); await fetch('/frame', { method: 'POST', body: b }); }
+    await fetch('/end', { method: 'POST' }); return;
+  }
+  if (!q.get('scene')) return;
+  const spec = KAWARA_SCENES.find(s => s.id === q.get('scene')), S = new Scene({ ...spec, cam: { ...spec.cam, ...(q.get('zoom') ? { zoom: +q.get('zoom'), x: +(q.get('x') || 0), y: +(q.get('y') || -330) } : {}) } }), T = q.get('t').split(',').map(Number), cols = +(q.get('cols') || 4), W = +(q.get('w') || 640), HH = Math.round(W * 9 / 16), out = document.createElement('canvas'), g = out.getContext('2d'); out.width = cols * W; out.height = Math.ceil(T.length / cols) * HH; R.size(W, HH);
+  T.forEach((t, i) => { S.seek(t); S.draw(R, 1, { boxes: q.get('boxes'), hud: false }); g.drawImage(cv, (i % cols) * W, Math.floor(i / cols) * HH); g.fillStyle = '#b3220c'; g.font = '600 20px sans-serif'; g.fillText('tick ' + t, (i % cols) * W + 10, Math.floor(i / cols) * HH + 24); }); document.body.append(out);
+})();
+</script></body></html>

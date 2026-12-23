@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">
+<title>Offscroll: choose the fourth fighter</title>
+<style>
+@font-face { font-family: "Offscroll Brush"; src: url(../../brand/fonts/OffscrollBrush.woff); }
+@font-face { font-family: "Alegreya Sans"; src: url(../../brand/fonts/AlegreyaSans-Regular.ttf); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; src: url(../../brand/fonts/AlegreyaSans-Bold.ttf); }
+:root { --paper: #f0e8d6; --ink: #1a1719; --wash: #665f57; font: 500 17px/1.5 "Alegreya Sans", system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+* { box-sizing: border-box; } body { margin: 0 auto; max-width: 2000px; padding: 32px 40px 64px; }
+h1, h2 { font-family: "Offscroll Brush", serif; font-weight: 400; line-height: 1; margin: 0; } h1 { font-size: 44px; } h2 { font-size: 72px; }
+h3 { font-size: 22px; margin: 32px 0 8px; border-top: 1px solid var(--ink); padding-top: 14px; } h4 { font-size: 19px; margin: 20px 0 4px; }
+main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin-top: 28px; } article { border-top: 3px solid var(--ink); padding-top: 18px; }
+img, video { display: block; width: 100%; height: auto; } .hero { aspect-ratio: 13 / 15; object-fit: contain; }
+p { margin: 8px 0; max-width: 62ch; } .role { font-size: 23px; font-weight: 700; } .quiet { color: var(--wash); } a { color: inherit; }
+dl { display: grid; grid-template-columns: 112px 1fr; gap: 6px 16px; margin: 10px 0; } dt { font-weight: 700; } dd { margin: 0; }
+table { width: 100%; border-collapse: collapse; font-size: 16px; } td { padding: 5px 10px 5px 0; vertical-align: top; border-top: 1px solid #1a171930; }
+.line-up { display: flex; justify-content: center; align-items: end; gap: 24px; } .line-up img { width: 210px; }
+@media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } body { padding: 20px; } }
+</style>
+</head>
+<body>
+<h1>Choose the fourth fighter</h1>
+<div class="line-up" id="lineup"></div>
+<main id="main"></main>
+<script>
+'use strict';
+// Each proposal fills KITS[slug] from its own kit.js. The page fetches them again every four seconds, to follow the work live.
+const KITS = {}, SLUGS = ['porcupine', 'pangolin', 'gecko'], shown = {}, main = document.getElementById('main'), lineup = document.getElementById('lineup');
+const el = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text) e.textContent = text; Object.assign(e, attrs); return e; };
+const facts = rows => { const d = el('dl'); for (const [k, v] of rows) if (v) d.append(el('dt', k), el('dd', v)); return d; };
+const film = (slug, scene) => { const v = el('video', '', { src: slug + '/films/' + scene + '.webm', muted: true, loop: true, autoplay: !matchMedia('(prefers-reduced-motion: reduce)').matches, controls: true, playsInline: true }); v.onerror = () => v.remove(); return v; };
+function render(slug, k, box) {
+  box.replaceChildren(el('h2', k.name), el('p', k.species + '. ' + k.title, { className: 'role' }), el('p', k.story), el('img', '', { className: 'hero', src: slug + '/hero.png?t=' + Date.now(), alt: k.name + ', full figure' }));
+  const link = el('p'); link.append(el('a', 'Play every animation', { href: slug + '/index.html' })); box.append(link);
+  box.append(facts([['Role', k.role], ['Weight', k.weight], ['Speed', k.speed], ['KO move', k.ko], ['Combo starter', k.comboStarter], ['Recovery', k.recovery], ['Weakness', k.weakness]]));
+  box.append(el('h3', 'Mechanic: ' + k.mechanic.name), el('p', k.mechanic.how), el('p', 'Why: ' + k.mechanic.why, { className: 'quiet' }), el('h3', 'Specials'));
+  for (const s of k.specials) box.append(el('h4', s.input + ': ' + s.name), film(slug, s.scene), el('p', s.what), facts([['Frames', s.frames], ['Why', s.why], ['Counterplay', s.counterplay], ['Inspired by', s.inspiration]]));
+  box.append(el('h3', 'A combo'), film(slug, k.combo.scene), el('p', k.combo.text), el('h3', 'Game plan'), facts([['Neutral', k.plan.neutral], ['Advantage', k.plan.advantage], ['Disadvantage', k.plan.disadvantage]]));
+  box.append(el('h3', 'Against the roster'), facts([['Zibel', k.matchups.zibel], ['Ghanta', k.matchups.ghanta], ['Brame', k.matchups.brame]]), el('h3', 'Other moves'));
+  const t = el('table'); for (const m of k.moves) { const r = t.insertRow(); for (const v of [m.slot, m.name, m.frames, m.damage, m.what]) r.insertCell().textContent = v; } box.append(t, el('h3', 'Work in the engine'), el('p', k.engine));
+}
+for (const slug of SLUGS) { const a = el('article', 'Being painted', { id: slug }); main.append(a); const i = el('img', '', { alt: 'Silhouette of the ' + slug }); i.hidden = true; i.onload = () => { i.hidden = false; }; lineup.append(i); shown[slug] = { a, i, last: '' }; }
+function refresh() { for (const slug of SLUGS) { const s = document.createElement('script'); s.src = slug + '/kit.js?t=' + Date.now(); s.onload = () => { s.remove(); const v = shown[slug], j = JSON.stringify(KITS[slug]); if (!j || j === v.last) return; v.last = j; v.i.src = slug + '/silhouette.png?t=' + Date.now(); render(slug, KITS[slug], v.a); }; s.onerror = () => s.remove(); document.head.append(s); } }
+refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>

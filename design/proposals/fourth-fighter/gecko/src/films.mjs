@@ -1,0 +1,15 @@
+// Renders the looping films of the comparison page: node src/films.mjs [scene ...]. Needs chromium and ffmpeg.
+import { spawn } from 'node:child_process'; import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join, dirname } from 'node:path'; import { fileURLToPath } from 'node:url';
+const here = dirname(fileURLToPath(import.meta.url)), out = join(here, '../films'), want = process.argv.slice(2), scenes = want.length ? want : ['shed', 'close', 'tail', 'climb', 'final', 'combo']; mkdirSync(out, { recursive: true });
+const dir = mkdtempSync(join(tmpdir(), 'vellum-')), port = 8743, W = 1440, H = 810, br = spawn('chromium', ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + dir, '--allow-file-access-from-files', '--use-angle=gl-egl', '--ignore-gpu-blocklist', 'about:blank'], { stdio: 'ignore' }), nap = ms => new Promise(r => setTimeout(r, ms));
+let page; for (let i = 0; i < 60 && !page; i++) { await nap(200); page = await fetch('http://127.0.0.1:' + port + '/json').then(r => r.json()).then(l => l.find(t => t.type === 'page')).catch(() => null); }
+const ws = new WebSocket(page.webSocketDebuggerUrl), wait = new Map(); let id = 0; await new Promise(r => { ws.onopen = r; }); ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)(d); wait.delete(d.id); } };
+const send = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); }), run = async e => { const d = await send('Runtime.evaluate', { expression: e, returnByValue: true }); if (d.result.exceptionDetails) throw new Error(JSON.stringify(d.result.exceptionDetails)); return d.result.result.value; };
+try {
+  await send('Page.navigate', { url: 'file://' + join(here, '../strip.html') + '?scene=idle&t=0&w=320' }); for (let i = 0; i < 200 && !await run("typeof R !== 'undefined' && !!document.querySelector('body > canvas')"); i++) await nap(200);
+  await run(`R.size(${W}, ${H}); globalThis.start = id => { globalThis.M = new GeckoScene(GECKO_SCENES.find(s => s.id === id)); globalThis.rest = 24; }; globalThis.shot = () => { if (M.done && rest-- <= 0) return ''; M.draw(R, 1, { fade: M.done ? Math.max(0, 1 - rest / 8) : 0 }); const u = cv.toDataURL('image/jpeg', .95); for (let i = 0; i < 4; i++) M.step(); return u.slice(23); }; 0`);
+  for (const s of scenes) {
+    const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '60', '-c:v', 'mjpeg', '-i', '-', '-vf', 'scale=960:540:flags=lanczos', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', s === 'final' || s === 'combo' ? '47' : '40', '-row-mt', '1', '-pix_fmt', 'yuv420p', '-an', join(out, s + '.webm')], { stdio: ['pipe', 'inherit', 'inherit'] }), end = new Promise(r => ff.on('close', r));
+    await run(`start('${s}')`); let n = 0; for (;;) { const f = await run('shot()'); if (!f) break; n++; if (!ff.stdin.write(Buffer.from(f, 'base64'))) await new Promise(r => ff.stdin.once('drain', r)); } ff.stdin.end(); console.log(s, n, 'frames, exit', await end);
+  }
+} finally { ws.close(); br.kill(); await nap(500); rmSync(dir, { recursive: true, force: true }); }

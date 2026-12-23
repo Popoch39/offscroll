@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Vellum: pose strips</title><style>html,body{margin:0;background:#777}canvas{display:block}</style><body>
+<script src="../../ink-wash/src/engine.js"></script>
+<script src="../../ink-wash/src/fx.js"></script>
+<script src="../../ink-wash/src/ghanta.js"></script>
+<script src="../../../living-ink/src/bake/part.js"></script>
+<script src="../../../living-ink/src/bake/zibel.js"></script>
+<script src="../../../living-ink/src/bake/ghanta.js"></script>
+<script src="../../../living-ink/src/bake/world.js"></script>
+<script src="../../../living-ink/src/gl.js"></script>
+<script src="../../../living-ink/src/rig.js"></script>
+<script src="../../../living-ink/src/clips/zibel.js"></script>
+<script src="../../../living-ink/src/clips/ghanta.js"></script>
+<script src="../../../living-ink/src/zibel.js"></script>
+<script src="../../../living-ink/src/ghanta.js"></script>
+<script src="../../../living-ink/src/fx.js"></script>
+<script src="../../../living-ink/src/scene.js"></script>
+<script src="src/bake.js"></script>
+<script src="src/rig.js"></script>
+<script src="src/clips.js"></script>
+<script src="src/scenes.js"></script>
+<script>
+// Review tool: one scene at a list of ticks. ?scene=fsmash&t=16,24,32&cols=4&w=480&boxes=1&zoom=1&x=0&y=-300
+const q = new URLSearchParams(location.search), cv = document.createElement('canvas'), R = new Renderer(cv), parts = [...ZIBEL_PARTS, ...GHANTA_PARTS, ...VELLUM_PARTS, ...WORLD_PARTS]; for (const p of parts) p.img = bakePart(p); R.pack(parts); crispAtlas(R); R.setPigments(['cinnabar', 'malachite', 'cinnabar', 'plum']);
+const spec = GECKO_SCENES.find(s => s.id === q.get('scene')), S = new GeckoScene({ ...spec, cam: { ...spec.cam, ...(q.get('zoom') ? { zoom: +q.get('zoom'), x: +(q.get('x') || 0), y: +(q.get('y') || -300) } : {}) } }), T = q.get('t').split(',').map(Number), cols = +(q.get('cols') || 4), W = +(q.get('w') || 480), HH = Math.round(W * 9 / 16), out = document.createElement('canvas'), g = out.getContext('2d'); out.width = cols * W; out.height = Math.ceil(T.length / cols) * HH; R.size(W, HH);
+T.forEach((t, i) => { S.seek(t); S.draw(R, 1, { boxes: q.get('boxes') }); g.drawImage(cv, (i % cols) * W, Math.floor(i / cols) * HH); g.fillStyle = '#b3220c'; g.font = '600 20px sans-serif'; g.fillText(q.get('scene') + ' ' + t, (i % cols) * W + 10, Math.floor(i / cols) * HH + 24); }); document.body.append(out);
+console.log('atlas ' + R.atlasSize);
+</script></body></html>
