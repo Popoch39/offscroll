@@ -13,6 +13,9 @@ pub enum Interaction {
     Fire { by: u8, id: u8, offset: Vec2, angle: f32 },
     Release { by: u8 },
     Blow { by: u8, hitbox: u8 },
+    Pull { by: u8 },
+    Haul { by: u8, frames: u16 },
+    Shed { by: u8, frames: u16 },
 }
 
 /// What a fighter can see of the match during its own update.
@@ -223,7 +226,9 @@ pub fn update(mut f: Fighter, mut ctx: Ctx, mut events: Events) {
 
     let new_frame = true
     if f.charging {
-        if f.input.holds_attack() && f.charge < CHARGE_FRAMES + CHARGE_HOLD {
+        let special = charges_special(f, def)
+        let most = if special { SPECIAL_CHARGE } else { CHARGE_FRAMES + CHARGE_HOLD }
+        if holds_charge(f, special) && f.charge < most {
             f.charge += 1
             new_frame = false
         } else {

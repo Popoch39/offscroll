@@ -109,7 +109,7 @@ pub struct MoveDef {
     pub landing_lag: u16 = 0
     /// Landing before the first frame or from the second one on costs no attack lag.
     pub autocancel: (u16, u16) = span(0, 0)
-    /// Frame on which a smash attack holds while it charges.
+    /// Frame on which a smash attack, or a special that throws further, holds while it charges.
     pub charge: Option<u16> = .None
     /// Move started by pressing attack again (or touching, for a rapid chain) within these frames.
     pub follow_up: Option<FollowUp> = .None
@@ -267,7 +267,19 @@ pub enum EventKind {
         id: u8,
         offset: Vec2,
         angle: f32,
+        /// Degrees that the stick can turn it.
+        spread: f32,
     },
+    /// Pulls every planted quill back, see `Mechanic.Threads`.
+    Pull,
+    /// Follows the thread of the quill that this move has thrown, to be there in `frames`.
+    Haul {
+        frames: u16,
+        /// How far that quill flies, for whoever has to plan ahead.
+        reach: f32,
+    },
+    /// Empties the crest for this many frames.
+    Shed(u16),
     /// Turns around.
     Flip,
     /// Launches the fighter held by this throw with the first hitbox of the move.
@@ -334,6 +346,8 @@ pub struct HitDef {
     pub weight_independent: bool = false
     /// The strike is not part of the body: a blast, a summoned limb. It only changes a parry. Projectiles all are.
     pub indirect: bool = false
+    /// Quills left in the victim, see `Mechanic.Threads`. A thrown quill leaves itself and needs none.
+    pub stitches: u8 = 0
 }
 
 @derive(Copy, Eq, std.arena.Ordinal)
@@ -380,6 +394,8 @@ pub struct ProjectileDef {
     /// Extends the hitbox backward along the flight path.
     pub length: f32 = 0.0
     pub speed: f32 = 0.0
+    /// Speed added by a full charge of the move.
+    pub charged: f32 = 0.0
     pub gravity: f32 = 0.0
     pub friction: f32 = 0.0
     pub lifetime: u16 = 0
@@ -407,6 +423,8 @@ pub enum OnGround {
     Bounce,
     /// Ignores the stage.
     Pass,
+    /// Stays tied to its owner, see `Mechanic.Threads`. Without a thread it vanishes.
+    Plant,
 }
 
 /// Rules that move data cannot express.
@@ -419,6 +437,31 @@ pub enum Mechanic {
     Signature { strokes: u8, damage: f32, knockback: f32 },
     /// Listed moves ring again: this projectile appears at the point of impact.
     Echo { projectile: u8 },
+    /// Projectiles that `Plant` are quills on a thread, counted in a crest, see `thread.blood`.
+    Threads(ThreadsDef),
+}
+
+@derive(Copy, Eq)
+pub struct ThreadsDef {
+    /// In a full crest.
+    pub quills: u8 = 5
+    /// Projectile that a planted quill becomes when it is pulled back.
+    pub recall: u8 = 0
+    /// Projectile whose hit is the last one of a pull on the same victim, and how many quills it takes.
+    pub burst: u8 = 0
+    pub burst_at: u8 = 3
+    /// Most quills in one body.
+    pub per_body: u8 = 3
+    /// Frames before a planted quill answers a pull.
+    pub arm: u16 = 12
+    /// Frames that a quill stays in the ground or the air, and in a body.
+    pub ground_life: u16 = 480
+    pub body_life: u16 = 300
+    /// Frames for the crest to grow one again, after it fell and after it was sent back.
+    pub regrow: u16 = 120
+    pub lost: u16 = 240
+    /// A hit this strong on their owner shakes the quills out of every body.
+    pub shaken: f32 = 10.0
 }
 
 pub struct StageDef {

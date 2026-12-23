@@ -120,6 +120,20 @@ priv fn put_fighter(mut f: Fnv, d: sim.FighterDef) {
             whole(mut f, "Echo { projectile: ", projectile.to_u64())
             text(mut f, " }")
         },
+        .Threads(r) => {
+            whole(mut f, "Threads { quills: ", r.quills.to_u64())
+            whole(mut f, ", recall: ", r.recall.to_u64())
+            whole(mut f, ", burst: ", r.burst.to_u64())
+            whole(mut f, ", burst_at: ", r.burst_at.to_u64())
+            whole(mut f, ", per_body: ", r.per_body.to_u64())
+            whole(mut f, ", arm: ", r.arm.to_u64())
+            whole(mut f, ", ground_life: ", r.ground_life.to_u64())
+            whole(mut f, ", body_life: ", r.body_life.to_u64())
+            whole(mut f, ", regrow: ", r.regrow.to_u64())
+            whole(mut f, ", lost: ", r.lost.to_u64())
+            float(mut f, ", shaken: ", r.shaken)
+            text(mut f, " }")
+        },
     }
     text(mut f, " }")
 }
@@ -286,6 +300,7 @@ priv fn put_hit(mut f: Fnv, h: sim.HitDef) {
     word(mut f, ", target: ", TARGETS[h.target.index()])
     flag(mut f, ", weight_independent: ", h.weight_independent)
     flag(mut f, ", indirect: ", h.indirect)
+    whole(mut f, ", stitches: ", h.stitches.to_u64())
     text(mut f, " }")
 }
 
@@ -355,11 +370,22 @@ priv fn put_event(mut f: Fnv, kind: sim.EventKind) {
             whole(mut f, ", next: ", next.to_u64())
             text(mut f, " }")
         },
-        .Projectile { id, offset, angle } => {
+        .Projectile { id, offset, angle, spread } => {
             whole(mut f, "Projectile { id: ", id.to_u64())
             point(mut f, ", offset: ", offset)
             float(mut f, ", angle: ", angle)
+            float(mut f, ", spread: ", spread)
             text(mut f, " }")
+        },
+        .Pull => text(mut f, "Pull"),
+        .Haul { frames, reach } => {
+            whole(mut f, "Haul { frames: ", frames.to_u64())
+            float(mut f, ", reach: ", reach)
+            text(mut f, " }")
+        },
+        .Shed(frames) => {
+            whole(mut f, "Shed(", frames.to_u64())
+            text(mut f, ")")
         },
         .Flip => text(mut f, "Flip"),
         .Release => text(mut f, "Release"),
@@ -380,6 +406,7 @@ priv fn put_projectile(mut f: Fnv, p: sim.ProjectileDef) {
     float(mut f, ", radius: ", p.radius)
     float(mut f, ", length: ", p.length)
     float(mut f, ", speed: ", p.speed)
+    float(mut f, ", charged: ", p.charged)
     float(mut f, ", gravity: ", p.gravity)
     float(mut f, ", friction: ", p.friction)
     whole(mut f, ", lifetime: ", p.lifetime.to_u64())

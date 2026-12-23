@@ -24,6 +24,32 @@ _Avoid_: Variant, version, omega
 A moment of the match that a stage has its own colours for. The scenery blends from one to the next as the timer runs.
 _Avoid_: Phase, time of day
 
+## Istra
+
+**Quill**:
+One of the five long needles of Istra's crest. It is thrown, planted, pulled back, and grows again when lost.
+_Avoid_: Needle, spike, feather, dart
+
+**Thread**:
+What ties a quill to Istra's hand. A reflected quill has lost its thread, and can no longer be pulled.
+_Avoid_: String, rope, line
+
+**Planted**:
+Said of a quill stuck in the stage, in a body, or hanging in the air at the end of a Lifeline. It hurts nobody until it is pulled.
+_Avoid_: Trap, mine, armed
+
+**Pull**:
+Istra's down special, Pull the Thread: every planted quill comes back to her hand through whoever stands in between.
+_Avoid_: Recall move, detonate
+
+**Burst**:
+The third quill of one pull through the same victim. It launches, where the first two draw in.
+_Avoid_: Explosion, finisher
+
+**Crest**:
+The quills on Istra's back. The number of threaded ones left in it is always what is not out on the stage.
+_Avoid_: Ammo, mane
+
 ## Ghanta
 
 **Bell hit**:

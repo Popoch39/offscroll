@@ -34,16 +34,28 @@ priv fn make_room(mut state: MatchState, owner: u8, source: u8, id: u8, max_acti
 }
 
 /// Starts a projectile of the owner's current move. An `echo_of` a hit prolongs it instead: the stale queue has already
-/// counted that move, and nothing starts before the victim leaves hitlag.
-pub fn spawn(data: GameData, mut state: MatchState, owner: u8, id: u8, at: Vec2, angle: f32, echo_of: Option<Hit>) {
+/// counted that move, and nothing starts before the victim leaves hitlag. False without room for it, or a quill to throw.
+pub fn spawn(
+    data: GameData,
+    mut state: MatchState,
+    owner: u8,
+    id: u8,
+    at: Vec2,
+    angle: f32,
+    echo_of: Option<Hit>,
+) -> bool {
     let o = owner.to_u64()
     let source = state.fighters[o].def
-    let .Some(def) = data.fighters[source.to_u64()].projectiles.get_view(id.to_u64()) else { return }
+    let .Some(def) = data.fighters[source.to_u64()].projectiles.get_view(id.to_u64()) else { return false }
+    let quill = def.on_ground is .Plant && threads_of(data, source).is_some()
+    if quill && quills_left(data, state, owner) == 0 { return false }
     if def.max_active > 0 { make_room(mut state, owner, source, id, def.max_active) }
     for slot in 0..MAX_PROJECTILES {
         if state.projectiles[slot].active { continue }
         state.projectile_serial = state.projectile_serial.wrapping_add(1)
         let facing = state.fighters[o].facing
+        let held = std.num.min(state.fighters[o].charge, SPECIAL_CHARGE).to_f32() / SPECIAL_CHARGE.to_f32()
+        let speed = def.speed + def.charged * held
         let mv = state.fighters[o].mv
         let wait: u16 = 0
         if echo_of is .Some(hit) {
@@ -61,19 +73,24 @@ pub fn spawn(data: GameData, mut state: MatchState, owner: u8, id: u8, at: Vec2,
             counted: echo_of.is_some(),
             pos: at,
             last_pos: at,
-            vel: polar(angle, def.speed).faced(facing),
+            vel: polar(angle, speed).faced(facing),
             facing,
             wait,
             life: def.lifetime.saturating_add(def.delay),
+            thread: if quill { Thread.Flying } else { Thread.Loose },
+            heading: polar(angle, 1.0).faced(facing),
         }
-        return
+        return true
     }
+    false
 }
 
 pub fn update_projectiles(data: GameData, stage: StageDef, mut state: MatchState, mut events: Events) {
     for i in 0..MAX_PROJECTILES {
         if !state.projectiles[i].active { continue }
-        if definition(data, state.projectiles[i]) is .Some(def) {
+        if state.projectiles[i].thread != .Loose {
+            tend_quill(data, stage, mut state, i, mut events)
+        } else if definition(data, state.projectiles[i]) is .Some(def) {
             fly_shot(def, stage, mut state.projectiles[i], mut events)
         } else {
             state.projectiles[i].active = false
@@ -106,7 +123,7 @@ priv fn fly_shot(def: ProjectileDef, stage: StageDef, mut shot: Projectile, mut 
         vel = vel.scale(1.0 - def.friction)
         to = shot.pos.add(vel)
         if def.on_ground != .Pass && vel.y <= 0.0 { crossed = floor_under_shot(stage, shot.pos, to) }
-        if crossed is .Some(y) && def.on_ground is .Vanish {
+        if crossed is .Some(y) && def.on_ground is .Vanish | .Plant {
             end_shot(mut shot, def.look, vec2(to.x, y), mut events)
             return
         }
@@ -127,7 +144,7 @@ priv fn fly_shot(def: ProjectileDef, stage: StageDef, mut shot: Projectile, mut 
                 }
                 .Slide => shot.vel.y = 0.0,
                 .Bounce => shot.vel.y = -vel.y * PROJECTILE_BOUNCE,
-                .Vanish | .Pass => {}
+                .Vanish | .Pass | .Plant => {}
             }
         }
     }
@@ -152,7 +169,7 @@ priv fn shot_damage(state: MatchState, def: ProjectileDef, shot: Projectile) -> 
 
 /// The definition of a live shot whose hitbox is out and can clank.
 priv fn solid_definition(data: GameData, shot: Projectile) -> Option<view ProjectileDef> from { data } {
-    if !shot.active { return .None }
+    if !shot.strikes() { return .None }
     let .Some(def) = definition(data, shot) else { return .None }
     if def.hit.clank != .Transcendent && shot.age > def.delay { .Some(def) } else { .None }
 }
@@ -242,6 +259,7 @@ pub fn reflect(data: GameData, mut state: MatchState, p: u64, by: u64, mut event
             let life = (def.lifetime.to_f32() * lifetime).round().to_u16()
             let mv = state.fighters[by].mv
             let attack = state.fighters[by].attack
+            cut_thread(data, mut state, p)
             send_back(mut state.projectiles[p], def.look, by.to_u8(), mv, attack, damage, speed, life, mut events)
             return
         }
@@ -278,7 +296,11 @@ priv fn send_back(
     events.push(.Reflected { fighter: by, at: shot.pos })
 }
 
-pub fn after_hit(data: GameData, mut state: MatchState, p: u64, mut events: Events) {
+pub fn after_hit(data: GameData, mut state: MatchState, p: u64, hit: Hit, mut events: Events) {
+    if state.projectiles[p].thread != .Loose {
+        settle_quill(data, mut state, p, hit, mut events)
+        return
+    }
     if definition(data, state.projectiles[p]) is .Some(def) {
         if !def.pierces { end_projectile(data, mut state, p, mut events) }
     }
@@ -286,6 +308,11 @@ pub fn after_hit(data: GameData, mut state: MatchState, p: u64, mut events: Even
 
 pub fn end_projectile(data: GameData, mut state: MatchState, p: u64, mut events: Events) {
     if !state.projectiles[p].active { return }
+    if state.projectiles[p].thread != .Loose {
+        let regrow_in: u16 = if threads_of(data, state.projectiles[p].source) is .Some(rules) { rules.regrow } else { 1 }
+        lose_quill(data, mut state, p, regrow_in, mut events)
+        return
+    }
     if definition(data, state.projectiles[p]) is .Some(def) {
         end_shot(mut state.projectiles[p], def.look, state.projectiles[p].pos, mut events)
     }

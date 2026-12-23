@@ -276,7 +276,8 @@ priv fn build_event(
         .Traction(k) => factor(k),
         .Reflect { damage, speed: v, lifetime, .. } => factor(damage) && factor(v) && factor(lifetime),
         .Counter { multiplier, min, max, .. } => factor(multiplier) && factor(min) && factor(max),
-        .Projectile { angle, .. } => angle.is_finite(),
+        .Projectile { angle, spread, .. } => angle.is_finite() && factor(spread),
+        .Haul { reach, .. } => factor(reach),
         _ => true,
     }
     check(report, sound, field, "has a number out of range (speeds go up to ${plain(FASTEST)})")?
@@ -292,10 +293,16 @@ priv fn build_event(
             check(report, min <= max, field, "min is above max")?
             .Counter { frames, multiplier, min, max, next: names.mv(next, "$field.next")? }
         },
-        .Projectile { name, point, offset, angle } => {
+        .Projectile { name, point, offset, angle, spread } => {
             let id = names.projectile(name, "$field.name")?
-            .Projectile { id, offset: baker.point(frame, point, "$field.point")?.add(offset), angle }
+            .Projectile { id, offset: baker.point(frame, point, "$field.point")?.add(offset), angle, spread }
         },
+        .Pull => .Pull,
+        .Haul { frames, reach } => {
+            check(report, frames > 0, field, "needs at least one frame")?
+            .Haul { frames, reach }
+        },
+        .Shed(frames) => .Shed(frames),
         .Flip => .Flip,
         .Cue(name) => {
             let index: u64 = 0
@@ -313,5 +320,5 @@ priv fn check_projectile(p: ProjectileFile, report: Report) fails { Error } {
     check_hit(d.hit, "$at.hit", report)?
     check(report, d.lifetime > 0, "$at.lifetime", "must be above zero")?
     check(report, d.radius + d.growth * d.lifetime.to_f32() > 0.0, "$at.radius", "must be above zero")?
-    check(report, d.length >= 0.0 && d.speed >= 0.0, "$at.speed", "speed and length must be zero or more")?
+    check(report, d.length >= 0.0 && d.speed >= 0.0 && d.charged >= 0.0, "$at.speed", "speed and length must be zero or more")?
 }

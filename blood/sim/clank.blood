@@ -6,11 +6,11 @@ namespace sim
 pub struct Clashes {
     /// Bit per fighter that each fighter's attack has to spare until the next tick, whoever goes on.
     pub fighters: [u8; 4] = [0; 4]
-    pub projectiles: [u8; 16] = [0; 16]
+    pub projectiles: [u8; 24] = [0; 24]
     /// Bit per fighter that each fighter's attack has met without beating: it is spent for them.
     pub spent: [u8; 4] = [0; 4]
     pub stopped: [Option<Stop>; 4] = [.None; 4]
-    pub destroyed: [bool; 16] = [false; 16]
+    pub destroyed: [bool; 24] = [false; 24]
 }
 
 /// How an attack that did not win a meeting ends. The strongest of its meetings decides.
@@ -97,6 +97,7 @@ priv fn clank_fighters(data: GameData, state: MatchState, mut events: Events, mu
 priv fn settle(data: GameData, mut state: MatchState, mut events: Events, clashes: Clashes) {
     for i in 0..MAX_FIGHTERS { settle_fighter(mut state.fighters[i], clashes.spent[i], clashes.stopped[i]) }
     for p in 0..MAX_PROJECTILES { if clashes.destroyed[p] { end_projectile(data, mut state, p, mut events) } }
+    knock_quills(data, mut state)
 }
 
 priv fn settle_fighter(mut f: Fighter, spent: u8, stopped: Option<Stop>) {

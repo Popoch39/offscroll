@@ -291,6 +291,7 @@ impl Read for sim.HitDef {
             [
                 "damage", "angle", "growth", "base", "set", "hitlag", "sdi", "shield_damage", "shieldstun",
                 "hitstun", "trip", "effect", "clank", "direction", "target", "weight_independent", "indirect",
+                "stitches",
             ],
             [],
         )?
@@ -313,6 +314,7 @@ impl Read for sim.HitDef {
             target: opt(v, "target", d.target)?,
             weight_independent: opt(v, "weight_independent", d.weight_independent)?,
             indirect: opt(v, "indirect", d.indirect)?,
+            stitches: opt(v, "stitches", d.stitches)?,
         }
     }
 }
@@ -333,7 +335,7 @@ impl Read for ProjectileFile {
         v.check_fields(
             "ProjectileFile",
             [
-                "name", "look", "hit", "radius", "length", "speed", "gravity", "friction", "lifetime", "delay",
+                "name", "look", "hit", "radius", "length", "speed", "charged", "gravity", "friction", "lifetime", "delay",
                 "growth", "on_ground", "pierces", "rehit", "reflectable", "max_active",
             ],
             ["name", "look", "hit", "radius", "speed", "lifetime", "on_ground", "reflectable"],
@@ -344,6 +346,7 @@ impl Read for ProjectileFile {
             radius: need(v, "radius")?,
             length: opt(v, "length", 0.0)?,
             speed: need(v, "speed")?,
+            charged: opt(v, "charged", 0.0)?,
             gravity: opt(v, "gravity", 0.0)?,
             friction: opt(v, "friction", 0.0)?,
             lifetime: need(v, "lifetime")?,

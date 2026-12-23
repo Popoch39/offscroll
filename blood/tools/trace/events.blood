@@ -145,6 +145,22 @@ priv fn digest_event(event: sim.Event, mut h: sim.Digester) {
             h.write(look.to_u64())
             h.vec(at)
         }
+        .Planted { owner, host, at } => {
+            h.write(30)
+            h.write(owner.to_u64())
+            h.write(host.to_u64())
+            h.vec(at)
+        }
+        .Pulled { fighter, count } => {
+            h.write(31)
+            h.write(fighter.to_u64())
+            h.write(count.to_u64())
+        }
+        .Caught { fighter, at } => {
+            h.write(32)
+            h.write(fighter.to_u64())
+            h.vec(at)
+        }
         .Knockout { fighter, by, at, kind } => {
             h.write(25)
             h.write(fighter.to_u64())

@@ -35,6 +35,8 @@ priv enum MechanicFile {
     Signature { strokes: u8, damage: f32, knockback: f32 }
     /// Name of the projectile left by each bell hit.
     Echo { projectile: str }
+    /// See `sim.ThreadsDef`. The projectiles are names here.
+    Threads { rules: sim.ThreadsDef, recall: str, burst: str }
 }
 
 struct MoveFile {
@@ -133,9 +135,12 @@ priv enum EventKindFile {
     /// `lifetime` is the share of its full lifetime that a reflected projectile starts again with.
     Reflect { frames: u16, damage: f32, speed: f32, lifetime: f32 }
     Counter { frames: u16, multiplier: f32, min: f32, max: f32, next: str }
-    Projectile { name: str, point: str, offset: sim.Vec2, angle: f32 }
+    Projectile { name: str, point: str, offset: sim.Vec2, angle: f32, spread: f32 }
     Flip
     Cue(str)
+    Pull
+    Haul { frames: u16, reach: f32 }
+    Shed(u16)
 }
 
 priv struct ProjectileFile { name: str, def: sim.ProjectileDef }
@@ -153,14 +158,14 @@ priv const CLANKS: [str; 3] = ["Normal", "Transcendent", "Trample"]
 priv const DIRECTIONS: [str; 4] = ["Away", "Forward", "Backward", "Toward"]
 priv const TARGETS: [str; 3] = ["Any", "Grounded", "Airborne"]
 priv const TRIGGERS: [str; 5] = ["Attack", "Special", "Hit", "Always", "Land"]
-priv const ON_GROUNDS: [str; 5] = ["Vanish", "Stick", "Slide", "Bounce", "Pass"]
-priv const LOOKS: [str; 2] = ["Dart", "Echo"]
+priv const ON_GROUNDS: [str; 6] = ["Vanish", "Stick", "Slide", "Bounce", "Pass", "Plant"]
+priv const LOOKS: [str; 3] = ["Dart", "Echo", "Quill"]
 priv const ARMORS: [str; 4] = ["None", "Super", "Damage", "Knockback"]
-priv const MECHANICS: [str; 3] = ["None", "Signature", "Echo"]
+priv const MECHANICS: [str; 4] = ["None", "Signature", "Echo", "Threads"]
 priv const EASES: [str; 9] = ["lin", "in", "in2", "out", "out2", "snap", "io", "back", "hold"]
-priv const EVENTS: [str; 13] = [
+priv const EVENTS: [str; 16] = [
     "Velocity", "Aim", "Air", "Traction", "Intangible", "Armor", "Reflect", "Counter", "Projectile", "Flip", "Cue",
-    "OnGround", "InAir",
+    "Pull", "Haul", "Shed", "OnGround", "InAir",
 ]
 
 impl Read for sim.MoveKind {
@@ -242,22 +247,50 @@ impl Read for MechanicFile {
                 v.check_fields("Signature", ["strokes", "damage", "knockback"], ["strokes", "damage", "knockback"])?
                 .Signature { strokes: need(v, "strokes")?, damage: need(v, "damage")?, knockback: need(v, "knockback")? }
             },
-            _ => {
+            2 => {
                 v.check_fields("Echo", ["projectile"], ["projectile"])?
                 .Echo { projectile: need(v, "projectile")? }
             },
+            _ => read_threads(v)?,
         }
+    }
+}
+
+priv fn read_threads(v: ron.Value) -> MechanicFile fails { ron.Bad } {
+    v.check_fields(
+        "Threads",
+        [
+            "quills", "recall", "burst", "burst_at", "per_body", "arm", "ground_life", "body_life", "regrow", "lost",
+            "shaken",
+        ],
+        ["recall", "burst"],
+    )?
+    let d = sim.ThreadsDef {}
+    .Threads {
+        rules: sim.ThreadsDef {
+            quills: opt(v, "quills", d.quills)?,
+            burst_at: opt(v, "burst_at", d.burst_at)?,
+            per_body: opt(v, "per_body", d.per_body)?,
+            arm: opt(v, "arm", d.arm)?,
+            ground_life: opt(v, "ground_life", d.ground_life)?,
+            body_life: opt(v, "body_life", d.body_life)?,
+            regrow: opt(v, "regrow", d.regrow)?,
+            lost: opt(v, "lost", d.lost)?,
+            shaken: opt(v, "shaken", d.shaken)?,
+        },
+        recall: need(v, "recall")?,
+        burst: need(v, "burst")?,
     }
 }
 
 impl Read for EventFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         let i = v.variant_index("EventFile", EVENTS)?
-        if i < 11 { return EventFile { when: .Any, nested: false, kind: event_kind(v, i)? } }
+        if i < 14 { return EventFile { when: .Any, nested: false, kind: event_kind(v, i)? } }
         let under = inner(v)?
         let e: EventFile = Read.read(under) catch { e => fail e.at(under.line()) }
         e.nested = e.when != .Any
-        e.when = if i == 11 { .Ground } else { .Air }
+        e.when = if i == 14 { .Ground } else { .Air }
         e
     }
 }
@@ -304,18 +337,28 @@ priv fn event_kind(v: ron.Value, i: u64) -> EventKindFile fails { ron.Bad } {
             }
         },
         8 => {
-            v.check_fields("Projectile", ["name", "point", "offset", "angle"], ["name", "point", "angle"])?
+            v.check_fields("Projectile", ["name", "point", "offset", "angle", "spread"], ["name", "point", "angle"])?
             .Projectile {
                 name: need(v, "name")?,
                 point: need(v, "point")?,
                 offset: opt(v, "offset", sim.Vec2.ZERO)?,
                 angle: need(v, "angle")?,
+                spread: opt(v, "spread", 0.0)?,
             }
         },
         9 => {
             bare(v)?
             .Flip
         },
-        _ => .Cue(Read.read(inner(v)?)?),
+        10 => .Cue(Read.read(inner(v)?)?),
+        11 => {
+            bare(v)?
+            .Pull
+        },
+        12 => {
+            v.check_fields("Haul", ["frames", "reach"], ["frames", "reach"])?
+            .Haul { frames: need(v, "frames")?, reach: need(v, "reach")? }
+        },
+        _ => .Shed(Read.read(inner(v)?)?),
     }
 }

@@ -228,10 +228,18 @@ priv fn in_air(h: Hunt, i: u8) -> Option<Script> {
 priv fn special(h: Hunt, i: u64, side: f32) -> Option<Script> {
     let slot = SPECIALS[i]
     let def: view sim.FighterDef = def_of(h.world, h.me)
-    let throws = if def.moves.get_view(slot.index()) is .Some(mv) { shoots(mv) } else { false }
+    let throws = false
+    let reels = false
+    if def.moves.get_view(slot.index()) is .Some(mv) {
+        // A way back is never spent on a shot, and an empty crest throws nothing.
+        let empty = sim.threads_of(h.world.data, h.me.def).is_some() &&
+            sim.quills_left(h.world.data, h.world.state, h.world.me.to_u8()) == 0
+        throws = shoots(mv) && slot != .SpecialUp && !empty
+        reels = pulls(mv, 0)
+    }
     // A neutral or down special keeps the facing, unless the stick was just pushed.
     let facing = if slot == .SpecialSide { side } else { h.me.facing }
-    let useful = (throws && h.shots && facing == side) || covers(h, slot, facing, 0, sim.vec2(8.0, 8.0))
+    let useful = reels || (throws && h.shots && facing == side) || covers(h, slot, facing, 0, sim.vec2(8.0, 8.0))
     if !useful { return .None }
     .Some(Script.new().then(pushed(SPECIAL_STICKS[i], side), sim.button.SPECIAL, 1).drifting(side * TILT))
 }

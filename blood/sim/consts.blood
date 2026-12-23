@@ -3,7 +3,8 @@ namespace sim
 
 pub const TICKS_PER_SECOND: u32 = 60
 pub const MAX_FIGHTERS: u64 = 4
-pub const MAX_PROJECTILES: u64 = 16
+/// Four crests of five quills, with room to spare.
+pub const MAX_PROJECTILES: u64 = 24
 
 // --- Damage ---
 pub const MAX_PERCENT: f32 = 999.0
@@ -330,6 +331,8 @@ pub struct Speed {
 pub const CHARGE_FRAMES: u16 = 60
 pub const CHARGE_HOLD: u16 = 120
 pub const CHARGE_BONUS: f32 = 0.4
+/// Longest charge of a special.
+pub const SPECIAL_CHARGE: u16 = 20
 pub const B_REVERSE_FRAMES: u16 = 4
 pub const B_REVERSE_FLICK: u8 = 3
 pub const TURNAROUND_SPECIAL: u8 = 9

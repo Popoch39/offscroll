@@ -742,6 +742,30 @@ A bell hit leaves an echo at its point of impact.
 - An echo enters the stale queue with the hit it comes from, once.
 - The wave of Toll draws in the same way, toward whoever owns it: once reflected, toward the reflector. It leaves on the first active frame of the blow, so it passes whoever the blow has just frozen, and the blow decides their launch.
 
+### Quills on threads (our own rule)
+
+Istra carries five quills in her crest, each tied to her hand by a thread. A thrown quill plants, and a pull brings every planted one back in a straight line, through whoever stands in between.
+
+| Rule | Value |
+|---|---|
+| Quills in a full crest | 5 |
+| Planted quill answers a pull | from 12 frames after it stuck |
+| Stays in the stage, or hanging in the air | 480 frames |
+| Stays in a body | 300 frames, at most 3 in the same one |
+| Grows again | 120 frames after it fell or broke, 240 after a reflector took it |
+| Pull | 4.5 units per frame, oldest first, one quill every 3 frames |
+| Hits of one pull on one victim | two that draw it in, then a burst that launches. Never a fourth |
+| Throw held | up to 20 frames, 28 units for a tap to 60 for a full charge |
+| Shaken out | a hit of 10% or more on Istra drops every quill planted in a body |
+
+- A planted quill has no hitbox. It hurts on its way out and on its way back.
+- A thrown quill that hits a body stays in it, at the place it touched, and moves with it. On a shield, a counter or an invincible body it drops on the floor in front of them, and plants there.
+- One that finds neither floor nor wall falls until the blast line. The quill of Lifeline weighs nothing: it hangs where its flight ends, and an attack that touches it knocks it down.
+- A quill coming back passes through every victim, shields included, cannot be reflected and never clanks. It ignores a fighter whose launch will KO, as an echo does.
+- One pull is one use of the move for staling, whatever comes back.
+- Reflected, a quill loses its thread. It belongs to the reflector and ends like any other projectile.
+- Quills vanish with their owner. A quill in a fighter who is KO'd goes back to growing.
+
 ## Armor and invulnerability
 
 | Type | Rule |

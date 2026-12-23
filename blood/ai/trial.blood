@@ -46,6 +46,7 @@ priv fn try_out(h: Hunt, mut lab: Lab, script: Script) -> Option<Trial> {
         if landed.is_some() { continue }
         if started && moving {
             landed = strike(h, f, t)
+            if landed.is_none() { landed = reel(h, f, t) }
             if h.shots && landed.is_none() && !fired {
                 if lab.fired() is .Some(shot) {
                     fired = true
@@ -73,7 +74,7 @@ priv fn last_threat(def: sim.FighterDef, f: sim.Fighter, fired: bool) -> u16 {
         let h: view sim.HitboxDef = mv.hitboxes[i]
         if h.when.allows(f.grounded()) { last = std.num.max(last, h.frames.1) }
     }
-    if (!fired && shoots(mv)) || mv.follow_up.is_some() { std.num.max(last, mv.total) } else { last }
+    if (!fired && shoots(mv)) || pulls(mv, 0) || mv.follow_up.is_some() { std.num.max(last, mv.total) } else { last }
 }
 
 priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> {
@@ -104,6 +105,53 @@ priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> {
     best
 }
 
+/// Pulls the planted quills on the frame of the move that does it, and follows them home through the opponent.
+priv fn reel(h: Hunt, f: sim.Fighter, from: u16) -> Option<Landed> {
+    let data = h.world.data
+    let .Some(mv) = def_of(h.world, f).moves.get_view(f.mv.to_u64()) else { return .None }
+    if !pulls(mv, f.frame) { return .None }
+    let .Some(rules) = sim.threads_of(data, f.def) else { return .None }
+    let .Some(def) = def_of(h.world, f).projectiles.get_view(rules.recall.to_u64()) else { return .None }
+    let hand = sim.thread_hand(data, f)
+    let through: u8 = 0
+    let first: u16 = 0
+    let side = f.facing
+    for shot in h.world.state.projectiles {
+        if !shot.active || shot.owner.to_u64() != h.world.me || shot.thread != .Planted { continue }
+        if shot.age + from < rules.arm { continue }
+        let start = if shot.host == sim.NONE { shot.pos } else { h.foe.at(from).body.center() }
+        let way = hand.sub(start)
+        let ticks = (way.length() / def.speed.max(0.1)).to_u16() + 1
+        for k in 0..std.num.min(ticks, HORIZON.to_u16()) + 1 {
+            let t = from + k
+            if t.to_u64() > HORIZON { break }
+            let moment: view Moment = h.foe.at(t)
+            let at = start.add(way.scale(k.to_f32() / ticks.to_f32()))
+            if !moment.open || !moment.body.overlaps(sim.Capsule.circle(at, def.radius)) { continue }
+            if through == 0 || t < first {
+                first = t
+                if way.x != 0.0 { side = sim.sign(way.x) }
+            }
+            through += 1
+            break
+        }
+    }
+    if through == 0 { return .None }
+    let hit = def.hit
+    if through >= rules.burst_at {
+        if def_of(h.world, f).projectiles.get_view(rules.burst.to_u64()) is .Some(burst) { hit = burst.hit }
+    }
+    // All of them count, although only the last one launches.
+    hit.damage += def.hit.damage * (std.num.min(through, rules.burst_at) - 1).to_f32()
+    .Some(Landed { at: first, hit, kind: .Strike, mv: f.mv, direction: side, blocked: false, shot: true })
+}
+
+/// The move pulls quills back, on this frame or, for 0, on any.
+priv fn pulls(mv: sim.MoveDef, frame: u16) -> bool {
+    for e in mv.events { if e.kind is .Pull && (frame == 0 || e.frame == frame) { return true } }
+    false
+}
+
 /// Follows a projectile until it meets the opponent.
 priv fn fly(h: Hunt, def: sim.ProjectileDef, f: sim.Fighter, shot: Fired, from: u16) -> Option<Landed> {
     let pos = f.pos.add(shot.offset.faced(f.facing))
@@ -126,7 +174,7 @@ priv fn fly(h: Hunt, def: sim.ProjectileDef, f: sim.Fighter, shot: Fired, from: 
         if floor is .Some(y) {
             pos.y = y
             match def.on_ground {
-                .Vanish => return .None,
+                .Vanish | .Plant => return .None,
                 .Stick => vel = sim.Vec2.ZERO,
                 .Slide => vel.y = 0.0,
                 .Bounce => vel.y *= -0.8,

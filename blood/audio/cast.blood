@@ -52,9 +52,21 @@ pub struct Kit {
     pub beat_count: u64 = 0
     /// A stroke of a `Mechanic.Signature`, and the last one.
     pub strokes: Option<(Sound, Sound)> = .None
+    /// The life of a quill, see `Mechanic.Threads`.
+    pub quills: Option<Quills> = .None
     /// For menus: chosen, and victorious.
     pub pick: Sound = Sound.MenuConfirm
     pub cheer: Sound = Sound.MenuStart
+}
+
+@derive(Copy)
+pub struct Quills {
+    /// In the ground, and in a body.
+    pub planted: Sound
+    pub lodged: Sound
+    /// The threads go tight, then each quill comes back to the hand.
+    pub pulled: Sound
+    pub caught: Sound
 }
 
 /// The voice of a fighter.

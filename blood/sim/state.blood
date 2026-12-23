@@ -223,6 +223,10 @@ pub struct Fighter {
     /// Damage bonus of the move in progress: counters and spent signatures.
     pub power: f32 = 1.0
     pub power_knockback: f32 = 1.0
+    /// Where the stick has turned the last throw, in degrees from the facing.
+    pub aim: f32 = 0.0
+    /// Quills of the last pull that went through each fighter.
+    pub pulled: [u8; 4] = [0; 4]
     /// Stale multiplier of the move in progress, fixed when it starts so a multi-hit does not stale itself.
     pub staleness: f32 = 1.0
     pub short_hop_attack: bool = false
@@ -375,6 +379,8 @@ pub fn Fighter.digest(s: Fighter, mut h: Digester) {
     h.float(s.counter_damage)
     h.float(s.power)
     h.float(s.power_knockback)
+    h.float(s.aim)
+    for x in s.pulled { h.write(x.to_u64()) }
     h.float(s.staleness)
     h.flag(s.short_hop_attack)
     h.write(s.landing_lag.to_u64())
@@ -451,6 +457,19 @@ pub fn Fighter.digest(s: Fighter, mut h: Digester) {
     h.write(s.strokes_by.to_u64())
 }
 
+/// Where a quill is in its life, see `Mechanic.Threads`.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Thread {
+    /// Not a quill, or one whose thread was cut.
+    Loose,
+    Flying,
+    Falling,
+    Planted,
+    Recalled,
+    /// Neither seen nor felt: its place in the crest is still empty.
+    Regrowing,
+}
+
 @derive(Copy, Eq)
 pub struct Projectile {
     pub active: bool = false
@@ -477,6 +496,11 @@ pub struct Projectile {
     pub power: f32 = 1.0
     pub reflections: u8 = 0
     pub resting: bool = false
+    pub thread: Thread = Thread.Loose
+    /// Body that a quill is stuck in, and where: from its middle, X along its facing. `heading` turns with it too.
+    pub host: u8 = NONE
+    pub anchor: Vec2 = Vec2.ZERO
+    pub heading: Vec2 = Vec2.ZERO
 }
 
 pub fn Projectile.digest(s: Projectile, mut h: Digester) {
@@ -499,6 +523,10 @@ pub fn Projectile.digest(s: Projectile, mut h: Digester) {
     h.float(s.power)
     h.write(s.reflections.to_u64())
     h.flag(s.resting)
+    h.write(s.thread.index())
+    h.write(s.host.to_u64())
+    h.vec(s.anchor)
+    h.vec(s.heading)
 }
 
 /// Everything that changes during a match.
@@ -516,7 +544,7 @@ pub struct MatchState {
     pub rules: Rules = Rules {}
     pub rng: Rng = Rng {}
     pub fighters: [Fighter; 4] = [Fighter {}; 4]
-    pub projectiles: [Projectile; 16] = [Projectile {}; 16]
+    pub projectiles: [Projectile; 24] = [Projectile {}; 24]
     pub projectile_serial: u16 = 0
 }
 

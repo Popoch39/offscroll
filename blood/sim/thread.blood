@@ -1,0 +1,410 @@
+/// Quills on threads: thrown, planted in a floor or a body, then pulled back to the hand of their owner through whoever
+/// stands in between. A quill is a projectile for its whole life, even while it regrows: what is left in the crest is what
+/// no slot holds.
+namespace sim
+
+/// Ticks between two quills of one pull, so each of them is felt.
+pub const PULL_STAGGER: u16 = 3
+/// How fast a quill that dropped falls, per tick and at most.
+priv const QUILL_FALL: (f32, f32) = (0.12, 2.4)
+/// Two hitboxes this close to a hanging quill knock it down.
+priv const QUILL_REACH: f32 = 1.4
+/// How far up her body a thread is held, as a share of her height, and how far in front of her.
+priv const HAND: (f32, f32) = (0.55, 1.5)
+/// How deep and how far apart quills sit in a body, as shares of its half width and its height.
+priv const SEAT: (f32, f32) = (0.55, 0.3)
+/// Nothing further than this can haul its owner.
+priv const HAUL_REACH: f32 = 90.0
+priv const HAUL_SPEED: f32 = 6.0
+/// The little hop of a Lifeline that finds nothing to hold.
+priv const HAUL_NOTHING: f32 = 1.3
+
+/// The rules of the quills of a fighter, if it has any.
+pub fn threads_of(data: GameData, def: u8) -> Option<ThreadsDef> {
+    if def.to_u64() >= data.fighters.len() { return .None }
+    if data.fighters[def.to_u64()].mechanic is .Threads(rules) { .Some(rules) } else { .None }
+}
+
+/// Out of the crest, whatever its place in its life.
+priv fn is_quill_of(shot: Projectile, owner: u8) -> bool { shot.active && shot.owner == owner && shot.thread != .Loose }
+
+/// Quills left in the crest of a fighter, 0 for one without any.
+pub fn quills_left(data: GameData, state: MatchState, fighter: u8) -> u8 {
+    let .Some(rules) = threads_of(data, state.fighters[fighter.to_u64()].def) else { return 0 }
+    let out: u8 = 0
+    for i in 0..MAX_PROJECTILES { if is_quill_of(state.projectiles[i], fighter) { out += 1 } }
+    num.sat_sub_u8(rules.quills, out)
+}
+
+/// The middle of a body, where threads are tied and quills are counted from.
+priv fn heart(data: GameData, f: Fighter) -> Vec2 {
+    f.pos.add(vec2(0.0, data.fighters[f.def.to_u64()].attributes.height * 0.5))
+}
+
+/// Where a fighter holds its threads.
+pub fn thread_hand(data: GameData, f: Fighter) -> Vec2 {
+    f.pos.add(vec2(HAND.1 * f.facing, data.fighters[f.def.to_u64()].attributes.height * HAND.0))
+}
+
+/// Can hurt someone. A planted quill cannot, and neither can one that falls or regrows.
+pub fn Projectile.strikes(shot: Projectile) -> bool {
+    shot.active && (shot.thread is .Loose | .Flying || (shot.thread is .Recalled && shot.wait == 0 && shot.age > 0))
+}
+
+/// Can be seen, and has a thread when its owner still holds it.
+pub fn Projectile.is_visible(shot: Projectile) -> bool { shot.active && shot.thread != .Regrowing }
+
+/// Out of play until the crest has grown it again.
+priv fn regrow(mut shot: Projectile, frames: u16) {
+    shot.thread = .Regrowing
+    shot.host = NONE
+    shot.vel = Vec2.ZERO
+    shot.resting = false
+    shot.wait = 0
+    shot.age = 0
+    shot.life = std.num.max(frames, 1)
+}
+
+priv fn drop_quill(mut shot: Projectile, speed: Vec2) {
+    shot.thread = .Falling
+    shot.host = NONE
+    shot.vel = speed
+    shot.resting = false
+    shot.wait = 0
+    shot.age = 0
+}
+
+/// Sticks where it is. `resting` tells one in the ground from one that hangs in the air.
+priv fn plant(mut shot: Projectile, rules: ThreadsDef, rests: bool, mut events: Events) {
+    shot.thread = .Planted
+    shot.host = NONE
+    shot.vel = Vec2.ZERO
+    shot.resting = rests
+    shot.age = 0
+    shot.life = rules.ground_life
+    events.push(.Planted { owner: shot.owner, host: NONE, at: shot.pos })
+}
+
+/// Quills of this owner in one body.
+priv fn quills_in(state: MatchState, owner: u8, host: u8) -> u8 {
+    let n: u8 = 0
+    for i in 0..MAX_PROJECTILES {
+        if is_quill_of(state.projectiles[i], owner) && state.projectiles[i].host == host { n += 1 }
+    }
+    n
+}
+
+/// Leaves a quill in a body, near the place it was touched. A body that is full lets it drop.
+priv fn lodge(data: GameData, mut state: MatchState, p: u64, victim: u8, at: Vec2, mut events: Events) {
+    let owner = state.projectiles[p].owner
+    let .Some(rules) = threads_of(data, state.projectiles[p].source) else { return }
+    let seated = quills_in(state, owner, victim)
+    if seated >= rules.per_body {
+        drop_quill(mut state.projectiles[p], vec2(-state.projectiles[p].heading.x * 0.4, 0.8))
+        return
+    }
+    let v: view Fighter = state.fighters[victim.to_u64()]
+    let a: view Attributes = data.fighters[v.def.to_u64()].attributes
+    let from = at.sub(heart(data, v)).faced(v.facing)
+    let anchor = vec2(
+        from.x.clamp(-a.half_width * SEAT.0, a.half_width * SEAT.0),
+        from.y.clamp(-a.height * SEAT.1, a.height * SEAT.1),
+    )
+    let shot = state.projectiles[p]
+    shot.thread = .Planted
+    shot.host = victim
+    shot.anchor = anchor
+    shot.heading = shot.heading.faced(v.facing)
+    shot.vel = Vec2.ZERO
+    shot.resting = false
+    shot.age = 0
+    shot.life = rules.body_life
+    state.projectiles[p] = shot
+    events.push(.Planted { owner, host: victim, at })
+}
+
+/// A blow that sews: puts quills of the crest straight into the victim.
+priv fn stitch(data: GameData, mut state: MatchState, hit: Hit, mut events: Events) {
+    let count = hit.def.stitches
+    if count == 0 || threads_of(data, state.fighters[hit.owner.to_u64()].def).is_none() { return }
+    for k in 0..count {
+        let .Some(p) = take_quill(data, mut state, hit.owner, hit.at) else { return }
+        // Fanned out around the way the blow went.
+        let lean = (k.to_f32() - (count - 1).to_f32() * 0.5) * 34.0
+        state.projectiles[p].heading = polar(-12.0 + lean, 1.0).faced(state.fighters[hit.owner.to_u64()].facing)
+        lodge(data, mut state, p, hit.victim, hit.at.add(vec2(0.0, lean * -0.06)), mut events)
+    }
+}
+
+/// Takes a quill out of the crest. None when it is empty.
+priv fn take_quill(data: GameData, mut state: MatchState, owner: u8, at: Vec2) -> Option<u64> {
+    if quills_left(data, state, owner) == 0 { return .None }
+    let f = owner.to_u64()
+    for slot in 0..MAX_PROJECTILES {
+        if state.projectiles[slot].active { continue }
+        state.projectile_serial = state.projectile_serial.wrapping_add(1)
+        state.projectiles[slot] = Projectile {
+            active: true,
+            serial: state.projectile_serial,
+            owner,
+            source: state.fighters[f].def,
+            mv: state.fighters[f].mv,
+            attack: state.fighters[f].attack,
+            // The move that threw it has its own entry in the stale queue.
+            counted: true,
+            pos: at,
+            last_pos: at,
+            facing: state.fighters[f].facing,
+            thread: .Flying,
+            life: 1,
+        }
+        return .Some(slot)
+    }
+    .None
+}
+
+/// Empties the crest for a while: what a missed Final Smash costs.
+pub fn shed(data: GameData, mut state: MatchState, by: u8, frames: u16) {
+    for i in 0..MAX_PROJECTILES {
+        if is_quill_of(state.projectiles[i], by) { regrow(mut state.projectiles[i], frames) }
+    }
+    while take_quill(data, mut state, by, state.fighters[by.to_u64()].pos) is .Some(p) {
+        regrow(mut state.projectiles[p], frames)
+    }
+}
+
+/// Every planted quill that has settled, one after the other from the oldest.
+pub fn pull(data: GameData, mut state: MatchState, by: u8, mut events: Events) {
+    let b = by.to_u64()
+    let .Some(rules) = threads_of(data, state.fighters[b].def) else { return }
+    state.fighters[b].pulled = [0; 4]
+    let count: u8 = 0
+    while oldest_ready(state, by, rules.arm) is .Some(p) {
+        let shot = state.projectiles[p]
+        shot.thread = .Recalled
+        shot.def = rules.recall
+        shot.mv = state.fighters[b].mv
+        shot.attack = state.fighters[b].attack
+        shot.counted = false
+        shot.hit_mask = 0
+        shot.wait = count.to_u16() * PULL_STAGGER
+        shot.age = 0
+        shot.life = 120
+        shot.last_pos = shot.pos
+        shot.resting = false
+        state.projectiles[p] = shot
+        count += 1
+    }
+    if count > 0 { events.push(.Pulled { fighter: by, count }) }
+}
+
+priv fn oldest_ready(state: MatchState, owner: u8, arm: u16) -> Option<u64> {
+    let best: Option<u64> = .None
+    let oldest: u16 = 0
+    for i in 0..MAX_PROJECTILES {
+        let p: view Projectile = state.projectiles[i]
+        if !is_quill_of(p, owner) || p.thread != .Planted || p.age < arm { continue }
+        let age = state.projectile_serial.wrapping_sub(p.serial)
+        if best.is_none() || age > oldest {
+            best = .Some(i)
+            oldest = age
+        }
+    }
+    best
+}
+
+/// Hauls a fighter along the thread of the quill it has just thrown, or else of the nearest one, to arrive in `frames`.
+pub fn haul(data: GameData, mut state: MatchState, by: u8, frames: u16) {
+    let b = by.to_u64()
+    let from = heart(data, state.fighters[b])
+    let target: Option<Vec2> = .None
+    let nearest = HAUL_REACH
+    for i in 0..MAX_PROJECTILES {
+        let p: view Projectile = state.projectiles[i]
+        if !is_quill_of(p, by) || !(p.thread is .Planted | .Flying) { continue }
+        // The one of this very move wins over any other.
+        let own = p.attack == state.fighters[b].attack && p.age < frames && p.host == NONE
+        let far = if own { 0.0 } else { p.pos.sub(from).length() }
+        if far < nearest {
+            nearest = far
+            target = .Some(p.pos)
+        }
+    }
+    let way = if target is .Some(to) { to.sub(from).scale(1.0 / std.num.max(frames, 1).to_f32()) } else { vec2(0.0, HAUL_NOTHING) }
+    let speed = way.length()
+    if speed > HAUL_SPEED { way = way.scale(HAUL_SPEED / speed) }
+    set_course(mut state.fighters[b], way)
+}
+
+priv fn set_course(mut f: Fighter, way: Vec2) {
+    f.vel = way
+    f.move_speed = vec2(way.x.abs(), way.y.abs())
+    f.fast_fall = false
+    f.jump_rise = 0
+    if way.y > 0.0 && f.grounded() { f.leave_ground() }
+}
+
+/// A heavy blow on their owner shakes every quill out of the bodies that carry them.
+priv fn shake(data: GameData, mut state: MatchState, owner: u8, damage: f32) {
+    let .Some(rules) = threads_of(data, state.fighters[owner.to_u64()].def) else { return }
+    if damage < rules.shaken { return }
+    for i in 0..MAX_PROJECTILES {
+        let held = is_quill_of(state.projectiles[i], owner) && state.projectiles[i].thread is .Planted
+        if held && state.projectiles[i].host != NONE { drop_quill(mut state.projectiles[i], vec2(0.0, 0.9)) }
+    }
+}
+
+/// Attacks knock down the quills of others that hang in the air.
+priv fn knock_quills(data: GameData, mut state: MatchState) {
+    for p in 0..MAX_PROJECTILES {
+        let shot = state.projectiles[p]
+        if !shot.active || shot.thread != .Planted || shot.resting || shot.host != NONE { continue }
+        for f in 0..MAX_FIGHTERS {
+            if shot.owner.to_u64() == f || state.fighters[f].action != .Move { continue }
+            if reaches_quill(data, state.fighters[f], shot.pos) { drop_quill(mut state.projectiles[p], vec2(0.0, 0.6)) }
+        }
+    }
+}
+
+priv fn reaches_quill(data: GameData, f: Fighter, at: Vec2) -> bool {
+    for active in active_hitboxes(data, f) {
+        let mv: view MoveDef = current_move(data, f)
+        let h: view HitboxDef = mv.hitboxes[active.index]
+        if h.kind == .Strike && active.shape.overlaps(Capsule.circle(at, QUILL_REACH)) { return true }
+    }
+    false
+}
+
+/// What becomes of a thrown quill once it has touched someone.
+priv fn settle_quill(data: GameData, mut state: MatchState, p: u64, hit: Hit, mut events: Events) {
+    if !(state.projectiles[p].thread is .Flying) { return }
+    if hit.outcome is .Strike {
+        lodge(data, mut state, p, hit.victim, hit.at, mut events)
+    } else {
+        // Off a shield or an untouchable body, it lands in front of them.
+        drop_quill(mut state.projectiles[p], vec2(-state.projectiles[p].heading.x * 0.45, 0.9))
+    }
+}
+
+/// One tick of a quill, whatever it is doing.
+priv fn tend_quill(data: GameData, stage: StageDef, mut state: MatchState, p: u64, mut events: Events) {
+    let shot = state.projectiles[p]
+    let owner: view Fighter = state.fighters[shot.owner.to_u64()]
+    let rules = threads_of(data, shot.source)
+    let gone = owner.action.is_absent() || owner.action.is_respawning()
+    if gone || rules.is_none() {
+        state.projectiles[p].active = false
+        return
+    }
+    let .Some(rules) = rules else { return }
+    match shot.thread {
+        .Loose => {}
+        .Flying | .Falling => {
+            if definition(data, shot) is .Some(def) { fly_quill(def, rules, stage, mut state.projectiles[p], mut events) }
+        }
+        .Planted => {
+            if shot.host != NONE && !state.fighters[shot.host.to_u64()].is_present() {
+                regrow(mut state.projectiles[p], rules.regrow)
+                return
+            }
+            follow_host(data, mut state, p)
+            state.projectiles[p].age = shot.age.saturating_add(1)
+            if state.projectiles[p].age > state.projectiles[p].life { lose_quill(data, mut state, p, rules.regrow, mut events) }
+        }
+        .Recalled => {
+            if shot.wait > 0 {
+                follow_host(data, mut state, p)
+                state.projectiles[p].wait = shot.wait - 1
+                return
+            }
+            follow_host(data, mut state, p)
+            let hand = thread_hand(data, state.fighters[shot.owner.to_u64()])
+            let speed: f32 = if definition(data, shot) is .Some(def) { def.speed } else { 1.0 }
+            come_home(mut state.projectiles[p], hand, speed, mut events)
+        }
+        .Regrowing => {
+            state.projectiles[p].age = shot.age.saturating_add(1)
+            if state.projectiles[p].age > shot.life { state.projectiles[p].active = false }
+        }
+    }
+}
+
+/// A quill in a body goes where the body goes.
+priv fn follow_host(data: GameData, mut state: MatchState, p: u64) {
+    let shot = state.projectiles[p]
+    if shot.host == NONE { return }
+    let host: view Fighter = state.fighters[shot.host.to_u64()]
+    let at = heart(data, host).add(shot.anchor.faced(host.facing))
+    state.projectiles[p].last_pos = shot.pos
+    state.projectiles[p].pos = at
+}
+
+/// Straight to the hand, through everything. It strikes once more on the tick it arrives.
+priv fn come_home(mut shot: Projectile, hand: Vec2, speed: f32, mut events: Events) {
+    if shot.resting || shot.age >= shot.life {
+        shot.active = false
+        events.push(.Caught { fighter: shot.owner, at: hand })
+        return
+    }
+    shot.age += 1
+    shot.host = NONE
+    let way = hand.sub(shot.pos)
+    let far = way.length()
+    shot.last_pos = shot.pos
+    if far <= speed {
+        shot.pos = hand
+        shot.resting = true
+    } else {
+        shot.vel = way.scale(speed / far)
+        shot.pos = shot.pos.add(shot.vel)
+        shot.heading = way.scale(1.0 / far)
+    }
+}
+
+/// Thrown, or dropped. It plants in the first ground it meets, and one that weighs nothing hangs where its flight ends.
+priv fn fly_quill(def: ProjectileDef, rules: ThreadsDef, stage: StageDef, mut shot: Projectile, mut events: Events) {
+    let falls = shot.thread is .Falling
+    shot.age = shot.age.saturating_add(1)
+    let hangs = !falls && def.gravity == 0.0
+    if hangs && shot.age > shot.life {
+        plant(mut shot, rules, false, mut events)
+        return
+    }
+    let vel = shot.vel
+    vel.y = if falls { (vel.y - QUILL_FALL.0).max(-QUILL_FALL.1) } else { vel.y - def.gravity }
+    let from = shot.pos
+    let to = from.add(vel)
+    shot.last_pos = from
+    shot.vel = vel
+    // A dropped quill turns its point to the ground as it goes.
+    shot.heading = if falls { shot.heading.lerp(vec2(0.0, -1.0), 0.16).normalized() } else { vel.normalized() }
+    if vel.y <= 0.0 && floor_under_shot(stage, from, to) is .Some(y) {
+        let share = if from.y > to.y { (from.y - y) / (from.y - to.y) } else { 0.0 }
+        shot.pos = vec2(from.x + vel.x * share, y)
+        plant(mut shot, rules, true, mut events)
+        return
+    }
+    shot.pos = to
+    if inside_solid(stage, to) {
+        shot.pos = from
+        plant(mut shot, rules, true, mut events)
+    } else if !stage.blast.contains(to) {
+        regrow(mut shot, rules.regrow)
+    }
+}
+
+/// Broken, or left in place for too long.
+priv fn lose_quill(data: GameData, mut state: MatchState, p: u64, frames: u16, mut events: Events) {
+    let look: u8 = if definition(data, state.projectiles[p]) is .Some(def) { def.look } else { 0 }
+    events.push(.ProjectileEnded { owner: state.projectiles[p].owner, look, at: state.projectiles[p].pos })
+    regrow(mut state.projectiles[p], frames)
+}
+
+/// Its thread is cut: the crest it came from waits for another one longer than usual.
+priv fn cut_thread(data: GameData, mut state: MatchState, p: u64) {
+    let shot = state.projectiles[p]
+    if shot.thread is .Loose { return }
+    let .Some(rules) = threads_of(data, shot.source) else { return }
+    state.projectiles[p].thread = .Loose
+    if take_quill(data, mut state, shot.owner, shot.pos) is .Some(slot) { regrow(mut state.projectiles[slot], rules.lost) }
+}

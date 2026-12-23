@@ -1,0 +1,446 @@
+/// Quills on threads, see `sim/thread.blood`: planted, carried, pulled back, lost and grown again.
+namespace sim_fixture
+
+priv const QUILL: u64 = 0
+priv const HANGING: u64 = 1
+priv const RECALL: u8 = 2
+priv const BURST: u8 = 3
+priv const RULES: sim.ThreadsDef = sim.ThreadsDef { recall: RECALL, burst: BURST }
+
+/// Fighter 0 throws quills straight ahead with its neutral special and pulls them with its down special.
+priv fn needles() -> Game {
+    let g = Game.new()
+    rearm(mut g.data)
+    g
+}
+
+priv fn rearm(mut data: sim.GameData) {
+    let d: view sim.FighterDef = data.fighters[0]
+    let moves = d.moves.clone()
+    let thrown = at(10, .Projectile { id: 0, offset: sim.vec2(4.0, 7.0), angle: 0.0, spread: 30.0 })
+    moves[sim.Slot.SpecialNeutral.index()].events = thrown.clone()
+    moves[sim.Slot.SpecialNeutral.index()].charge = .Some(5)
+    let up = moves[sim.Slot.SpecialUp.index()].clone()
+    up.events = [
+        sim.MoveEvent { frame: 5, kind: .Projectile { id: 1, offset: sim.vec2(0.0, 7.0), angle: 90.0, spread: 40.0 } },
+        sim.MoveEvent { frame: 12, kind: .Haul { frames: 14, reach: 34.0 } },
+    ]
+    moves[sim.Slot.SpecialUp.index()] = move up
+    moves[sim.Slot.SpecialDown.index()].events = at(8, .Pull)
+    data.fighters[0].moves = move moves
+    data.fighters[0].mechanic = .Threads(RULES)
+    let quill = sim.ProjectileDef {
+        hit: hit(4.0, 361, 0.0, 5.0),
+        radius: 1.2,
+        speed: 3.2,
+        charged: 3.7,
+        gravity: 0.21,
+        lifetime: 90,
+        on_ground: .Plant,
+        reflectable: true,
+    }
+    let pulled = hit(3.5, 361, 100.0, 0.0)
+    pulled.set = 30.0
+    pulled.hitlag = 0.4
+    pulled.direction = .Toward
+    pulled.clank = .Transcendent
+    data.fighters[0].projectiles = [
+        quill,
+        sim.ProjectileDef { speed: 5.6, charged: 0.0, gravity: 0.0, lifetime: 6, ..quill },
+        sim.ProjectileDef { hit: pulled, radius: 1.5, speed: 4.5, lifetime: 120, pierces: true, on_ground: .Pass },
+        sim.ProjectileDef { hit: hit(9.0, 72, 88.0, 62.0), radius: 1.5, speed: 4.5, lifetime: 120, on_ground: .Pass },
+    ]
+}
+
+/// A quill of fighter 0, already in the ground.
+priv fn put(mut g: Game, slot: u64, x: f32, y: f32) {
+    g.state.projectile_serial += 1
+    g.state.projectiles[slot] = sim.Projectile {
+        active: true,
+        serial: g.state.projectile_serial,
+        owner: 0,
+        source: 0,
+        def: 0,
+        mv: sim.Slot.SpecialNeutral.index().to_u8(),
+        counted: true,
+        pos: sim.vec2(x, y),
+        last_pos: sim.vec2(x, y),
+        facing: 1.0,
+        thread: .Planted,
+        resting: true,
+        age: RULES.arm,
+        life: RULES.ground_life,
+        heading: sim.vec2(0.0, -1.0),
+    }
+}
+
+priv fn left(g: Game) -> u8 { sim.quills_left(g.data, g.state, 0) }
+
+priv fn thread(g: Game) -> sim.Thread { g.shot().thread }
+
+test "a quill flies, plants, and leaves the crest" {
+    let g = needles()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 70.0, 0.0, -1.0)
+    assert left(g) == 5
+    g.start_move(0, .SpecialNeutral)
+    g.run(9)
+    assert g.shots() == 0
+    g.step()
+    assert g.shots() == 1 && thread(g) == .Flying && left(g) == 4
+    let _ = g.until("planted", { now => now.saw({ e => (e is .Planted { owner: 0, host: 255, .. }) }) })
+    let shot = g.shot()
+    assert shot.resting && shot.pos.y == 0.0
+    // Between two and three body lengths away.
+    let far = shot.pos.x + 40.0
+    assert far > 24.0 && far < 34.0
+}
+
+test "a held throw goes further" {
+    let far: [f32; 2] = [0.0; 2]
+    for held in 0..2u64 {
+        let g = needles()
+        g.stand(0, -60.0, 0.0, 1.0)
+        g.stand(1, 75.0, 40.0 - 40.0, -1.0)
+        g.state.fighters[1].invincible = 600
+        g.start_move(0, .SpecialNeutral)
+        if held == 1 { g.held[0] = SPECIAL }
+        let frames = g.until("thrown", { now => now.shots() == 1 })
+        assert frames == if held == 1 { 10 + sim.SPECIAL_CHARGE.to_u64() } else { 10u64 }
+        let _ = g.until("planted", { now => thread(now) == .Planted })
+        far[held] = g.shot().pos.x + 60.0
+    }
+    assert far[1] > far[0] * 1.8
+}
+
+test "an empty crest throws nothing" {
+    let g = needles()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 70.0, 0.0, -1.0)
+    for i in 0..5u64 { put(mut g, i, -60.0 + 5.0 * i.to_f32(), 0.0) }
+    assert left(g) == 0
+    g.start_move(0, .SpecialNeutral)
+    for _ in 0..12u64 {
+        g.step()
+        assert !g.saw({ e => (e is .Fired { .. }) })
+    }
+    assert g.shots() == 5
+}
+
+test "a planted quill hurts nobody, falls in the end and grows again" {
+    let g = needles()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 20.0, 0.0, -1.0)
+    put(mut g, 0, 20.0, 0.0)
+    g.state.projectiles[0].age = 0
+    for _ in 0..RULES.ground_life { g.step() }
+    assert thread(g) == .Planted && g.f(1).percent == 0.0
+    g.step()
+    assert g.saw({ e => (e is .ProjectileEnded { owner: 0, .. }) })
+    assert thread(g) == .Regrowing && left(g) == 4
+    g.run(RULES.regrow.to_u64())
+    assert left(g) == 4
+    g.step()
+    assert left(g) == 5
+}
+
+test "a quill that hits stays in the body and moves with it" {
+    let g = needles()
+    g.stand(0, -20.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.start_move(0, .SpecialNeutral)
+    let hit = g.until_hit()
+    assert damage_of(hit) == 4.0 * 1.05 || damage_of(hit) > 4.0
+    assert thread(g) == .Planted && g.shot().host == 1
+    // The touch was on the skin. A tick later the quill sits in its place.
+    g.step()
+    let before = g.shot().pos.sub(g.f(1).pos)
+    g.run(30)
+    g.float(1, 40.0, 50.0, -1.0)
+    g.step()
+    let after = g.shot().pos.sub(g.f(1).pos)
+    close(after.x, before.x, 0.8)
+    close(after.y, before.y, 0.8)
+    let life = RULES.body_life.to_u64()
+    let _ = g.until("fallen out", { now => thread(now) == .Regrowing })
+    assert g.shot().host == sim.NONE && life > 0
+}
+
+test "a body holds three quills and drops the fourth" {
+    let g = needles()
+    g.stand(0, -20.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    for i in 0..3u64 {
+        put(mut g, i, 0.0, 6.0)
+        g.state.projectiles[i].host = 1
+        g.state.projectiles[i].life = RULES.body_life
+    }
+    g.start_move(0, .SpecialNeutral)
+    let _ = g.until_hit()
+    assert g.state.projectiles[3].thread == .Falling
+    let _ = g.until("on the floor", { now => now.state.projectiles[3].thread == .Planted })
+    assert g.state.projectiles[3].host == sim.NONE && g.state.projectiles[3].resting
+}
+
+test "a shielded quill lands in front of the shield" {
+    let g = needles()
+    g.stand(0, -20.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.held[1] = SHIELD
+    g.run(12)
+    g.start_move(0, .SpecialNeutral)
+    let hit = g.until_hit()
+    assert hit is .Shielded { .. }
+    let _ = g.until("on the floor", { now => thread(now) == .Planted })
+    assert g.shot().host == sim.NONE && g.shot().pos.x < 0.0
+}
+
+test "a pull brings every quill home through the opponent" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    for i in 0..3u64 { put(mut g, i, 25.0 + 8.0 * i.to_f32(), 0.0) }
+    g.start_move(0, .SpecialDown)
+    g.run(7)
+    assert thread(g) == .Planted
+    g.step()
+    assert g.saw({ e => (e is .Pulled { fighter: 0, count: 3 }) })
+    let damage: Vec<f32> = []
+    let caught: u64 = 0
+    for _ in 0..90u64 {
+        g.step()
+        for e in g.events.as_slice() {
+            if e is .Hit { damage: d, victim, attacker, .. } {
+                assert victim == 1 && attacker == 0
+                damage.push(d)
+            }
+            if e is .Caught { fighter: 0, .. } { caught += 1 }
+        }
+    }
+    // Two that pull toward her, then the burst.
+    assert damage.len() == 3 && caught == 3
+    assert damage[2] > damage[0] * 2.0
+    assert left(g) == 5 && g.shots() == 0
+    // One pull is one use of the move.
+    assert g.uses(0, .SpecialDown) == 1
+    assert g.f(1).percent > 15.0 && g.f(1).percent < 20.0
+}
+
+test "one quill alone only drags" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    put(mut g, 0, 25.0, 0.0)
+    g.start_move(0, .SpecialDown)
+    let _ = g.until_hit()
+    let from = g.f(1).pos.x
+    g.run(25)
+    assert g.f(1).pos.x < from
+    assert !g.f(1).action.is_absent() && g.f(1).percent < 5.0
+}
+
+test "four and five quills burst once" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    for i in 0..5u64 { put(mut g, i, 25.0 + 4.0 * i.to_f32(), 0.0) }
+    g.start_move(0, .SpecialDown)
+    let hits: u64 = 0
+    for _ in 0..90u64 {
+        g.step()
+        hits += g.count({ e => (e is .Hit { .. }) })
+    }
+    assert hits == 3
+}
+
+test "a quill that has just planted does not answer" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 70.0, 0.0, -1.0)
+    put(mut g, 0, 25.0, 0.0)
+    g.state.projectiles[0].age = 0
+    g.start_move(0, .SpecialDown)
+    g.run(20)
+    assert thread(g) == .Planted
+    put(mut g, 0, 25.0, 0.0)
+    g.start_move(0, .SpecialDown)
+    g.run(8)
+    assert thread(g) == .Recalled
+}
+
+test "a pull with no quill out is an empty gesture" {
+    let g = needles()
+    g.face_off()
+    g.start_move(0, .SpecialDown)
+    for _ in 0..40u64 {
+        g.step()
+        assert g.shots() == 0 && !g.saw({ e => (e is .Pulled { .. } | .Hit { .. }) })
+    }
+}
+
+test "a quill in a body strikes it on the way out" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 10.0, 0.0, -1.0)
+    put(mut g, 0, 10.0, 6.0)
+    g.state.projectiles[0].host = 1
+    g.start_move(0, .SpecialDown)
+    let hit = g.until_hit()
+    assert hit is .Hit { victim: 1, .. }
+    let _ = g.until("home", { now => left(now) == 5 })
+}
+
+test "a blow that sews leaves quills in its victim" {
+    let g = needles()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.stitches = 2
+    g.face_off()
+    g.start_move(0, .TiltForward)
+    let _ = g.until_hit()
+    let inside: u64 = 0
+    for p in g.state.projectiles { if p.active && p.host == 1 { inside += 1 } }
+    assert inside == 2 && left(g) == 3
+}
+
+test "a strong blow on her shakes the quills out" {
+    let g = needles()
+    g.face_off()
+    put(mut g, 0, 5.0, 6.0)
+    g.state.projectiles[0].host = 1
+    g.start_move(1, .Jab)
+    let _ = g.until_hit()
+    assert thread(g) == .Planted
+    g.run(60)
+    g.face_off()
+    g.start_move(1, .SmashForward)
+    let _ = g.until_hit()
+    assert thread(g) == .Falling && g.shot().host == sim.NONE
+}
+
+test "a reflected quill is lost for longer" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.start_move(0, .SpecialNeutral)
+    g.run(8)
+    g.start_move(1, .SpecialSide)
+    let _ = g.until("sent back", { now => now.saw({ e => (e is .Reflected { fighter: 1, .. }) }) })
+    // One in the hands of the other, without its thread, and a place that stays empty in the crest.
+    let loose: u64 = 0
+    let growing: u16 = 0
+    for p in g.state.projectiles {
+        if p.active && p.thread == .Loose { loose += 1 }
+        if p.active && p.thread == .Regrowing { growing = p.life }
+    }
+    assert loose == 1 && growing == RULES.lost && left(g) == 4
+}
+
+test "a lifeline hangs in the air, hauls her up to it, and can be knocked down" {
+    let g = needles()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 60.0, 0.0, -1.0)
+    g.start_move(0, .SpecialUp)
+    let _ = g.until("hanging", { now => now.shots() == 1 && thread(now) == .Planted })
+    let shot = g.shot()
+    assert !shot.resting && shot.pos.y > 30.0
+    let highest: f32 = 0.0
+    for _ in 0..30u64 {
+        g.step()
+        highest = highest.max(g.f(0).pos.y)
+    }
+    assert highest > 25.0
+    g.float(1, shot.pos.x - 8.0, shot.pos.y - 7.0, 1.0)
+    g.start_move(1, .AirNeutral)
+    let _ = g.until("knocked down", { now => thread(now) == .Falling })
+}
+
+test "with nothing left she hauls herself to a planted quill, or only hops" {
+    for planted in 0..2u64 {
+        let g = needles()
+        g.float(0, -100.0, -30.0, 1.0)
+        g.stand(1, 60.0, 0.0, -1.0)
+        for i in 0..5u64 {
+            put(mut g, i, -76.0, 0.0)
+            if planted == 0 {
+                g.state.projectiles[i].thread = .Regrowing
+                g.state.projectiles[i].life = 600
+            }
+        }
+        g.start_move(0, .SpecialUp)
+        g.run(13)
+        let v = g.f(0).vel
+        if planted == 1 {
+            assert v.x > 1.0 && v.y > 1.0
+        } else {
+            assert v.x == 0.0 && v.y < 2.0
+        }
+    }
+}
+
+test "quills vanish with their owner and leave a body that is gone" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 10.0, 0.0, -1.0)
+    put(mut g, 0, 10.0, 6.0)
+    g.state.projectiles[0].host = 1
+    put(mut g, 1, 30.0, 0.0)
+    g.float(1, 0.0, -160.0, 1.0)
+    let _ = g.until("host gone", { now => now.state.projectiles[0].thread == .Regrowing })
+    assert g.state.projectiles[1].thread == .Planted
+    g.float(0, 0.0, -160.0, 1.0)
+    let _ = g.until("owner gone", { now => now.shots() == 0 })
+}
+
+test "shedding empties the crest for a while" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, 60.0, 0.0, -1.0)
+    put(mut g, 0, 10.0, 0.0)
+    g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].events = at(5, .Shed(90))
+    g.start_move(0, .SpecialSide)
+    g.run(5)
+    assert left(g) == 0 && g.shots() == 5
+    g.run(91)
+    assert left(g) == 5
+}
+
+/// Four crests out at once, pulled over and over: nothing breaks, and a saved match goes on the same way.
+test "a storm of quills is deterministic and never runs out of room" {
+    let data = data()
+    rearm(mut data)
+    let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { time: 0, stocks: 99 }, seed: 3 }
+    for i in 0..4u64 { setup.entrants[i] = .Some(sim.Entrant { fighter: 0 }) }
+    let state = sim.new_match(data, setup)
+    let twin = state
+    let rng = sim.Rng.new(11)
+    let events = sim.Events {}
+    let quiet = sim.Events {}
+    let pulls: u64 = 0
+    let planted: u64 = 0
+    for tick in 0..9000u64 {
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        for i in 0..4u64 {
+            let x = (rng.below(241).to_i32() - 120).to_i8()
+            let y = (rng.below(241).to_i32() - 120).to_i8()
+            let press = if rng.chance(45) { sim.button.SPECIAL } else if rng.chance(20) { sim.button.ATTACK } else { 0 }
+            inputs[i] = sim.Input { stick: if rng.chance(50) { [0, 0] } else { [x, y] }, buttons: press }
+        }
+        sim.step(data, mut state, inputs, mut events)
+        for e in events.as_slice() {
+            if e is .Pulled { .. } { pulls += 1 }
+            if e is .Planted { .. } { planted += 1 }
+        }
+        sim.step(data, mut twin, inputs, mut quiet)
+        assert state.hash() == twin.hash()
+        // The saved copy takes over now and then.
+        if tick % 500 == 499 { twin = state }
+        for i in 0..4u8 {
+            let out: u8 = 0
+            for p in state.projectiles {
+                if p.active && p.owner == i && p.thread != .Loose { out += 1 }
+                if p.active { assert p.pos.is_finite() && p.heading.is_finite() }
+            }
+            assert out <= 5 && out + sim.quills_left(data, state, i) == 5
+        }
+    }
+    assert pulls > 50 && planted > 200
+}

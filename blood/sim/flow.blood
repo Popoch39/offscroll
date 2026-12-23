@@ -144,11 +144,15 @@ priv fn interact(
         .Fire { by, id, offset, angle } => {
             let b = by.to_u64()
             let at = state.fighters[b].pos.add(offset.faced(state.fighters[b].facing))
-            spawn(data, mut state, by, id, at, angle, .None)
-            events.push(.Fired { fighter: by, projectile: id, at })
+            if spawn(data, mut state, by, id, at, angle, .None) {
+                events.push(.Fired { fighter: by, projectile: id, at })
+            }
         }
         .Release { by } => throw(data, stage, mut state, by, mut events),
         .Blow { by, hitbox } => blow(data, stage, mut state, by, hitbox, mut events),
+        .Pull { by } => pull(data, mut state, by, mut events),
+        .Haul { by, frames } => haul(data, mut state, by, frames),
+        .Shed { by, frames } => shed(data, mut state, by, frames),
     }
 }
 
@@ -441,7 +445,7 @@ priv fn tied_mask(state: MatchState, tied: Fighter -> bool) -> u8 {
 priv fn begin_sudden_death(data: GameData, mut state: MatchState, tied: u8, mut events: Events) {
     let stage: view StageDef = data.stages[state.stage.to_u64()]
     state.sudden_death = true
-    state.projectiles = [Projectile {}; 16]
+    state.projectiles = [Projectile {}; 24]
     for i in 0..state.players() { start_over(data, stage, mut state.fighters[i], i, (tied & mask_of(i)) != 0) }
     set_phase(mut state, .Countdown)
     events.push(.SuddenDeath)
