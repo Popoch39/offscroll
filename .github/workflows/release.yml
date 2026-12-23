@@ -60,7 +60,7 @@ jobs:
         working-directory: blood
         run: |
           blood pkg fetch
-          blood build game.main -o out/game
+          blood build game.main --opt 3 --lto full -o out/game
       - name: Package
         run: tools/package.sh "${GITHUB_REF_NAME//\//-}" blood/out/game
       - name: Take a picture with the packaged game
