@@ -108,6 +108,7 @@ pub struct Globals {
     pub size: [f32; 2] = [0.0; 2]
     pub negative: f32 = 0.0
     pub time: f32 = 0.0
+    pub dawn: [f32; 4] = [0.0; 4]
     pub pigments: [[f32; 4]; 8] = [[0.0; 4]; 8]
 }
 

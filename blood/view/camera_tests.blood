@@ -98,3 +98,9 @@ test "shake and push fade out" {
     }
     assert furthest > 20.0 && furthest < 200.0
 }
+
+test "the camera waits for the end of a freeze to follow the flight" {
+    assert foresight(30) == 0.0
+    assert foresight(0) == 1.0
+    for left in 0..30u16 { assert foresight(left) >= foresight(left + 1) }
+}

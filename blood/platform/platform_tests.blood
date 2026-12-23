@@ -107,7 +107,7 @@ test "a window, a controller and a sound device work without hardware" {
         let pad = Gamepad.open(id)?
         assert pad.style() == .Xbox
         assert !pad.name().is_empty()
-        pad.rumble(1000, 10)
+        pad.rumble(1000, 500, 10)
         let stick = Rig.joystick(id)
         assert Rig.press(stick, 0, true)
         assert Rig.tilt(stick, 0, 12000)

@@ -1,4 +1,4 @@
-/// Counts true combos for training mode: hits in a row on a victim that had no way out in between, neither a tick to
+/// Counts true combos, which the picture and the sound build up with: hits in a row on a victim that had no way out in between, neither a tick to
 /// act nor a surface to tech.
 namespace view
 

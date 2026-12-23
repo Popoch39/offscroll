@@ -129,6 +129,14 @@ priv fn blow_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             glint(mut t, 0.14, D7, 1.2, 0.1)
             t.finish(-11.0)
         }
+        .Chain => {
+            // One note of a combo. `Control` raises it with each hit, so it is short, and bright from the start.
+            let t = recipe(sound, take, rate, 1.3)
+            wood(mut t, 0.0, D5, 0.5)
+            t.pluck(0.0, D4, 0.95, 0.9, 0.8)
+            t.pluck(0.0, D5, 0.6, 0.6, 0.5)
+            t.finish(-17.0)
+        }
         .Finish => {
             let t = recipe(sound, take, rate, 3.6)
             // A crack with nothing around it, then the floor drops and the light comes in.

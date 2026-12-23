@@ -28,7 +28,7 @@ priv const CURSORS: u64 = 16
 
 /// A vibration to pass on to a controller.
 @derive(Copy)
-pub struct Rumble { pub pad: u32, pub motor: u16, pub milliseconds: u32 }
+pub struct Rumble { pub pad: u32, pub heavy: u16, pub sharp: u16, pub milliseconds: u32 }
 
 /// What the window asked for since the last frame.
 @derive(Copy)
@@ -288,11 +288,17 @@ pub fn Devices.controls(d: Devices, source: Source, profile: Profile) -> sim.Con
     }
 }
 
-pub fn Devices.rumble(mut d: Devices, source: Source, strength: f32, milliseconds: u32) {
+/// What a hand feels: a thump from the heavy motor, a tick from the sharp one, each from 0 to 1.
+@derive(Copy)
+pub struct Feel { pub heavy: f32 = 0.0, pub sharp: f32 = 0.0, pub milliseconds: u32 = 0 }
+
+pub fn Devices.rumble(mut d: Devices, source: Source, feel: Feel) {
     if source is .Pad(id) {
-        d.rumbles.push(Rumble { pad: id, motor: (strength.clamp(0.0, 1.0) * 65535.0).to_u16(), milliseconds })
+        d.rumbles.push(Rumble { pad: id, heavy: motor(feel.heavy), sharp: motor(feel.sharp), milliseconds: feel.milliseconds })
     }
 }
+
+priv fn motor(strength: f32) -> u16 { (strength.clamp(0.0, 1.0) * 65535.0).to_u16() }
 
 /// Name of the button of this device that does this in menus, for the prompts at the bottom of the screen.
 pub fn prompt(d: Devices, source: Source, menu: input.Menu) -> str {

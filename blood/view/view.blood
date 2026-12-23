@@ -4,6 +4,9 @@
 /// the state it is given, and allocates nothing once it is built.
 namespace view
 
+/// Seconds the paper takes to come back after the negative of a finishing hit.
+const DAWN: f32 = 0.16
+
 /// Longest time one frame advances the effects by, in seconds.
 const LONGEST_FRAME: f32 = 0.1
 
@@ -50,8 +53,10 @@ pub struct View {
     /// What the last frame showed.
     seen: draw.View
     time: f32
-    /// Seconds left in negative.
+    /// Seconds left in negative, the return of the paper included.
     negative: f32
+    /// Where the paper comes back from.
+    dawn: [f32; 2]
 }
 
 priv fn actor_of(content: content.Content, state: sim.MatchState, i: u64) -> Actor {
@@ -97,6 +102,7 @@ pub fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerL
         seen: draw.View { center: [0.0, -700.0], zoom: 0.5, size: [2560.0, 1440.0], time: 0.0 },
         time: 0.0,
         negative: 0.0,
+        dawn: [0.0; 2],
     }
 }
 
@@ -112,6 +118,8 @@ pub fn View.tick(mut v: View, content: content.Content, state: sim.MatchState, e
     for i in 0..sim.MAX_FIGHTERS {
         v.watch_strikes(content, i)
     }
+    v.combos.tick(v.before, state, events)
+    v.hud.count(v.combos)
     for event in events {
         v.react(content, event)
     }
@@ -120,7 +128,6 @@ pub fn View.tick(mut v: View, content: content.Content, state: sim.MatchState, e
     }
     v.hud.tick(state)
     v.meter.tick(content.game, state, events)
-    v.combos.tick(v.before, state, events)
     v.traces.tick(content.game, state)
 }
 
@@ -140,6 +147,14 @@ pub fn View.reset(mut v: View, state: sim.MatchState) {
     v.meter = Meter.new()
     v.combos = Combos {}
     v.traces = Traces.new()
+}
+
+/// Hits in a row that each fighter has just taken with no way out, 0 once it has one.
+pub fn View.chains(v: View) -> [u16; 4] {
+    let all = v.combos.all()
+    let out = [0u16; 4]
+    for i in 0..sim.MAX_FIGHTERS { if all[i].running { out[i] = all[i].hits } }
+    out
 }
 
 /// Frame data of the running match, for training mode.
@@ -164,7 +179,15 @@ pub fn View.frame(
     v.advance(content, alpha, dt, size)
     list.begin(v.seen)
     list.pigments = v.pigments
-    list.negative = if v.negative > 0.0 && v.options.flash { 1.0 } else { 0.0 }
+    if v.negative > 0.0 && v.options.flash {
+        list.negative = 1.0
+        let u = 1.0 - v.negative / DAWN
+        if u > 0.0 {
+            // Far enough to reach the corners of the screen, wherever it starts.
+            let half = v.seen.half_extent()
+            list.dawn = [v.dawn[0], v.dawn[1], length(half) * 2.4 * u * u]
+        }
+    }
     v.paint_match(content, alpha, overlay, mut list)
 }
 
@@ -196,7 +219,7 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
         let f = v.now.fighters[i]
         if f.is_present() {
             // A hit already tells where its victim will fly.
-            let speed = if f.hitlag > 0 { f.launch } else { f.vel.add(f.launch) }
+            let speed = if f.hitlag > 0 { f.launch.scale(foresight(f.hitlag)) } else { f.vel.add(f.launch) }
             let pace = paint(speed)
             let velocity = [pace[0] * sim.TICKS_PER_SECOND.to_f32(), pace[1] * sim.TICKS_PER_SECOND.to_f32()]
             subjects[count] = Subject { at: actor.at, velocity, reach: actor.reach, height: actor.height }

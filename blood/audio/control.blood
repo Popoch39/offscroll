@@ -88,6 +88,8 @@ pub linear struct Control {
     heard: Vec<Heard>
     heard_at: u64
     watch: [Watch; 4]
+    /// Hits in a row each fighter has taken, see `Control.chains`.
+    chains: [u16; 4]
 }
 
 /// How one sound is played.
@@ -118,6 +120,7 @@ pub fn Control.new(move sender: Sender) -> Control {
         heard: Vec.filled(HEARD, Heard {}),
         heard_at: 0,
         watch: [Watch {}; 4],
+        chains: [0; 4],
     }
 }
 
@@ -136,6 +139,10 @@ pub fn Control.cues(mut c: Control, def: u64, names: [str]) {
     for i in 0..names.len() { own.push(names[i].clone()) }
     c.cues[def] = move own
 }
+
+/// Hits in a row that each fighter has taken with no way out, this tick included. Call before `events`: each hit of a
+/// combo plays a note above the last one.
+pub fn Control.chains(mut c: Control, hits: [u16; 4]) { c.chains = hits }
 
 /// Call after every tick, even with no events: attack whooshes are timed from the state. Online, ticks may be
 /// missing: a sound whose frame was skipped is caught up, unless it is too late for it.

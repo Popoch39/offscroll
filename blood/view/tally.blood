@@ -1,0 +1,98 @@
+/// The count of a combo, over the plate of the fighter who takes it. Kept the way scores are kept with a brush: five
+/// strokes make a character, one stroke for each hit. It says how long the combo is without a word to read.
+namespace view
+
+/// Where each stroke of the character goes, from -1 to 1, in the order it is written.
+const COUNT: [([f32; 2], [f32; 2]); 5] = [
+    ([-0.82, -0.86], [0.86, -0.92]),
+    ([0.02, -0.9], [0.0, 0.84]),
+    ([0.0, -0.06], [0.76, -0.12]),
+    ([-0.52, -0.16], [-0.5, 0.82]),
+    ([-1.0, 0.88], [1.02, 0.8]),
+]
+/// Characters that fit over a plate. A longer combo leaves them full.
+const ROOM: u64 = 4
+/// Half the size of a character, and the way from one to the next, in units of the plate.
+const HALF: f32 = 41.0
+const ADVANCE: f32 = 106.0
+/// Where the first one goes.
+const FIRST: [f32; 2] = [-66.0, -146.0]
+/// Seconds the count stays once the combo is over, longer when it took a stock.
+const STAY: f32 = 0.9
+const STAY_SEALED: f32 = 1.8
+/// Seconds it takes to dry out.
+const FADE: f32 = 0.45
+
+@derive(Copy)
+pub struct Tally {
+    pub hits: u16 = 0
+    /// Who paints it.
+    by: u8 = 0
+    since_hit: f32 = 0.0
+    /// Seconds since the victim got out, once it has.
+    since_end: Option<f32> = .None
+    /// The last hit is a finishing one.
+    pub sealed: bool = false
+}
+
+/// Follows the combo a fighter takes. A single hit is not a combo.
+pub fn Tally.follow(mut t: Tally, combo: Combo) {
+    if combo.running && combo.hits >= 2 {
+        if t.since_end.is_some() || combo.hits != t.hits {
+            t = Tally { hits: combo.hits, by: combo.attacker }
+        }
+    } else if t.hits > 0 && t.since_end.is_none() {
+        t.since_end = .Some(0.0)
+    }
+}
+
+/// A hit that will KO ends the count: it is stamped.
+pub fn Tally.seal(mut t: Tally) {
+    if t.hits > 0 && t.since_end.is_none() { t.sealed = true }
+}
+
+fn Tally.step(mut t: Tally, dt: f32) {
+    t.since_hit += dt
+    if t.since_end is .Some(since) {
+        t.since_end = .Some(since + dt)
+        if since + dt > t.stay() + FADE { t = Tally {} }
+    }
+}
+
+priv fn Tally.stay(t: Tally) -> f32 { if t.sealed { STAY_SEALED } else { STAY } }
+
+/// Painted with the brush of the plate, whose transform is in place.
+fn draw_tally(mut list: draw.DrawList, mut brush: Brush, t: Tally) {
+    if t.hits == 0 { return }
+    let count = std.num.min(t.hits.to_u64(), ROOM * COUNT.len)
+    let dried = if t.since_end is .Some(since) { ((since - t.stay()) / FADE).clamp(0.0, 1.0) } else { 0.0 }
+    // The whole count jumps with each hit, higher as it grows.
+    let kick = (-t.since_hit * 13.0).exp()
+    let slot = if t.by.to_u64() < sim.MAX_FIGHTERS { t.by } else { SCENERY }
+    // Bare paper all around first, so it reads over any scenery. Then the ink.
+    for pass in 0..2u64 {
+        for i in 0..count {
+            let at = [FIRST[0] + (i / COUNT.len).to_f32() * ADVANCE, FIRST[1] - kick * (3.0 + rise(t.hits) * 9.0)]
+            let newest = i + 1 == count
+            let (from, to) = COUNT[i % COUNT.len]
+            let half = HALF * (1.0 + (if newest { 0.5 * kick } else { 0.0 }))
+            let done = if newest { ease_out((t.since_hit / 0.07).min(1.0)) } else { 1.0 }
+            let ink = 5.6 + (if newest { 5.0 * kick } else { 0.0 }) + (if t.sealed { 1.6 } else { 0.0 })
+            list.pigment = slot
+            list.to_pigment = if pass == 0 { -1.0 } else { 1.0 }
+            list.alpha = 1.0 - smoothstep(0.6, 1.0, dried)
+            brush.line(
+                mut list,
+                [at[0] + from[0] * half, at[1] + from[1] * half],
+                [at[0] + to[0] * half, at[1] + to[1] * half],
+                Load {
+                    half_width: if pass == 0 { ink + 5.5 } else { ink },
+                    dryness: (if pass == 0 { 0.0 } else { 0.05 }) + 0.9 * dried,
+                    done,
+                    seed: i.to_f32() * 1.7,
+                },
+            )
+        }
+    }
+    list.reset()
+}

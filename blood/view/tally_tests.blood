@@ -1,0 +1,46 @@
+namespace view
+
+fn running(hits: u16) -> Combo { Combo { hits, damage: 0.0, attacker: 2, running: true } }
+
+test "a tally starts on the second hit and stays a while after the last" {
+    let t = Tally {}
+    t.follow(running(1))
+    assert t.hits == 0
+    t.follow(running(2))
+    assert t.hits == 2
+    t.step(5.0)
+    // However slow the combo is.
+    assert t.hits == 2
+    t.follow(running(3))
+    assert t.hits == 3
+    let over = Combo { running: false, ..running(3) }
+    t.follow(over)
+    t.step(STAY)
+    t.follow(over)
+    assert t.hits == 3
+    t.step(FADE + 0.01)
+    t.follow(over)
+    assert t.hits == 0
+}
+
+test "a new combo wipes the count of the last one" {
+    let t = Tally {}
+    t.follow(running(4))
+    t.seal()
+    t.follow(Combo { running: false, ..running(4) })
+    t.follow(running(2))
+    assert t.hits == 2 && !t.sealed
+}
+
+test "a single hit is not sealed" {
+    let t = Tally {}
+    t.follow(running(1))
+    t.seal()
+    assert !t.sealed
+}
+
+test "a combo builds up, and never past the top" {
+    assert rise(0) == 0.0 && rise(1) == 0.0
+    for hits in 1..12u16 { assert rise(hits + 1) >= rise(hits) }
+    assert rise(8) == 1.0 && rise(60) == 1.0
+}

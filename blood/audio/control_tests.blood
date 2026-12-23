@@ -560,3 +560,29 @@ test "listening to a match never allocates" {
     s.end()
     assert allocated == 0
 }
+
+/// Rate of the note a hit plays in a combo of this many.
+priv fn note_of(mut s: Scene, hits: u16, lethal: bool) -> Option<f32> {
+    s.state.tick += 10
+    s.control.chains([0, hits, 0, 0])
+    s.look([hit(6.0, .Normal, lethal)])
+    let out: Option<f32> = .None
+    for p in s.plays() { if p.sound == .Chain { out = .Some(p.rate) } }
+    out
+}
+
+test "each hit of a combo plays a higher note" {
+    let s = plain_scene()
+    assert note_of(mut s, 1, false).is_none()
+    let last: f32 = 0.0
+    for hits in 2..10u16 {
+        let rate = note_of(mut s, hits, false) ?? 0.0
+        assert rate > last
+        last = rate
+    }
+    // The top of the scale.
+    assert note_of(mut s, 30, false) == .Some(last)
+    // A finishing hit has its own sound.
+    assert note_of(mut s, 5, true).is_none()
+    s.end()
+}

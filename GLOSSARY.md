@@ -2,6 +2,20 @@
 
 The language of the game's own fighters and mechanics. Genre terms (tilt, smash, hitlag, meteor) keep their usual platform fighter meaning.
 
+## Match
+
+**Combo**:
+Hits in a row that the victim had no frame to escape between. Two hits with one free frame between them are not a combo.
+_Avoid_: String, chain
+
+**Tally**:
+The brush strokes over a victim's damage plate that count the hits of a combo, one stroke for each.
+_Avoid_: Combo counter, score
+
+**Decisive hit**:
+The finishing hit on the last stock of the last opponent. Offline, it plays in slow motion.
+_Avoid_: Final hit, match point
+
 ## Ghanta
 
 **Bell hit**:

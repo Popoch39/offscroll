@@ -34,6 +34,31 @@ pub struct Play {
     /// Online: something to tell the player, and the seconds it stays.
     pub notice: Option<str> = .None
     pub notice_left: f32 = 0.0
+    /// Seconds of slow motion left, after the hit that decides the match. Never online: the others would not wait.
+    pub slow: f32 = 0.0
+}
+
+/// How long the hit that decides a match is held, in real seconds, how slow it plays, and the seconds it takes to come
+/// back to full speed.
+priv const SLOW_TIME: f32 = 0.75
+priv const SLOW_SPEED: f32 = 0.3
+priv const SLOW_END: f32 = 0.25
+
+/// Share of the normal speed, with this much slow motion left.
+fn slowed(left: f32) -> f32 { SLOW_SPEED + (1.0 - SLOW_SPEED) * (1.0 - (left / SLOW_END).clamp(0.0, 1.0)) }
+
+/// Whether this tick holds the hit that ends the match: it will take the last stock of the last opponent.
+fn is_decisive(state: sim.MatchState, events: [sim.Event]) -> bool {
+    if state.phase != .Fight || state.rules.training { return false }
+    for event in events {
+        if event is .Hit { victim, lethal, .. } {
+            if !lethal || victim.to_u64() >= sim.MAX_FIGHTERS || state.fighters[victim.to_u64()].stocks != 1 { continue }
+            let left: u64 = 0
+            for i in 0..state.players() { if i != victim.to_u64() && state.fighters[i].stocks > 0 { left += 1 } }
+            if left == 1 { return true }
+        }
+    }
+    false
 }
 
 priv fn Play.new(shared: Shared, move bout: Bout, state: sim.MatchState, online: bool) -> Play {
@@ -106,6 +131,8 @@ priv fn Play.tick_local(mut p: Play, mut shared: Shared) -> bool {
     if !running { return false }
     let start = std.perf.now_ns()
     p.view.tick(shared.content, p.bout.state, p.bout.events.as_slice())
+    if is_decisive(p.bout.state, p.bout.events.as_slice()) { p.slow = SLOW_TIME }
+    shared.sound.chains(p.view.chains())
     shared.sound.events(shared.content.game, p.bout.state, p.bout.events.as_slice())
     if !shared.timings.is_empty() {
         shared.timings[0].ai.push(p.bout.spent[0])
@@ -151,6 +178,7 @@ priv fn advance(
     let me = sessions[0].me()
     sessions[0].advance(content.game, held, { state, events =>
         picture.tick(content, state, events.as_slice())
+        sound.chains(picture.chains())
         sound.events(content.game, state, events.as_slice())
         if felt is .Some(source) { feel(mut devices, source, me, events.as_slice()) }
     })?
@@ -176,6 +204,7 @@ pub fn Play.restart(mut p: Play, mut shared: Shared) {
     p.bout.restart(shared.content.game)
     if p.training is .Some(options) { p.bout.state.fighters[1].percent = options.percent.to_f32() }
     p.view.reset(p.bout.state)
+    p.slow = 0.0
     p.clock.restart()
     p.leave_menu(mut shared)
 }
@@ -390,6 +419,9 @@ pub fn Play.update(mut p: Play, mut shared: Shared, time: Time) -> Go needs { Pu
         speed = (FULL_SPEED.to_f32() / p.pace.max(0.5)).round().to_u32()
     } else if p.training is .Some(options) {
         if !options.frozen { speed = options.speed * FULL_SPEED / 100 }
+    } else if p.slow > 0.0 {
+        speed = (FULL_SPEED.to_f32() * slowed(p.slow)).to_u32()
+        p.slow = (p.slow - time.dt).max(0.0)
     }
     for _ in 0..p.clock.advance(time.elapsed, speed) {
         Pump.read(mut shared.devices)
@@ -440,7 +472,7 @@ pub fn Play.update(mut p: Play, mut shared: Shared, time: Time) -> Go needs { Pu
 
 pub fn Play.draw(mut p: Play, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
     let still = p.paused && !p.online
-    let speed: f32 = if p.training is .Some(o) { o.speed.to_f32() / 100.0 } else { 1.0 }
+    let speed: f32 = if p.training is .Some(o) { o.speed.to_f32() / 100.0 } else { slowed(p.slow) }
     let dt = if still {
         0.0
     } else if p.advanced {
@@ -485,21 +517,65 @@ fn set_partner(mut bout: Bout, shared: Shared, driver: Driver) {
     bout.set_driver(1, driver, controls)
 }
 
-/// Rumble for the hits a player gives and takes.
+/// Rumble for what a player gives, takes and does. A controller plays one thing at a time, so only the strongest of the
+/// tick is kept.
 priv fn feel(mut devices: Devices, source: Source, me: u8, events: [sim.Event]) {
+    let best = Feel {}
     for event in events {
-        match event {
-            .Hit { attacker, victim, damage, hitlag, .. } => {
-                if victim == me {
-                    devices.rumble(source, 0.25 + damage / 25.0, 60 + 12 * hitlag.to_u32())
-                } else if attacker == me {
-                    devices.rumble(source, 0.1 + damage / 50.0, 70)
-                }
-            },
-            .Knockout { fighter, .. } => if fighter == me { devices.rumble(source, 1.0, 400) },
-            .ShieldBroken { fighter, .. } => if fighter == me { devices.rumble(source, 0.9, 350) },
-            _ => {},
-        }
+        let felt = feel_of(event, me)
+        if felt.heavy + felt.sharp > best.heavy + best.sharp { best = felt }
+    }
+    if best.milliseconds > 0 { devices.rumble(source, best) }
+}
+
+/// Blows given are sharp, blows taken are heavy, and both last as long as the freeze.
+fn feel_of(event: sim.Event, me: u8) -> Feel {
+    match event {
+        .Hit { attacker, victim, damage, hitlag, lethal, .. } => {
+            if victim != me && attacker != me { return Feel {} }
+            let freeze = hitlag.to_u32() * 1000 / sim.TICKS_PER_SECOND
+            if lethal { return Feel { heavy: 1.0, sharp: 1.0, milliseconds: freeze + 120 } }
+            let x = (damage / 20.0).clamp(0.0, 1.0)
+            if victim == me {
+                Feel { heavy: 0.3 + 0.7 * x, sharp: 0.2 + 0.5 * x, milliseconds: freeze + 60 }
+            } else {
+                Feel { heavy: 0.65 * x * x, sharp: 0.25 + 0.6 * x, milliseconds: freeze + 30 }
+            }
+        },
+        .Parried { attacker, victim, .. } => {
+            if victim == me {
+                Feel { heavy: 0.25, sharp: 1.0, milliseconds: 90 }
+            } else if attacker == me {
+                Feel { heavy: 0.5, sharp: 0.2, milliseconds: 90 }
+            } else {
+                Feel {}
+            }
+        },
+        .Shielded { victim, damage, .. } => {
+            if victim == me { Feel { heavy: 0.1 + damage / 50.0, sharp: 0.15, milliseconds: 60 } } else { Feel {} }
+        },
+        .Landed { fighter, hard, .. } => {
+            if fighter == me && hard { Feel { heavy: 0.22, sharp: 0.0, milliseconds: 50 } } else { Feel {} }
+        },
+        .Teched { fighter, .. } => {
+            if fighter == me { Feel { heavy: 0.2, sharp: 0.5, milliseconds: 60 } } else { Feel {} }
+        },
+        .Bounced { fighter, speed, .. } => {
+            if fighter == me { Feel { heavy: (speed / 5.0).min(1.0), sharp: 0.3, milliseconds: 110 } } else { Feel {} }
+        },
+        .Knockout { fighter, by, .. } => {
+            if fighter == me {
+                Feel { heavy: 1.0, sharp: 0.8, milliseconds: 420 }
+            } else if by == me {
+                Feel { heavy: 0.7, sharp: 0.4, milliseconds: 220 }
+            } else {
+                Feel {}
+            }
+        },
+        .ShieldBroken { fighter, .. } => {
+            if fighter == me { Feel { heavy: 0.9, sharp: 0.9, milliseconds: 350 } } else { Feel {} }
+        },
+        _ => Feel {},
     }
 }
 

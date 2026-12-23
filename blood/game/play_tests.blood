@@ -1,0 +1,48 @@
+namespace game
+
+priv fn blow(attacker: u8, victim: u8, damage: f32, lethal: bool) -> sim.Event {
+    sim.Event.Hit {
+        attacker,
+        victim,
+        at: sim.Vec2.ZERO,
+        damage,
+        knockback: 100.0,
+        angle: 40.0,
+        effect: .Normal,
+        hitlag: 12,
+        lethal,
+        signed: false,
+    }
+}
+
+priv fn last_stocks(stocks: [u8; 3]) -> sim.MatchState {
+    let state = sim.MatchState {}
+    state.rules.players = 3
+    state.phase = .Fight
+    for i in 0..3 { state.fighters[i].stocks = stocks[i] }
+    state
+}
+
+test "only the hit that ends the match is held" {
+    assert is_decisive(last_stocks([1, 1, 0]), [blow(0, 1, 15.0, true)])
+    assert !is_decisive(last_stocks([1, 1, 0]), [blow(0, 1, 15.0, false)])
+    assert !is_decisive(last_stocks([1, 2, 0]), [blow(0, 1, 15.0, true)])
+    assert !is_decisive(last_stocks([1, 1, 1]), [blow(0, 1, 15.0, true)])
+    let training = last_stocks([1, 1, 0])
+    training.rules.training = true
+    assert !is_decisive(training, [blow(0, 1, 15.0, true)])
+}
+
+test "slow motion ends without a jump" {
+    assert slowed(0.0) == 1.0
+    assert slowed(SLOW_TIME) == SLOW_SPEED
+    assert slowed(0.001) > 0.98
+}
+
+test "a controller tells a blow given from a blow taken" {
+    let given = feel_of(blow(0, 1, 10.0, false), 0)
+    let taken = feel_of(blow(1, 0, 10.0, false), 0)
+    assert given.sharp > given.heavy && taken.heavy > taken.sharp
+    assert feel_of(blow(0, 1, 18.0, false), 0).sharp > given.sharp
+    assert feel_of(blow(1, 2, 18.0, true), 0).milliseconds == 0
+}

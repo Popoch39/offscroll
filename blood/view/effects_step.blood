@@ -128,7 +128,12 @@ priv fn Trail.start(mut t: Trail, style: TrailStyle, seed: f32, serial: u32) {
 }
 
 pub fn Effects.extend_trail(mut fx: Effects, id: TrailId, at: [f32; 2]) {
-    fx.trails[id.slot.to_u64()].extend(id.serial, TrailRow { at, time: fx.time })
+    fx.press_trail(id, at, 1.0)
+}
+
+/// The same with a brush pressed more or less, which paints wider or thinner.
+pub fn Effects.press_trail(mut fx: Effects, id: TrailId, at: [f32; 2], press: f32) {
+    fx.trails[id.slot.to_u64()].extend(id.serial, TrailRow { at, time: fx.time, press })
 }
 
 priv fn Trail.extend(mut t: Trail, serial: u32, row: TrailRow) {

@@ -214,9 +214,9 @@ pub fn Effects.wake(mut fx: Effects, at: [f32; 2], angle: f32, speed: f32, slot:
     let billow = Billow {
         radius: (70.0 + 40.0 * strength, 130.0 + 100.0 * strength),
         speed: 700.0 * strength,
-        stretch: 1.9,
-        density: 0.62,
-        life: 0.42 + 0.2 * strength,
+        stretch: 2.4,
+        density: 0.55,
+        life: 0.3 + 0.16 * strength,
         tint: Tint { slot, ink },
     }
     fx.smoke(at, angle, billow, 0.0)

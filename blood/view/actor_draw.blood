@@ -8,22 +8,33 @@ fn Actor.place(a: Actor, mut list: draw.DrawList, clock: f32) {
     let scale = [a.facing * (1.0 + s * 0.6), 1.0 - s]
     let body = draw.Transform.new(add(a.at, shake), 0.0, scale)
     let smear = length(a.smear)
-    list.transform = if smear < 0.001 {
+    let crush = length(a.crush)
+    list.transform = if crush > smear {
+        // Around the middle of the body, which is what the blow drives in.
+        pulled(body, add(a.at, [0.0, -a.height * 0.45]), angle_of(a.crush), [1.0 - crush, 1.0 + crush * 0.55])
+    } else if smear < 0.001 {
         body
     } else {
-        let along = angle_of(a.smear)
-        let pivot = add(a.at, [0.0, -150.0])
-        let turn = draw.Transform.new([0.0; 2], -along, [1.0, 1.0])
-        let back = draw.Transform.new([-pivot[0], -pivot[1]], 0.0, [1.0, 1.0])
-        let stretch = draw.Transform.new(pivot, along, [1.0 + smear, 1.0 - smear * 0.7])
-        stretch.then_inner(turn).then_inner(back).then_inner(body)
+        pulled(body, add(a.at, [0.0, -150.0]), angle_of(a.smear), [1.0 + smear, 1.0 - smear * 0.7])
     }
+}
+
+/// Scales a placed body along a direction and across it, around a point.
+priv fn pulled(body: draw.Transform, pivot: [f32; 2], along: f32, scale: [f32; 2]) -> draw.Transform {
+    let turn = draw.Transform.new([0.0; 2], -along, [1.0, 1.0])
+    let back = draw.Transform.new([-pivot[0], -pivot[1]], 0.0, [1.0, 1.0])
+    draw.Transform.new(pivot, along, scale).then_inner(turn).then_inner(back).then_inner(body)
 }
 
 pub fn Actor.draw(a: Actor, mut list: draw.DrawList, content: content.Content, f: sim.Fighter, clock: f32) {
     a.place(mut list, clock)
     list.pigment = a.slot
     list.to_pigment = glow(f, content.game.fighters[f.def.to_u64()], clock)
+    // All or nothing: halfway between ink and pigment, a body only looks faded.
+    if a.dye_left > 0.0 {
+        list.pigment = a.dyed_by
+        list.to_pigment = 1.0
+    }
     let look = content.fighters[f.def.to_u64()]
     a.puppet.draw(look.rig, content.atlas, a.pose, mut list)
     list.transform = draw.Transform.IDENTITY

@@ -353,9 +353,9 @@ const BRAME_CLIPS = {
   ], fx: [[20, 'charge', 1], [27, 'roar', 1], [36, 'roar', 1]] },
 
   flinch: { len: 26, keys: [
-    [0, { px: -84, py: -350, a1: -98, a2: -106, a3: -110, k1: -104, k2: -84, hd: -8, jw: .6, ear: 1, tw: .8, face: 'headPain', nA: 20, nR: .84, sA: -92 }],
-    [5, { px: -92, py: -340, a3: -106, k1: -82, k2: -40, hd: 34 }],
-    [14, { px: -60, face: 'headHard', jw: .1, k1: -62, k2: -42, hd: 24, a3: -84 }],
+    [0, { px: -104, py: -338, a1: -108, a2: -122, a3: -128, k1: -124, k2: -106, hd: -34, jw: .8, ear: 1, tw: .9, face: 'headPain', nA: 34, nR: .98, sA: 24 }],
+    [5, { px: -114, py: -330, a2: -118, a3: -120, k1: -112, k2: -90, hd: -20, nA: 42, sA: 34 }],
+    [14, { px: -74, py: -340, a1: -98, a2: -98, a3: -92, face: 'headHard', jw: .1, k1: -70, k2: -50, hd: 20, nA: 46, sA: 6 }],
     [26, { ...BRAME_REST }],
   ] },
   // thrown: the body leads, neck, arms and sword trail
