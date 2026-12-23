@@ -120,6 +120,7 @@ fn everything(data: content.Content, fighter: u8) -> Vec<sim.Fighter> {
     let all: Vec<sim.Fighter> = []
     for a in ground { all.push(seen_in(a, sim.NONE, 0)) }
     for a in air { all.push(seen_in(a, sim.NONE, sim.NONE)) }
+    all.push(sim.Fighter { jumps_back: true, ..seen_in(.AirJump, sim.NONE, sim.NONE) })
     let moves = data.game.fighters[fighter.to_u64()].moves.len()
     for i in 0..moves {
         let aerial = data.game.fighters[fighter.to_u64()].moves[i].kind == sim.MoveKind.Aerial

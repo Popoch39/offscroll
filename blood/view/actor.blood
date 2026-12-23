@@ -272,6 +272,9 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
             (if f.grip == sim.Grip.Crushed { 1.0f32 } else { 4.0f32 }, 0.0f32)
         } else if is_thrown(f) {
             (usual, 0.0f32)
+        } else if flows(f) {
+            // Between two ways of standing or moving nothing has to be read at once: the body flows.
+            (usual + 3.0, 0.25f32)
         } else {
             (usual, 0.5f32)
         }

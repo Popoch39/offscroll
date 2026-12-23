@@ -144,7 +144,9 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             v.effects.dash(paint(at), 0.8, lean)
         }
         sim.Event.Skidded { fighter, at } => {
-            let lean = v.now.fighters[fighter.to_u64()].facing
+            let f = v.now.fighters[fighter.to_u64()]
+            // A wavedash slides either way, whichever side the fighter faces.
+            let lean = if f.action == sim.Action.Land { sim.sign(f.vel.x) } else { f.facing }
             v.effects.kick(paint(at), 1.0, lean)
         }
         sim.Event.Dodged { at, .. } => v.effects.kick(paint(at), 0.6, 0.0),

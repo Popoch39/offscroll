@@ -94,7 +94,17 @@ fn side(pose: rig.Pose) -> f32 {
 /// How much of the new animation shows. An action the player chose is already half there on the first tick, so it reads
 /// at once.
 fn fade_share(ticks: u32, alpha: f32, length: f32, at_once: f32) -> f32 {
-    at_once + (1.0 - at_once) * (since(ticks, alpha) / length).min(1.0)
+    // Fast at first, then settles into the new pose.
+    let left = 1.0 - (since(ticks, alpha) / length).min(1.0)
+    at_once + (1.0 - at_once) * (1.0 - left * left)
+}
+
+/// Standing, moving on the ground or falling, with nothing to announce to the opponent.
+fn flows(f: sim.Fighter) -> bool {
+    match f.action {
+        .Idle | .Walk | .Run | .RunStop | .RunTurn | .Turn | .Crouch | .Land | .Air => true,
+        _ => false,
+    }
 }
 
 /// Ticks shown since the end of the one that started something, `ticks` ago.
