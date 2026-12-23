@@ -56,7 +56,7 @@ pub fn GhantaParts.new(atlas: draw.Atlas) -> GhantaParts {
 /// A length of rope through points. The part is long enough for the longest throw.
 priv fn lash(p: GhantaParts, atlas: draw.Atlas, points: [[f32; 2]], width: f32, mut list: draw.DrawList) {
     let line: [[f32; 2]; 32] = [[0.0; 2]; 32]
-    let n = through(mut line, points, 6)
+    let n = through(mut line, points, 2)
     let length: f32 = 0.0
     for i in 1..n { length += distance(line[i - 1], line[i]) }
     rope(mut list, atlas, p.rope, line[0..n], [4.0, 4.0 + (length / width).min(890.0)], width)
@@ -87,15 +87,27 @@ priv fn draw_bell(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, q: Pose, 
     let (at, angle) = swung_bell(s, q, j, k)
     let hum: f32 = if s.ringing > 0.01 { s.hum.wave(0.0) * 0.035 * s.ringing } else { 0.0 }
     if q.get(.Bo) == 0.0 || q.get(.Bp) < 0.5 {
-        let gap = distance(j.fist, at)
-        let slack = (150.0 - gap).max(0.0) * 0.35 + ((q.get(.Rl) - gap).max(0.0) * 0.5).min(60.0)
-        let crown = polar(at, angle + 180.0, 14.0)
-        let points: [[f32; 2]; 3] = [j.fist, add(mix(j.fist, crown, 0.5), [0.0, slack]), crown]
-        lash(p, atlas, points, 0.95, mut list)
+        let points: [[f32; 2]; 14] = [[0.0; 2]; 14]
+        s.rope.build(mut points, j.fist, polar(at, angle + 180.0, 14.0), k)
+        lash(p, atlas, points, 1.2, mut list)
     }
     // The near hand closes over the rope.
     if q.get(.Bo) == 0.0 { draw_ghanta_hand(p, atlas, j.near_arm, j.near_hand_angle, q.near_hand, mut list) }
-    stretched(mut list, atlas, p.bell, at, angle, [1.0 + hum * 0.4, 1.0 - hum])
+    // Fast, the brush cannot keep up: the bell smears across its rope and leaves itself behind twice.
+    let rush = smoothstep(2600.0, 9000.0, bell_speed(s))
+    let smear: [f32; 2] = [1.0 + hum * 0.4 - rush * 0.05, 1.0 - hum + rush * 0.16]
+    if rush > 0.0 {
+        let alpha = list.alpha
+        for (back, share) in [(6u64, 0.2f32), (3, 0.4)] {
+            let was = s.wake[back]
+            list.alpha = alpha * share * rush
+            stretched(mut list, atlas, p.bell, [was[0], was[1]], was[2], smear)
+        }
+        list.alpha = alpha
+    }
+    let tongue = lerp(s.clapper[2], s.clapper[0], k)
+    sprite(mut list, atlas, p.bead, polar(polar(at, angle, 90.0), tongue, lerp(214.0, 150.0, q.get(.Bp))), tongue, 1.9)
+    stretched(mut list, atlas, p.bell, at, angle, smear)
 }
 
 priv fn draw_straws(p: GhantaParts, atlas: draw.Atlas, straws: [Straw], j: GhantaJoints, k: f32, floor: f32, mut list: draw.DrawList) {

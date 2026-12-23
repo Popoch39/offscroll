@@ -1,0 +1,111 @@
+/// Films the moves of a fighter as a match shows them, strokes and effects included, one folder of pictures for each.
+///
+/// blood run --release tool_move_film.main -- <folder> <fighter> [move,move,...]
+///
+/// Moves have the names of `sim.Slot`, such as AirNeutral, or their own when they only follow another: Bell-Butt.
+/// `ffmpeg` turns the pictures into videos.
+namespace tool_move_film
+
+const SIZE: [u32; 2] = [960, 720]
+/// Ticks filmed before the move and after it.
+const BEFORE: u32 = 8
+const AFTER: u32 = 14
+/// How high an aerial starts, in simulation units.
+const ALOFT: f32 = 95.0
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: move_film <folder> <fighter> [move,move,...]")
+        return 2
+    }
+    let only: Vec<str> = []
+    if args.len() > 2 {
+        for name in args[2].split(",") { only.push(name.clone()) }
+    }
+    let data = content.load("..")?
+    for i in 0..data.game.fighters.len() {
+        if data.game.fighters[i].name.eq_ignore_ascii_case(args[1]) {
+            provide { render.Gpu, std.tasks.PoolTasks } { run(data, i, args[0], only)? }
+            return 0
+        }
+    }
+    std.sys.Stdio.eprintln("no fighter has that name")
+    1
+}
+
+priv fn run(
+    data: content.Content,
+    fighter: u64,
+    folder: str,
+    only: Vec<str>,
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
+    let pages = render.AtlasImage.load(data.atlas, "../assets")?
+    let instance = render.Instance.from_env()
+    let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    for i in 0..data.game.fighters[fighter].moves.len() {
+        let name = folder_name(data.game.fighters[fighter].moves[i].name, i)
+        if !only.is_empty() && !(only.any { o => o == name }) { continue }
+        film(data, mut renderer, fighter, i, std.path.join(folder, name))?
+        renderer.check()?
+        std.sys.Stdio.write_out("$name\n")?
+    }
+    renderer.destroy()
+    instance.destroy()
+}
+
+priv fn film(
+    data: content.Content,
+    mut renderer: render.Renderer,
+    fighter: u64,
+    mv: u64,
+    folder: str,
+) needs { render.Gpu, std.sys.Fs } fails { render.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    entrants[0] = .Some(sim.Entrant { fighter: fighter.to_u8() })
+    let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
+    state.phase = .Fight
+    state.phase_ticks = 500
+    let def: view sim.FighterDef = data.game.fighters[fighter]
+    let aerial = def.moves[mv].kind == .Aerial
+    let at = sim.vec2(0.0, if aerial { ALOFT } else { 0.0 })
+    state.fighters[0].facing = 1.0
+    if aerial {
+        state.fighters[0].leave_ground()
+        state.fighters[0].start(.Air, 0)
+    } else {
+        state.fighters[0].start(.Idle, 0)
+        state.fighters[0].floor = 0
+    }
+    state.fighters[0].pos = at
+    state.fighters[0].last_pos = at
+    let shown = view.View.new(data, state, [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}])
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    for tick in 0..BEFORE + def.moves[mv].total.to_u32() + AFTER {
+        events.clear()
+        if tick == BEFORE { state.fighters[0].start_move(mv.to_u8(), def, 0, mut events) }
+        sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
+        shown.tick(data, state, events.as_slice())
+        shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
+        let picture = renderer.capture(list)?
+        picture.write_png(std.path.join(folder, "${padded(tick)}.png"))?
+    }
+}
+
+/// The slot of a move, or its own name, such as Bell-Butt, for one that only follows another.
+priv fn folder_name(name: str, index: u64) -> str {
+    if index < sim.Slot.COUNT {
+        let slot: sim.Slot = std.arena.Ordinal.of(index)
+        return slot.name().clone()
+    }
+    std.text.replace(name, " ", "-")
+}
+
+/// Three digits, so that the pictures sort by time.
+priv fn padded(tick: u32) -> str {
+    let text = "$tick"
+    while text.len() < 3 { text = "0$text" }
+    text
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "tool_move_film"
+    entry: "tool_move_film.main"
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "draw" }
+        Dep { name: "content" }
+        Dep { name: "view" }
+        Dep { name: "render", allow_ffi: true }
+    ]
+}

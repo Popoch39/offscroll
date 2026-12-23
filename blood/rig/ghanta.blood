@@ -35,9 +35,10 @@ struct GhantaJoints {
     bell_angle: f32
 }
 
-/// Crown of the bell, hanging from the fist or planted at a point.
-priv fn bell_at(q: Pose, j: GhantaJoints, angle: f32, floor: f32) -> [f32; 2] {
-    let hanging = polar(j.fist, angle, q.get(.Rl))
+/// Crown of the bell, hanging from the fist or planted at a point. The rope has one direction, the bell at its end
+/// another.
+priv fn bell_at(q: Pose, j: GhantaJoints, rope: f32, angle: f32, floor: f32) -> [f32; 2] {
+    let hanging = polar(j.fist, rope, q.get(.Rl))
     let at = mix(hanging, [q.get(.Bx), q.get(.By)], q.get(.Bp))
     let (s, c) = sin_cos(angle)
     let low = (at[1] + s * BELL[0]).max(at[1] + s * BELL[2] + c.abs() * BELL[1])
@@ -45,12 +46,12 @@ priv fn bell_at(q: Pose, j: GhantaJoints, angle: f32, floor: f32) -> [f32; 2] {
     at
 }
 
-priv fn ghanta_named(q: Pose, j: GhantaJoints, bell_angle: f32, floor: f32, name: str) -> Option<[f32; 2]> {
+priv fn ghanta_named(q: Pose, j: GhantaJoints, rope: f32, bell_angle: f32, floor: f32, name: str) -> Option<[f32; 2]> {
     let head = Frame.new(j.head, j.head_angle)
     match name {
-        "bell" => .Some(polar(bell_at(q, j, bell_angle, floor), bell_angle, 150.0)),
-        "bellLip" => .Some(polar(bell_at(q, j, bell_angle, floor), bell_angle, 262.0)),
-        "bellCrown" => .Some(polar(bell_at(q, j, bell_angle, floor), bell_angle, 0.0)),
+        "bell" => .Some(polar(bell_at(q, j, rope, bell_angle, floor), bell_angle, 150.0)),
+        "bellLip" => .Some(polar(bell_at(q, j, rope, bell_angle, floor), bell_angle, 262.0)),
+        "bellCrown" => .Some(bell_at(q, j, rope, bell_angle, floor)),
         "near" | "tail" => .Some(j.fist),
         "far" => .Some(j.far_arm[2]),
         "elbow" => .Some(j.near_arm[1]),
@@ -168,7 +169,7 @@ priv fn ghanta_hurtboxes(j: GhantaJoints, visit: ([f32; 2], [f32; 2], f32) -> ()
 }
 
 priv fn ghanta_point(q: Pose, j: GhantaJoints, name: str) -> Option<[f32; 2]> {
-    ghanta_named(q, j, j.bell_angle, std.f32.MAX, name)
+    ghanta_named(q, j, j.bell_angle, j.bell_angle, std.f32.MAX, name)
 }
 
 // ---------------------------------------------------------------- springs
@@ -257,7 +258,14 @@ struct GhantaSprings {
     beard: [Chain; 6]
     charms: [Chain; 2]
     knot: [Chain; 2]
+    /// Direction of the rope at the bell.
     bell: [f32; 3] = [90.0, 0.0, 90.0]
+    /// Direction of the bell itself, which swings late at the end of the rope.
+    tilt: [f32; 3] = [90.0, 0.0, 90.0]
+    clapper: [f32; 3] = [90.0, 0.0, 90.0]
+    rope: Rope = Rope {}
+    /// Where the bell was on the last substeps, latest first: its crown and its angle.
+    wake: [[f32; 3]; 10] = [[0.0; 3]; 10]
     hem: [f32; 3] = [0.0; 3]
     /// How hard the bell still hums.
     ringing: f32 = 0.0
@@ -311,8 +319,18 @@ priv fn ghanta_hang(mut chain: Chain, air: Air, wind: [f32; 2], flutter: Clock, 
 
 /// Crown and angle of the bell.
 priv fn swung_bell(s: GhantaSprings, q: Pose, j: GhantaJoints, blend: f32) -> ([f32; 2], f32) {
-    let angle = lerp(lerp(s.bell[2], s.bell[0], blend), j.bell_angle, q.get(.Bp))
-    (bell_at(q, j, angle, s.floor), angle)
+    let planted = q.get(.Bp)
+    let angle = lerp(lerp(s.tilt[2], s.tilt[0], blend), j.bell_angle, planted)
+    (bell_at(q, j, swung_rope(s, q, j, blend), angle, s.floor), angle)
+}
+
+priv fn swung_rope(s: GhantaSprings, q: Pose, j: GhantaJoints, blend: f32) -> f32 {
+    lerp(lerp(s.bell[2], s.bell[0], blend), j.bell_angle, q.get(.Bp))
+}
+
+/// How fast the bell flies, in paint units per second.
+priv fn bell_speed(s: GhantaSprings) -> f32 {
+    distance([s.wake[0][0], s.wake[0][1]], [s.wake[4][0], s.wake[4][1]]) * 60.0
 }
 
 pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: Air) {
@@ -392,10 +410,15 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
 
     if air.first {
         s.bell = [j.bell_angle, 0.0, j.bell_angle]
+        s.tilt = s.bell
+        s.clapper = s.bell
     } else if air.fresh {
         let turns = ((j.bell_angle - s.bell[0]) / 360.0).round() * 360.0
-        s.bell[0] += turns
-        s.bell[2] += turns
+        for i in [0u64, 2] {
+            s.bell[i] += turns
+            s.tilt[i] += turns
+            s.clapper[i] += turns
+        }
     }
     // A bell thrown on a long rope is pulled straight; on a short one it swings.
     let pace = std.f32.TAU * (if q.get(.Rl) > 200.0 { 16.0 } else { 11.0 })
@@ -403,6 +426,28 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
     if q.get(.Bp) > 0.95 {
         s.bell[0] = j.bell_angle
         s.bell[1] = 0.0
+    }
+    // The bell pivots on its crown: it trails behind a swing, then goes past the rope when the swing stops.
+    swing_to(mut s.tilt, s.bell[0], std.f32.TAU * 7.5, 0.42, h)
+    s.tilt[0] = s.tilt[0].clamp(s.bell[0] - 38.0, s.bell[0] + 38.0)
+    let (crown, angle) = swung_bell(s, q, j, 1.0)
+    // Its tongue knocks from one side to the other.
+    swing_to(mut s.clapper, angle, std.f32.TAU * 3.4, 0.16, h)
+    let swung = s.clapper[0].clamp(angle - 17.0, angle + 17.0)
+    if swung != s.clapper[0] {
+        s.clapper[0] = swung
+        s.clapper[1] *= -0.4
+    }
+    s.rope.step(j.fist, polar(crown, angle + 180.0, 14.0), q.get(.Rl), Air { floor: s.floor, ..air })
+    if air.first {
+        s.wake = [[crown[0], crown[1], angle]; 10]
+    } else {
+        // What stays behind stays in the world, not at the side of a body that moves on.
+        for k in 1..10u64 {
+            let was = s.wake[9 - k]
+            s.wake[10 - k] = [was[0] - air.velocity[0] * h, was[1] - air.velocity[1] * h, was[2]]
+        }
+        s.wake[0] = [crown[0], crown[1], angle]
     }
     swing_to(mut s.hem, (-wind[0] * 0.05).clamp(-110.0, 110.0), std.f32.TAU * 2.7, 0.5, h)
 }
@@ -425,7 +470,7 @@ priv fn step_straw(mut s: Straw, air: Air, wind: [f32; 2], rush: f32, cape: Cloc
 
 pub fn GhantaSprings.point(s: GhantaSprings, q: Pose, j: GhantaJoints, name: str, blend: f32) -> Option<[f32; 2]> {
     let (_, angle) = swung_bell(s, q, j, blend)
-    ghanta_named(q, j, angle, s.floor, name)
+    ghanta_named(q, j, swung_rope(s, q, j, blend), angle, s.floor, name)
 }
 
 pub fn GhantaSprings.ring(mut s: GhantaSprings, strength: f32) { s.ringing = strength }
