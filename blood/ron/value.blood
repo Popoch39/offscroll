@@ -17,6 +17,16 @@ pub fn Value.field(v: Value, name: str) -> Option<view Value> from { v } {
     }
 }
 
+/// Line of a field, 0 without it.
+pub fn Value.line_of(v: Value, name: str) -> u64 {
+    if v is .Named { fields, .. } {
+        for i in 0..fields.len() {
+            if fields[i].name == name { return fields[i].line }
+        }
+    }
+    0
+}
+
 /// A field that must be there.
 pub fn Value.need(v: Value, name: str) -> view Value from { v } fails { Bad } {
     if v.field(name) is .Some(x) { x } else { fail wrong("Unexpected missing field named `$name`") }
@@ -94,6 +104,28 @@ pub fn Value.as_list(v: Value) -> [Value] fails { Bad } {
         .Named { name, items, .. } if name.is_empty() && !items.is_empty() => items.view_of(),
         _ => fail wrong("Expected opening `[`"),
     }
+}
+
+/// Exactly `count` items.
+pub fn Value.tuple_of(v: Value, count: u64) -> [Value] fails { Bad } {
+    let items = counted(v, count, "a tuple of size")?
+    items
+}
+
+/// Same, worded for an array.
+pub fn Value.array_of(v: Value, count: u64) -> [Value] fails { Bad } {
+    let items = counted(v, count, "an array of length")?
+    items
+}
+
+priv fn counted(v: Value, count: u64, what: str) -> [Value] from { v } fails { Bad } {
+    let items = v.as_list() catch { Bad { .. } => fail wrong("Expected opening `(`") }
+    if items.len() > count { fail wrong("Expected closing `)`") }
+    if items.len() < count {
+        let found = if items.len() == 1 { "one element" } else { "${items.len()} elements" }
+        fail wrong("Expected $what $count but found $found instead")
+    }
+    items
 }
 
 pub fn Value.as_map(v: Value) -> [Entry] fails { Bad } {

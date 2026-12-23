@@ -1,0 +1,96 @@
+/// Reads the types of the game out of RON, field by field. A type says how by implementing `Read`, and the slot picks
+/// the implementation: `weight: need(v, "weight")?`. The trait lives here and not in `ron`, because only its own package
+/// can implement it for the types of `sim`.
+namespace content
+
+priv trait Read { fn read(v: ron.Value) -> Self fails { ron.Bad } }
+
+priv fn bad(message: str) -> ron.Bad { ron.Bad { line: 0, message: message.clone() } }
+
+impl Read for bool { fn read(v: ron.Value) -> Self fails { ron.Bad } { v.as_bool()? } }
+impl Read for str { fn read(v: ron.Value) -> Self fails { ron.Bad } { v.as_str()?.to_owned() } }
+impl Read for f32 { fn read(v: ron.Value) -> Self fails { ron.Bad } { v.as_f32()? } }
+impl Read for u8 { fn read(v: ron.Value) -> Self fails { ron.Bad } { up_to(v, 0xff)?.to_u8() } }
+impl Read for u16 { fn read(v: ron.Value) -> Self fails { ron.Bad } { up_to(v, 0xffff)?.to_u16() } }
+impl Read for u32 { fn read(v: ron.Value) -> Self fails { ron.Bad } { up_to(v, 0xffff_ffff)?.to_u32() } }
+
+priv fn up_to(v: ron.Value, most: u64) -> u64 fails { ron.Bad } {
+    let n = v.as_u64()?
+    if n > most { fail bad("Integer is out of bounds") }
+    n
+}
+
+impl<T: Read> Read for Option<T> {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        if v.as_option() is .Some(x) { .Some(T.read(x)?) } else { .None }
+    }
+}
+
+impl<T: Read> Read for Vec<T> {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let items = v.as_list()?
+        let out: Vec<T> = Vec.with_capacity(items.len())
+        for x in items {
+            let t = T.read(x) catch { e => fail e.at(x.line()) }
+            out.push(t)
+        }
+        out
+    }
+}
+
+impl<A: Read, B: Read> Read for (A, B) {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let items = v.tuple_of(2)?
+        let a = A.read(items[0])?
+        let b = B.read(items[1])?
+        (a, b)
+    }
+}
+
+impl<A: Read, B: Read, C: Read, D: Read> Read for (A, B, C, D) {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let items = v.tuple_of(4)?
+        let a = A.read(items[0])?
+        let b = B.read(items[1])?
+        let c = C.read(items[2])?
+        let d = D.read(items[3])?
+        (a, b, c, d)
+    }
+}
+
+/// A field that must be there.
+priv fn need<T: Read>(v: ron.Value, name: str) -> T fails { ron.Bad } {
+    let x = v.need(name)?
+    T.read(x) catch { e => fail e.at(v.line_of(name)) }
+}
+
+/// A field that can be left out.
+priv fn opt<T: Read>(v: ron.Value, name: str, move fallback: T) -> T fails { ron.Bad } {
+    if v.field(name) is .Some(x) {
+        T.read(x) catch { e => fail e.at(v.line_of(name)) }
+    } else {
+        fallback
+    }
+}
+
+/// The value of `Name(value)`.
+priv fn inner(v: ron.Value) -> view ron.Value from { v } fails { ron.Bad } {
+    let .Named { items, .. } = v else { fail bad("Expected opening `(`") }
+    if items.is_empty() { fail bad("Expected opening `(`") }
+    if items.len() > 1 { fail bad("Expected closing `)`") }
+    items[0]
+}
+
+/// A variant without fields.
+priv fn plain_variant<E: std.arena.Ordinal>(v: ron.Value, owner: str, names: [str]) -> E fails { ron.Bad } {
+    let i = v.variant_index(owner, names)?
+    bare(v)?
+    std.arena.Ordinal.of(i)
+}
+
+/// Fails when something in parentheses follows the name.
+priv fn bare(v: ron.Value) fails { ron.Bad } {
+    if v is .Named { fields, items, line, .. } {
+        if !fields.is_empty() || !items.is_empty() { fail ron.Bad { line, message: "Expected comma" } }
+    }
+}

@@ -1,0 +1,49 @@
+namespace content
+
+priv fn wraps(pairs: [(f32, f32)]) -> bool {
+    let list: Vec<(f32, f32)> = []
+    for p in pairs { list.push(p) }
+    Timeline.through(move list) catch { TimelineError { .. } => { return false } }
+    true
+}
+
+test "a timeline passes through every pair and holds both ends" {
+    let t = Timeline.through([(1.0, 0.0), (11.0, 5.0), (13.0, 9.0)])?
+    let expected: [(f32, f32); 7] = [
+        (0.0, 0.0), (1.0, 0.0), (6.0, 2.5), (11.0, 5.0), (12.0, 7.0), (13.0, 9.0), (99.0, 9.0),
+    ]
+    for p in expected { assert t.tick(p.0) == p.1 }
+}
+
+test "a natural timeline never ends" {
+    assert Timeline.natural().tick(500.0) == 499.0
+    assert Timeline.natural().tick(0.5) == 0.0
+    assert Timeline.steady(1.5).tick(101.0) == 150.0
+}
+
+test "a timeline refuses to play backward" {
+    assert !wraps([(1.0, 5.0), (4.0, 2.0)])
+    assert !wraps([(3.0, 1.0), (3.0, 2.0)])
+    assert wraps([(3.0, 1.0), (3.0, 1.0)])
+}
+
+priv fn hash_with(weight: f32) -> u64 {
+    let fighter = sim.FighterDef {}
+    fighter.attributes.weight = weight
+    hash(sim.GameData { fighters: [fighter], stages: [sim.StageDef {}] })
+}
+
+test "one changed bit changes the hash" {
+    let weight: f32 = 98.0
+    let near = std.f32.from_bits(weight.to_bits() + 1)
+    assert hash_with(98.0) == hash_with(98.0)
+    assert hash_with(98.0) != hash_with(near)
+    assert hash_with(0.0) != hash_with(-0.0)
+}
+
+test "names are quoted like Rust does" {
+    assert quoted("a \"b\" \\ é") == "\"a \\\"b\\\" \\\\ é\""
+    assert snake_case("TiltForward") == "tilt_forward"
+    assert plain(61.0) == "61"
+    assert plain(2.5) == "2.5"
+}

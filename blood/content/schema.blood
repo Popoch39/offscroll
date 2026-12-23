@@ -1,0 +1,318 @@
+/// The shape of the files in `data/`, for fighters and their moves. Plain types of the simulation are read directly, but
+/// under the names that the Rust game gives them in its errors.
+namespace content
+
+// ---------------------------------------------------------------- files
+
+priv struct Roster { fighters: Vec<str>, stages: Vec<str> }
+
+priv struct FighterFile {
+    name: str
+    title: str
+    /// Painted in this order.
+    portrait: Vec<PortraitFile>
+    /// Files in `data/clips`, without the extension. The first one holds the base pose.
+    clips: Vec<str>
+    attributes: sim.Attributes
+    mechanic: MechanicFile
+    /// Clip of a shared animation, when it is not the animation's own name in snake case.
+    animations: AnimationNames
+    palettes: Vec<PaletteFile>
+    projectiles: Vec<ProjectileFile>
+    moves: Vec<MoveFile>
+}
+
+/// (animation, clip), in alphabetical order.
+priv struct AnimationNames { list: Vec<(str, str)> }
+
+priv struct PortraitFile { part: str, at: (f32, f32), angle: f32, scale: (f32, f32) }
+
+/// `pigment` is a name from `draw.pigment`.
+priv struct PaletteFile { name: str, pigment: str }
+
+priv enum MechanicFile {
+    None
+    Signature { strokes: u8, damage: f32, knockback: f32 }
+    /// Name of the projectile left by each bell hit.
+    Echo { projectile: str }
+}
+
+struct MoveFile {
+    /// A `Slot` name, or any other name for a move reached from another one.
+    id: str
+    name: str
+    clip: str
+    /// Extra moves only: a slot implies its kind.
+    kind: Option<sim.MoveKind>
+    total: u16
+    /// Extra (move frame, clip tick) pairs, for a clip whose active frames alone do not set the rhythm.
+    sync: Vec<(u16, f32)>
+    hits: Vec<HitboxFile>
+    events: Vec<(u16, EventFile)>
+    landing_lag: u16
+    autocancel: Option<(u16, u16)>
+    charge: Option<u16>
+    follow_up: Option<FollowUpFile>
+    landing: sim.Landing
+    helpless: bool
+    ledge_from: u16
+    once_per_air: bool
+    /// The move played instead when it starts on the ground.
+    on_ground: Option<str>
+    /// Throws only: what the released fighter takes.
+    throw: Option<ThrowFile>
+}
+
+priv struct ThrowFile {
+    release: u16
+    /// How the victim is held, from frame 1 on. It goes from each hold to the next one, and arrives there on its frame.
+    holds: Vec<(u16, HoldFile)>
+    /// Hits before the release, which hurt and freeze but do not let go.
+    blows: Vec<(u16, BlowFile)>
+    /// Other throws that the stick can turn this one into.
+    choice: Option<ThrowChoiceFile>
+    hit: sim.HitDef
+}
+
+/// Each throw comes with the frame on which it is joined.
+priv struct ThrowChoiceFile { window: (u16, u16), back: (str, u16), up: (str, u16), down: (str, u16) }
+
+priv struct HoldFile {
+    /// Rig point that the victim follows. The user's feet without one, for a body that is out of its hands.
+    by: Option<str>
+    /// From that point to the feet of an upright or crushed victim, or to the middle of a carried one.
+    offset: sim.Vec2
+    grip: sim.Grip
+    /// Degrees that the victim leans back, see `sim.Carry`. It can go past a full turn.
+    turn: f32
+    /// The way from the hold before.
+    ease: rig.Ease
+}
+
+priv struct BlowFile { damage: f32, hitlag: f32, effect: sim.Effect }
+
+priv struct HitboxFile {
+    frames: (u16, u16)
+    when: sim.When
+    /// Rig point the hitbox follows.
+    point: str
+    /// Second rig point: the hitbox covers everything between both.
+    to: Option<str>
+    /// Shift in game units, X along the facing.
+    offset: sim.Vec2
+    /// Stretches the hitbox this far from its last point, for a stroke that reaches beyond the limb.
+    reach: sim.Vec2
+    radius: f32
+    id: Option<u8>
+    group: u8
+    rehit: u16
+    kind: sim.HitKind
+    hit: sim.HitDef
+}
+
+priv struct FollowUpFile { next: str, window: (u16, u16), trigger: sim.Trigger }
+
+/// `OnGround(..)` and `InAir(..)` around an event become its `when`.
+priv struct EventFile {
+    when: sim.When
+    /// One condition inside another, which means nothing.
+    nested: bool
+    kind: EventKindFile
+}
+
+priv enum EventKindFile {
+    Velocity { x: Option<f32>, y: Option<f32> }
+    Aim { speed: f32, angle: f32, spread: f32 }
+    Air { gravity: f32, drift: f32 }
+    Traction(f32)
+    Intangible(u16)
+    Armor { frames: u16, armor: sim.Armor }
+    /// `lifetime` is the share of its full lifetime that a reflected projectile starts again with.
+    Reflect { frames: u16, damage: f32, speed: f32, lifetime: f32 }
+    Counter { frames: u16, multiplier: f32, min: f32, max: f32, next: str }
+    Projectile { name: str, point: str, offset: sim.Vec2, angle: f32 }
+    Flip
+    Cue(str)
+}
+
+priv struct ProjectileFile { name: str, def: sim.ProjectileDef }
+
+// ---------------------------------------------------------------- enums
+
+/// The names of the variants, in order: for the files, and for the text behind the hash.
+priv const MOVE_KINDS: [str; 9] = ["Ground", "Smash", "Aerial", "Special", "Grab", "Pummel", "Throw", "Getup", "LedgeAttack"]
+priv const LANDINGS: [str; 2] = ["Lag", "Continue"]
+priv const WHENS: [str; 3] = ["Any", "Ground", "Air"]
+priv const GRIPS: [str; 3] = ["Upright", "Carried", "Crushed"]
+priv const HIT_KINDS: [str; 3] = ["Strike", "Grab", "Wind"]
+priv const EFFECTS: [str; 4] = ["Normal", "Slash", "Electric", "Toll"]
+priv const CLANKS: [str; 3] = ["Normal", "Transcendent", "Trample"]
+priv const DIRECTIONS: [str; 3] = ["Away", "Forward", "Backward"]
+priv const TARGETS: [str; 3] = ["Any", "Grounded", "Airborne"]
+priv const TRIGGERS: [str; 5] = ["Attack", "Special", "Hit", "Always", "Land"]
+priv const ON_GROUNDS: [str; 5] = ["Vanish", "Stick", "Slide", "Bounce", "Pass"]
+priv const LOOKS: [str; 2] = ["Dart", "Echo"]
+priv const ARMORS: [str; 4] = ["None", "Super", "Damage", "Knockback"]
+priv const MECHANICS: [str; 3] = ["None", "Signature", "Echo"]
+priv const EASES: [str; 9] = ["lin", "in", "in2", "out", "out2", "snap", "io", "back", "hold"]
+priv const EVENTS: [str; 13] = [
+    "Velocity", "Aim", "Air", "Traction", "Intangible", "Armor", "Reflect", "Counter", "Projectile", "Flip", "Cue",
+    "OnGround", "InAir",
+]
+
+impl Read for sim.MoveKind {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "MoveKindRemote", MOVE_KINDS)? }
+}
+impl Read for sim.Landing {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "LandingFile", LANDINGS)? }
+}
+impl Read for sim.When {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "WhenFile", WHENS)? }
+}
+impl Read for sim.Grip {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "GripFile", GRIPS)? }
+}
+impl Read for sim.HitKind {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "HitKindFile", HIT_KINDS)? }
+}
+impl Read for sim.Effect {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "EffectFile", EFFECTS)? }
+}
+impl Read for sim.Clank {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "ClankFile", CLANKS)? }
+}
+impl Read for sim.Direction {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "DirectionFile", DIRECTIONS)? }
+}
+impl Read for sim.Target {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "TargetFile", TARGETS)? }
+}
+impl Read for sim.Trigger {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "TriggerFile", TRIGGERS)? }
+}
+impl Read for sim.OnGround {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "OnGroundFile", ON_GROUNDS)? }
+}
+impl Read for ProjectileLook {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "ProjectileLook", LOOKS)? }
+}
+
+impl Read for rig.Ease {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let i = v.variant_index("Ease", EASES)?
+        bare(v)?
+        match i {
+            0 => .Lin,
+            1 => .In,
+            2 => .In2,
+            3 => .Out,
+            4 => .Out2,
+            5 => .Snap,
+            6 => .Io,
+            7 => .Back,
+            _ => .Hold,
+        }
+    }
+}
+
+impl Read for sim.Armor {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let i = v.variant_index("ArmorFile", ARMORS)?
+        if i < 2 { bare(v)? }
+        match i {
+            0 => .None,
+            1 => .Super,
+            2 => .Damage(Read.read(inner(v)?)?),
+            _ => .Knockback(Read.read(inner(v)?)?),
+        }
+    }
+}
+
+impl Read for MechanicFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        match v.variant_index("MechanicFile", MECHANICS)? {
+            0 => {
+                bare(v)?
+                .None
+            },
+            1 => {
+                v.check_fields("Signature", ["strokes", "damage", "knockback"], ["strokes", "damage", "knockback"])?
+                .Signature { strokes: need(v, "strokes")?, damage: need(v, "damage")?, knockback: need(v, "knockback")? }
+            },
+            _ => {
+                v.check_fields("Echo", ["projectile"], ["projectile"])?
+                .Echo { projectile: need(v, "projectile")? }
+            },
+        }
+    }
+}
+
+impl Read for EventFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let i = v.variant_index("EventFile", EVENTS)?
+        if i < 11 { return EventFile { when: .Any, nested: false, kind: event_kind(v, i)? } }
+        let under = inner(v)?
+        let e: EventFile = Read.read(under) catch { e => fail e.at(under.line()) }
+        e.nested = e.when != .Any
+        e.when = if i == 11 { .Ground } else { .Air }
+        e
+    }
+}
+
+/// `i` is the place of its name in `EVENTS`.
+priv fn event_kind(v: ron.Value, i: u64) -> EventKindFile fails { ron.Bad } {
+    match i {
+        0 => {
+            v.check_fields("Velocity", ["x", "y"], [])?
+            .Velocity { x: opt(v, "x", .None)?, y: opt(v, "y", .None)? }
+        },
+        1 => {
+            v.check_fields("Aim", ["speed", "angle", "spread"], ["speed", "angle", "spread"])?
+            .Aim { speed: need(v, "speed")?, angle: need(v, "angle")?, spread: need(v, "spread")? }
+        },
+        2 => {
+            v.check_fields("Air", ["gravity", "drift"], ["gravity", "drift"])?
+            .Air { gravity: need(v, "gravity")?, drift: need(v, "drift")? }
+        },
+        3 => .Traction(Read.read(inner(v)?)?),
+        4 => .Intangible(Read.read(inner(v)?)?),
+        5 => {
+            v.check_fields("Armor", ["frames", "armor"], ["frames", "armor"])?
+            .Armor { frames: need(v, "frames")?, armor: need(v, "armor")? }
+        },
+        6 => {
+            v.check_fields("Reflect", ["frames", "damage", "speed", "lifetime"], ["frames", "damage", "speed"])?
+            .Reflect {
+                frames: need(v, "frames")?,
+                damage: need(v, "damage")?,
+                speed: need(v, "speed")?,
+                lifetime: opt(v, "lifetime", 1.0)?,
+            }
+        },
+        7 => {
+            let fields: [str; 5] = ["frames", "multiplier", "min", "max", "next"]
+            v.check_fields("Counter", fields, fields)?
+            .Counter {
+                frames: need(v, "frames")?,
+                multiplier: need(v, "multiplier")?,
+                min: need(v, "min")?,
+                max: need(v, "max")?,
+                next: need(v, "next")?,
+            }
+        },
+        8 => {
+            v.check_fields("Projectile", ["name", "point", "offset", "angle"], ["name", "point", "angle"])?
+            .Projectile {
+                name: need(v, "name")?,
+                point: need(v, "point")?,
+                offset: opt(v, "offset", sim.Vec2.ZERO)?,
+                angle: need(v, "angle")?,
+            }
+        },
+        9 => {
+            bare(v)?
+            .Flip
+        },
+        _ => .Cue(Read.read(inner(v)?)?),
+    }
+}

@@ -1,0 +1,423 @@
+/// A fingerprint of the game data, so two machines can check that they would play the same match.
+///
+/// It is the 64-bit FNV-1a of the text that Rust's derived `Debug` prints for `GameData`, so both builds of the game give
+/// the same number for the same data. That text tells any `f32` from any other, -0 included. A field added to the types
+/// of `sim` must be added here, at the same place as in Rust.
+namespace content
+
+priv struct Fnv { h: u64 = 0xcbf2_9ce4_8422_2325 }
+
+priv fn text(mut f: Fnv, t: str) {
+    let h = f.h
+    for i in 0..t.len() { h = (h ^ t.byte(i).to_u64()).wrapping_mul(0x0000_0100_0000_01b3) }
+    f.h = h
+}
+
+/// Each of these writes what comes before the value, usually the name of the field, then the value.
+priv fn whole(mut f: Fnv, before: str, n: u64) {
+    text(mut f, before)
+    text(mut f, "$n")
+}
+
+priv fn float(mut f: Fnv, before: str, x: f32) {
+    text(mut f, before)
+    let t = ""
+    ron.push_f32(mut t, x)
+    text(mut f, t)
+}
+
+priv fn flag(mut f: Fnv, before: str, b: bool) {
+    text(mut f, before)
+    text(mut f, if b { "true" } else { "false" })
+}
+
+priv fn word(mut f: Fnv, before: str, t: str) {
+    text(mut f, before)
+    text(mut f, t)
+}
+
+priv fn span(mut f: Fnv, before: str, s: (u16, u16)) {
+    text(mut f, before)
+    whole(mut f, "(", s.0.to_u64())
+    whole(mut f, ", ", s.1.to_u64())
+    text(mut f, ")")
+}
+
+priv fn point(mut f: Fnv, before: str, p: sim.Vec2) {
+    text(mut f, before)
+    float(mut f, "Vec2 { x: ", p.x)
+    float(mut f, ", y: ", p.y)
+    text(mut f, " }")
+}
+
+priv fn points(mut f: Fnv, before: str, list: [sim.Vec2]) {
+    text(mut f, before)
+    for i in 0..list.len() { point(mut f, if i == 0 { "" } else { ", " }, list[i]) }
+    text(mut f, "]")
+}
+
+priv fn capsules(mut f: Fnv, before: str, list: [sim.Capsule]) {
+    text(mut f, before)
+    for i in 0..list.len() {
+        let c = list[i]
+        point(mut f, if i == 0 { "Capsule { a: " } else { ", Capsule { a: " }, c.a)
+        point(mut f, ", b: ", c.b)
+        float(mut f, ", r: ", c.r)
+        text(mut f, " }")
+    }
+    text(mut f, "]")
+}
+
+/// Covers every field, bit for bit.
+priv fn hash(data: sim.GameData) -> u64 {
+    let f = Fnv {}
+    text(mut f, "GameData { fighters: [")
+    for i in 0..data.fighters.len() {
+        if i > 0 { text(mut f, ", ") }
+        put_fighter(mut f, data.fighters[i])
+    }
+    text(mut f, "], stages: [")
+    for i in 0..data.stages.len() {
+        if i > 0 { text(mut f, ", ") }
+        put_stage(mut f, data.stages[i])
+    }
+    text(mut f, "] }")
+    f.h
+}
+
+priv fn put_fighter(mut f: Fnv, d: sim.FighterDef) {
+    word(mut f, "FighterDef { name: ", quoted(d.name))
+    put_attributes(mut f, d.attributes)
+    text(mut f, ", moves: [")
+    for i in 0..d.moves.len() {
+        if i > 0 { text(mut f, ", ") }
+        put_move(mut f, d.moves[i])
+    }
+    text(mut f, "], projectiles: [")
+    for i in 0..d.projectiles.len() {
+        if i > 0 { text(mut f, ", ") }
+        put_projectile(mut f, d.projectiles[i])
+    }
+    text(mut f, "], animations: [")
+    for i in 0..d.animations.len() {
+        whole(mut f, if i == 0 { "Animation { frames: " } else { ", Animation { frames: " }, d.animations[i].frames.to_u64())
+        flag(mut f, ", looping: ", d.animations[i].looping)
+        whole(mut f, ", parts: ", d.animations[i].parts)
+        capsules(mut f, ", hurtboxes: [", d.animations[i].hurtboxes)
+        text(mut f, " }")
+    }
+    text(mut f, "], mechanic: ")
+    match d.mechanic {
+        .None => text(mut f, "None"),
+        .Signature { strokes, damage, knockback } => {
+            whole(mut f, "Signature { strokes: ", strokes.to_u64())
+            float(mut f, ", damage: ", damage)
+            float(mut f, ", knockback: ", knockback)
+            text(mut f, " }")
+        },
+        .Echo(projectile) => {
+            whole(mut f, "Echo { projectile: ", projectile.to_u64())
+            text(mut f, " }")
+        },
+    }
+    text(mut f, " }")
+}
+
+priv fn put_attributes(mut f: Fnv, a: sim.Attributes) {
+    float(mut f, ", attributes: Attributes { weight: ", a.weight)
+    float(mut f, ", walk_speed: ", a.walk_speed)
+    float(mut f, ", walk_accel: ", a.walk_accel)
+    float(mut f, ", dash_speed: ", a.dash_speed)
+    whole(mut f, ", dash_frames: ", a.dash_frames.to_u64())
+    float(mut f, ", run_speed: ", a.run_speed)
+    float(mut f, ", run_accel: ", a.run_accel)
+    float(mut f, ", traction: ", a.traction)
+    float(mut f, ", air_speed: ", a.air_speed)
+    float(mut f, ", air_accel_base: ", a.air_accel_base)
+    float(mut f, ", air_accel_add: ", a.air_accel_add)
+    float(mut f, ", air_friction: ", a.air_friction)
+    float(mut f, ", gravity: ", a.gravity)
+    float(mut f, ", fall_speed: ", a.fall_speed)
+    float(mut f, ", fast_fall_speed: ", a.fast_fall_speed)
+    float(mut f, ", full_hop: ", a.full_hop)
+    float(mut f, ", short_hop: ", a.short_hop)
+    float(mut f, ", air_jump: ", a.air_jump)
+    whole(mut f, ", air_jumps: ", a.air_jumps.to_u64())
+    whole(mut f, ", hard_landing: ", a.hard_landing.to_u64())
+    float(mut f, ", shield_radius: ", a.shield_radius)
+    float(mut f, ", launch_gravity: ", a.launch_gravity)
+    float(mut f, ", half_width: ", a.half_width)
+    float(mut f, ", height: ", a.height)
+    point(mut f, ", ledge_reach: ", a.ledge_reach)
+    point(mut f, ", ledge_hang: ", a.ledge_hang)
+    point(mut f, ", hold: ", a.hold)
+    flag(mut f, ", wall_jump: ", a.wall_jump)
+    let d = a.dodge
+    put_dodge(mut f, ", dodge: DodgeDef { spot: ", d.spot)
+    put_dodge(mut f, ", roll_forward: ", d.roll_forward)
+    put_dodge(mut f, ", roll_back: ", d.roll_back)
+    float(mut f, ", roll_distance: ", d.roll_distance)
+    put_dodge(mut f, ", air: ", d.air)
+    span(mut f, ", air_directional: ", d.air_directional)
+    text(mut f, ", air_directional_total: [")
+    for i in 0..5u64 { whole(mut f, if i == 0 { "" } else { ", " }, d.air_directional_total[i].to_u64()) }
+    text(mut f, "] } }")
+}
+
+priv fn put_dodge(mut f: Fnv, before: str, d: sim.DodgeFrames) {
+    text(mut f, before)
+    span(mut f, "DodgeFrames { intangible: ", d.intangible)
+    whole(mut f, ", total: ", d.total.to_u64())
+    text(mut f, " }")
+}
+
+priv fn put_move(mut f: Fnv, m: sim.MoveDef) {
+    word(mut f, "MoveDef { name: ", quoted(m.name))
+    word(mut f, ", kind: ", MOVE_KINDS[m.kind.index()])
+    whole(mut f, ", total: ", m.total.to_u64())
+    text(mut f, ", hitboxes: [")
+    for i in 0..m.hitboxes.len() {
+        if i > 0 { text(mut f, ", ") }
+        put_hitbox(mut f, m.hitboxes[i])
+    }
+    text(mut f, "], events: [")
+    for i in 0..m.events.len() {
+        let e = m.events[i]
+        whole(mut f, if i == 0 { "MoveEvent { frame: " } else { ", MoveEvent { frame: " }, e.frame.to_u64())
+        word(mut f, ", when: ", WHENS[e.when.index()])
+        text(mut f, ", kind: ")
+        put_event(mut f, e.kind)
+        text(mut f, " }")
+    }
+    whole(mut f, "], landing_lag: ", m.landing_lag.to_u64())
+    span(mut f, ", autocancel: ", m.autocancel)
+    text(mut f, ", charge: ")
+    if m.charge is .Some(frame) {
+        whole(mut f, "Some(", frame.to_u64())
+        text(mut f, ")")
+    } else {
+        text(mut f, "None")
+    }
+    text(mut f, ", follow_up: ")
+    if m.follow_up is .Some(u) {
+        whole(mut f, "Some(FollowUp { next: ", u.next.to_u64())
+        span(mut f, ", window: ", u.window)
+        word(mut f, ", trigger: ", TRIGGERS[u.trigger.index()])
+        text(mut f, " })")
+    } else {
+        text(mut f, "None")
+    }
+    word(mut f, ", landing: ", LANDINGS[m.landing.index()])
+    flag(mut f, ", helpless: ", m.helpless)
+    whole(mut f, ", ledge_from: ", m.ledge_from.to_u64())
+    text(mut f, ", carry: [")
+    for i in 0..m.carry.len() {
+        let c = m.carry[i]
+        point(mut f, if i == 0 { "Carry { at: " } else { ", Carry { at: " }, c.at)
+        float(mut f, ", middle: ", c.middle)
+        word(mut f, ", grip: ", GRIPS[c.grip.index()])
+        float(mut f, ", turn: ", c.turn)
+        text(mut f, " }")
+    }
+    text(mut f, "], choice: ")
+    if m.choice is .Some(c) {
+        span(mut f, "Some(ThrowChoice { window: ", c.window)
+        put_entry(mut f, ", back: ", c.back)
+        put_entry(mut f, ", up: ", c.up)
+        put_entry(mut f, ", down: ", c.down)
+        text(mut f, " })")
+    } else {
+        text(mut f, "None")
+    }
+    flag(mut f, ", once_per_air: ", m.once_per_air)
+    text(mut f, ", on_ground: ")
+    if m.on_ground is .Some(next) {
+        whole(mut f, "Some(", next.to_u64())
+        text(mut f, ") }")
+    } else {
+        text(mut f, "None }")
+    }
+}
+
+priv fn put_entry(mut f: Fnv, before: str, e: sim.ThrowEntry) {
+    text(mut f, before)
+    whole(mut f, "ThrowEntry { next: ", e.next.to_u64())
+    whole(mut f, ", from: ", e.from.to_u64())
+    text(mut f, " }")
+}
+
+priv fn put_hitbox(mut f: Fnv, h: sim.HitboxDef) {
+    whole(mut f, "HitboxDef { id: ", h.id.to_u64())
+    whole(mut f, ", group: ", h.group.to_u64())
+    span(mut f, ", frames: ", h.frames)
+    word(mut f, ", when: ", WHENS[h.when.index()])
+    whole(mut f, ", rehit: ", h.rehit.to_u64())
+    capsules(mut f, ", shapes: [", h.shapes)
+    text(mut f, ", hit: ")
+    put_hit(mut f, h.hit)
+    word(mut f, ", kind: ", HIT_KINDS[h.kind.index()])
+    text(mut f, " }")
+}
+
+priv fn put_hit(mut f: Fnv, h: sim.HitDef) {
+    float(mut f, "HitDef { damage: ", h.damage)
+    whole(mut f, ", angle: ", h.angle.to_u64())
+    float(mut f, ", growth: ", h.growth)
+    float(mut f, ", base: ", h.base)
+    float(mut f, ", set: ", h.set)
+    float(mut f, ", hitlag: ", h.hitlag)
+    float(mut f, ", sdi: ", h.sdi)
+    float(mut f, ", shield_damage: ", h.shield_damage)
+    float(mut f, ", shieldstun: ", h.shieldstun)
+    float(mut f, ", hitstun: ", h.hitstun)
+    whole(mut f, ", trip: ", h.trip.to_u64())
+    word(mut f, ", effect: ", EFFECTS[h.effect.index()])
+    word(mut f, ", clank: ", CLANKS[h.clank.index()])
+    word(mut f, ", direction: ", DIRECTIONS[h.direction.index()])
+    word(mut f, ", target: ", TARGETS[h.target.index()])
+    flag(mut f, ", weight_independent: ", h.weight_independent)
+    flag(mut f, ", indirect: ", h.indirect)
+    text(mut f, " }")
+}
+
+priv fn put_axis(mut f: Fnv, before: str, x: Option<f32>) {
+    text(mut f, before)
+    if x is .Some(v) {
+        float(mut f, "Some(", v)
+        text(mut f, ")")
+    } else {
+        text(mut f, "None")
+    }
+}
+
+priv fn put_event(mut f: Fnv, kind: sim.EventKind) {
+    match kind {
+        .Velocity { x, y } => {
+            put_axis(mut f, "Velocity { x: ", x)
+            put_axis(mut f, ", y: ", y)
+            text(mut f, " }")
+        },
+        .Aim { speed, angle, spread } => {
+            float(mut f, "Aim { speed: ", speed)
+            float(mut f, ", angle: ", angle)
+            float(mut f, ", spread: ", spread)
+            text(mut f, " }")
+        },
+        .Air { gravity, drift } => {
+            float(mut f, "Air { gravity: ", gravity)
+            float(mut f, ", drift: ", drift)
+            text(mut f, " }")
+        },
+        .Traction(k) => {
+            float(mut f, "Traction(", k)
+            text(mut f, ")")
+        },
+        .Intangible(frames) => {
+            whole(mut f, "Intangible(", frames.to_u64())
+            text(mut f, ")")
+        },
+        .Armor { frames, armor } => {
+            whole(mut f, "Armor { frames: ", frames.to_u64())
+            match armor {
+                .None => text(mut f, ", armor: None }"),
+                .Super => text(mut f, ", armor: Super }"),
+                .Damage(most) => {
+                    float(mut f, ", armor: Damage(", most)
+                    text(mut f, ") }")
+                },
+                .Knockback(most) => {
+                    float(mut f, ", armor: Knockback(", most)
+                    text(mut f, ") }")
+                },
+            }
+        },
+        .Reflect { frames, damage, speed, lifetime } => {
+            whole(mut f, "Reflect { frames: ", frames.to_u64())
+            float(mut f, ", damage: ", damage)
+            float(mut f, ", speed: ", speed)
+            float(mut f, ", lifetime: ", lifetime)
+            text(mut f, " }")
+        },
+        .Counter { frames, multiplier, min, max, next } => {
+            whole(mut f, "Counter { frames: ", frames.to_u64())
+            float(mut f, ", multiplier: ", multiplier)
+            float(mut f, ", min: ", min)
+            float(mut f, ", max: ", max)
+            whole(mut f, ", next: ", next.to_u64())
+            text(mut f, " }")
+        },
+        .Projectile { id, offset, angle } => {
+            whole(mut f, "Projectile { id: ", id.to_u64())
+            point(mut f, ", offset: ", offset)
+            float(mut f, ", angle: ", angle)
+            text(mut f, " }")
+        },
+        .Flip => text(mut f, "Flip"),
+        .Release => text(mut f, "Release"),
+        .Blow(hitbox) => {
+            whole(mut f, "Blow(", hitbox.to_u64())
+            text(mut f, ")")
+        },
+        .Cue(id) => {
+            whole(mut f, "Cue(", id.to_u64())
+            text(mut f, ")")
+        },
+    }
+}
+
+priv fn put_projectile(mut f: Fnv, p: sim.ProjectileDef) {
+    text(mut f, "ProjectileDef { hit: ")
+    put_hit(mut f, p.hit)
+    float(mut f, ", radius: ", p.radius)
+    float(mut f, ", length: ", p.length)
+    float(mut f, ", speed: ", p.speed)
+    float(mut f, ", gravity: ", p.gravity)
+    float(mut f, ", friction: ", p.friction)
+    whole(mut f, ", lifetime: ", p.lifetime.to_u64())
+    whole(mut f, ", delay: ", p.delay.to_u64())
+    float(mut f, ", growth: ", p.growth)
+    word(mut f, ", on_ground: ", ON_GROUNDS[p.on_ground.index()])
+    flag(mut f, ", pierces: ", p.pierces)
+    whole(mut f, ", rehit: ", p.rehit.to_u64())
+    flag(mut f, ", reflectable: ", p.reflectable)
+    whole(mut f, ", max_active: ", p.max_active.to_u64())
+    whole(mut f, ", look: ", p.look.to_u64())
+    text(mut f, " }")
+}
+
+priv fn put_bounds(mut f: Fnv, before: str, b: sim.Bounds) {
+    text(mut f, before)
+    float(mut f, "Bounds { left: ", b.left)
+    float(mut f, ", right: ", b.right)
+    float(mut f, ", top: ", b.top)
+    float(mut f, ", bottom: ", b.bottom)
+    text(mut f, " }")
+}
+
+priv fn put_stage(mut f: Fnv, s: sim.StageDef) {
+    word(mut f, "StageDef { name: ", quoted(s.name))
+    text(mut f, ", floors: [")
+    for i in 0..s.floors.len() {
+        let floor = s.floors[i]
+        float(mut f, if i == 0 { "Floor { x0: " } else { ", Floor { x0: " }, floor.x0)
+        float(mut f, ", x1: ", floor.x1)
+        float(mut f, ", y: ", floor.y)
+        flag(mut f, ", soft: ", floor.soft)
+        text(mut f, " }")
+    }
+    text(mut f, "], solids: [")
+    for i in 0..s.solids.len() { points(mut f, if i == 0 { "[" } else { ", [" }, s.solids[i]) }
+    text(mut f, "], ledges: [")
+    for i in 0..s.ledges.len() {
+        let l = s.ledges[i]
+        point(mut f, if i == 0 { "Ledge { corner: " } else { ", Ledge { corner: " }, l.corner)
+        float(mut f, ", inward: ", l.inward)
+        whole(mut f, ", floor: ", l.floor.to_u64())
+        text(mut f, " }")
+    }
+    put_bounds(mut f, "], blast: ", s.blast)
+    put_bounds(mut f, ", camera: ", s.camera)
+    points(mut f, ", spawns: [", s.spawns)
+    points(mut f, ", respawns: [", s.respawns)
+    text(mut f, " }")
+}

@@ -29,7 +29,10 @@ pub fn Value.check_fields(v: Value, owner: str, known: [str], required: [str]) f
     let last: u64 = 0
     match v {
         .Unit => (),
-        .Named { fields, items, line, last: end, .. } => {
+        .Named { name: found, fields, items, line, last: end } => {
+            if !found.is_empty() && found != owner {
+                fail Bad { line, message: "Expected struct `$owner` but found `$found`" }
+            }
             if !items.is_empty() { fail Bad { line, message: "Expected identifier" } }
             last = end
             for i in 0..fields.len() {

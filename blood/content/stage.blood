@@ -1,0 +1,139 @@
+/// Stages: geometry for the simulation, and the painted parts around it.
+namespace content
+
+pub struct StageLook {
+    pub title: str
+    /// Back to front.
+    pub sprites: Vec<Sprite>
+}
+
+/// One painted part of the scenery, in paint space.
+@derive(Copy)
+pub struct Sprite {
+    pub part: draw.PartId
+    pub at: [f32; 2]
+    pub angle: f32
+    pub scale: [f32; 2]
+    /// `None` for the plane of the fighters.
+    pub depth: Option<Depth>
+    /// Mist drawn right after this part, over everything behind it.
+    pub mist: Option<Mist>
+}
+
+/// Parallax of a distant part. With the camera centred on `c` at zoom `z`, and `s = (z / 0.375).powf(zoom) / z`, a
+/// point `p` of the layer is drawn at `x = c.x + (p.x - c.x * follow) * s`, `y = c.y + (p.y - (c.y + 440) * follow) * s`.
+@derive(Copy, Eq)
+pub struct Depth {
+    /// 0 stays put on screen, like the horizon. Larger values slide faster.
+    pub follow: f32
+    /// 0 keeps its size on screen whatever the zoom.
+    pub zoom: f32
+}
+
+/// A sheet of paper-coloured mist across the screen.
+@derive(Copy, Eq)
+pub struct Mist {
+    pub alpha: f32
+    /// Passed to the mist shader as they are.
+    pub shape: [f32; 4]
+}
+
+priv fn build_stage(move file: StageFile, atlas: draw.Atlas, report: Report) -> (sim.StageDef, StageLook) fails { Error } {
+    check(report, !file.floors.is_empty(), "floors", "a stage needs a floor")?
+    for i in 0..file.floors.len() {
+        check(report, file.floors[i].x0 < file.floors[i].x1, "floors[$i]", "x0 must be left of x1")?
+    }
+    for i in 0..file.ledges.len() {
+        let l = file.ledges[i]
+        check(report, l.inward.abs() == 1.0, "ledges[$i].inward", "must be 1 or -1")?
+        check(report, l.floor.to_u64() < file.floors.len(), "ledges[$i].floor", "no such floor")?
+        let floor = file.floors[l.floor.to_u64()]
+        let end = if l.inward > 0.0 { floor.x0 } else { floor.x1 }
+        check(report, l.corner == sim.vec2(end, floor.y), "ledges[$i].corner", "must be the end of its floor")?
+    }
+    for i in 0..file.solids.len() {
+        let ok: bool = file.solids[i].len() >= 3 && turns_left(file.solids[i])
+        check(report, ok, "solids[$i]", "must be convex and counter-clockwise")?
+    }
+    let blast = file.blast
+    let camera = file.camera
+    check(report, blast.left < blast.right && blast.bottom < blast.top, "blast", "bounds are inside out")?
+    check(report, camera.left < camera.right && camera.bottom < camera.top, "camera", "bounds are inside out")?
+    let inside = blast.left < camera.left && blast.right > camera.right && blast.top > camera.top && blast.bottom < camera.bottom
+    check(report, inside, "camera", "must be inside the blast lines")?
+
+    check_points(file.spawns, "spawns", camera, report)?
+    for i in 0..file.spawns.len() {
+        let p = file.spawns[i]
+        let on_floor = file.floors.any { f => f.y == p.y && p.x > f.x0 && p.x < f.x1 }
+        check(report, on_floor, "spawns[$i]", "is not on a floor")?
+    }
+    check_points(file.respawns, "respawns", camera, report)?
+
+    let sprites: Vec<Sprite> = Vec.with_capacity(file.sprites.len())
+    for i in 0..file.sprites.len() {
+        let s = file.sprites[i]
+        let .Some(part) = atlas.part(s.part) else {
+            fail error(report, "sprites[$i].part", "no part ${quoted(s.part)} in the atlas")
+        }
+        let depth: Option<Depth> = .None
+        if s.depth is .Some(d) { depth = .Some(Depth { follow: d.0, zoom: d.1 }) }
+        let mist: Option<Mist> = .None
+        if s.mist is .Some(m) {
+            let (a, b, c, d) = m.1
+            mist = .Some(Mist { alpha: m.0, shape: [a, b, c, d] })
+        }
+        sprites.push(Sprite { part, at: [s.at.0, s.at.1], angle: s.angle, scale: [s.scale.0, s.scale.1], depth, mist })
+    }
+
+    let StageFile { name, floors, solids, ledges, spawns, respawns, .. } = move file
+    let title = name.clone()
+    (sim.StageDef { name, floors, solids, ledges, blast, camera, spawns, respawns }, StageLook { title, sprites })
+}
+
+priv fn turns_left(solid: [sim.Vec2]) -> bool {
+    let n = solid.len()
+    for k in 0..n {
+        let a = solid[k]
+        let b = solid[(k + 1) % n]
+        let c = solid[(k + 2) % n]
+        if b.sub(a).cross(c.sub(b)) <= 0.0 { return false }
+    }
+    true
+}
+
+priv fn check_points(points: [sim.Vec2], name: str, camera: sim.Bounds, report: Report) fails { Error } {
+    check(report, points.len() == sim.MAX_FIGHTERS, name, "needs one per player")?
+    for i in 0..points.len() {
+        check(report, camera.contains(points[i]), "$name[$i]", "is outside the camera")?
+    }
+}
+
+/// A name as Rust's `{:?}` shows it.
+priv fn quoted(name: str) -> str {
+    let out = "\""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        match c {
+            '"' => out.push("\\\""),
+            '\\' => out.push("\\\\"),
+            '\n' => out.push("\\n"),
+            '\r' => out.push("\\r"),
+            '\t' => out.push("\\t"),
+            0 => out.push("\\0"),
+            _ => (),
+        }
+        if c >= 128 {
+            // The rest of the character comes with its first byte.
+            if name.is_char_boundary(i) {
+                let end = i + 1
+                while !name.is_char_boundary(end) { end += 1 }
+                out.push(name[i..end])
+            }
+        } else if c >= 32 && c != '"' && c != '\\' {
+            out.push(name[i..i + 1])
+        }
+    }
+    out.push("\"")
+    out
+}
