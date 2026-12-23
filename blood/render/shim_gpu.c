@@ -75,6 +75,17 @@ WGPUSurface gpu_xlib_surface(WGPUInstance instance, void *display, uint64_t wind
     return wgpuInstanceCreateSurface(instance, &(WGPUSurfaceDescriptor){.nextInChain = &source.chain});
 }
 
+WGPUSurface gpu_win32_surface(WGPUInstance instance, void *module, void *window) {
+    WGPUSurfaceSourceWindowsHWND source = {
+        .chain = {.sType = WGPUSType_SurfaceSourceWindowsHWND}, .hinstance = module, .hwnd = window};
+    return wgpuInstanceCreateSurface(instance, &(WGPUSurfaceDescriptor){.nextInChain = &source.chain});
+}
+
+WGPUSurface gpu_metal_surface(WGPUInstance instance, void *layer) {
+    WGPUSurfaceSourceMetalLayer source = {.chain = {.sType = WGPUSType_SurfaceSourceMetalLayer}, .layer = layer};
+    return wgpuInstanceCreateSurface(instance, &(WGPUSurfaceDescriptor){.nextInChain = &source.chain});
+}
+
 typedef struct {
     void *handle;
     uint8_t *error;

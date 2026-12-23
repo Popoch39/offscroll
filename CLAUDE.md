@@ -6,7 +6,7 @@ An original platform fighter that plays like Super Smash Bros. Ultimate. Ultimat
 
 **The language is Blood, not Rust.** All the game code is in `blood/`, as `.blood` files, with thin C layers for SDL3 and the GPU. The Rust version was replaced in December 2026 and only lives in the git history: do not add Rust code, crates or `cargo` commands, and port to Blood anything that comes from an older Rust branch. Blood is young and unlike Rust in many places: do not guess its syntax, check it with `blood guide`, `blood map --sig 'std.x.*'` and `blood check`.
 
-**Engine: our own, in [Blood](https://github.com/anomalyco/blood) 0.0.19**, with wgpu-native for rendering, SDL3 for the window, audio device and gamepads, and our own port of GGRS for rollback. It targets PC first, Linux x86-64 for now. Only `platform` touches SDL3, and only `render` touches the GPU. `docs/architecture.md` describes the packages and their boundaries: read it before adding a file or a dependency between packages. `blood/CONVENTIONS.md` has the traps of the language: read it before writing Blood.
+**Engine: our own, in [Blood](https://github.com/anomalyco/blood) 0.0.19**, with wgpu-native for rendering, SDL3 for the window, audio device and gamepads, and our own port of GGRS for rollback. It targets PC first: development is on Linux x86-64, and releases also cover macOS (Apple silicon) and Windows x86-64. Only `platform` touches SDL3, and only `render` touches the GPU. `docs/architecture.md` describes the packages and their boundaries: read it before adding a file or a dependency between packages. `blood/CONVENTIONS.md` has the traps of the language: read it before writing Blood.
 
 ```
 cd blood                                    # every command runs from here
@@ -26,7 +26,9 @@ out/game --bench 20                         # only to measure frame times
 - In the changelog: `feat`, `fix`, `balance` (tuning of existing moves), `art`, `perf`. Left out: `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`. Mark a breaking change with `!`.
 - `.githooks/commit-msg` enforces it. Enable it once per clone: `git config core.hooksPath .githooks`.
 - **There is no CI**: run `blood check`, `blood lint` and the tests before committing. `tools/release.sh` runs them again.
-- `tools/release.sh` makes a release: version, `CHANGELOG.md`, commit and tag. `--dry-run` previews it. It pushes nothing: publishing is the user's call.
+  `.github/workflows/release.yml` only builds and packages: on a version tag, and on a pull request that touches C, a
+  `package.blood` or the packaging.
+- `tools/release.sh` makes a release: version, `CHANGELOG.md`, commit and tag. `--dry-run` previews it. It pushes nothing: publishing is the user's call. Pushing the tag publishes: GitHub builds the three archives and creates the release.
 
 ## Performance: 144 fps is the floor
 

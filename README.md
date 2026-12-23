@@ -93,8 +93,13 @@ the smashes.
 
 ## Play
 
-There is no download yet: build it from source. You need [Blood](https://github.com/anomalyco/blood) 0.0.19,
-Clang 16 or later, the [SDL3](https://github.com/libsdl-org/SDL) library, and a GPU with up-to-date Vulkan drivers.
+From the version after 0.1.0, each [release](https://github.com/Popoch39/offscroll/releases) has a download for Linux
+x86-64, for Macs with Apple silicon (macOS 15 or later) and for Windows 10 or 11. Unpack it and start `offscroll`. The
+game is not signed by a known publisher, so the first start needs your permission: on a Mac, *System Settings > Privacy &
+Security > Open Anyway*; on Windows, *More info > Run anyway*.
+
+To build it from source on Linux, you need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or later, the
+[SDL3](https://github.com/libsdl-org/SDL) library, and a GPU with up-to-date Vulkan drivers.
 
 ```sh
 git clone https://github.com/Popoch39/offscroll.git
@@ -105,7 +110,7 @@ blood build game.main -o out/game
 out/game
 ```
 
-On Arch Linux, `sudo pacman -S sdl3` installs SDL3. The game only runs on Linux x86-64 for now.
+On Arch Linux, `sudo pacman -S sdl3` installs SDL3. [`blood/README.md`](blood/README.md) covers the Mac.
 
 Skip the menus and watch two CPUs fight:
 

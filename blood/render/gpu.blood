@@ -9,6 +9,8 @@ pub extern service Gpu {
     fn release_instance(instance: u64) = "wgpuInstanceRelease"
     fn wayland_surface(instance: u64, display: u64, surface: u64) -> u64 = "gpu_wayland_surface"
     fn xlib_surface(instance: u64, display: u64, window: u64) -> u64 = "gpu_xlib_surface"
+    fn win32_surface(instance: u64, module: u64, window: u64) -> u64 = "gpu_win32_surface"
+    fn metal_surface(instance: u64, layer: u64) -> u64 = "gpu_metal_surface"
     fn release_surface(surface: u64) = "wgpuSurfaceRelease"
     fn adapter(instance: u64, surface: u64, preference: u32, mut error: [u8], mut length: u64) -> u64 = "gpu_adapter"
     fn adapter_sizes(adapter: u64, mut out: Sizes) = "gpu_adapter_sizes"
@@ -224,6 +226,16 @@ pub fn Instance.wayland_surface(i: Instance, display: u64, surface: u64) -> Surf
 /// `display` is an Xlib `Display`, `window` the identifier of the window.
 pub fn Instance.xlib_surface(i: Instance, display: u64, window: u64) -> Surface needs { Gpu } fails { Error } {
     made(Gpu.xlib_surface(i.handle, display, window))?
+}
+
+/// `module` and `window` are the `HINSTANCE` and the `HWND` of a window.
+pub fn Instance.win32_surface(i: Instance, module: u64, window: u64) -> Surface needs { Gpu } fails { Error } {
+    made(Gpu.win32_surface(i.handle, module, window))?
+}
+
+/// `layer` is the `CAMetalLayer` of a view, which must outlive the surface.
+pub fn Instance.metal_surface(i: Instance, layer: u64) -> Surface needs { Gpu } fails { Error } {
+    made(Gpu.metal_surface(i.handle, layer))?
 }
 
 priv fn made(handle: u64) -> Surface fails { Error } {

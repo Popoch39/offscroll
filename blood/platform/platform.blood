@@ -17,7 +17,7 @@ pub extern service Sdl {
 
     fn window(title: std.ffi.CStr, width: i32, height: i32, flags: u64) -> u64 = "platform_window"
     fn handles(window: u64, mut out: Handles) = "platform_handles"
-    fn destroy_window(window: u64) = "SDL_DestroyWindow"
+    fn close_window(window: u64) = "platform_close_window"
     fn set_minimum_size(window: u64, width: i32, height: i32) -> bool = "SDL_SetWindowMinimumSize"
     fn show(window: u64) -> bool = "SDL_ShowWindow"
     fn size_in_pixels(window: u64, mut width: i32, mut height: i32) -> bool = "SDL_GetWindowSizeInPixels"
@@ -42,7 +42,15 @@ pub extern service Sdl {
 
 @derive(Copy)
 @repr(C)
-pub struct Handles { pub wayland_display: u64 = 0, pub wayland_surface: u64 = 0, pub x11_display: u64 = 0, pub x11_window: u64 = 0 }
+pub struct Handles {
+    pub wayland_display: u64 = 0
+    pub wayland_surface: u64 = 0
+    pub x11_display: u64 = 0
+    pub x11_window: u64 = 0
+    pub win32_instance: u64 = 0
+    pub win32_window: u64 = 0
+    pub metal_layer: u64 = 0
+}
 
 /// The members of an SDL_Event that the game reads.
 @derive(Copy)

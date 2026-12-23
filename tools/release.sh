@@ -98,5 +98,6 @@ cat <<EOF
 
 $tag is ready. To publish it:
   git push --follow-tags origin main
-  gh release create $tag --verify-tag --notes-from-tag --title "Offscroll $version"
+GitHub then builds the game for Linux, macOS and Windows, and creates the release with the three archives. Follow it with:
+  gh run watch
 EOF
