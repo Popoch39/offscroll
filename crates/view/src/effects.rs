@@ -1594,6 +1594,69 @@ impl Effects {
         self.spray(at, -90.0, Spray { count: 26, speed: 2300.0, spread: 34.0, radius: 14.0, tint: None, slot });
     }
 
+    /// Roots that burst from the floor all along a hitbox, and fork like antlers.
+    pub fn roots(&mut self, from: P2, to: P2, radius: f32, slot: u8) {
+        const SHOOTS: usize = 7;
+        let along = polar(angle_of(sub(to, from)), radius);
+        let (from, to) = (sub(from, along), add(to, along));
+        let floor = from[1].max(to[1]) + radius * 0.6;
+        for i in 0..SHOOTS {
+            let u = (i as f32 + 0.5) / SHOOTS as f32;
+            // They lean away from the blade, and the ones next to it are the tallest.
+            let out = u * 2.0 - 1.0;
+            let foot = [lerp(from[0], to[0], u), floor];
+            let height = radius * (5.0 - 2.4 * out.abs()) * self.dice.range(0.8, 1.15);
+            let top = [foot[0] + out * height * 0.55, foot[1] - height];
+            let (width, life) = (radius * 0.24, 0.66 - 0.16 * out.abs());
+            let ink = i % 2 == 1;
+            self.cut(foot, top, width, life, Tint { slot, ink });
+            for (up, side) in [(0.4, 1.0), (0.62, -1.0)] {
+                let fork = mix(foot, top, up);
+                let tine = [fork[0] + side * height * 0.24, fork[1] - height * 0.27];
+                self.cut(fork, tine, width * 0.62, life, Tint { slot, ink: !ink });
+            }
+            let lift = Spray { count: 4, speed: 1900.0, spread: 34.0, radius: 11.0, tint: None, slot };
+            self.spray([foot[0], foot[1] - 10.0], -90.0 + out * 24.0, lift);
+        }
+    }
+
+    /// One wave of a roar, as large as the hitbox it belongs to. The next one starts further from the mouth.
+    pub fn roar(&mut self, at: P2, radius: f32, facing: f32, slot: u8) {
+        for (from, to, squash, width, ink) in [(0.45, 1.0, 0.72, 26.0, false), (0.3, 0.78, 0.5, 15.0, true)] {
+            let hoop = Hoop {
+                radius: (radius * from, radius * to),
+                width,
+                life: 0.34,
+                tint: Tint { slot, ink },
+                angle: 0.0,
+                squash,
+                layer: Layer::Behind,
+            };
+            self.oval(at, hoop);
+        }
+        for side in [-1.0, 0.0, 1.0] {
+            // Breath torn off the edge of the wave.
+            let way = polar(side * 34.0, 1.0);
+            let [from, to] = [0.55, 1.2].map(|r| add(at, [facing * way[0] * radius * r, way[1] * radius * r]));
+            self.cut(from, to, 20.0, 0.24, Tint { slot, ink: side == 0.0 });
+        }
+        let way = if facing < 0.0 { 180.0 } else { 0.0 };
+        self.spray(at, way, Spray { count: 7, speed: 2200.0, spread: 34.0, radius: 9.0, tint: None, slot });
+    }
+
+    /// The gold flares between the pieces of a blade.
+    pub fn flare(&mut self, at: P2, strength: f32, slot: u8) {
+        self.ring(at, (40.0 * strength, 250.0 * strength), 22.0 * strength, 0.2, Tint::pigment(slot));
+        let turn = self.dice.range(0.0, 60.0);
+        for i in 0..6 {
+            let angle = turn + 60.0 * i as f32;
+            let reach = strength * self.dice.range(170.0, 260.0);
+            let (from, to) = (add(at, polar(angle, 46.0 * strength)), add(at, polar(angle, reach)));
+            self.cut(from, to, 17.0 * strength, 0.2, Tint::pigment(slot));
+        }
+        self.spray(at, -90.0, Spray { count: 6, speed: 1300.0, spread: 120.0, radius: 8.0, tint: None, slot });
+    }
+
     /// The bell's voice: wide rings that cross the stage.
     pub fn toll(&mut self, at: P2, slot: u8) {
         for i in 0..3 {

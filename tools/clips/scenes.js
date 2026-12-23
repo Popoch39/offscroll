@@ -1,7 +1,7 @@
 'use strict';
 // Builds one viewer scene per clip of the game, straight from data/, and rebuilds them whenever a file changes.
 const SCENES_LIST = [];
-const GAME = { z: { id: 'zibel', def: ZIBEL_DEF }, g: { id: 'ghanta', def: GHANTA_DEF } }, FILES = ['clips/zibel.ron', 'clips/zibel_extra.ron', 'clips/ghanta.ron', 'clips/ghanta_extra.ron', 'fighters/zibel.ron', 'fighters/ghanta.ron'];
+const GAME = { z: { id: 'zibel', def: ZIBEL_DEF }, g: { id: 'ghanta', def: GHANTA_DEF }, b: { id: 'brame', def: BRAME_DEF } }, FILES = ['clips/zibel.ron', 'clips/zibel_extra.ron', 'clips/ghanta.ron', 'clips/ghanta_extra.ron', 'clips/brame.ron', 'clips/brame_extra.ron', 'fighters/zibel.ron', 'fighters/ghanta.ron', 'fighters/brame.ron'];
 const ANIMS = 'idle walk dash run run_stop run_turn turn crouch jump_squat rise fall air_jump wall_jump land helpless shield spot_dodge roll_forward roll_back air_dodge hurt_light hurt_heavy launched spin tumble bounce carried lying getup_stand getup_roll getup_roll_back tech tech_roll tech_roll_back tech_wall trip dizzy grab_hold grabbed grab_release ledge_snap ledge_hang ledge_getup ledge_roll ledge_jump respawn taunt victory defeat'.split(' ');
 const RUNS = { walk: 34, run: 58, dash: 60 }, SCALE = 36;
 

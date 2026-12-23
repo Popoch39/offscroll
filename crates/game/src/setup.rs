@@ -113,11 +113,11 @@ mod tests {
 
     #[test]
     fn names_and_numbers_are_found() {
-        let titles = ["Zibel", "Ghanta"];
+        let titles = ["Zibel", "Ghanta", "Brame"];
         let find = |name| find(name, titles.iter().copied(), "fighter");
         assert_eq!((find("ghanta"), find("0")), (Ok(1), Ok(0)));
-        assert_eq!(find("ghan"), Ok(1));
-        // Both names have an A or an E: no guess.
-        assert!(find("").is_err() && find("2").unwrap_err().contains("Zibel, Ghanta"));
+        assert_eq!((find("ghan"), find("bra")), (Ok(1), Ok(2)));
+        // Every name matches: no guess.
+        assert!(find("").is_err() && find("3").unwrap_err().contains("Zibel, Ghanta, Brame"));
     }
 }

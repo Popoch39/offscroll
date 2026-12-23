@@ -3,7 +3,7 @@
 (
     name: "Ghanta",
     title: "The Ferrywoman",
-    portrait: (part: "g.head", at: (-206, 34), angle: 14, scale: (0.36, 0.36)),
+    portrait: [(part: "g.head", at: (-206, 34), angle: 14, scale: (0.36, 0.36))],
     clips: ["ghanta", "ghanta_extra"],
     animations: { "Run": "gallop" },
     attributes: (
@@ -303,7 +303,7 @@
                     (20, (offset: (12.5, 0), grip: Crushed, turn: 90, ease: in2)),
                 ],
                 blows: [(20, (damage: 4, hitlag: 1)), (36, (damage: 3, hitlag: 1.6))],
-                hit: (damage: 2, angle: 68, growth: 143, base: 56),
+                hit: (damage: 2, angle: 70, growth: 143, base: 56),
             ),
             events: [(15, Cue("hurl")), (20, Cue("slam")), (36, Cue("plant"))],
         ),
@@ -322,7 +322,7 @@
             id: "FinalSmash", name: "Drowned Temple", clip: "final_smash", total: 100, landing_lag: 20,
             sync: [(34, 33), (61, 60)],
             hits: [
-                (frames: (34, 38), point: "bell", radius: 16, hit: (damage: 24, angle: 361, growth: 78, base: 48, effect: Toll, clank: Transcendent)),
+                (frames: (34, 38), point: "bell", radius: 18, hit: (damage: 24, angle: 361, growth: 78, base: 48, effect: Toll, clank: Transcendent)),
                 (frames: (39, 48), point: "bell", radius: 20, hit: (damage: 14, angle: 50, growth: 70, base: 50, clank: Transcendent)),
             ],
             events: [

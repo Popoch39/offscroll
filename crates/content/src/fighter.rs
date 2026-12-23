@@ -96,10 +96,13 @@ pub(crate) fn build(
         palettes.push(Palette { name: p.name, pigment });
     }
 
-    let head = file.portrait;
-    let part = atlas.part(&head.part);
-    let part = part.ok_or_else(|| report.error("portrait.part", format!("no part {:?} in the atlas", head.part)))?;
-    let portrait = Portrait { part, at: head.at.into(), angle: head.angle, scale: head.scale.into() };
+    let mut portrait = Vec::with_capacity(file.portrait.len());
+    for piece in file.portrait {
+        let part = atlas.part(&piece.part);
+        let part =
+            part.ok_or_else(|| report.error("portrait.part", format!("no part {:?} in the atlas", piece.part)))?;
+        portrait.push(Portrait { part, at: piece.at.into(), angle: piece.angle, scale: piece.scale.into() });
+    }
 
     let def =
         FighterDef { name: file.name, attributes: file.attributes, moves: defs, projectiles, animations, mechanic };

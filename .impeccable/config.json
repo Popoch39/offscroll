@@ -38,6 +38,33 @@
         ],
         "createdAt": "2026-12-22T19:52:19.387Z",
         "reason": "Claude: #F0E8D6 is the game's own paper colour, set in the ink-wash concept and PAPER in the renderer"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "design/proposals/swordfighter/index.html"
+        ],
+        "createdAt": "2026-12-22T23:56:52.534Z",
+        "reason": "Project art direction: #f0e8d6 is the paper colour of Living ink, used by design/living-ink/sheet.css and the ink engine"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "design/proposals/swordfighter/src/render.html"
+        ],
+        "createdAt": "2026-12-22T23:56:52.606Z",
+        "reason": "Project art direction: #f0e8d6 is the paper colour of Living ink, used by design/living-ink/sheet.css and the ink engine"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "design/living-ink/sheet.html"
+        ],
+        "createdAt": "2026-12-23T00:30:00.000Z",
+        "reason": "Claude: project art direction. #f0e8d6 is the paper colour of Living ink, set in sheet.css before this change and matching PAPER in src/gl.js"
       }
     ]
   }

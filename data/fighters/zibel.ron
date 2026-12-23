@@ -3,7 +3,7 @@
 (
     name: "Zibel",
     title: "The Ermine Scribe",
-    portrait: (part: "z.head", at: (-206, 6), angle: 2, scale: (0.8, 0.8)),
+    portrait: [(part: "z.head", at: (-206, 6), angle: 2, scale: (0.8, 0.8))],
     clips: ["zibel", "zibel_extra"],
     attributes: (
         weight: 79, walk_speed: 1.32, walk_accel: 0.14, dash_speed: 2.12, dash_frames: 10, run_speed: 2.3, run_accel: 0.13,

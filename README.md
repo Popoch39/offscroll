@@ -28,8 +28,7 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
 
 ## What is in the game
 
-- **Two complete fighters**, each with a full moveset, four throws, a Final Smash, eight palettes and a mechanic of
-  their own.
+- **Three complete fighters**, each with a full moveset, four throws, a Final Smash and eight palettes.
 - **Versus for two to four**, players or CPUs from level 1 to 9, on two stages.
 - **Online with rollback**: host a match, or join one by address.
 - **A real training mode**: hitboxes and hurtboxes, startup, active and recovery frames, true combo counter, slow
@@ -49,8 +48,9 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/zibel.webp" alt="Zibel, an ermine whose tail is a brush"></td>
-<td width="50%"><img src="docs/images/ghanta.webp" alt="Ghanta, a buffalo with a temple bell on a rope"></td>
+<td width="33%"><img src="docs/images/zibel.webp" alt="Zibel, an ermine whose tail is a brush"></td>
+<td width="33%"><img src="docs/images/ghanta.webp" alt="Ghanta, a buffalo with a temple bell on a rope"></td>
+<td width="33%"><img src="docs/images/brame.webp" alt="Brame, a stag king with a greatsword mended with gold"></td>
 </tr>
 <tr>
 <td valign="top">
@@ -74,6 +74,18 @@ Huge, heavy, and dangerous from far away. She swings a temple bell on a rope.
 *Echo*: every bell hit rings again where it landed.
 
 *Weakness*: a large body, slow startup, and a recovery that goes straight up.
+
+</td>
+<td valign="top">
+
+**Brame, the Mended King**
+
+A stag with a greatsword, neither light nor heavy. Quick, clean cuts lead into each other, and his blade comes apart along its golden seams for
+the smashes.
+
+*The Bellow*: a roar that shrugs off light hits and sends projectiles back.
+
+*Weakness*: no projectile, and smashes that lose their strength at the tip.
 
 </td>
 </tr>

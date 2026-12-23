@@ -10,6 +10,7 @@ mod control;
 mod effects;
 mod ferry;
 mod instruments;
+mod king;
 mod link;
 mod mixer;
 mod score;

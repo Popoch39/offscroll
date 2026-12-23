@@ -4,6 +4,7 @@
 //! what trails behind (tail, cloth, bell) and paints the fighter. Positions are in paint space: Y down, X along the
 //! facing, feet at (0, 0).
 
+mod brame;
 mod brush;
 mod chain;
 mod check;

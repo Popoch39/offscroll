@@ -23,7 +23,7 @@ fn lowest(rig: &Rig, pose: &Pose) -> f32 {
 #[test]
 fn limbs_that_whip_down_never_push_the_body_into_the_floor() {
     const DT: f32 = 1.0 / 144.0;
-    for name in ["zibel", "ghanta"] {
+    for name in ["zibel", "ghanta", "brame"] {
         let rig = load(name);
         let clip = rig.clip("launched").unwrap();
         let mut deepest = f32::MIN;

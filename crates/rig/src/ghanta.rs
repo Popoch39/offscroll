@@ -8,7 +8,7 @@ use crate::brush::Brush;
 use crate::chain::{Chain, Clock, Spring};
 use crate::math::{
     Frame, Vec2, add, angle_between, direction, distance, hypot, laid, lerp, limb, limb_to, mix, near_zero, polar,
-    sin_cos, through, turned, wave,
+    random, sin_cos, through, turned, wave,
 };
 use crate::pose::{Face, Hand, P, Pose};
 use crate::skeleton::{Air, Look, Loose};
@@ -239,14 +239,6 @@ struct Straw {
 const STRAWS: usize = 124;
 /// Straws under the near arm. The others lie over it.
 const STRAWS_UNDER: usize = 66;
-
-/// The generator of the design, so the cape is sewn the same way.
-fn random(seed: &mut u32) -> f32 {
-    *seed = seed.wrapping_add(0x6D2B_79F5);
-    let mut t = (*seed ^ (*seed >> 15)).wrapping_mul(1 | *seed);
-    t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
-    (f64::from(t ^ (t >> 14)) / 4_294_967_296.0) as f32
-}
 
 fn sew() -> [Straw; STRAWS] {
     let mut straws = [Straw::default(); STRAWS];

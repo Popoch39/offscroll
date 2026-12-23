@@ -3,7 +3,7 @@
 // interpolated between the last two, so motion is smooth at any refresh rate and at any playback speed.
 
 const H = 1 / 240, UNIT = 30; // one Ultimate distance unit in paint units, compressed to fit the demo stage
-const DEFS = { z: () => ZIBEL_DEF, g: () => GHANTA_DEF };
+const DEFS = { z: () => ZIBEL_DEF, g: () => GHANTA_DEF, b: () => BRAME_DEF };
 
 class Scene {
   constructor(spec) {
@@ -25,7 +25,7 @@ class Scene {
   }
   pos(A, F, i = A.segAt(F)) { const s = A.segs[i]; if (s.path) { const t = clamp(F - s.t, 0, s.path.length / 2 - 1.001), j = Math.floor(t), u = t - j, p = s.path; return [lerp(p[j * 2], p[j * 2 + 2], u), lerp(p[j * 2 + 1], p[j * 2 + 3], u)]; } if (s.move) { const t = F - s.t, m = s.move; let j = 1; while (j < m.length - 1 && m[j][0] < t) j++; const a = m[j - 1], b = m[j], u = EASE[b[3] || 'io'](clamp((t - a[0]) / (b[0] - a[0]))); return [s.bx + lerp(a[1], b[1], u), s.by + lerp(a[2], b[2], u)]; } const q = A.at(F, A.tmp, i); return [s.bx + (q.mx + (s.vx || 0) * (F - s.t)) * s.face, s.by + q.my]; }
   events(A) {
-    const E = [], S = A.segs; S.forEach((s, i) => { const end = S[i + 1] ? S[i + 1].t : this.spec.len, sp = s.c.spec, per = s.c.loop ? s.c.len : 1e9; for (let o = 0; s.t + o - s.off < end; o += per) { for (const [t, k, v] of sp.fx || []) { const at = s.t + t - s.off + o; if (at >= s.t - .01 && at < end) E.push({ t: at, k, v }); } for (const tr of sp.trail || []) { const a = s.t + tr.t[0] - s.off + o, b = Math.min(end, s.t + tr.t[1] - s.off + o); if (a >= s.t && a < end) E.push({ t: a, k: 'trail', v: { ...tr, a, b } }); } } for (const b of s.bounces || []) E.push({ t: s.t + b + 1, k: 'bounce', v: 1.6 }); if (s.trail) E.push({ t: s.t + .5, k: 'trail', v: { pt: 'body', w: 120, ink: 1, core: 1, dry: .3, rate: 1.5, ...s.trail, a: s.t, b: Math.min(end, s.t + (s.trail.for || 40)) } }); }); return E.sort((a, b) => a.t - b.t);
+    const E = [], S = A.segs; S.forEach((s, i) => { const end = S[i + 1] ? S[i + 1].t : this.spec.len, sp = s.c.spec, per = s.c.loop ? s.c.len : 1e9; for (let o = 0; s.t + o - s.off < end; o += per) { for (const [t, k, v, pt] of sp.fx || []) { const at = s.t + t - s.off + o; if (at >= s.t - .01 && at < end) E.push({ t: at, k, v, pt }); } for (const tr of sp.trail || []) { const a = s.t + tr.t[0] - s.off + o, b = Math.min(end, s.t + tr.t[1] - s.off + o); if (a >= s.t && a < end) E.push({ t: a, k: 'trail', v: { ...tr, a, b } }); } } for (const b of s.bounces || []) E.push({ t: s.t + b + 1, k: 'bounce', v: 1.6 }); if (s.trail) E.push({ t: s.t + .5, k: 'trail', v: { pt: 'body', w: 120, ink: 1, core: 1, dry: .3, rate: 1.5, ...s.trail, a: s.t, b: Math.min(end, s.t + (s.trail.for || 40)) } }); }); return E.sort((a, b) => a.t - b.t);
   }
   reset() {
     this.F = this.Fp = 0; this.X = 0; this.lag = 0; this.done = false; this.fx.clear(); this.hi = 0; this.sounds = []; this.pct = { z: 0, g: 0, ...(this.spec.pct || {}) }; this.pop = { z: 0, g: 0 }; const c = this.spec.cam || {}; this.cam = { x: 0, y: -330, zoom: .8, ...c, vx: 0, vy: 0, vz: 0 };
@@ -34,7 +34,7 @@ class Scene {
   sample(A, F) { const i = A.segAt(F), q = A.at(F, A.pose, i), p = this.pos(A, F, i); A.J = A.rig.joints(q, A.J); A.x = p[0]; A.lifted = this.lift(A, q, p); A.y = p[1] - A.lifted; A.face = A.segs[i].face; A.si = i; A.at(F, A.pose, i); return A; }
   // Tumbling bodies rest on the deck instead of sinking a head or a horn through it.
   lift(A, q, p) { const s = A.segs[A.segAt(this.F)]; if (!(s.launch || s.c.spec.lift) || p[1] > 5) return 0; let low = 0; for (const [j, r] of A.rig.low(A.J)) low = Math.max(low, j[1] * q.sy + r + p[1]); return low * clamp((GROUND + 160 - Math.abs(p[0])) / 160); }
-  world(A, p) { const q = A.pose; return [A.x + A.face * p[0] * q.sx, A.y + p[1] * q.sy]; }
+  world(A, p) { const q = A.pose; return [A.x + A.face * p[0] * q.sx * q.yaw, A.y + p[1] * q.sy]; }
   advance(A, F, h) { this.sample(A, F); A.rig.step(A.pose, A.J, h, { X: A.x, Y: A.y, face: A.face, time: this.X, seg: A.si, F }); }
   camGoal() {
     const f = this.spec.cam.follow; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = 200; for (const A of this.actors) { const p = this.pos(A, Math.min(this.F, this.spec.len)), x = clamp(p[0], -2500, 2500), y = clamp(p[1], -1900, 500); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y - 760); y1 = Math.max(y1, y + 120); }
@@ -47,14 +47,17 @@ class Scene {
   }
   sound(k, v = 1, who) { if (this.sounds.length < 30) this.sounds.push([k, v, who]); }
   event(A, e) {
-    const fx = this.fx, w = A.x, g = A.y + A.lifted, big = A.id === 'g' ? 1.7 : 1;
+    const fx = this.fx, w = A.x, g = A.y + A.lifted, big = { g: 1.7, b: 1.15 }[A.id] || 1;
     if (e.k === 'dust') { fx.dust(w, g, e.v * big); if (big > 1) fx.shake(90, 1500 * e.v); this.sound(big > 1 ? 'stomp' : 'step', e.v); }
     else if (e.k === 'bounce') { fx.dust(w, 0, e.v * big); fx.shake(90, 2600); this.sound('stomp', 1); }
     else if (e.k === 'puddle') { fx.ring(w, g + 20, 20, 210, 17, 90, .2, A.def.pigment, 1, .45); fx.spray(w, g + 20, 90, 16, 900, 70, 11, A.def.pigment, 1); this.sound('step', .8); }
-    else if (e.k === 'charge') { const p = this.world(A, A.rig.points(A.J, 1)[A.id === 'g' ? 'bell' : 'tail']); fx.ring(p[0], p[1], 230, 20, 14, 0, 1, A.def.pigment, 0, .22); }
+    else if (e.k === 'charge') { const p = this.world(A, A.rig.points(A.J, 1)[e.pt || { z: 'tail', g: 'bell', b: 'tip' }[A.id]]); fx.ring(p[0], p[1], 230, 20, 14, 0, 1, A.def.pigment, 0, .22); }
     else if (e.k === 'slip') { const s = A.segs[A.si], end = this.pos(A, s.t + 22, A.si); A.slip = { x0: this.pos(A, s.t + 13.9 - s.off, A.si)[0], x1: end[0] + 40 * A.face, y: g - 190, t: 0, seed: fx.r() * 5, pig: A.def.pigment }; fx.slips.push(A.slip); fx.dust(w, g, 1.3, A.face); fx.spray(w, g - 170, A.face > 0 ? 0 : 180, 14, 1900, 26, 10, 0, 1); this.sound('whoosh', 1.2); }
     else if (e.k === 'cut') { if (A.slip) { A.slip.cut = A.slip.t; const s = A.slip; for (let i = 0; i < 9; i++) fx.spray(lerp(s.x0, s.x1, (i + .5) / 9), s.y - 10, -90, 6, 1300, 60, 12, A.def.pigment); fx.shake(0, 3200); this.sound('cut', 1); } }
     else if (e.k === 'toll') { const p = this.world(A, A.rig.points(A.J, 1).bell); for (let i = 0; i < 3; i++) fx.rings.push({ x: p[0], y: p[1], r0: 90, r1: 760 + i * 330, w: 46 - i * 11, ang: 0, sq: 1, pig: A.def.pigment, ink: 0, t: -i * .07, L: .62 + i * .12, seed: fx.r() * 5, back: 1 }); fx.bloom(p[0], p[1], 820, A.def.pigment, .5, 1.9); fx.shake(90, 4200); A.rig.ring = 1; this.sound('bell', 1); }
+    else if (e.k === 'roar') { const p = this.world(A, A.rig.points(A.J, 1).mouth); for (let i = 0; i < 4; i++) fx.rings.push({ x: p[0] + A.face * (60 + i * 150), y: p[1], r0: 70 + i * 40, r1: 210 + i * 105, w: 34 - i * 5, ang: 0, sq: .42, pig: A.def.pigment, ink: i % 2, t: -i * .045, L: .36 + i * .05, seed: fx.r() * 5, back: 1 }); fx.shake(0, 4200); this.sound('whoosh', 1.4); }
+    else if (e.k === 'burst') { const p = this.world(A, A.rig.points(A.J, 1)[e.pt || 'tip']); fx.ring(p[0], p[1], 24, 170 * e.v, 15, 0, 1, A.def.pigment, 0, .3); }
+    else if (e.k === 'crack') { const p = this.world(A, A.rig.points(A.J, 1).tip), x = p[0]; fx.spray(x, -8, -90, 34, 2500 * e.v, 46, 15, A.def.pigment, 0); fx.spray(x, -8, -90, 16, 1500 * e.v, 70, 12, 0, 1); fx.ring(x, 0, 30, 430 * e.v, 26, 90, .16, A.def.pigment, 0, .5); fx.shake(90, 5200 * e.v); this.sound('stomp', 1.3); }
     else if (e.k === 'ring') { A.rig.ring = e.v; }
     else if (e.k === 'trail') { const v = e.v; A.live.push({ v, tr: fx.trail({ w: v.w, ink: v.ink || 0, core: v.core, pig: v.core ? this.actors.find(o => o !== A)?.def.pigment ?? 0 : A.def.pigment, dry: v.dry ?? .05, rate: v.rate ?? 1.9 }) }); if (!v.core) this.sound('whoosh', v.w / 80, A.id); }
   }
@@ -84,7 +87,7 @@ class Scene {
   drawActors(R, k, F, o) {
     const f = this.fx; f.drawMid(R, k);
     for (const A of this.actors) {
-      this.sample(A, F); const q = A.pose; if (A.gone) continue; if (o.face) q.face = o.face;
+      this.sample(A, F); const q = A.pose; if (A.gone) continue; if (o.face) q.face = o.face; if (o.jaw !== undefined) q.jw = o.jaw;
       let ox = 0, oy = 0; if (this.lag > 0 && A.shake) { const a = A.shakeAmp * Math.min(1, this.lag * 9); ox = Math.sin(this.X * 260) * a; oy = Math.cos(this.X * 190) * a * .35; }
       R.m = [A.face * q.sx * q.yaw, 0, 0, q.sy, A.x + ox, A.y + oy]; R.dis = A.dis || 0; R.pig = A.def.pigment; A.rig.draw(R, q, A.J, k); R.reset(); R.m = [1, 0, 0, 1, 0, 0];
       if (o.boxes) this.boxes(R, A, F);

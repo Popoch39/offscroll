@@ -2,7 +2,8 @@
 //!
 //! `cargo run --release -p ai --example soak -- ladder [matches]`: win rates of every level against the others.
 //! `... -- cost`: time per call. `... -- manners [matches]`: how restless each level looks,
-//! and how it defends. `... -- steps [matches]`: every level against the one below. `... -- trace <stage> <seed> <fighter:level>...`: what happens in one match.
+//! and how it defends. `... -- matchups [matches] [level]`: every fighter against the others, and what each move brings.
+//! `... -- steps [matches]`: every level against the one below. `... -- trace <stage> <seed> <fighter:level>...`: what happens in one match.
 //! Add `real` to play with the content files instead of the test roster.
 
 #[path = "../tests/cpu/arena.rs"]
@@ -28,6 +29,7 @@ fn main() -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("cost") => cost(&data),
         Some("steps") => steps(&data, number(1, 100) as usize),
+        Some("matchups") => matchups(&data, number(1, 200) as usize, number(2, 9) as u8),
         Some("manners") => manners(&data, number(1, 36) as usize),
         Some("trace") => {
             let entry = |a: &String| -> Option<Entry> {
@@ -134,6 +136,61 @@ fn steps(data: &GameData, matches: usize) {
             u32::from(play(data, stage, &entries, Rules::default(), i as u64 + 1).winner == u8::from(second))
         });
         println!("  L{level} beats L{} in {}%", level - 1, 100 * wins.iter().sum::<u32>() as usize / matches);
+    }
+}
+
+/// Win rates between fighters played equally well, then how often each move is used, lands and takes a stock.
+fn matchups(data: &GameData, matches: usize, level: u8) {
+    let cast = data.fighters.len();
+    // Uses, hits, damage and stocks taken, by fighter and move.
+    let mut moves: Vec<Vec<[f32; 4]>> = data.fighters.iter().map(|f| vec![[0.0; 4]; f.moves.len()]).collect();
+    println!("win rate of the row against the column, {matches} matches each at level {level}");
+    for (a, totals) in moves.iter_mut().enumerate() {
+        let mut line = String::new();
+        for b in (0..cast).filter(|&b| b != a) {
+            let reports = spread(matches, |i| {
+                let second = i % 2 == 1;
+                let pair = if second { [b, a] } else { [a, b] };
+                let stage = (i / 2 % data.stages.len()) as u8;
+                let mut own = vec![[0.0; 4]; data.fighters[a].moves.len()];
+                let me = usize::from(second);
+                let (mut serial, mut percent, mut stocks, mut last) = (0, 0.0, 3, 0);
+                let entries = pair.map(|f| (f as u8, level));
+                let report = play_with(data, stage, &entries, Rules::default(), i as u64 + 1, |state, _| {
+                    let (f, other) = (&state.fighters[me], &state.fighters[1 - me]);
+                    if f.action_serial != serial && usize::from(f.mv) < own.len() {
+                        own[usize::from(f.mv)][0] += 1.0;
+                    }
+                    serial = f.action_serial;
+                    if other.percent > percent && usize::from(f.mv) < own.len() {
+                        last = usize::from(f.mv);
+                        own[last][1] += 1.0;
+                        own[last][2] += other.percent - percent;
+                    }
+                    if other.stocks < stocks {
+                        own[last][3] += 1.0;
+                    }
+                    (percent, stocks) = (other.percent, other.stocks);
+                });
+                (report.winner == me as u8, own)
+            });
+            let wins = reports.iter().filter(|r| r.0).count();
+            line += &format!("  {} {}%", data.fighters[b].name, 100 * wins / matches);
+            for (total, own) in reports.iter().flat_map(|(_, own)| own.iter().enumerate()) {
+                for (sum, n) in totals[total].iter_mut().zip(own) {
+                    *sum += n;
+                }
+            }
+        }
+        println!("  {:<8}{line}", data.fighters[a].name);
+    }
+    let played = (matches * (cast - 1)) as f32;
+    for (f, moves) in data.fighters.iter().zip(&moves) {
+        println!("{}, per match:      uses  hits  damage  stocks", f.name);
+        for (mv, n) in f.moves.iter().zip(moves) {
+            let [uses, hits, damage, stocks] = n.map(|n| n / played);
+            println!("  {:<20}{uses:>6.2}{hits:>6.2}{damage:>8.1}{stocks:>8.2}", mv.name);
+        }
     }
 }
 

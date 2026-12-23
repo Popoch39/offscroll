@@ -1,6 +1,6 @@
 'use strict';
 // Every marketing picture. Sizes in pixels; cam is [x, y] in paint units and zoom in pixels per unit.
-const INK = '#141214', PAPER = '#f0e8d6', RED = '#cc2a13', RED_ON_INK = '#e23a20', GREEN = '#1c7a64';
+const INK = '#141214', PAPER = '#f0e8d6', RED = '#cc2a13', RED_ON_INK = '#e23a20', GREEN = '#1c7a64', GOLD = '#a8640f';
 const of = id => SCENES_LIST.find(s => s.id === id), SMASH = of('z.fsmash');
 // One fighter alone, stopped in a move, with nobody to hit.
 const alone = (id, sid, t, pigment) => { const s = of(sid), S = stage({ ...s, hits: [], endless: false, len: Math.min(s.len, 400), actors: { [id]: s.actors[id] } }, t); if (pigment) S.pigments = [pigment, pigment, pigment, pigment]; return S; };
@@ -39,6 +39,7 @@ const JOBS = {
   // --- posts ---
   'social/fighter-zibel-1080x1350.png': { w: 1080, h: 1350, scene: () => alone('z', 'z.fsmash', 34.5), cam: [-215, -490], zoom: .98, tear: [1.0, .87], draw: g => { text(g, 'ZIBEL', 64, 270, 300); text(g, 'The ermine scribe', 72, 346, 54, { font: 'Text', color: RED }); text(g, 'Darts in, writes three strokes\nand is gone before they dry.', 72, 1262, 50, { font: 'Text', color: PAPER }); } },
   'social/fighter-ghanta-1080x1350.png': { w: 1080, h: 1350, scene: () => alone('g', 'g.fsmash', 47), cam: [-130, -600], zoom: .76, tear: [1.0, .87], draw: g => { text(g, 'GHANTA', 64, 270, 270); text(g, 'The buffalo ferrywoman', 72, 346, 54, { font: 'Text', color: GREEN }); text(g, 'Swings a temple bell on a rope.\nFew hits, each one final.', 72, 1262, 50, { font: 'Text', color: PAPER }); } },
+  'social/fighter-brame-1080x1350.png': { w: 1080, h: 1350, scene: () => alone('b', 'b.fsmash', 29.4, 'gold'), cam: [-150, -520], zoom: 0.92, tear: [1.0, .87], draw: g => { text(g, 'BRAME', 64, 270, 300); text(g, 'The stag king', 72, 346, 54, { font: 'Text', color: GOLD }); text(g, 'Broke his sword once, mended it with gold.\nIt opens for the hits that matter.', 72, 1262, 50, { font: 'Text', color: PAPER }); } },
   'social/slogan-page-1080x1350.png': { w: 1080, h: 1350, empty: true, cam: [500, -900], zoom: .5, tear: [.95, .6], draw: g => { text(g, 'STAY\nON THE\nPAGE.', 70, 400, 330); logo(g, 'horizontal', 76, 1160, 430, 'ink'); } },
   'social/slogan-picture-1080x1350.png': { w: 1080, h: 1350, cam: [1240, -1250], zoom: .74, tear: [.95, .38], solo: 'g', both: (g, color) => text(g, 'HIT THEM\nOUT OF THE\nPICTURE.', 64, 215, 190, { color }) },
   'video/end-card-1920x1080.png': { w: 1920, h: 1080, flat: INK, draw: g => { logo(g, 'stacked', 520, 150, 880, 'ink'); text(g, 'STAY ON THE PAGE.', 960, 940, 96, { color: PAPER, align: 'center' }); } },

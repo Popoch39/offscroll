@@ -19,6 +19,8 @@ params! {
     TA "tA", TB "tB", TC "tC", TD "tD", Tk "tk", Tl "tl", Tw "tw", Tf "tf",
     Px "px", Py "py", Body "body", Nx "nx", Ny "ny", HeadAng "headAng", Fg "fg",
     BA "bA", Rl "rl", Bx "bx", By "by", Bp "bp", Bo "bo", Cape "cape", Tail "tail",
+    K1 "k1", K2 "k2", Jw "jw", Ear "ear", Br "br", Wd "wd",
+    SA "sA", Sp "sp", Gp "gp", Fo "fo", Pl "pl", Plx "plx", Sb "sb", Gd "gd",
     Rot "rot", Sx "sx", Sy "sy", Yaw "yaw", Vis "vis", Mx "mx", My "my",
 }
 
@@ -31,7 +33,27 @@ impl P {
         use P::*;
         matches!(
             self,
-            A1 | A2 | A3 | Hd | NA | FA | NH | FH | La | Ra | TA | TB | TC | TD | Rot | Body | HeadAng | BA | Cape
+            A1 | A2
+                | A3
+                | Hd
+                | NA
+                | FA
+                | NH
+                | FH
+                | La
+                | Ra
+                | TA
+                | TB
+                | TC
+                | TD
+                | Rot
+                | Body
+                | HeadAng
+                | BA
+                | Cape
+                | K1
+                | K2
+                | SA
         )
     }
 }
@@ -52,6 +74,7 @@ words!(Face {
     Calm "head", Blink "headBlink", Hurt "headHurt",
     Fierce "headFierce", Focus "headFocus", Wide "headWide",
     Grit "headGrit", Roar "headRoar",
+    Hard "headHard", Pain "headPain", Shut "headShut",
 });
 words!(Hand { Fist "fist", Claw "claw", Open "open" });
 

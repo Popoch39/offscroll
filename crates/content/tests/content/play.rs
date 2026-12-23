@@ -121,7 +121,7 @@ fn four_different_moves_then_a_stamp() {
 fn every_throw_works_at_a_ledge() {
     let content = load();
     let floor = content.game.stages[usize::from(flat(&content))].floors[0];
-    for (a, v) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+    for (a, v) in (0..3).flat_map(|a| (0..3).map(move |v| (a, v))) {
         for slot in [Slot::ThrowForward, Slot::ThrowBack, Slot::ThrowUp, Slot::ThrowDown] {
             for at in [floor.x0 + 2.0, floor.x1 - 9.0] {
                 let name = format!("{a} {} on {v} from {at}", slot.name());

@@ -11,7 +11,7 @@ fn poses_and_springs_match_the_design() {
     let rows: Vec<Row> = ron::from_str(&read("crates/rig/tests/design.ron")).unwrap();
     assert!(rows.len() > 900);
     let mut wrong = Vec::new();
-    for fighter in ["zibel", "ghanta"] {
+    for fighter in ["zibel", "ghanta", "brame"] {
         let rig = Rig::parse(&read(&format!("data/clips/{fighter}.ron"))).unwrap();
         let mut played = (String::new(), Vec::new());
         for (_, clip, tick, point, x, y) in rows.iter().filter(|r| r.0 == fighter) {

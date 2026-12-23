@@ -157,6 +157,31 @@ fn ferry(name: &'static str, far: bool, stick: [f32; 2]) -> Scene {
     }
 }
 
+/// Brame uses a move on Ghanta, from where `prepare` puts them.
+fn king(name: &'static str, prepare: fn(&mut MatchState), stick: [f32; 2], button: u16) -> Scene {
+    Scene {
+        script: vec![Hold(0, 3, 4, stick, button)],
+        shots: (4..=76).step_by(3).collect(),
+        ..crash(name, &[2, 1], prepare)
+    }
+}
+
+/// Both fighters stand within reach of a sword.
+fn close(state: &mut MatchState) {
+    place(state, &[(-14.0, 1.0), (6.0, -1.0)]);
+    state.fighters[1].percent = 90.0;
+}
+
+/// The first fighter is above the second one.
+fn above(state: &mut MatchState) {
+    place(state, &[(-8.0, 1.0), (4.0, -1.0)]);
+    let f = &mut state.fighters[0];
+    f.pos.y = 34.0;
+    f.last_pos = f.pos;
+    f.floor = sim::NONE;
+    f.action = sim::Action::Air;
+}
+
 /// Reels the second fighter in, then throws it toward `stick`.
 fn aimed(name: &'static str, stick: [f32; 2]) -> Scene {
     let mooring = ferry(name, true, R);
@@ -390,6 +415,46 @@ fn scenes() -> Vec<Scene> {
         throw("zibel_back", &[0, 1], L),
         throw("zibel_up", &[0, 1], U),
         throw("zibel_down", &[0, 1], D),
+        king("brame_bellow", close, N, SPECIAL),
+        king("brame_rut", |s| place(s, &[(-40.0, 1.0), (10.0, -1.0)]), R, SPECIAL),
+        king("brame_growth", close, U, SPECIAL),
+        king("brame_oak", above, D, SPECIAL),
+        king("brame_planted", close, D, SPECIAL),
+        king("brame_verdict", close, R, ATTACK),
+        king("brame_crown", close, U, ATTACK),
+        king("brame_banks", close, D, ATTACK),
+        king("brame_canopy", above, R, ATTACK),
+        king("brame_scythe", above, D, ATTACK),
+        Scene {
+            rules: Rules { training: false, final_smash: true, ..Rules::default() },
+            shots: (4..=110).step_by(4).collect(),
+            ..king(
+                "brame_final",
+                |s| {
+                    close(s);
+                    s.phase = sim::Phase::Fight;
+                    s.fighters[0].meter_ready = 600;
+                },
+                N,
+                SPECIAL,
+            )
+        },
+        throw("brame_forward", &[2, 1], R),
+        throw("brame_back", &[2, 0], L),
+        throw("brame_up", &[2, 1], U),
+        throw("brame_down", &[2, 0], D),
+        Scene {
+            name: "trio",
+            seed: 11,
+            stage: 0,
+            fighters: &[2, 0, 1, 2],
+            rules: Rules { final_smash: true, ..Rules::default() },
+            prepare: |_| {},
+            script: vec![],
+            cpus: true,
+            overlay: Overlay::default(),
+            shots: (200..3600).step_by(170).collect(),
+        },
         crash("arc_ghanta", &[0, 1], |s| launch(s, -10.0, 4.0, [2.2, 2.2], 105.0)),
         crash("arc_zibel", &[1, 0], |s| launch(s, -10.0, 4.0, [2.2, 2.2], 105.0)),
         Scene {
@@ -573,7 +638,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 /// Every move of every fighter with its hitboxes, on the frames where one appears or leaves.
 fn sweep(content: &Content, size: [u32; 2], renderer: &mut Renderer, out: &Path) -> Result<(), Box<dyn Error>> {
-    for fighters in [&[0, 1], &[1, 0]] {
+    for fighters in [&[0, 1], &[1, 0], &[2, 1]] {
         for (i, mv) in content.game.fighters[usize::from(fighters[0])].moves.iter().enumerate() {
             let mut shots: Vec<u32> =
                 mv.hitboxes.iter().flat_map(|h| [h.frames.0, h.frames.0 + 2, h.frames.1]).map(u32::from).collect();

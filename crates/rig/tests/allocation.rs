@@ -33,7 +33,7 @@ fn a_frame_never_allocates() {
     let read = |file: String| std::fs::read_to_string(format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let atlas = Atlas::parse(&read("assets/atlas.ron".into())).unwrap();
     let mut list = DrawList::new();
-    for fighter in ["zibel", "ghanta"] {
+    for fighter in ["zibel", "ghanta", "brame"] {
         let rig = Rig::parse(&read(format!("data/clips/{fighter}.ron"))).unwrap();
         let clips: Vec<_> = rig.clips().map(|(_, id)| id).collect();
         let mut puppet = Puppet::new(&rig, &atlas);

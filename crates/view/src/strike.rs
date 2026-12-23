@@ -6,9 +6,9 @@ use crate::math::*;
 use content::Content;
 use draw::DrawList;
 use rig::PAINT_PER_UNIT;
-use sim::Action;
-use sim::data::HitKind;
+use sim::data::{EventKind, HitKind};
 use sim::math::Capsule;
+use sim::{Action, Fighter};
 
 /// Places checked along a hitbox.
 const SAMPLES: usize = 9;
@@ -21,7 +21,19 @@ const BLAST: f32 = 7.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Strike {
     slot: u8,
+    /// The attacker on that tick. The picture may still be on its way to that pose, and a blade covers a lot of ground.
+    by: Fighter,
     shape: Capsule,
+    paint: Paint,
+}
+
+/// What a move paints along its own hitboxes, from the last cue it gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Paint {
+    /// Only what no limb covers.
+    Bare,
+    Roots,
+    Roar,
 }
 
 /// How far into a move its hitboxes have been looked at.
@@ -43,11 +55,24 @@ impl View {
         if (last.serial, last.mv) != (f.action_serial, f.mv) {
             *last = Watched { serial: f.action_serial, mv: f.mv, frame: 0 };
         }
+        let events = &content.game.fighters[usize::from(f.def)].moves[usize::from(f.mv)].events;
+        let names = &content.fighters[usize::from(f.def)].cues;
+        let paint = |frame: u16| {
+            let mut cues = events.iter().filter(|e| e.frame <= frame).filter_map(|e| match e.kind {
+                EventKind::Cue(cue) => Some(names[usize::from(cue)].as_str()),
+                _ => None,
+            });
+            match cues.next_back() {
+                Some("crack") => Paint::Roots,
+                Some("bellow") => Paint::Roar,
+                _ => Paint::Bare,
+            }
+        };
         for (hitbox, shape) in sim::combat::visible_hitboxes(&content.game, f) {
             // Online, a correction can jump over the first active frame.
             let appears = hitbox.frames.0 > last.frame && hitbox.frames.0 <= f.frame;
             if appears && hitbox.kind == HitKind::Strike && self.strikes.len() < self.strikes.capacity() {
-                self.strikes.push(Strike { slot: i as u8, shape });
+                self.strikes.push(Strike { slot: i as u8, by: *f, shape, paint: paint(hitbox.frames.0) });
             }
         }
         last.frame = last.frame.max(f.frame);
@@ -55,11 +80,22 @@ impl View {
 
     pub(crate) fn show_strikes(&mut self, content: &Content) {
         for k in 0..self.strikes.len() {
-            let Strike { slot, shape } = self.strikes[k];
+            let Strike { slot, by, shape, paint: own } = self.strikes[k];
             let i = usize::from(slot);
             let (a, b, radius) = (paint(shape.a), paint(shape.b), shape.r * PAINT_PER_UNIT);
             if self.effects.cut_slip(a, b, radius, slot) {
                 continue;
+            }
+            match own {
+                Paint::Bare => {}
+                Paint::Roots => {
+                    self.effects.roots(a, b, radius, slot);
+                    continue;
+                }
+                Paint::Roar => {
+                    self.effects.roar(mix(a, b, 0.5), radius, self.now.fighters[i].facing, slot);
+                    continue;
+                }
             }
             if shape.r >= BLAST {
                 self.effects.oval(
@@ -76,7 +112,7 @@ impl View {
                 );
             }
             self.scratch.begin(draw::View::default());
-            self.actors[i].draw(&mut self.scratch, content, &self.now.fighters[i], self.time);
+            self.actors[i].draw_as_simulated(&mut self.scratch, content, &by);
             if let Some((from, to)) = bare_stretch(&shape, &self.scratch) {
                 // The ends of the hitbox are round, those of the stroke are thin.
                 let end = polar(angle_of(sub(to, from)), radius);

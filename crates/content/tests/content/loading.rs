@@ -127,7 +127,7 @@ fn segment_distance(p: Vec2, s: Capsule) -> f32 {
 fn the_fingerprint_only_changes_with_the_data() {
     let content = common::load();
     assert_eq!(content.hash, common::load().hash, "loading twice gives two different results");
-    assert_eq!(content.hash, 0x1ed0_bb76_02e4_818c, "new fingerprint {:#018x}", content.hash);
+    assert_eq!(content.hash, 0xab90_1fe3_4159_4022, "new fingerprint {:#018x}", content.hash);
 }
 
 // ---------------------------------------------------------------- broken files
@@ -209,7 +209,7 @@ fn errors_name_the_file_and_the_field() {
     let error = copy.damage(&fighter, "id: \"TiltUp\"", "total:", "totl:");
     assert!(error.field.starts_with("line ") && error.message.contains("totl"), "{error}");
 
-    let stage = roster.split('"').filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric())).nth(2);
+    let stage = roster.split_once("stages:").and_then(|(_, stages)| stages.split('"').nth(1));
     let stage = format!("data/stages/{}.ron", stage.expect("a first stage"));
     let error = copy.damage(&stage, "ledges:", "corner: (-80", "corner: (-79");
     assert_eq!(error.field, "ledges[0].corner");

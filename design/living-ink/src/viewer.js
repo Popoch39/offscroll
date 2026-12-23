@@ -1,14 +1,15 @@
 'use strict';
 // The animation viewer: picks a scene, runs it on a fixed clock and draws it at whatever rate the display offers.
 (() => {
-const $ = id => document.getElementById(id), CSS_PIG = { cinnabar: '#d3341b', malachite: '#1f8f76', indigo: '#27457f', ochre: '#cf8a1e', plum: '#7c2f63', moss: '#66792a', rust: '#a4471f', slate: '#4e5c6b' };
+const $ = id => document.getElementById(id), CSS_PIG = { cinnabar: '#d3341b', malachite: '#1f8f76', indigo: '#27457f', ochre: '#cf8a1e', plum: '#7c2f63', moss: '#66792a', rust: '#a4471f', slate: '#4e5c6b', gold: '#dba01f' };
 const ABOUT = {
   duel: ['Duel', 'Six hits, one stock.', ''],
   z: ['Ermine, rushdown', 'She writes with her tail. Fast, light, first to die.', 'sheet.html?who=z'],
   g: ['Buffalo, heavyweight', 'A ferrywoman and her bell. Slow, long reach, hits once.', 'sheet.html?who=g'],
+  b: ['Stag, greatsword', 'A king mended with gold. Middleweight, clean cuts, smashes that open his blade.', 'sheet.html?who=b'],
 };
 const params = new URLSearchParams(location.search), calmer = matchMedia('(prefers-reduced-motion: reduce)');
-const st = { R: null, S: null, spec: null, tab: 'duel', play: !calmer.matches, speed: 1, boxes: false, calm: calmer.matches, acc: 0, tail: 0, fade: 0, last: 0, pal: { z: 'cinnabar', g: 'malachite' } }, sfx = new Sfx();
+const st = { R: null, S: null, spec: null, tab: 'duel', play: !calmer.matches, speed: 1, boxes: false, calm: calmer.matches, acc: 0, tail: 0, fade: 0, last: 0, pal: { z: 'cinnabar', g: 'malachite', b: 'gold' } }, sfx = new Sfx();
 
 const press = (b, on, a = 'aria-pressed') => b.setAttribute(a, on);
 
@@ -26,7 +27,7 @@ function timeline() {
 }
 function setPlay(on) { st.play = on; $('play').textContent = on ? 'Pause' : 'Play'; $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
 function step(d) { setPlay(false); const S = st.S; if (d > 0) for (let i = 0; i < 4; i++) S.step(); else S.seek(Math.max(0, Math.floor(S.F + .001) + d)); st.acc = 0; S.sounds.length = 0; }
-function palettes() { st.R.setPigments([st.pal.z, st.pal.g, 'cinnabar', 'malachite']); }
+function palettes() { st.R.setPigments([st.pal.z, st.pal.g, 'cinnabar', st.pal.b]); }
 
 const perf = { d: new Float32Array(720), c: new Float32Array(720), g: 0, i: 0, n: 0, t: 0, q: null, wait: false };
 function meter(now, ms, cpu) {
@@ -56,8 +57,8 @@ async function bench(R) {
   const lc = $('loadInk'), lg = lc.getContext('2d'), bar = u => { lg.clearRect(0, 0, 900, 120); lg.strokeStyle = '#1a1719'; lg.lineCap = 'round'; for (let i = 0; i < 26; i++) { const y = 44 + i * 1.5 + Math.sin(i * 9) * 2, e = 24 + 850 * u - Math.abs(i - 13) * 5 * (1 + Math.sin(i * 4)); lg.lineWidth = 1.6 + Math.sin(i * 7); lg.beginPath(); lg.moveTo(24 + Math.abs(i - 13), y); lg.lineTo(Math.max(26, e), y + Math.sin(i) * 2); lg.stroke(); } };
   let R; try { bar(.02); R = st.R = await loadInk($('stage'), bar); } catch (e) { $('load').lastElementChild.textContent = 'This page needs WebGL2: ' + e.message; throw e; }
   $('load').classList.add('gone'); if (params.get('bench')) return bench(R);
-  for (const [id, n] of [['duel', 'DUEL'], ['z', 'ZIBEL'], ['g', 'GHANTA']]) { const b = document.createElement('button'); b.dataset.id = id; b.setAttribute('aria-label', n[0] + n.slice(1).toLowerCase()); b.append(brushLabel(n)); b.onclick = () => open((SCENES_LIST.find(s => s.id === { z: 'z.fsmash', g: 'g.fsmash' }[id]) || SCENES_LIST[0]).id); $('tabs').append(b); }
-  for (const id of ['z', 'g']) { const r = document.createElement('div'); r.className = 'row'; r.setAttribute('role', 'group'); r.setAttribute('aria-label', id === 'z' ? 'Zibel' : 'Ghanta'); for (const p of PALETTES) { const b = document.createElement('button'); b.style.setProperty('--c', CSS_PIG[p]); b.title = b.ariaLabel = (id === 'z' ? 'Zibel: ' : 'Ghanta: ') + p; press(b, st.pal[id] === p); b.onclick = () => { st.pal[id] = p; for (const o of r.children) press(o, o === b); palettes(); }; r.append(b); } $('palettes').append(r); }
+  for (const [id, n] of [['duel', 'DUEL'], ['z', 'ZIBEL'], ['g', 'GHANTA'], ['b', 'BRAME']]) { const b = document.createElement('button'); b.dataset.id = id; b.setAttribute('aria-label', n[0] + n.slice(1).toLowerCase()); b.append(brushLabel(n)); b.onclick = () => open((SCENES_LIST.find(s => s.id === { z: 'z.fsmash', g: 'g.fsmash', b: 'b.fsmash' }[id]) || SCENES_LIST[0]).id); $('tabs').append(b); }
+  for (const id of ['z', 'g', 'b']) { const r = document.createElement('div'); r.className = 'row'; r.setAttribute('role', 'group'); const name = { z: 'Zibel', g: 'Ghanta', b: 'Brame' }[id]; r.setAttribute('aria-label', name); for (const p of palettesOf(id)) { const b = document.createElement('button'); b.style.setProperty('--c', CSS_PIG[p]); b.title = b.ariaLabel = name + ': ' + p; press(b, st.pal[id] === p); b.onclick = () => { st.pal[id] = p; for (const o of r.children) press(o, o === b); palettes(); }; r.append(b); } $('palettes').append(r); }
   for (const [t, v] of [['1\u00d7', 1], ['\u00bd', .5], ['\u00bc', .25], ['\u215b', .125]]) { const b = document.createElement('button'); b.textContent = t; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', v + ' times speed'); press(b, v === 1, 'aria-checked'); b.onclick = () => { st.speed = v; for (const o of $('speed').children) press(o, o === b, 'aria-checked'); }; $('speed').append(b); }
   $('play').onclick = () => setPlay(!st.play); $('back').onclick = () => step(-1); $('fwd').onclick = () => step(1);
   $('seek').oninput = e => { setPlay(false); st.want = +e.target.value; st.drag = true; if (!st.busy) { st.busy = true; requestAnimationFrame(() => { st.S.seek(st.want); st.acc = 0; st.fade = st.tail = 0; st.busy = false; }); } }; $('seek').onchange = () => { st.drag = false; };

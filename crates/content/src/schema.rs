@@ -33,7 +33,8 @@ fn polygons<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<Vec2>>, D::Error>
 pub struct FighterFile {
     pub name: String,
     pub title: String,
-    pub portrait: PortraitFile,
+    /// Painted in this order.
+    pub portrait: Vec<PortraitFile>,
     /// Files in `data/clips`, without the extension. The first one holds the base pose.
     pub clips: Vec<String>,
     #[serde(with = "AttributesFile")]

@@ -455,7 +455,7 @@ impl Actor {
                     fx.start_slip([self.at[0], self.at[1] - 190.0], self.facing, self.slot);
                     self.slip = Some(dash);
                 }
-                // "cut" is painted along the hitbox it belongs to.
+                // "cut", "crack" and "roar" are painted along the hitbox they belong to.
                 "toll" => {
                     let at = self.weapon(look).unwrap_or(self.at);
                     fx.toll(at, self.slot);
@@ -465,6 +465,11 @@ impl Actor {
                 "splash" => fx.splash(self.at, cue.strength, self.slot),
                 "whirl" => fx.whirl([self.at[0], self.at[1] - 190.0 * cue.strength], cue.strength, self.slot),
                 "crown" => fx.crown([self.at[0], self.at[1] - 300.0], cue.strength, self.slot),
+                "burst" => {
+                    if let Some(at) = self.weapon(look) {
+                        fx.flare(at, cue.strength, self.slot);
+                    }
+                }
                 _ => {}
             }
         }
@@ -564,6 +569,16 @@ impl Actor {
         list.pigment = self.slot;
         let look = &content.fighters[usize::from(f.def)];
         self.puppet.draw(&look.rig, &content.atlas, &self.pose, list);
+        list.transform = Transform::IDENTITY;
+    }
+
+    /// The body where a tick of the simulation had it, with no fade, stretch or shake.
+    pub fn draw_as_simulated(&self, list: &mut DrawList, content: &Content, f: &Fighter) {
+        let look = &content.fighters[usize::from(f.def)];
+        let mut exact = self.pose;
+        look.sample(pose(f, &content.game.fighters[usize::from(f.def)]), &mut exact);
+        list.transform = Transform::new(paint(f.pos), 0.0, [f.facing, 1.0]);
+        self.puppet.draw(&look.rig, &content.atlas, &exact, list);
         list.transform = Transform::IDENTITY;
     }
 

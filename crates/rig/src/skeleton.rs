@@ -118,4 +118,4 @@ macro_rules! skeletons {
         }
     };
 }
-skeletons! { Zibel zibel, Ghanta ghanta }
+skeletons! { Zibel zibel, Ghanta ghanta, Brame brame }

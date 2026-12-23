@@ -274,7 +274,16 @@ impl Hud {
         list.alpha = faded;
         let portrait = &content.fighters[usize::from(f.def)].portrait;
         let lean = plate.pop * 10.0 * (self.clock * 60.0).sin();
-        list.sprite(atlas, portrait.part, portrait.at, portrait.angle + lean, portrait.scale);
+        if let Some(neck) = portrait.first().map(|p| p.at) {
+            // All the parts shake together, around the first one.
+            let around = Transform::new(neck, lean, [1.0, 1.0]);
+            let outside = list.transform;
+            list.transform = outside.then_inner(&around);
+            for p in portrait {
+                list.sprite(atlas, p.part, sub(p.at, neck), p.angle, p.scale);
+            }
+            list.transform = outside;
+        }
         if !out {
             self.draw_percent(list, sheet, plate);
         }

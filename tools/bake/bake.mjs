@@ -1,7 +1,7 @@
 // Turns the design sources into the game's atlas and clips. Run it again whenever the design changes:
 //
 //   node tools/bake/bake.mjs            everything
-//   node tools/bake/bake.mjs clips      data/clips/{zibel,ghanta}.ron and the reference poses of crates/rig, in a blink
+//   node tools/bake/bake.mjs clips      data/clips/{zibel,ghanta,brame}.ron and the reference poses of crates/rig, in a blink
 //   node tools/bake/bake.mjs atlas      assets/ only
 //
 // It needs Node and Chromium (or CHROME=/path/to/browser), nothing else. The same sources give the same files.
@@ -20,7 +20,7 @@ const PAGE = 4096, PADDING = 16, EM = 100;
 
 // Texels per part unit, as a factor on the design's own scale. The design was tuned for a demo camera; in the game a
 // fighter can fill the screen at 2560x1440, and the slab is stretched almost four times.
-const SCALES = [['z.', 1.6], ['g.', 1.6], ['g.rope', 1.35], ['w.slab', 2.65], ['w.plat', 2.4], ['w.temple', 1.5], ['w.far', 1.2], ['w.near', 1.2], ['f.', 1.5], ['w.card', 1.5], ['h.', 1.3]];
+const SCALES = [['z.', 1.6], ['g.', 1.6], ['g.rope', 1.35], ['b.', 1.3], ['w.slab', 2.65], ['w.plat', 2.4], ['w.temple', 1.5], ['w.far', 1.2], ['w.near', 1.2], ['f.', 1.5], ['w.card', 1.5], ['h.', 1.3]];
 // The design demo's own damage plates. The game writes its numbers with `h.` and its names with `t.`.
 const DEMO_ONLY = ['d.', 'n.'];
 

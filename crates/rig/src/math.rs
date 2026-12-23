@@ -55,6 +55,20 @@ pub fn near_zero(degrees: f32) -> f32 {
     degrees - (degrees / 360.0).round() * 360.0
 }
 
+/// From 0 at `from` to 1 at `to`, flat at both ends.
+pub fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The generator of the design, so that what it scatters lands in the same place here.
+pub fn random(seed: &mut u32) -> f32 {
+    *seed = seed.wrapping_add(0x6D2B_79F5);
+    let mut t = (*seed ^ (*seed >> 15)).wrapping_mul(1 | *seed);
+    t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
+    (f64::from(t ^ (t >> 14)) / 4_294_967_296.0) as f32
+}
+
 /// Local frame of a body part: X along its angle, Y on its right-hand side.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Frame {

@@ -42,7 +42,7 @@ pub struct FighterLook {
     pub timelines: Vec<Timeline>,
     pub palettes: Vec<Palette>,
     pub title: String,
-    pub portrait: Portrait,
+    pub portrait: Vec<Portrait>,
     /// Names behind `sim::Event::Cue`.
     pub cues: Vec<String>,
 }
@@ -55,7 +55,7 @@ impl FighterLook {
     }
 }
 
-/// The painted part shown on a damage plate, around the centre of the plate, Y down.
+/// A painted part of the head shown on a damage plate, around the centre of the plate, Y down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Portrait {
     pub part: draw::PartId,

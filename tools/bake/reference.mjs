@@ -3,13 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import vm from 'node:vm';
 
-const SOURCES = ['proposals/ink-wash/src/engine.js', 'living-ink/src/rig.js', 'living-ink/src/fx.js', 'living-ink/src/clips/zibel.js', 'living-ink/src/clips/ghanta.js', 'living-ink/src/zibel.js', 'living-ink/src/ghanta.js'];
+const SOURCES = ['proposals/ink-wash/src/engine.js', 'living-ink/src/rig.js', 'living-ink/src/fx.js', 'living-ink/src/clips/zibel.js', 'living-ink/src/clips/ghanta.js', 'living-ink/src/clips/brame.js', 'living-ink/src/zibel.js', 'living-ink/src/ghanta.js', 'living-ink/src/brame.js'];
 
 function measure() {
   const H = 1 / 240, rows = [], round = v => Math.round(v * 100) / 100;
   for (const [id, def, joints, loose] of [
     ['zibel', ZIBEL_DEF, { near: 'haN', far: 'haF', foot: 'ftN', farFoot: 'ftF', hip: 'hip', chest: 'c', head: 'head' }, 'tail'],
     ['ghanta', GHANTA_DEF, { near: 'fist', far: 'hF', foot: 'fN', farFoot: 'fF', hip: 'P', head: 'head' }, 'bell'],
+    ['brame', BRAME_DEF, { near: 'hN', far: 'hF', foot: 'fN', farFoot: 'fF', knee: 'kN', farKnee: 'kF', elbow: 'eN', hip: 'P', chest: 's3', head: 'head' }],
   ]) for (const name in def.clips) {
     const spec = def.clips[name], clip = compileClip(name, spec, def.base), rig = def.create(), q = {}, start = spec.loop ? 0 : 1;
     const put = (tick, point, [x, y]) => rows.push([id, name, tick, point, round(x * q.sx * q.yaw + q.mx), round(y * q.sy + q.my)]);
@@ -20,7 +21,7 @@ function measure() {
       for (const point in joints) if (point !== 'far' || !(q.fg > 0 && q.fg < 1)) put(tick, point, J[joints[point]]);
     }
     // Springs, over the void: the game lays a tail on the ground in its own way.
-    if (spec.air) for (let tick = 0, step = 1; tick < spec.len; tick++) {
+    if (loose && spec.air) for (let tick = 0, step = 1; tick < spec.len; tick++) {
       let J; for (let i = 3; i >= 0; i--, step++) { J = pose(Math.max(0, tick - i / 4)); rig.step(q, J, H, { face: 1, X: 0, Y: 1000, time: step * H, seg: -1 }); }
       if (tick % 5 === 0) put(tick, loose, rig.points(J, 1)[loose]);
     }

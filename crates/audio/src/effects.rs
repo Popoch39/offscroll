@@ -7,7 +7,7 @@
 
 use crate::sound::Sound;
 use crate::synth::{AIR, Air, BLADE, BRONZE, Band, CLANG, CUP, Clip, MEMBRANE, Ring, Take, Tone, WOOD};
-use crate::{ferry, scribe};
+use crate::{ferry, king, scribe};
 
 pub(crate) const D2: f32 = 73.42;
 pub(crate) const A2: f32 = 110.0;
@@ -979,6 +979,7 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Clip {
         // A test plays every sound, so one that nobody makes is found there.
         _ => scribe::render(sound, take, rate)
             .or_else(|| ferry::render(sound, take, rate))
+            .or_else(|| king::render(sound, take, rate))
             .unwrap_or_else(|| make(0.1).finish(-60.0)),
     }
 }

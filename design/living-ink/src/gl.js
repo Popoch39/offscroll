@@ -4,6 +4,7 @@
 
 const PIGMENTS = {
   cinnabar: [.13, 1.72, 2.5], malachite: [2.3, .52, .66], indigo: [2.5, 1.35, .42], ochre: [.22, .82, 2.5], plum: [.95, 2.3, 1.05], moss: [1.5, .72, 2.3], rust: [.55, 1.5, 2.4], slate: [1.7, 1.25, .95],
+  gold: [.14, .6, 2.5], // Brame's own ochre: the lacquer that mends him
 };
 const MODE = { ATLAS: 0, STROKE: 1, DROP: 2, BLOOM: 3, MIST: 4, SKY: 5, LINE: 6 };
 
@@ -61,7 +62,7 @@ class Renderer {
     const ix = new Uint32Array(this.maxQ * 6); for (let i = 0, j = 0, v = 0; i < this.maxQ; i++, v += 4) { ix[j++] = v; ix[j++] = v + 1; ix[j++] = v + 2; ix[j++] = v + 2; ix[j++] = v + 1; ix[j++] = v + 3; }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1i(this.u.uAtlas, 0); gl.uniform1i(this.u.uNoise, 1); gl.uniform1i(this.u.uPaper, 2);
-    this.parts = {}; this.inv = 0; this.alpha = 1; this.toPig = 0; this.far = 0; this.dis = 0; this.pig = 0; this.setPigments(['cinnabar', 'malachite', 'cinnabar', 'malachite']); this.m = [1, 0, 0, 1, 0, 0]; this.A = new Float64Array(400); this.noise();
+    this.parts = {}; this.inv = 0; this.alpha = 1; this.toPig = 0; this.far = 0; this.dis = 0; this.pig = 0; this.setPigments(['cinnabar', 'malachite', 'cinnabar', 'gold']); this.m = [1, 0, 0, 1, 0, 0]; this.A = new Float64Array(400); this.noise();
   }
   setPigments(names) { this.gl.uniform3fv(this.u.uPig, names.flatMap(n => PIGMENTS[n].map(v => v / 2.5))); }
   tex(unit, src, repeat, w, h) {
