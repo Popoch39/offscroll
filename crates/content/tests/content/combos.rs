@@ -351,7 +351,7 @@ fn a_slam_leads_to_a_ko_on_a_read_and_never_for_certain() {
     for v in 0..content.game.fighters.len() {
         for percent in [90.0, 100.0, 110.0] {
             let mut read = false;
-            for x in [0.0, 30.0, 50.0, 60.0, 66.0] {
+            for x in [0.0, 20.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0] {
                 let start = slammed(content, a, v, x, percent)[1];
                 // For each way of holding the stick on the slam: is a KO possible, and does nothing prevent it?
                 let outcomes = defences().map(|di| {
@@ -360,14 +360,16 @@ fn a_slam_leads_to_a_ko_on_a_read_and_never_for_certain() {
                         let kind = content.game.fighters[a].moves[next as usize].kind;
                         for hit in plans(kind).into_iter().filter_map(|p| link(content, start, next as u8, p, di)) {
                             if struck(&hit) {
-                                possible |= dies(content, hit, di);
-                                certain |= defences().into_iter().all(|second| dies(content, hit, second));
+                                // The victim holds the stick anew on the second hit.
+                                let lost = defences().map(|second| dies(content, hit, second));
+                                possible |= lost.contains(&true);
+                                certain |= !lost.contains(&false);
                             }
                         }
                     }
                     (possible, certain)
                 });
-                println!("  slam on {v} at {percent}% from {x}, away, up, in: {outcomes:?}");
+                println!("  slam on {v} at {percent}% from {x}, away, up, in, (possible, certain): {outcomes:?}");
                 read |= outcomes.iter().any(|o| o.0);
                 if outcomes.iter().all(|o| o.1) {
                     wrong.push(format!("{v} at {percent}% from {x}: certain"));
@@ -375,6 +377,46 @@ fn a_slam_leads_to_a_ko_on_a_read_and_never_for_certain() {
             }
             if !read {
                 wrong.push(format!("{v} at {percent}%: no KO"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+const FOLLOW_UPS: [Slot; 6] =
+    [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::Grab];
+
+/// The moves that a starter leads to at a percent, whichever way the victim holds.
+fn follow_ups(content: &Content, a: usize, v: usize, starter: Slot, percent: f32) -> Vec<&'static str> {
+    let def = &content.game.fighters[a];
+    let starts = open(content, a, v, starter as u8, percent);
+    let holds = |next: &Slot| {
+        let kind = def.moves[*next as usize].kind;
+        defences().into_iter().all(|di| {
+            starts.iter().any(|&s| plans(kind).into_iter().any(|p| link(content, s, *next as u8, p, di).is_some()))
+        })
+    };
+    FOLLOW_UPS.iter().filter(|next| holds(next)).map(|next| next.name()).collect()
+}
+
+/// Her answers up close, on every fighter and not only on the next one of the roster.
+#[test]
+fn ghanta_starts_combos_from_the_ground() {
+    let content = &load();
+    let a = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    let percents = [0.0, 20.0, 40.0, 60.0];
+    let mut wrong = Vec::new();
+    for (v, victim) in content.game.fighters.iter().enumerate() {
+        // Before her rework, up tilt led to something at 0% only, and down tilt at two of these percents at most.
+        for (starter, least) in [(Slot::ThrowDown, 4), (Slot::TiltUp, 2), (Slot::TiltDown, 3)] {
+            let mut linked = 0;
+            for percent in percents {
+                let links = follow_ups(content, a, v, starter, percent);
+                println!("  {} on {} at {percent}%: {links:?}", starter.name(), victim.name);
+                linked += usize::from(!links.is_empty());
+            }
+            if linked < least {
+                wrong.push(format!("{} on {}: {linked} of {percents:?}", starter.name(), victim.name));
             }
         }
     }
@@ -398,20 +440,7 @@ fn everyone_has_a_combo_starter() {
             Slot::ThrowUp,
         ] {
             for percent in [0.0, 20.0, 40.0, 60.0] {
-                let v = (a + 1) % fighters;
-                let mut links = Vec::new();
-                let starts = open(content, a, v, starter as u8, percent);
-                for next in [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::Grab] {
-                    let kind = def.moves[next as usize].kind;
-                    let holds = defences().into_iter().all(|di| {
-                        starts
-                            .iter()
-                            .any(|&s| plans(kind).into_iter().any(|p| link(content, s, next as u8, p, di).is_some()))
-                    });
-                    if holds {
-                        links.push(next.name());
-                    }
-                }
+                let links = follow_ups(content, a, (a + 1) % fighters, starter, percent);
                 if !links.is_empty() {
                     println!("  {} {} at {percent}%: {links:?}", def.name, starter.name());
                     found += 1;

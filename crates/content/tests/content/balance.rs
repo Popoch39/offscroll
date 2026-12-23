@@ -178,6 +178,19 @@ fn the_hook_throws_harder_than_a_grab() {
     }
 }
 
+/// Her forward smash is the huge one, her up smash ends combos.
+#[test]
+fn ghanta_smashes_ko_when_they_should() {
+    let mut content = sweetspots(load());
+    let middle = add_middleweight(&mut content);
+    let me = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    for (slot, expected) in [(Slot::SmashForward, 45..=59), (Slot::SmashUp, 76..=84), (Slot::SmashDown, 60..=74)] {
+        let percent = ko_percent(&content, me, middle, slot as u8, 72.0);
+        println!("{} at the ledge: {percent:?}", slot.name());
+        assert!(percent.is_some_and(|p| expected.contains(&p)), "{}: {percent:?}, not {expected:?}", slot.name());
+    }
+}
+
 /// The echo of a bell hit draws its victim back in: it must never do so to one that the hit alone KOs.
 #[test]
 fn an_echo_never_prevents_a_ko() {

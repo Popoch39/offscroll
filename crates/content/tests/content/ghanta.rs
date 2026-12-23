@@ -32,7 +32,7 @@ fn the_hook_and_its_endings_keep_their_frames() {
     assert_eq!(frames(&content, Slot::SpecialSide as usize), (vec![15, 24], 58));
     for (name, acts, total) in [
         ("Dead Reckoning", [26, 27], 54),
-        ("Drop Anchor", [28, 30], 48),
+        ("Drop Anchor", [28, 30], 50),
         ("Man Overboard", [34, 36], 58),
         ("High Tide", [9, 34], 60),
     ] {
@@ -51,6 +51,105 @@ fn the_hook_and_its_endings_keep_their_frames() {
 
 fn grabbed(sim: &Sim) -> bool {
     sim.events.as_slice().iter().any(|e| matches!(e, Event::Grabbed { attacker: 0, victim: 1, .. }))
+}
+
+/// Active frames of each hitbox, first and last, then the total.
+#[test]
+fn ground_attacks_keep_their_frame_data() {
+    type Row = (Slot, &'static [(u16, u16)], u16);
+    const ROWS: [Row; 8] = [
+        (Slot::Jab, &[(5, 6)], 23),
+        (Slot::DashAttack, &[(11, 14), (15, 20)], 40),
+        (Slot::TiltForward, &[(10, 12)], 36),
+        (Slot::TiltUp, &[(7, 11)], 30),
+        (Slot::TiltDown, &[(7, 9), (8, 9)], 25),
+        (Slot::SmashForward, &[(20, 23), (20, 23)], 61),
+        (Slot::SmashUp, &[(10, 14), (10, 14)], 47),
+        (Slot::SmashDown, &[(11, 13), (12, 14)], 49),
+    ];
+    let content = load();
+    let moves = &content.game.fighters[ghanta(&content)].moves;
+    for (slot, frames, total) in ROWS {
+        let mv = &moves[slot as usize];
+        let active: Vec<_> = mv.hitboxes.iter().map(|h| h.frames).collect();
+        assert_eq!((active.as_slice(), mv.total), (frames, total), "{}", mv.name);
+    }
+    let throw = &moves[Slot::ThrowDown as usize];
+    let acts = throw.events.iter().filter(|e| matches!(e.kind, EventKind::Blow(_) | EventKind::Release));
+    assert_eq!((acts.map(|e| e.frame).collect::<Vec<_>>(), throw.total), (vec![20, 36, 38], 52), "{}", throw.name);
+}
+
+/// Nobody is safe behind her: the bell lands in front, the floor shakes behind, and both send away from her.
+#[test]
+fn down_smash_hits_on_both_sides() {
+    let content = load();
+    let me = ghanta(&content);
+    for victim in 0..content.game.fighters.len() {
+        for gap in [-12.0, -10.0, -8.0, 8.0, 10.0, 12.0, 14.0] {
+            let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, gap));
+            sim.start(0, Slot::SmashDown as u8);
+            let hit = (0..20).any(|_| {
+                sim.tick(IDLE, IDLE);
+                sim.hit()
+            });
+            assert!(hit, "victim {victim} at {gap} is missed");
+            (0..40).for_each(|_| sim.tick(IDLE, IDLE));
+            let sent = sim.state.fighters[1].pos.x - gap;
+            assert!(sent * gap > 0.0, "victim {victim} at {gap} is sent by {sent}");
+        }
+    }
+}
+
+/// Held, a smash waits before its blow for as long as the button is, then hits harder.
+#[test]
+fn smashes_charge_before_they_hit() {
+    let content = load();
+    let me = ghanta(&content);
+    for (slot, gap) in [(Slot::SmashForward, 12.0), (Slot::SmashUp, 4.0), (Slot::SmashDown, 10.0)] {
+        let blow = |held: u32| {
+            let mut sim = Sim::new(&content, arena(&content, me, 0, 0.0, gap));
+            sim.start(0, slot as u8);
+            let hold = Input::new(vec2(0.0, 0.0), button::ATTACK);
+            let mut charged = 0;
+            for tick in 1..120 {
+                sim.tick(if charged < held { hold } else { IDLE }, IDLE);
+                charged += u32::from(sim.state.fighters[0].charging);
+                if sim.hit() {
+                    return (tick, sim.state.fighters[1].percent);
+                }
+            }
+            panic!("{} held for {held} frames never hits", slot.name());
+        };
+        let ((soon, light), (late, heavy)) = (blow(0), blow(40));
+        println!("{}: {light}% on tick {soon}, {heavy}% on tick {late}", slot.name());
+        assert!((soon + 39..=soon + 41).contains(&late), "{}: tick {late} after {soon}", slot.name());
+        assert!(heavy > light * 1.2, "{}: {heavy}% after {light}%", slot.name());
+    }
+}
+
+/// Blocked, her two quick tilts leave her open for less time than the 12 and 16 frames they used to.
+#[test]
+fn down_tilt_and_up_tilt_are_safer_on_shield() {
+    let content = load();
+    let me = ghanta(&content);
+    let shield = Input::new(vec2(0.0, 0.0), button::SHIELD);
+    for victim in 0..content.game.fighters.len() {
+        for (slot, before) in [(Slot::TiltDown, 12), (Slot::TiltUp, 16)] {
+            let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, 7.0));
+            (0..10).for_each(|_| sim.tick(IDLE, shield));
+            sim.start(0, slot as u8);
+            let (mut blocked, mut open) = (false, 0);
+            while sim.state.fighters[0].action == Action::Move {
+                sim.tick(IDLE, shield);
+                let stunned = sim.state.fighters[1].action == Action::ShieldStun;
+                blocked |= stunned;
+                open += u32::from(blocked && !stunned);
+            }
+            println!("{} on {victim}: open for {open} frames", slot.name());
+            assert!(blocked, "{} on {victim} is not blocked", slot.name());
+            assert!(open < before, "{} on {victim}: open for {open} frames", slot.name());
+        }
+    }
 }
 
 /// From arm's length to the end of the rope, on a body or on a shield, and always with the same end.
