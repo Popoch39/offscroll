@@ -1,0 +1,44 @@
+// Main floor and two balconies, wider apart than on Unfinished Scroll and with nothing above the middle.
+// Blast lines and camera as on the other stages, see "KOs, stocks and respawn" in docs/mechanics.md.
+(
+    name: "Lantern Gorge",
+    floors: [
+        (x0: -84, x1: 84, y: 0, soft: false),
+        (x0: -64, x1: -28, y: 25, soft: true),
+        (x0: 28, x1: 64, y: 25, soft: true),
+    ],
+    // The underside follows the painted brackets.
+    solids: [[(-84, 0), (-82, -4), (-58, -11), (-26, -16), (26, -16), (58, -11), (82, -4), (84, 0)]],
+    ledges: [
+        (corner: (-84, 0), inward: 1, floor: 0),
+        (corner: (84, 0), inward: -1, floor: 0),
+    ],
+    blast: (left: -240, right: 240, top: 188, bottom: -140),
+    camera: (left: -175, right: 175, top: 130, bottom: -75),
+    spawns: [(-46, 0), (46, 0), (-15, 0), (15, 0)],
+    respawns: [(-22, 66), (22, 66), (-60, 60), (60, 60)],
+    // Apricot for everything lit, a violet slate for the sky and the rock.
+    light: (0.02, 0.36, 0.86),
+    dusk: (0.8, 0.62, 0.27),
+    sprites: [
+        (part: "k.ember", at: (0, 0), scale: (1, 1), depth: (0.015, 0.05), ink: Light),
+        (part: "k.sky", at: (0, 0), scale: (1, 1), depth: (0.01, 0.05), ink: Dusk),
+        (part: "k.wish", at: (0, -120), scale: (0.5, 0.5), depth: (0.025, 0.1), ink: Light, rise: (16, 2300, 1300, 95), glow: ("k.glow", (0, 6), 0.42, 0.5)),
+        (part: "k.far", at: (0, 40), scale: (1, 1), depth: (0.04, 0.14), ink: Dusk, mist: (0.5, (0.35, -0.35, 0.8, 1.6))),
+        (part: "k.wish", at: (0, -100), scale: (0.9, 0.9), depth: (0.05, 0.17), ink: Light, rise: (11, 2000, 1500, 62), glow: ("k.glow", (0, 6), 0.8, 0.55)),
+        (part: "k.great", at: (-300, -1010), scale: (1, 1), depth: (0.07, 0.2), ink: Light, swing: (0.8, 11), glow: ("k.glow", (0, 620), 6, 0.75)),
+        (part: "k.cliff", at: (0, 0), scale: (1, 1), depth: (0.1, 0.24), ink: Dusk),
+        (part: "k.townLeft", at: (0, 0), scale: (1, 1), depth: (0.1, 0.24), ink: Light),
+        (part: "k.townRight", at: (0, 0), scale: (1, 1), depth: (0.1, 0.24), ink: Light, mist: (0.6, (0.8, 0.1, 1.2, 2.2))),
+        (part: "k.small", at: (-850, -470), scale: (0.62, 0.62), depth: (0.1, 0.24), ink: Light, garland: ((905, -560), 210, 17), glow: ("k.glow", (0, 26), 0.95, 0.55)),
+        (part: "k.tall", at: (-960, -190), scale: (0.68, 0.68), depth: (0.12, 0.26), ink: Light, garland: ((960, -250), 190, 13), glow: ("k.glow", (0, 34), 1.05, 0.55)),
+        (part: "k.stilts", at: (0, 0), scale: (5, 5)),
+        (part: "k.small", at: (-3690, 180), scale: (3, 3), ink: Light, swing: (4, 3.4), glow: ("k.glow", (0, 126), 4.2, 0.55)),
+        (part: "k.small", at: (3690, 180), scale: (3, 3), ink: Light, swing: (4, 3.1), glow: ("k.glow", (0, 126), 4.2, 0.55)),
+        (part: "k.tall", at: (-2850, 480), scale: (2.6, 2.6), ink: Light, swing: (4, 3.7), glow: ("k.glow", (0, 130), 3.8, 0.55)),
+        (part: "k.tall", at: (2850, 480), scale: (2.6, 2.6), ink: Light, swing: (4, 3.9), glow: ("k.glow", (0, 130), 3.8, 0.55)),
+        (part: "k.balcony", at: (-2208, -1200), scale: (5, 5)),
+        (part: "k.balcony", at: (2208, -1200), scale: (5, 5)),
+        (part: "k.deck", at: (0, 0), scale: (5, 5)),
+    ],
+)

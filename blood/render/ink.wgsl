@@ -10,7 +10,7 @@ struct Globals {
     negative: f32,
     time: f32,
     dawn: vec4f, // centre and radius of the hole in the negative, pixels
-    pigments: array<vec4f, 8>,
+    pigments: array<vec4f, 10>,
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;

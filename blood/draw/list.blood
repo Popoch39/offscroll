@@ -64,7 +64,7 @@ pub struct DrawList {
     pub far: f32 = 0.0
     /// 0..1: eats the paint away.
     pub dissolve: f32 = 0.0
-    /// Index into `pigments`, 0..8.
+    /// Index into `pigments`, 0..10.
     pub pigment: u8 = 0
     /// Whole frame, 0..1: the KO flash, ink turned white on black. Back to 0 at every `begin`.
     pub negative: f32 = 0.0
@@ -72,7 +72,7 @@ pub struct DrawList {
     /// Back to none at every `begin`.
     pub dawn: [f32; 3] = [0.0; 3]
     /// Whole frame. Kept from one frame to the next.
-    pub pigments: [[f32; 3]; 8] = pigment.set()
+    pub pigments: [[f32; 3]; 10] = pigment.set()
     priv camera: View = View {}
     /// Pixels per paint unit, 0 while the view is unusable.
     priv scale: f32 = 0.0
@@ -469,7 +469,7 @@ priv fn quad(mut list: DrawList, mode: Mode, page: u8, seed: f32, corners: [Corn
     }
     let v = list.visible
     if list.alpha <= 0.0 || hi[0] < v[0] || lo[0] > v[2] || hi[1] < v[1] || lo[1] > v[3] { return }
-    let tag: [u8; 4] = [mode.index().to_u8(), std.num.min(list.pigment, 7), page, 0]
+    let tag: [u8; 4] = [mode.index().to_u8(), std.num.min(list.pigment, 9), page, 0]
     for i in 0..4u64 {
         list.quads.push(Vertex { pos: corners[i].at, uv: corners[i].uv, params: params[i], seed, tag })
     }

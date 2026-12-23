@@ -46,9 +46,9 @@ test "no horizon shows its end" {
                         for sprite in data.stages[s].sprites {
                             if sprite.depth.is_none() || !is_horizon(data.atlas, sprite) { continue }
                             let alone = content.Sprite { mist: .None, ..sprite }
-                            let one = content.StageLook { title: "", sprites: [alone] }
+                            let one = content.StageLook { title: "", sprites: [alone], light: [0.0; 3], dusk: [0.0; 3] }
                             list.begin(shot.view(size, 0.0))
-                            draw_distance(mut list, data.atlas, one)
+                            draw_distance(mut list, data.atlas, one, Air {})
                             let left = std.f32.MAX
                             let right = std.f32.MIN
                             // The first quad is the paper.

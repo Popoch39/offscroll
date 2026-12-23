@@ -47,7 +47,8 @@ pub struct View {
     scratch: draw.DrawList
     falls: [Option<Fall>; 4]
     tags: [str; 4]
-    pigments: [[f32; 3]; 8]
+    pigments: [[f32; 3]; 10]
+    air: Air
     before: sim.MatchState
     now: sim.MatchState
     /// What the last frame showed.
@@ -68,6 +69,8 @@ priv fn actor_of(content: content.Content, state: sim.MatchState, i: u64) -> Act
 pub fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerLook; 4]) -> View {
     let pigments = pigment.set()
     pigments[SCENERY.to_u64()] = pigment.CINNABAR
+    pigments[LIGHT.to_u64()] = content.stages[state.stage.to_u64()].light
+    pigments[DUSK.to_u64()] = content.stages[state.stage.to_u64()].dusk
     for i in 0..HEATED.len { pigments[HEAT.to_u64() + i] = HEATED[i] }
     for i in 0..sim.MAX_FIGHTERS {
         let def = state.fighters[i].def.to_u64()
@@ -97,6 +100,7 @@ pub fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerL
         falls: [.None; 4],
         tags: [looks[0].tag.clone(), looks[1].tag.clone(), looks[2].tag.clone(), looks[3].tag.clone()],
         pigments,
+        air: Air {},
         before: state,
         now: state,
         seen: draw.View { center: [0.0, -700.0], zoom: 0.5, size: [2560.0, 1440.0], time: 0.0 },
@@ -143,6 +147,7 @@ pub fn View.reset(mut v: View, state: sim.MatchState) {
     v.strikes.clear()
     v.watched = [Watched {}; 4]
     v.negative = 0.0
+    v.air.calm()
     v.hud.reset(state)
     v.meter = Meter.new()
     v.combos = Combos {}
@@ -193,6 +198,7 @@ pub fn View.frame(
 
 fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size: [f32; 2]) {
     v.time += dt
+    v.air.step(dt)
     v.negative = (v.negative - dt).max(0.0)
     let stage = content.game.stages[v.now.stage.to_u64()]
     let lowest = -stage.blast.bottom * rig.PAINT_PER_UNIT
@@ -235,10 +241,10 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
 fn View.paint_match(mut v: View, content: content.Content, alpha: f32, overlay: Overlay, mut list: draw.DrawList) {
     let atlas = content.atlas
     let stage = v.now.stage.to_u64()
-    draw_distance(mut list, atlas, content.stages[stage])
+    draw_distance(mut list, atlas, content.stages[stage], v.air)
     v.draw_star_falls(content, mut list)
     v.effects.draw_washes(mut list)
-    draw_ground(mut list, atlas, content.stages[stage])
+    draw_ground(mut list, atlas, content.stages[stage], v.air)
     v.effects.draw_behind(mut list, atlas, v.parts, mut v.brush)
     v.draw_respawn_platforms(content, mut list)
     v.draw_shields(content, mut list)

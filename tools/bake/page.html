@@ -8,6 +8,7 @@
 <script src="/design/living-ink/src/bake/ghanta.js"></script>
 <script src="/design/living-ink/src/bake/brame.js"></script>
 <script src="/design/living-ink/src/bake/world.js"></script>
+<script src="/design/living-ink/src/bake/gorge.js"></script>
 <script src="/tools/bake/glyphs.js"></script>
 <script src="/design/brand/src/logos.js"></script>
 <script src="/tools/bake/logo.js"></script>
@@ -15,7 +16,7 @@
 const post = (path, body) => fetch(path, { method: 'POST', body }).then(r => { if (!r.ok) throw new Error(path + ': ' + r.status); });
 (async () => {
   const { only, skip, scales } = await (await fetch('/settings')).json();
-  const list = [...ZIBEL_PARTS, ...GHANTA_PARTS, ...BRAME_PARTS, ...WORLD_PARTS, ...GLYPH_PARTS, ...LOGO_PARTS].filter(p => (!only || p.name.startsWith(only)) && !skip.some(prefix => p.name.startsWith(prefix)));
+  const list = [...ZIBEL_PARTS, ...GHANTA_PARTS, ...BRAME_PARTS, ...WORLD_PARTS, ...GORGE_PARTS, ...GLYPH_PARTS, ...LOGO_PARTS].filter(p => (!only || p.name.startsWith(only)) && !skip.some(prefix => p.name.startsWith(prefix)));
   for (const p of list) {
     // The last rule that matches wins. A rule is a factor on the scale chosen by the design.
     const factor = scales.reduce((k, [prefix, value]) => p.name.startsWith(prefix) ? value : k, 1), s = Math.min((p.s || 1) * factor, 4060 / (p.x1 - p.x0));

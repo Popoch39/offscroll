@@ -5,6 +5,40 @@ pub struct StageLook {
     pub title: str
     /// Back to front.
     pub sprites: Vec<Sprite>
+    /// Pigments of this stage alone, for [[Ink.Light]] and [[Ink.Dusk]]. They give it its own time of day.
+    pub light: [f32; 3]
+    pub dusk: [f32; 3]
+}
+
+/// Which pigment colours a part of the scenery.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Ink {
+    /// The cinnabar shared by every stage.
+    Scenery
+    Light
+    Dusk
+}
+
+/// A halo of bare paper behind a part, which reads as light.
+@derive(Copy)
+pub struct Glow {
+    pub part: draw.PartId
+    /// From the part's own origin, in its layer.
+    pub at: [f32; 2]
+    pub scale: f32
+    pub alpha: f32
+}
+
+/// How a part moves. For the eyes only: nobody can stand on it.
+@derive(Copy)
+pub enum Motion {
+    Still
+    /// Hangs from its origin and swings, more in a gust.
+    Swing { degrees: f32, seconds: f32 }
+    /// `count` copies along a rope from the part's place to `end`, which hangs `sag` below a straight line.
+    Garland { end: [f32; 2], sag: f32, count: u8 }
+    /// `count` copies that rise through a box of this size, centred on the part's place, in `seconds`.
+    Rise { count: u8, size: [f32; 2], seconds: f32 }
 }
 
 /// One painted part of the scenery, in paint space.
@@ -18,6 +52,9 @@ pub struct Sprite {
     pub depth: Option<Depth>
     /// Mist drawn right after this part, over everything behind it.
     pub mist: Option<Mist>
+    pub ink: Ink
+    pub glow: Option<Glow>
+    pub motion: Motion
 }
 
 /// Parallax of a distant part. With the camera centred on `c` at zoom `z`, and `s = (z / 0.375).powf(zoom) / z`, a
@@ -83,12 +120,54 @@ priv fn build_stage(move file: StageFile, atlas: draw.Atlas, report: Report) -> 
             let (a, b, c, d) = m.1
             mist = .Some(Mist { alpha: m.0, shape: [a, b, c, d] })
         }
-        sprites.push(Sprite { part, at: [s.at.0, s.at.1], angle: s.angle, scale: [s.scale.0, s.scale.1], depth, mist })
+        let glow: Option<Glow> = .None
+        if s.glow is .Some(g) {
+            let .Some(halo) = atlas.part(g.0) else {
+                fail error(report, "sprites[$i].glow", "no part ${quoted(g.0)} in the atlas")
+            }
+            glow = .Some(Glow { part: halo, at: [g.1.0, g.1.1], scale: g.2, alpha: g.3 })
+        }
+        let motion = motion_of(s, report, i)?
+        sprites.push(Sprite {
+            part,
+            at: [s.at.0, s.at.1],
+            angle: s.angle,
+            scale: [s.scale.0, s.scale.1],
+            depth,
+            mist,
+            ink: s.ink,
+            glow,
+            motion,
+        })
     }
 
-    let StageFile { name, floors, solids, ledges, spawns, respawns, .. } = move file
+    let StageFile { name, floors, solids, ledges, spawns, respawns, light, dusk, .. } = move file
     let title = name.clone()
-    (sim.StageDef { name, floors, solids, ledges, blast, camera, spawns, respawns }, StageLook { title, sprites })
+    let look = StageLook { title, sprites, light: [light.0, light.1, light.2], dusk: [dusk.0, dusk.1, dusk.2] }
+    (sim.StageDef { name, floors, solids, ledges, blast, camera, spawns, respawns }, look)
+}
+
+/// A part moves in one way at most.
+priv fn motion_of(s: SpriteFile, report: Report, i: u64) -> Motion fails { Error } {
+    let ways: u64 = 0
+    let motion = Motion.Still
+    if s.swing is .Some(w) {
+        check(report, w.1 > 0.0, "sprites[$i].swing", "a swing takes some time")?
+        motion = .Swing { degrees: w.0, seconds: w.1 }
+        ways += 1
+    }
+    if s.garland is .Some(g) {
+        check(report, g.2 > 0, "sprites[$i].garland", "nothing hangs from it")?
+        motion = .Garland { end: [g.0.0, g.0.1], sag: g.1, count: g.2 }
+        ways += 1
+    }
+    if s.rise is .Some(r) {
+        check(report, r.3 > 0.0, "sprites[$i].rise", "a rise takes some time")?
+        motion = .Rise { count: r.0, size: [r.1, r.2], seconds: r.3 }
+        ways += 1
+    }
+    check(report, ways <= 1, "sprites[$i]", "moves in more than one way")?
+    motion
 }
 
 priv fn turns_left(solid: [sim.Vec2]) -> bool {

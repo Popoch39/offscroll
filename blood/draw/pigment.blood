@@ -31,9 +31,12 @@ pub fn pigment.named(name: str) -> Option<[f32; 3]> {
     .None
 }
 
-/// The pigments a new list starts with, in the order of `pigment.ALL`.
-pub fn pigment.set() -> [[f32; 3]; 8] {
-    let out: [[f32; 3]; 8] = [[0.0; 3]; 8]
+/// Pigments a frame can use at once.
+pub const pigment.SLOTS: u64 = 10
+
+/// The pigments a new list starts with, in the order of `pigment.ALL`. The last slots stay clear.
+pub fn pigment.set() -> [[f32; 3]; 10] {
+    let out: [[f32; 3]; 10] = [[0.0; 3]; 10]
     for i in 0..8u64 { out[i] = pigment.ALL[i].1 }
     out
 }

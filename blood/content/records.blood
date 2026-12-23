@@ -372,6 +372,9 @@ priv struct StageFile {
     spawns: Vec<sim.Vec2>
     respawns: Vec<sim.Vec2>
     sprites: Vec<SpriteFile>
+    /// What the slots `light` and `dusk` absorb, see `StageLook`.
+    light: (f32, f32, f32)
+    dusk: (f32, f32, f32)
 }
 
 priv struct SpriteFile {
@@ -383,13 +386,26 @@ priv struct SpriteFile {
     depth: Option<(f32, f32)>
     /// (alpha, shape), see `Mist`.
     mist: Option<(f32, (f32, f32, f32, f32))>
+    ink: Ink
+    /// (part, place, scale, alpha), see `Glow`.
+    glow: Option<(str, (f32, f32), f32, f32)>
+    /// (degrees, seconds), see `Swing`.
+    swing: Option<(f32, f32)>
+    /// (end, sag, count), see `Garland`.
+    garland: Option<((f32, f32), f32, u8)>
+    /// (count, width, height, seconds), see `Rise`.
+    rise: Option<(u8, f32, f32, f32)>
+}
+
+impl Read for Ink {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "Ink", ["Scenery", "Light", "Dusk"])? }
 }
 
 impl Read for StageFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         v.check_fields(
             "StageFile",
-            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites"],
+            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "light", "dusk"],
             ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites"],
         )?
         StageFile {
@@ -402,6 +418,8 @@ impl Read for StageFile {
             spawns: need(v, "spawns")?,
             respawns: need(v, "respawns")?,
             sprites: need(v, "sprites")?,
+            light: opt(v, "light", (0.0, 0.0, 0.0))?,
+            dusk: opt(v, "dusk", (0.0, 0.0, 0.0))?,
         }
     }
 }
@@ -443,7 +461,11 @@ impl Read for sim.Bounds {
 
 impl Read for SpriteFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
-        v.check_fields("SpriteFile", ["part", "at", "angle", "scale", "depth", "mist"], ["part", "at", "scale"])?
+        v.check_fields(
+            "SpriteFile",
+            ["part", "at", "angle", "scale", "depth", "mist", "ink", "glow", "swing", "garland", "rise"],
+            ["part", "at", "scale"],
+        )?
         SpriteFile {
             part: need(v, "part")?,
             at: need(v, "at")?,
@@ -451,6 +473,11 @@ impl Read for SpriteFile {
             scale: need(v, "scale")?,
             depth: opt(v, "depth", .None)?,
             mist: opt(v, "mist", .None)?,
+            ink: opt(v, "ink", Ink.Scenery)?,
+            glow: opt(v, "glow", .None)?,
+            swing: opt(v, "swing", .None)?,
+            garland: opt(v, "garland", .None)?,
+            rise: opt(v, "rise", .None)?,
         }
     }
 }

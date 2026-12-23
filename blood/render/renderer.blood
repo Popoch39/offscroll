@@ -291,8 +291,8 @@ priv fn globals_for(r: Renderer, list: draw.DrawList) -> Globals {
     let x = 2.0 * scale / v.size[0].max(1.0)
     let y = -2.0 * scale / v.size[1].max(1.0)
     let hole = v.to_screen([list.dawn[0], list.dawn[1]])
-    let pigments: [[f32; 4]; 8] = [[0.0; 4]; 8]
-    for i in 0..8u64 {
+    let pigments: [[f32; 4]; 10] = [[0.0; 4]; 10]
+    for i in 0..pigment.SLOTS {
         let p = list.pigments[i]
         pigments[i] = [p[0], p[1], p[2], 0.0]
     }

@@ -58,6 +58,7 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             force.heat = force.heat.max(rise)
             v.effects.impact(Impact { at, angle, power, slot: by, effect, freeze, force })
             v.camera.shake(angle, 900.0 + power * 5200.0 + force.surge * 2400.0)
+            if power > 0.3 { v.air.blow(polar(angle, power)[0] + 0.3 * power) }
             // Spiked while standing: the floor takes the blow first.
             if struck.untechable && !held && sim.causes_tumble(knockback) {
                 let (at, strength) = (paint(struck.pos), 0.5 + 0.7 * power)
@@ -266,5 +267,7 @@ fn View.knock_out(mut v: View, fighter: u8, at: [f32; 2], kind: sim.Knockout) {
     let lost = v.before.fighters[fighter.to_u64()]
     let force = force(lost.launch.length(), (2.0, 7.0), lost.percent)
     v.effects.blast(from, straight, size, fighter, force)
+    v.air.blow(if at[0] > 0.0 { -1.6 } else { 1.6 })
+    v.air.flare_up()
     v.camera.shake(straight, 8000.0 + 3000.0 * force.surge)
 }
