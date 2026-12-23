@@ -41,7 +41,7 @@ priv fn counter(data: GameData, mut state: MatchState, mut events: Events, hit: 
     // Toward the attacker, wherever its hit launches. A shot may come from far behind its owner.
     let toward = match hit.source {
         .Fighter(a) => sign(state.fighters[a.to_u64()].pos.x - state.fighters[v].pos.x),
-        .Projectile(_) => -hit.direction,
+        .Projectile(_) => if hit.def.direction == .Toward { hit.direction } else { -hit.direction },
     }
     if move_of(data, state.fighters[v]) is .Some(mv) {
         for e in mv.events {
@@ -435,13 +435,18 @@ priv fn release_ties(mut state: MatchState, i: u64) {
     if partner < MAX_FIGHTERS && state.fighters[partner].partner.to_u64() == i { state.fighters[partner].partner = NONE }
 }
 
-/// Bell hits ring again after a delay.
+/// Bell hits ring again, a delay after the victim leaves hitlag.
 priv fn echo(data: GameData, mut state: MatchState, hit: Hit) {
     if hit.def.effect != .Toll || !(hit.source is .Fighter(_)) { return }
     let def = state.fighters[hit.owner.to_u64()].def.to_u64()
     if data.fighters[def].mechanic is .Echo { projectile } {
-        spawn(data, mut state, hit.owner, projectile, hit.at, 0.0, .Some(hit.mv))
+        spawn(data, mut state, hit.owner, projectile, hit.at, 0.0, .Some(hit))
     }
+}
+
+/// About to be launched, or on its way to a blast line.
+priv fn leaves(stage: StageDef, f: Fighter, def: FighterDef) -> bool {
+    f.action is .Hitstun && ((f.hitlag > 0 && f.pending_di) || will_die(stage, f, def))
 }
 
 /// Follows the launch without DI until it crosses a blast line, touches ground, or loses its speed.
@@ -449,12 +454,13 @@ priv fn will_die(stage: StageDef, f: Fighter, def: FighterDef) -> bool {
     if !f.tumble { return false }
     let a: view Attributes = def.attributes
     let pos = f.pos
-    let own: f32 = 0.0
+    let own = f.vel.y
     let launch = f.launch
     let clock = f.clock
     let gravity = if f.vertical { a.launch_gravity } else { a.gravity }
     let limit = if f.vertical { VERTICAL_LAUNCH_FALL_SPEED } else { a.fall_speed }
-    for _ in 0..f.length {
+    let bottom = bottom_line(stage, f)
+    for _ in f.frame..std.num.max(f.frame, f.length) {
         let steps = clock.advance()
         while steps > 0.0 {
             let dt = steps.min(1.0)
@@ -464,7 +470,7 @@ priv fn will_die(stage: StageDef, f: Fighter, def: FighterDef) -> bool {
             launch = decay(launch, f.launch_decay, dt)
             own = (own - gravity * dt).max(-limit)
             let blast = stage.blast
-            if pos.x < blast.left || pos.x > blast.right || pos.y > blast.top || pos.y < blast.bottom { return true }
+            if pos.x < blast.left || pos.x > blast.right || pos.y > blast.top || pos.y < bottom { return true }
             for fl in stage.floors {
                 if from.y >= fl.y && pos.y < fl.y && pos.x > fl.x0 && pos.x < fl.x1 { return false }
             }
@@ -504,7 +510,7 @@ priv fn hit_held(data: GameData, mut state: MatchState, by: u8, hitbox: u8) -> O
         knockback_scale: 1.0,
         short_hop: false,
         signed: false,
-        direction: if hit.direction == .Backward { -attacker.facing } else { attacker.facing },
+        direction: if hit.direction is .Backward | .Toward { -attacker.facing } else { attacker.facing },
         outcome: .Strike,
         holder: by,
     })

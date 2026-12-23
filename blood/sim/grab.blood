@@ -101,19 +101,28 @@ priv fn clash(mut f: Fighter) {
 
 /// Fighter `a` takes hold of fighter `v`. A command grab goes straight on to its own throw.
 priv fn seize(data: GameData, mut state: MatchState, mut events: Events, a: u64, v: u64) {
-    let apart = (state.fighters[v].pos.x - state.fighters[a].pos.x) * state.fighters[a].facing
-    take_hold(data, mut state.fighters[a], mut events, a, v, apart)
-    let facing = state.fighters[a].facing
+    let apart = state.fighters[v].pos.sub(state.fighters[a].pos).faced(state.fighters[a].facing)
     let def: view FighterDef = data.fighters[state.fighters[v].def.to_u64()]
+    take_hold(data, mut state.fighters[a], mut events, a, v, apart, def.attributes.height * 0.5)
+    let facing = state.fighters[a].facing
     be_held(mut state.fighters[v], def, a, facing)
 }
 
-priv fn take_hold(data: GameData, mut holder: Fighter, mut events: Events, a: u64, v: u64, apart: f32) {
+priv fn take_hold(
+    data: GameData,
+    mut holder: Fighter,
+    mut events: Events,
+    a: u64,
+    v: u64,
+    apart: Vec2,
+    middle: f32,
+) {
     let def: view FighterDef = data.fighters[holder.def.to_u64()]
     let follow_up: Option<FollowUp> = if move_of(data, holder) is .Some(mv) { mv.follow_up } else { .None }
     if follow_up is .Some(next) && next.trigger == .Hit {
         holder.chain_move(next.next, def, a, mut events)
-        holder.frame = if def.moves.get_view(next.next.to_u64()) is .Some(mv) { reeled_from(mv, apart) } else { 0 }
+        // The one it goes on to can differ on the ground.
+        holder.frame = if def.moves.get_view(holder.mv.to_u64()) is .Some(mv) { reeled_from(mv, apart, middle) } else { 0 }
     } else {
         holder.start_late(.GrabHold, 0)
     }
@@ -140,7 +149,8 @@ priv fn be_held(mut f: Fighter, def: FighterDef, a: u64, facing: f32) {
 
 /// Frames of a command throw to skip, so that it takes its victim from where it was caught: a short cast is reeled in
 /// sooner than a long one. Never past the first thing the throw does to the victim, nor into the choice of another throw.
-priv fn reeled_from(mv: MoveDef, apart: f32) -> u16 {
+/// `apart` goes from the feet of the holder to those of the victim, whose middle is `middle` above.
+priv fn reeled_from(mv: MoveDef, apart: Vec2, middle: f32) -> u16 {
     let first: u16 = 0
     for e in mv.events {
         if e.kind is .Blow(_) | .Release {
@@ -153,7 +163,8 @@ priv fn reeled_from(mv: MoveDef, apart: f32) -> u16 {
     let best: u16 = 0
     let nearest: i32 = 0
     for i in 0..std.num.min(num.sat_sub_u16(first, 1).to_u64(), mv.carry.len()) {
-        let off = num.total_order((mv.carry[i].at.x - apart).abs())
+        let c = mv.carry[i]
+        let off = num.total_order(c.at.sub(vec2(0.0, middle * c.middle)).sub(apart).length())
         if best == 0 || off < nearest {
             best = i.to_u16() + 1
             nearest = off
@@ -193,12 +204,30 @@ priv fn place(data: GameData, mut state: MatchState, v: u64) {
     put(data, data.stages[state.stage.to_u64()], mut state.fighters[v], hands)
 }
 
+/// Height of the lowest point of a body.
+priv fn lowest(data: GameData, f: Fighter) -> f32 {
+    let y = std.f32.MAX
+    for c in hurtboxes(data, f) { y = y.min(c.a.y.min(c.b.y) - c.r) }
+    y
+}
+
+/// The highest solid floor that a body whose lowest point was at `from` stood above, where it is now.
+priv fn floor_below(stage: StageDef, x: f32, from: f32) -> Option<f32> {
+    let highest: Option<f32> = .None
+    for fl in stage.floors {
+        if fl.soft || x < fl.x0 || x > fl.x1 || from < fl.y - HELD_FLOOR_SLACK { continue }
+        highest = .Some(if highest is .Some(y) { y.max(fl.y) } else { fl.y })
+    }
+    highest
+}
+
 priv fn put(data: GameData, stage: StageDef, mut f: Fighter, hands: Hands) {
     let carry = hands.carry
     let floor = hands.floor
     let def: view FighterDef = data.fighters[f.def.to_u64()]
     let middle = def.attributes.height * 0.5
     let offset = carry.at.sub(vec2(0.0, middle * carry.middle))
+    let from = if carry.grip == .Carried && floor == NONE { lowest(data, f) } else { 0.0 }
     f.pos = hands.at.add(offset.faced(hands.facing))
     let over_floor = false
     if floor.to_u64() < stage.floors.len() {
@@ -214,12 +243,16 @@ priv fn put(data: GameData, stage: StageDef, mut f: Fighter, hands: Hands) {
     if f.floor != NONE { f.pos.y = hands.at.y }
     f.grip = carry.grip
     f.turn = carry.turn
-    // Neither do the hands push a long body through it.
-    if f.grip == .Carried && floor != NONE && over_floor {
-        let lowest = std.f32.MAX
-        for c in hurtboxes(data, f) { lowest = lowest.min(c.a.y.min(c.b.y) - c.r) }
-        f.pos.y += (hands.at.y - lowest).max(0.0)
+    // Neither do the hands push a long body through it, nor through solid ground it was above when the holder is in the air.
+    if f.grip != .Carried { return }
+    let stop: Option<f32> = if floor == NONE {
+        floor_below(stage, f.pos.x, from)
+    } else if over_floor {
+        .Some(hands.at.y)
+    } else {
+        .None
     }
+    if stop is .Some(y) { f.pos.y += (y - lowest(data, f)).max(0.0) }
 }
 
 /// Keeps held fighters in place, and lets them go when the hold ends.

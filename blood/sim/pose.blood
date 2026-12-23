@@ -52,8 +52,9 @@ pub fn pose(f: Fighter, def: FighterDef) -> Pose {
             }
         }
         .AirJump => {
-            if std.num.max(f.frame, 1).to_f32() <= frames_of(def, .AirJump) {
-                once(f, .AirJump)
+            let jump: Anim = if f.jumps_back { .AirJumpBack } else { .AirJump }
+            if std.num.max(f.frame, 1).to_f32() <= frames_of(def, jump) {
+                once(f, jump)
             } else {
                 along(def, .Fall, (-f.vel.y / def.attributes.fall_speed.max(0.1)).clamp(0.0, 1.0))
             }

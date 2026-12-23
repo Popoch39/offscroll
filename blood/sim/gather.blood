@@ -77,9 +77,10 @@ priv fn fighter_hit(
     let direction: f32 = match source.direction {
         .Forward => attacker.facing,
         .Backward => -attacker.facing,
-        .Away => {
-            let away = sign(victim.pos.x - attacker.pos.x)
-            if away == 0.0 { attacker.facing } else { away }
+        .Away | .Toward => {
+            let side = sign(victim.pos.x - attacker.pos.x)
+            let away = if side == 0.0 { attacker.facing } else { side }
+            if source.direction is .Toward { -away } else { away }
         }
     }
     if source.angle == 362 {
@@ -190,6 +191,7 @@ priv fn nearest_first(data: GameData, state: MatchState, from: Vec2) -> [u64; 4]
 
 priv fn gather_projectile_hits(
     data: GameData,
+    stage: StageDef,
     mut state: MatchState,
     clashes: Clashes,
     mut hits: Hits,
@@ -199,12 +201,13 @@ priv fn gather_projectile_hits(
         if !state.projectiles[p].active { continue }
         let .Some(def) = definition(data, state.projectiles[p]) else { continue }
         if state.projectiles[p].age <= def.delay { continue }
-        gather_shot_hits(data, def, mut state, p, clashes.projectiles[p], mut hits, mut events)
+        gather_shot_hits(data, stage, def, mut state, p, clashes.projectiles[p], mut hits, mut events)
     }
 }
 
 priv fn gather_shot_hits(
     data: GameData,
+    stage: StageDef,
     def: ProjectileDef,
     mut state: MatchState,
     p: u64,
@@ -220,6 +223,9 @@ priv fn gather_shot_hits(
         let spared = ((shot.hit_mask | clashed) & mask_of(v)) != 0
         if v == o || spared || !state.fighters[v].is_present() { continue }
         let .Some(found) = outcome(data, state.fighters[v], def.hit, body, swept) else { continue }
+        // Being drawn in must not save anyone from a launch that KOs.
+        if def.hit.direction == .Toward &&
+            leaves(stage, state.fighters[v], data.fighters[state.fighters[v].def.to_u64()]) { continue }
         let stale = stale_of(state.fighters[o], shot.mv)
         let reflectable = def.reflectable && def.hit.damage * shot.power * stale <= REFLECT_MAX_DAMAGE
         if state.fighters[v].reflect_left > 0 && found.0 != .Shield && reflectable {
@@ -228,7 +234,10 @@ priv fn gather_shot_hits(
         }
         let along = sign(shot.vel.x)
         let away = sign(state.fighters[v].pos.x - shot.pos.x)
-        let direction = if def.hit.direction == .Away && away != 0.0 {
+        let toward = sign(state.fighters[o].pos.x - state.fighters[v].pos.x)
+        let direction = if def.hit.direction == .Toward {
+            if toward != 0.0 { toward } else { -state.fighters[o].facing }
+        } else if def.hit.direction == .Away && away != 0.0 {
             away
         } else if def.hit.direction == .Backward {
             -shot.facing

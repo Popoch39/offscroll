@@ -73,8 +73,9 @@ priv fn act(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) {
                 turn_around(mut f)
                 f.start(.RunTurn, RUN_TURN)
                 run_turn(mut f, mut ctx, def, mut events, false)
-            } else {
-                let _ = on_ground(mut f, mut ctx, def, mut events, FROM_SKID)
+            } else if !on_ground(mut f, mut ctx, def, mut events, FROM_SKID) && !ctx.locked &&
+                f.frame >= RUN_STOP_DASH && f.input.wants(.Dash) && f.input.stick.x * f.facing >= DASH_STICK {
+                begin_dash(mut f, ctx, def, mut events, f.facing)
             }
         }
         .RunTurn => run_turn(mut f, mut ctx, def, mut events, ended),
@@ -258,9 +259,11 @@ priv fn attack_on_ground(
     }
     let aims = press.stick.x.abs().max(press.stick.y.abs()) >= TILT_STICK
     if allowed.dash_attack && allowed.smashes && press.smash && aims {
-        // The flick of the smash started this dash: stand still, as if it had not.
+        // The flick of the smash started this dash: stand still, as if it had not. Right after a reversal, the dash
+        // before it carries on instead.
         f.input.consume(.Attack)
-        f.vel.x = 0.0
+        let pivots = f.action is .Dash && f.pivots && f.frame <= PIVOT_FRAMES
+        f.vel.x = if pivots { f.vel.x * -PIVOT_SLIDE } else { 0.0 }
         ground_attack(mut f, ctx, def, mut events, press.stick, true)
         return true
     }

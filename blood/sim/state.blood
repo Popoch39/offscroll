@@ -231,6 +231,8 @@ pub struct Fighter {
 
     // Air
     pub jumps_left: u8 = 0
+    /// The midair jump in progress was made with the stick held backward, so it is a backflip.
+    pub jumps_back: bool = false
     pub jump_rise: u8 = 0
     pub rise_speed: f32 = 0.0
     pub rise_after: f32 = 0.0
@@ -246,6 +248,8 @@ pub struct Fighter {
     pub no_drift: u8 = 0
     /// Ticks left in which a jump makes this dash, which came out of a turnaround, a reverse aerial rush.
     pub late_rush: u8 = 0
+    /// This dash is a dash dance reversal, whose first frames give a pivot smash.
+    pub pivots: bool = false
     pub drop_floor: u8 = NONE
     pub drop_ticks: u8 = 0
     pub footstools: u8 = 0
@@ -375,6 +379,7 @@ pub fn Fighter.digest(s: Fighter, mut h: Digester) {
     h.flag(s.short_hop_attack)
     h.write(s.landing_lag.to_u64())
     h.write(s.jumps_left.to_u64())
+    h.flag(s.jumps_back)
     h.write(s.jump_rise.to_u64())
     h.float(s.rise_speed)
     h.float(s.rise_after)
@@ -388,6 +393,7 @@ pub fn Fighter.digest(s: Fighter, mut h: Digester) {
     h.write(s.wall_jumps.to_u64())
     h.write(s.no_drift.to_u64())
     h.write(s.late_rush.to_u64())
+    h.flag(s.pivots)
     h.write(s.drop_floor.to_u64())
     h.write(s.drop_ticks.to_u64())
     h.write(s.footstools.to_u64())
@@ -461,6 +467,8 @@ pub struct Projectile {
     pub last_pos: Vec2 = Vec2.ZERO
     pub vel: Vec2 = Vec2.ZERO
     pub facing: f32 = 1.0
+    /// Ticks before its age starts to count: the hitlag of the victim it follows.
+    pub wait: u16 = 0
     pub age: u16 = 0
     pub life: u16 = 0
     pub hit_mask: u8 = 0
@@ -483,6 +491,7 @@ pub fn Projectile.digest(s: Projectile, mut h: Digester) {
     h.vec(s.last_pos)
     h.vec(s.vel)
     h.float(s.facing)
+    h.write(s.wait.to_u64())
     h.write(s.age.to_u64())
     h.write(s.life.to_u64())
     h.write(s.hit_mask.to_u64())

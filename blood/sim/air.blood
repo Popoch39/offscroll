@@ -63,6 +63,7 @@ priv fn air_jump(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events) 
     f.short_hop = false
     f.fast_fall = false
     f.jump_rise = 0
+    f.jumps_back = f.input.stick.x * f.facing <= -TILT_STICK
     f.vel.y = jump_speed(a.air_jump, a.gravity)
     f.vel.x = if f.input.stick.x.abs() >= TILT_STICK {
         f.input.stick.x * a.air_speed * AIR_JUMP_STICK
@@ -169,6 +170,9 @@ priv fn air_dodge(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Eve
     air_dodging(mut f, mut ctx, def, mut events, false)
 }
 
+/// Frames before a directional air dodge leaves. None when it is aimed at the ground.
+priv fn dodge_windup(f: Fighter) -> u16 { if f.dodge_direction.y <= -WAVEDASH_AIM { 0 } else { AIR_DODGE_WINDUP } }
+
 priv fn air_dodging(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, ended: bool) {
     let d: view DodgeDef = def.attributes.dodge
     let level = f.dodge_level
@@ -177,12 +181,13 @@ priv fn air_dodging(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: E
     if level == DODGE_STALE_MAX { first = std.num.min(first + AIR_DODGE_STALE_DELAY, last) }
     if f.frame == first { set_intangible(mut f, last - first + 1) }
     if directional {
-        if f.frame <= AIR_DODGE_WINDUP {
+        let windup = dodge_windup(f)
+        if f.frame <= windup {
             f.vel = f.dodge_direction.scale(-AIR_DODGE_WINDUP_SPEED)
-        } else if f.frame <= AIR_DODGE_WINDUP + AIR_DODGE_BURST {
+        } else if f.frame <= windup + AIR_DODGE_BURST {
             // Decelerating: speeds n, n-1, ..., 1 that add up to the full distance.
             let n = AIR_DODGE_BURST.to_f32()
-            let left = (AIR_DODGE_WINDUP + AIR_DODGE_BURST + 1 - f.frame).to_f32()
+            let left = (windup + AIR_DODGE_BURST + 1 - f.frame).to_f32()
             let distance = AIR_DODGE_DISTANCE * (1.0 - level.to_f32() * AIR_DODGE_STALE_DISTANCE)
             f.vel = f.dodge_direction.scale(distance * left * 2.0 / (n * (n + 1.0)))
         }

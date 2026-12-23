@@ -81,7 +81,7 @@ pub fn resolve(data: GameData, stage: StageDef, mut state: MatchState, mut event
     // Everything is gathered before anything is applied, so two attacks can trade.
     let hits = Hits {}
     gather_fighter_hits(data, mut state, clashes, mut hits)
-    gather_projectile_hits(data, mut state, clashes, mut hits, mut events)
+    gather_projectile_hits(data, stage, mut state, clashes, mut hits, mut events)
     let reaches = gather_grabs(data, state)
 
     order(mut hits, state)

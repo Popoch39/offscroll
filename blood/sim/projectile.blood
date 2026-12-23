@@ -18,13 +18,14 @@ priv fn make_room(mut state: MatchState, owner: u8, source: u8, id: u8, max_acti
     let alive: u64 = 0
     let oldest: u64 = 0
     let oldest_age: u16 = 0
+    let last = state.projectile_serial
     for i in 0..MAX_PROJECTILES {
         let p: view Projectile = state.projectiles[i]
         if p.active && p.owner == owner && p.def == id && p.source == source {
-            // Of two shots of the same age, the last slot.
-            if alive == 0 || p.age >= oldest_age {
+            let age = last.wrapping_sub(p.serial)
+            if alive == 0 || age >= oldest_age {
                 oldest = i
-                oldest_age = p.age
+                oldest_age = age
             }
             alive += 1
         }
@@ -32,9 +33,9 @@ priv fn make_room(mut state: MatchState, owner: u8, source: u8, id: u8, max_acti
     if alive >= max_active.to_u64() { state.projectiles[oldest].active = false }
 }
 
-/// Starts a projectile. Without a `mv`, it belongs to the owner's current move. With one, it prolongs a hit of that move,
-/// which the stale queue has already counted.
-pub fn spawn(data: GameData, mut state: MatchState, owner: u8, id: u8, at: Vec2, angle: f32, mv: Option<u8>) {
+/// Starts a projectile of the owner's current move. An `echo_of` a hit prolongs it instead: the stale queue has already
+/// counted that move, and nothing starts before the victim leaves hitlag.
+pub fn spawn(data: GameData, mut state: MatchState, owner: u8, id: u8, at: Vec2, angle: f32, echo_of: Option<Hit>) {
     let o = owner.to_u64()
     let source = state.fighters[o].def
     let .Some(def) = data.fighters[source.to_u64()].projectiles.get_view(id.to_u64()) else { return }
@@ -43,19 +44,26 @@ pub fn spawn(data: GameData, mut state: MatchState, owner: u8, id: u8, at: Vec2,
         if state.projectiles[slot].active { continue }
         state.projectile_serial = state.projectile_serial.wrapping_add(1)
         let facing = state.fighters[o].facing
+        let mv = state.fighters[o].mv
+        let wait: u16 = 0
+        if echo_of is .Some(hit) {
+            mv = hit.mv
+            wait = state.fighters[hit.victim.to_u64()].hitlag
+        }
         state.projectiles[slot] = Projectile {
             active: true,
             serial: state.projectile_serial,
             owner,
             source,
             def: id,
-            mv: mv ?? state.fighters[o].mv,
+            mv,
             attack: state.fighters[o].attack,
-            counted: mv.is_some(),
+            counted: echo_of.is_some(),
             pos: at,
             last_pos: at,
             vel: polar(angle, def.speed).faced(facing),
             facing,
+            wait,
             life: def.lifetime.saturating_add(def.delay),
         }
         return
@@ -80,6 +88,10 @@ priv fn end_shot(mut shot: Projectile, look: u8, at: Vec2, mut events: Events) {
 
 /// One tick of a live shot. A shot that times out or vanishes on a floor keeps its state from before this tick.
 priv fn fly_shot(def: ProjectileDef, stage: StageDef, mut shot: Projectile, mut events: Events) {
+    if shot.wait > 0 {
+        shot.wait -= 1
+        return
+    }
     let age = shot.age.saturating_add(1)
     if age > shot.life {
         end_shot(mut shot, def.look, shot.pos, mut events)

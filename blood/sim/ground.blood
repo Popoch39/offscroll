@@ -51,6 +51,7 @@ priv fn steer(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events) -> 
 
 priv fn begin_dash(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, direction: f32) {
     let reversing = direction != f.facing
+    f.pivots = reversing && f.action is .Dash
     f.facing = direction
     f.input.consume(.Dash)
     f.input.flick_age[0] = NEVER
@@ -87,6 +88,11 @@ priv fn dash(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events) 
         } else {
             become_free(mut f, mut ctx, def, mut events)
         }
+    } else if f.frame >= DASH_SLIDE && !turn_waits(f) && f.input.stick.y <= CROUCH_STICK &&
+        f.input.stick.y.abs() > f.input.stick.x.abs() {
+        // Keeps its speed, which traction then stops.
+        f.start(.Crouch, 0)
+        events.push(.Skidded { fighter: ctx.id(), at: f.pos })
     }
 }
 

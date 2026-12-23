@@ -228,6 +228,15 @@ priv fn offscreen_damage(mut f: Fighter, camera: Bounds) {
 
 // ---------------------------------------------------------------- KOs
 
+/// Height below which a fighter is KO'd: higher for one that a strong meteor sends down.
+pub fn bottom_line(stage: StageDef, f: Fighter) -> f32 {
+    if f.meteor && f.action is .Hitstun && f.launch_speed >= METEOR_KO_SPEED {
+        stage.blast.bottom.max(stage.camera.bottom - METEOR_KO_MARGIN)
+    } else {
+        stage.blast.bottom
+    }
+}
+
 priv fn blast_lines(stage: StageDef, mut state: MatchState, i: u64, mut events: Events) {
     let f: view Fighter = state.fighters[i]
     if !f.is_present() || f.action.is_respawning() { return }
@@ -235,10 +244,9 @@ priv fn blast_lines(stage: StageDef, mut state: MatchState, i: u64, mut events: 
     let blast = stage.blast
     let speed = f.launch_speed
     let flies = f.action is .Hitstun | .Tumble
-    let meteor = f.meteor && f.action is .Hitstun && speed >= METEOR_KO_SPEED
     let kind: Knockout = if p.x < blast.left || p.x > blast.right {
         .Side
-    } else if p.y < blast.bottom || (meteor && p.y < stage.camera.bottom - METEOR_KO_MARGIN) {
+    } else if p.y < bottom_line(stage, f) {
         .Bottom
     } else if p.y > blast.top && flies && speed >= TOP_KO_SPEED {
         if speed > STAR_KO_SPEED || state.rules.training {

@@ -126,7 +126,7 @@ priv fn move_in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: E
     }
     // Moves on rails: no gravity and no steering.
     let weightless = match f.action {
-        .AirDodge => f.dodge_direction != Vec2.ZERO && f.frame <= AIR_DODGE_WINDUP + AIR_DODGE_BURST,
+        .AirDodge => f.dodge_direction != Vec2.ZERO && f.frame <= dodge_windup(f) + AIR_DODGE_BURST,
         .WallJump => f.frame <= WALL_JUMP_STARTUP,
         .PlatformDrop => true,
         _ => false,
@@ -226,11 +226,18 @@ priv fn land(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, floo
         return
     }
 
+    if f.action is .Move { straighten(mut f, def) }
+
     let lag = match f.action {
         .Hitstun => std.num.max(num.sat_sub_u16(f.length, f.frame) + 1, normal + 1),
         // Lag that has to run its course, in the air or on the ground.
         .GrabRelease | .LedgeTrumped | .TechCeiling => std.num.max(num.sat_sub_u16(f.length, f.frame), normal),
         .AirDodge => {
+            if f.dodge_direction != Vec2.ZERO && f.frame <= WAVEDASH_FRAMES {
+                // Movement, not defence: it does not wear dodges out, so the tenth in a row slides like the first.
+                f.dodge_stale = f.dodge_level
+                events.push(.Skidded { fighter: ctx.id(), at })
+            }
             let dodge_lag = air_dodge_landing(f)
             end_dodge(mut f, dodge_lag)
             dodge_lag
@@ -250,6 +257,16 @@ priv fn land(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, floo
     if f.action is .AirDodge | .Move { f.intangible = 0 }
     f.start_late(.Land, std.num.max(lag, 1))
     events.push(.Landed { fighter: ctx.id(), at, hard })
+}
+
+/// Down before the choice of a version was over: on the ground there is only the first one.
+priv fn straighten(mut f: Fighter, def: FighterDef) {
+    let .Some(mv) = def.moves.get_view(f.attack.to_u64()) else { return }
+    let .Some(aim) = mv.aim_down else { return }
+    if aim.next == f.mv && f.frame <= aim.until {
+        f.mv = f.attack
+        f.length = mv.total
+    }
 }
 
 priv fn air_dodge_landing(f: Fighter) -> u16 {
