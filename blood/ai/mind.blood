@@ -1,0 +1,441 @@
+/// One computer player: what it wants, and how that becomes an input on each tick.
+namespace ai
+
+/// Simulated ticks spent on trying attacks, per call.
+priv const ATTACK_BUDGET: u32 = 260
+/// A press this close to the end of a move is kept by the buffer.
+priv const BUFFERED: u16 = 6
+/// Without a hit for this long, everyone gets bolder.
+priv const BORED: u16 = 420
+/// Least worth of an attack, in points of damage.
+priv const WORTHWHILE: f32 = 3.5
+/// Stick that chooses a direction without dashing or jumping.
+priv const PUSH: f32 = 0.7
+
+/// What the player is up to between attacks.
+@derive(Copy, Eq, std.arena.Ordinal)
+priv enum Intent {
+    Wait,
+    Approach,
+    /// Stays just out of the opponent's reach.
+    Space,
+    Retreat,
+    Guard,
+    Hop,
+    Shoot,
+}
+
+/// How to deal with an attack seen coming.
+@derive(Copy, Eq, std.arena.Ordinal)
+priv enum Answer {
+    Ignore,
+    Block,
+    Parry,
+    Dodge,
+    Roll,
+    Leap,
+}
+
+/// What was decided for one attack.
+@derive(Copy)
+priv struct Verdict {
+    serial: u32
+    answer: Answer
+}
+
+/// A script in progress and the next tick of it.
+@derive(Copy)
+priv struct Performance {
+    script: Script
+    t: u16
+}
+
+/// Everything that does not outlive a match.
+@derive(Copy)
+pub struct Mood {
+    priv target: u64 = 0
+    /// Error on where the target is.
+    priv blur: sim.Vec2 = sim.Vec2 {}
+    priv script: Option<Performance> = .None
+    /// Next attack to examine.
+    priv cursor: u8 = 0
+    /// Ticks before the next attack is considered.
+    priv wait: u16 = 0
+    priv intent: Intent = Intent.Wait
+    priv intent_left: u16 = 0
+    /// Runs to the opponent instead of walking.
+    priv rush: bool = false
+    /// Where a retreat ends. Chosen once: near an edge the better side changes on every step.
+    priv refuge: f32 = 0.0
+    priv way_back: Option<Return> = .None
+    /// The last attack judged.
+    priv judged: Option<Verdict> = .None
+    /// Ticks to keep the shield up.
+    priv guard_left: u16 = 0
+    /// Going after an opponent beyond the edge, decided once each time it leaves the stage.
+    priv outing: Option<bool> = .None
+    priv pain: Pain = Pain {}
+    /// Ticks to stay on the ledge, on the floor or on the respawn platform, decided once per stay.
+    priv patience: Option<u16> = .None
+    priv pummels: Option<u8> = .None
+    /// Ticks before the next guess that an attack is coming.
+    priv alarm: u16 = 0
+    /// Ticks before the next projectile, so two players never trade shots forever.
+    priv reload: u16 = 0
+    /// Ticks since anyone was hurt, and the damage total it was measured on.
+    priv calm: u16 = 0
+    priv hurt: f32 = 0.0
+    /// Last moves that hit nothing.
+    priv missed: [u8; 4] = [sim.NONE; 4]
+}
+
+/// One computer player. Deterministic for a level and a seed.
+pub struct Cpu {
+    priv level: u8
+    priv skill: Skill
+    priv rng: sim.Rng
+    priv memory: Memory
+    priv arsenals: [Arsenal; 4]
+    priv mood: Mood
+}
+
+/// `level` goes from 1 to 9.
+pub fn Cpu.new(level: u8, seed: u64) -> Cpu {
+    let level = std.num.max(std.num.min(level, 9), 1)
+    let skill = Skill.of(level)
+    Cpu {
+        level,
+        skill,
+        rng: sim.Rng.new(seed),
+        memory: Memory.new(skill.delay),
+        arsenals: [Arsenal {}; 4],
+        mood: Mood {},
+    }
+}
+
+pub fn Cpu.level(c: Cpu) -> u8 { c.level }
+
+/// The input for the next tick, given the state after the last one.
+pub fn Cpu.think(mut c: Cpu, data: sim.GameData, state: sim.MatchState, me: u8) -> sim.Input {
+    let .Some(stage) = data.stages.get_view(state.stage.to_u64()) else { return sim.Input {} }
+    if me.to_u64() >= state.players() { return sim.Input {} }
+    if !c.memory.observe(state) { start_over(mut c, data, state) }
+    if state.phase is .Countdown | .Over { return sim.Input {} }
+    feel_the_mood(mut c, state)
+
+    let world = World { data, state, stage, me: me.to_u64() }
+    let lab = Lab.new(world)
+    let f: view sim.Fighter = state.fighters[me.to_u64()]
+    if f.grounded() || f.action.is_on_ledge() || f.action is .Hitstun { c.mood.way_back = .None }
+    if !(f.action is .Lying | .Trip | .LedgeHang | .RespawnWait) { c.mood.patience = .None }
+    if f.partner == sim.NONE { c.mood.pummels = .None }
+    if f.action is .Move && f.partner == sim.NONE { return play(mut c, world, mut lab) }
+    match f.action {
+        .Hitstun => {
+            c.mood.script = .None
+            c.mood.pain.drive(world, mut lab, mut c.rng, c.skill)
+        },
+        .Grabbed | .Dizzy => {
+            c.mood.script = .None
+            mash(state.tick, c.skill)
+        },
+        .GrabHold => {
+            c.mood.script = .None
+            hold_on(mut c, world)
+        },
+        .Trip => {
+            if f.frame <= sim.TRIP_FRAMES {
+                c.mood.script = .None
+                sim.Input {}
+            } else {
+                get_up(mut c, world)
+            }
+        },
+        .Lying => get_up(mut c, world),
+        .LedgeHang => hang(mut c, world),
+        .RespawnWait => leave_platform(mut c, world),
+        // In a move with a partner: between two pummels, there is nobody else to hit.
+        .Move
+            | .Out
+            | .Dead
+            | .StarKo
+            | .ScreenKo
+            | .RespawnDescent
+            | .Bounce
+            | .JabLock
+            | .BreakLaunch
+            | .BreakStand
+            | .LedgeSnap => {
+            c.mood.script = .None
+            sim.Input {}
+        },
+        _ => play(mut c, world, mut lab),
+    }
+}
+
+priv fn start_over(mut c: Cpu, data: sim.GameData, state: sim.MatchState) {
+    c.mood = Mood {}
+    for i in 0..sim.MAX_FIGHTERS {
+        if data.fighters.get_view(state.fighters[i].def.to_u64()) is .Some(def) { c.arsenals[i] = Arsenal.of(def) }
+    }
+}
+
+priv fn feel_the_mood(mut c: Cpu, state: sim.MatchState) {
+    let hurt: f32 = 0.0
+    for i in 0..sim.MAX_FIGHTERS { hurt += state.fighters[i].stats.taken }
+    if hurt == c.mood.hurt {
+        c.mood.calm = c.mood.calm.saturating_add(1)
+    } else {
+        c.mood.hurt = hurt
+        c.mood.calm = 0
+    }
+    c.mood.wait = num.sat_sub_u16(c.mood.wait, 1)
+    c.mood.intent_left = num.sat_sub_u16(c.mood.intent_left, 1)
+    c.mood.guard_left = num.sat_sub_u16(c.mood.guard_left, 1)
+    c.mood.reload = num.sat_sub_u16(c.mood.reload, 1)
+    c.mood.alarm = num.sat_sub_u16(c.mood.alarm, 1)
+    if state.tick % 32 == 0 {
+        let x = error(mut c)
+        let y = error(mut c) * 0.4
+        c.mood.blur = sim.vec2(x, y)
+    }
+}
+
+priv fn error(mut c: Cpu) -> f32 { (c.rng.below(2001).to_f32() / 1000.0 - 1.0) * c.skill.blur }
+
+priv fn is_bored(c: Cpu) -> bool { c.mood.calm > BORED }
+
+priv fn can_shoot(c: Cpu) -> bool { c.mood.reload == 0 && c.mood.calm < BORED / 2 }
+
+priv fn between(mut c: Cpu, low: u16, high: u16) -> u16 {
+    low + c.rng.below(num.sat_sub_u16(high, low).to_u32() + 1).to_u16()
+}
+
+priv fn chance(mut c: Cpu, percent: u8) -> bool { c.rng.chance(percent.to_u32()) }
+
+priv fn pause(mut c: Cpu) -> u16 { between(mut c, c.skill.pace[0].to_u16(), c.skill.pace[1].to_u16()) }
+
+priv fn start(mut c: Cpu, script: Script) -> sim.Input {
+    c.mood.script = .Some(Performance { script, t: 1 })
+    script.at(0)
+}
+
+// ---------------------------------------------------------------- the main loop
+
+priv fn play(mut c: Cpu, world: World, mut lab: Lab) -> sim.Input {
+    let me: view sim.Fighter = world.state.fighters[world.me]
+    if carry_on(mut c, me) is .Some(input) { return input }
+    let outside = is_offstage(world.stage, me)
+    if is_busy(me) && is_stuck(me, BUFFERED) && !outside && me.action != .ShieldStun {
+        // Busy without a script: only the drift matters.
+        return if me.grounded() { sim.Input {} } else { sideways(inward(world, me)) }
+    }
+
+    let shadow = Shadow.cast(world, mut lab)
+    let threat = incoming_shot(world, shadow, c.memory.delay())
+    let foe = Foe {}
+    if !look_around(mut c, world, mut lab, shadow, mut foe, mut threat) {
+        if outside { return come_back(mut c, world, mut lab) }
+        if me.grounded() { return sim.Input.new(head_for(world.stage, me, 0.0, false), 0) }
+        return sideways(inward(world, me))
+    }
+    judge_outing(mut c, world, foe)
+    if outside { return go_outside(mut c, world, mut lab, me, foe) }
+    if me.action is .Shield | .ShieldStun { return behind_shield(mut c, world, mut lab, me, foe, threat) }
+    let answer: Answer = .Ignore
+    if threat is .Some(t) { answer = judge(mut c, me, t) }
+    if me.action is .ShieldDrop && answer == .Parry { return sim.Input {} }
+    if threat.is_none() && expects_attack(mut c, me, foe) {
+        c.mood.guard_left = between(mut c, 8, 20)
+        return sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD)
+    }
+    // Good players do not trade blows they saw coming.
+    let noticed: Option<Threat> = if answer != .Ignore || c.level >= 7 { threat } else { .None }
+    if try_strike(mut c, world, mut lab, me, foe, noticed) is .Some(input) { return input }
+    if threat is .Some(t) {
+        if respond(mut c, world, me, foe, t, answer) is .Some(input) { return input }
+    }
+    if me.grounded() { roam(mut c, world, me, foe) } else { glide(mut c, world, me, foe) }
+}
+
+/// Goes on with the script in progress, until the next move can be buffered.
+priv fn carry_on(mut c: Cpu, me: sim.Fighter) -> Option<sim.Input> {
+    let .Some(act) = c.mood.script else { return .None }
+    if act.t < act.script.len() || me.action is .JumpSquat || is_stuck(me, BUFFERED) {
+        c.mood.script = .Some(Performance { script: act.script, t: act.t + 1 })
+        return .Some(act.script.at(act.t))
+    }
+    c.mood.script = .None
+    if me.connected {
+        c.mood.missed = [sim.NONE; 4]
+    } else if me.action is .Move {
+        c.mood.missed = [me.mv, c.mood.missed[0], c.mood.missed[1], c.mood.missed[2]]
+    }
+    let follow = me.connected && chance(mut c, c.skill.chase)
+    // Attacking without a break looks nervous, and is easy to punish.
+    let breath: u16 = if me.connected { 0 } else { between(mut c, 6, 24) }
+    c.mood.wait = if follow { 0 } else { breath + between(mut c, 0, c.skill.rest.to_u16()) }
+    .None
+}
+
+/// Everyone else, and the attack that will land first. False when there is nobody to fight.
+priv fn look_around(
+    mut c: Cpu,
+    world: World,
+    mut lab: Lab,
+    shadow: Shadow,
+    mut chosen: Foe,
+    mut threat: Option<Threat>,
+) -> bool {
+    let me: view sim.Fighter = world.state.fighters[world.me]
+    let found = false
+    let best: f32 = 0.0
+    for id in 0..world.state.players() {
+        if id == world.me || !c.memory.recall()[id].is_present() { continue }
+        let foe = imagine(world, mut lab, c.memory, shadow, id, c.mood.blur)
+        if foe.threat is .Some(t) {
+            let sooner = if threat is .Some(old) { t.at < old.at } else { true }
+            if sooner { threat = .Some(t) }
+        }
+        let away = foe.now.pos.sub(me.pos).length()
+        let safe: f32 = if foe.now.invincible > 0 || foe.now.action.is_respawning() { 120.0 } else { 0.0 }
+        let familiar: f32 = if id == c.mood.target { -20.0 } else { 0.0 }
+        let rank = away + safe + familiar - foe.now.percent * 0.1
+        if !found || rank < best {
+            found = true
+            best = rank
+            chosen = foe
+        }
+    }
+    if found { c.mood.target = chosen.id }
+    found
+}
+
+// ---------------------------------------------------------------- attacking
+
+priv fn try_strike(
+    mut c: Cpu,
+    world: World,
+    mut lab: Lab,
+    me: sim.Fighter,
+    foe: Foe,
+    threat: Option<Threat>,
+) -> Option<sim.Input> {
+    let combo = foe.free_at > 0 && c.skill.chase >= 60
+    if c.mood.wait > 0 && !combo { return .None }
+    let bored = is_bored(c)
+    // Two players answering each other the same way would do it forever.
+    let doubt = if bored { c.skill.doubt.max(6.0) } else { c.skill.doubt }
+    // Copies, since the hunt keeps a view of the arsenal of this player.
+    let rng = c.rng
+    let cursor = c.mood.cursor
+    let hunt = Hunt {
+        world,
+        me,
+        foe,
+        arsenal: c.arsenals[world.me],
+        skill: c.skill,
+        shots: can_shoot(c),
+        doubt,
+        missed: c.mood.missed,
+    }
+    let plan = choose(hunt, mut lab, mut rng, mut cursor, ATTACK_BUDGET)
+    c.rng = rng
+    c.mood.cursor = cursor
+    let bar: f32 = if bored { 0.0 } else { WORTHWHILE }
+    // After a block, a good player only answers what cannot be blocked in turn.
+    let strict = c.level >= 6 && (me.action is .ShieldStun || (me.blocked_hits > 0 && me.action is .Shield))
+    let limit: u16 = if threat is .Some(t) { t.at } else { 65535 }
+    if plan is .Some(p) && p.score > bar && (p.sure || !strict) && (threat.is_none() || p.hit_at < limit) {
+        if bored || chance(mut c, c.skill.zeal) {
+            if p.shot { c.mood.reload = between(mut c, 50, 200) }
+            return .Some(start(mut c, p.script))
+        }
+        c.mood.wait = pause(mut c)
+        return .None
+    }
+    // Slow players do not look at every opening.
+    c.mood.wait = between(mut c, 0, c.skill.pace[0].to_u16() / 3)
+    .None
+}
+
+priv fn hold_on(mut c: Cpu, world: World) -> sim.Input {
+    let me: view sim.Fighter = world.state.fighters[world.me]
+    if me.partner.to_u64() >= sim.MAX_FIGHTERS { return sim.Input {} }
+    let victim: view sim.Fighter = world.state.fighters[me.partner.to_u64()]
+    let pummels: u8 = 0
+    if c.mood.pummels is .Some(n) {
+        pummels = n
+    } else {
+        pummels = c.rng.below(2 + (victim.percent / 45.0).to_u32()).to_u8()
+    }
+    c.mood.pummels = .Some(pummels)
+    if me.frame < c.skill.pace[0].to_u16() / 2 { return sim.Input {} }
+    if pummels > 0 {
+        if me.input.holds(sim.button.ATTACK) { return sim.Input {} }
+        c.mood.pummels = .Some(pummels - 1)
+        return sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK)
+    }
+    sim.Input.new(best_throw(mut c, world, me, victim), 0)
+}
+
+priv const THROWS: [sim.Slot; 4] = [sim.Slot.ThrowForward, sim.Slot.ThrowBack, sim.Slot.ThrowUp, sim.Slot.ThrowDown]
+
+priv fn best_throw(mut c: Cpu, world: World, me: sim.Fighter, victim: sim.Fighter) -> sim.Vec2 {
+    let def: view sim.FighterDef = def_of(world, me)
+    let sticks = [
+        sim.vec2(PUSH * me.facing, 0.0),
+        sim.vec2(-PUSH * me.facing, 0.0),
+        sim.vec2(0.0, 0.69),
+        sim.vec2(0.0, -PUSH),
+    ]
+    let best: f32 = std.f32.MIN
+    let stick = sticks[0]
+    let airborne = victim
+    airborne.floor = sim.NONE
+    for i in 0..4u64 {
+        let slot = THROWS[i]
+        let .Some(mv) = def.moves.get_view(slot.index()) else { continue }
+        if mv.hitboxes.is_empty() { continue }
+        let hitbox: view sim.HitboxDef = mv.hitboxes[0]
+        let direction = if hitbox.hit.direction == .Backward { -me.facing } else { me.facing }
+        let blow = Blow { hit: hitbox.hit, mv: slot.index().to_u8(), direction, scale: 1.0 }
+        let flight = launch(world, me, airborne, victim.pos, blow)
+        let lag = num.sat_sub_u16(mv.total, hitbox.frames.0).to_f32()
+        let near_edge = flight.to.x * sim.sign(flight.to.x) - main_edge(world)
+        let score = flight.damage
+            + (if flight.kills { 50.0 } else { 0.0 })
+            + (if near_edge > 0.0 { 5.0 } else { 0.0 })
+            + ((flight.hitstun.to_f32() - lag) * 0.3).clamp(-6.0, 6.0)
+            + c.rng.below(1 + c.skill.doubt.to_u32() * 2).to_f32()
+        if score > best {
+            best = score
+            stick = sticks[i]
+        }
+    }
+    stick
+}
+
+// ---------------------------------------------------------------- the stage
+
+/// Half width of the solid ground.
+priv fn main_edge(world: World) -> f32 {
+    let edge: f32 = 0.0
+    for f in world.stage.floors { if !f.soft { edge = edge.max(f.x1.max(-f.x0)) } }
+    edge
+}
+
+/// Stick that keeps an airborne fighter above the stage, or zero when it is well inside.
+priv fn inward(world: World, me: sim.Fighter) -> f32 {
+    let room = main_edge(world) - (me.pos.x + me.vel.x * 14.0).abs()
+    if room < 8.0 { -sim.sign(me.pos.x) } else { 0.0 }
+}
+
+/// Distance to the ground below.
+priv fn height(world: World, me: sim.Fighter) -> f32 {
+    let nearest: f32 = std.f32.MAX
+    for f in world.stage.floors {
+        if me.pos.x > f.x0 && me.pos.x < f.x1 && f.y <= me.pos.y { nearest = nearest.min(me.pos.y - f.y) }
+    }
+    nearest
+}

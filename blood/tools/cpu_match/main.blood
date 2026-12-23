@@ -1,0 +1,62 @@
+/// Plays whole matches between computer players and prints a hash of every input and of the final state, to compare with
+/// the same matches in Rust. `cpu_match [from] [to] [trace]`: with `trace`, one line per tick.
+namespace tool_cpu_match
+
+priv fn mix(h: u64, x: u64) -> u64 { (h ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29) }
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let from = number(0, 0)
+    let to = number(1, 54)
+    let trace = std.sys.Env.arg(2).is_some()
+    let data = ai.arena.game()
+    for i in from..to { play_one(data, i, trace)? }
+}
+
+priv fn number(i: u64, usual: u64) -> u64 needs { std.sys.Env } {
+    let .Some(text) = std.sys.Env.arg(i) else { return usual }
+    std.num.parse_u64(text) ?? usual
+}
+
+priv fn play_one(data: sim.GameData, i: u64, trace: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let seed = i + 1
+    let rng = sim.Rng.new(seed)
+    let cast: Vec<u8> = []
+    let levels: Vec<u8> = []
+    for _ in 0..2 + i % 3 {
+        cast.push(rng.below(data.fighters.len().to_u32()).to_u8())
+        let level = 1 + rng.below(9).to_u8()
+        // The first ones oppose equal levels, from 1 to 9.
+        levels.push(if i < 9 { i.to_u8() + 1 } else { level })
+    }
+    let stage = rng.below(data.stages.len().to_u32()).to_u8()
+    let state = ai.arena.versus(data, stage, cast, sim.Rules { final_smash: i % 4 == 0 }, seed)
+    let cpus: Vec<ai.Cpu> = []
+    for k in 0..levels.len() { cpus.push(ai.Cpu.new(levels[k], seed * 8 + k)) }
+    let events = sim.Events {}
+    let h: u64 = 0
+    // By the players, then by the simulation.
+    let allocations: [u64; 2] = [0, 0]
+    while !(state.phase is .Over) && state.tick < 540 * 60 {
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        let before = std.perf.heap_allocs()
+        for k in 0..cpus.len() {
+            inputs[k] = cpus[k].think(data, state, k.to_u8())
+            h = mix(h, inputs[k].to_bits())
+        }
+        let between = std.perf.heap_allocs()
+        sim.step(data, mut state, inputs, mut events)
+        allocations[0] += between - before
+        allocations[1] += std.perf.heap_allocs() - between
+        if trace {
+            let line = "${state.tick}"
+            for input in inputs { line.push(" ${input.to_bits()}") }
+            std.sys.Stdio.write_out("$line ${state.hash()}\n")?
+        }
+    }
+    std.sys.Stdio.write_out(
+        "case $i stage $stage cast $cast levels $levels ticks ${state.tick} winner ${state.winner} inputs $h state ${state.hash()}\n",
+    )?
+    if allocations != [0, 0] {
+        std.sys.Stdio.eprintln("case $i: ${allocations[0]} heap allocations by the players, ${allocations[1]} by the simulation")
+    }
+}

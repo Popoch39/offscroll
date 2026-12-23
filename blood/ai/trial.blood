@@ -1,0 +1,275 @@
+/// What an attack does: a trial on a copy of the fighter, then the worth of the hit.
+namespace ai
+
+/// Chance lost for each tick the opponent has to get away.
+priv const ESCAPE: f32 = 0.03
+
+@derive(Copy)
+priv struct Landed {
+    at: u16
+    hit: sim.HitDef
+    kind: sim.HitKind
+    mv: u8
+    /// Horizontal launch direction.
+    direction: f32
+    blocked: bool
+    shot: bool
+}
+
+@derive(Copy)
+priv struct Trial {
+    landed: Landed
+    /// Tick on which the fighter can act again.
+    ends: u16
+    last: sim.Fighter
+}
+
+priv fn try_out(h: Hunt, mut lab: Lab, script: Script) -> Option<Trial> {
+    let f = h.me.to_owned()
+    let def: view sim.FighterDef = def_of(h.world, f)
+    let before = f.action_serial
+    let landed: Option<Landed> = .None
+    let started = false
+    let fired = false
+    lab.reset()
+    for t in 1..ATTACK_PATIENCE + 1 {
+        lab.tick(mut f, h.world.me, script.at(t - 1))
+        let moving = f.action is .Move
+        if moving && f.action_serial != before {
+            started = true
+        } else if started && !is_busy(f) {
+            let .Some(l) = landed else { return .None }
+            return .Some(Trial { landed: l, ends: t, last: f })
+        } else if !started && t > script.len() + 14 {
+            return .None
+        }
+        if landed.is_some() { continue }
+        if started && moving {
+            landed = strike(h, f, t)
+            if h.shots && landed.is_none() && !fired {
+                if lab.fired() is .Some(shot) {
+                    fired = true
+                    if def.projectiles.get_view(shot.id.to_u64()) is .Some(shot_def) {
+                        landed = fly(h, shot_def, f, shot, t)
+                    }
+                }
+            }
+            if landed is .Some(l) { f.connected = f.connected || !l.shot }
+        }
+        if landed.is_none() {
+            if t.to_u64() >= HORIZON { return .None }
+            if started && (!moving || f.frame > last_threat(def, f, fired)) { return .None }
+        }
+    }
+    let .Some(l) = landed else { return .None }
+    .Some(Trial { landed: l, ends: ATTACK_PATIENCE, last: f })
+}
+
+/// Last frame on which the move in progress could still hit.
+priv fn last_threat(def: sim.FighterDef, f: sim.Fighter, fired: bool) -> u16 {
+    let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return 0 }
+    let last: u16 = 0
+    for i in 0..mv.hitboxes.len() {
+        let h: view sim.HitboxDef = mv.hitboxes[i]
+        if h.when.allows(f.grounded()) { last = std.num.max(last, h.frames.1) }
+    }
+    if (!fired && shoots(mv)) || mv.follow_up.is_some() { std.num.max(last, mv.total) } else { last }
+}
+
+priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> {
+    let moment: view Moment = h.foe.at(t)
+    if !moment.open { return .None }
+    let best: Option<Landed> = .None
+    let best_id: u8 = 0
+    for hitbox in sim.visible_hitboxes(h.world.data, f) {
+        if hitbox.kind == .Wind || (best.is_some() && best_id <= hitbox.id) { continue }
+        let blocked = hitbox.kind != .Grab && is_blocked(moment, hitbox.shape)
+        let right_target = match hitbox.hit.target {
+            .Any => true,
+            .Grounded => moment.grounded,
+            .Airborne => !moment.grounded,
+        }
+        if !blocked && !(right_target && moment.body.overlaps(hitbox.shape)) { continue }
+        let away = sim.sign(moment.body.center().x - f.pos.x)
+        let direction = match hitbox.hit.direction {
+            .Forward => f.facing,
+            .Backward => -f.facing,
+            .Away => if away == 0.0 { f.facing } else { away },
+        }
+        best_id = hitbox.id
+        best = .Some(Landed { at: t, hit: hitbox.hit, kind: hitbox.kind, mv: f.mv, direction, blocked, shot: false })
+    }
+    best
+}
+
+/// Follows a projectile until it meets the opponent.
+priv fn fly(h: Hunt, def: sim.ProjectileDef, f: sim.Fighter, shot: Fired, from: u16) -> Option<Landed> {
+    let pos = f.pos.add(shot.offset.faced(f.facing))
+    let vel = sim.polar(shot.angle, def.speed).faced(f.facing)
+    for age in 1..std.num.min(def.lifetime, HORIZON.to_u16()) + 1 {
+        let t = from + def.delay + age
+        if t.to_u64() > HORIZON { return .None }
+        vel.y -= def.gravity
+        vel = vel.scale(1.0 - def.friction)
+        let to = pos.add(vel)
+        let floor: Option<f32> = .None
+        if def.on_ground != .Pass {
+            for fl in h.world.stage.floors {
+                if floor.is_none() && pos.y >= fl.y && to.y < fl.y && to.x >= fl.x0 && to.x <= fl.x1 {
+                    floor = .Some(fl.y)
+                }
+            }
+        }
+        pos = to
+        if floor is .Some(y) {
+            pos.y = y
+            match def.on_ground {
+                .Vanish => return .None,
+                .Stick => vel = sim.Vec2.ZERO,
+                .Slide => vel.y = 0.0,
+                .Bounce => vel.y *= -0.8,
+                .Pass => {},
+            }
+        }
+        let moment: view Moment = h.foe.at(t)
+        let shape = sim.Capsule {
+            a: pos.sub(vel.normalized().scale(def.length)),
+            b: pos,
+            r: def.radius + def.growth * age.to_f32(),
+        }
+        let blocked = is_blocked(moment, shape)
+        if moment.open && (blocked || moment.body.overlaps(shape)) {
+            let direction = if vel.x == 0.0 { f.facing } else { sim.sign(vel.x) }
+            return .Some(Landed { at: t, hit: def.hit, kind: .Strike, mv: f.mv, direction, blocked, shot: true })
+        }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------- worth
+
+/// What a hit does to its victim.
+@derive(Copy)
+pub struct Launch {
+    /// Damage of the hit itself.
+    pub damage: f32
+    pub hitstun: u16
+    pub kills: bool
+    /// Where the victim is when it can act again.
+    pub to: sim.Vec2
+}
+
+@derive(Copy)
+pub struct Blow {
+    pub hit: sim.HitDef
+    pub mv: u8
+    pub direction: f32
+    /// Smash charge, short hop and the like.
+    pub scale: f32
+}
+
+/// Damage, then the flight of the victim without any influence on its side.
+priv fn launch(world: World, attacker: sim.Fighter, victim: sim.Fighter, at: sim.Vec2, blow: Blow) -> Launch {
+    let a: view sim.Attributes = def_of(world, victim).attributes
+    let hit = blow.hit
+    let stale = sim.stale_of(attacker, blow.mv)
+    let damage = hit.damage * blow.scale * stale
+    let knockback = sim.knockback(sim.KnockbackInput {
+        percent: victim.percent + damage,
+        base_damage: hit.damage * blow.scale,
+        stale,
+        weight: if hit.weight_independent { 100.0 } else { a.weight },
+        growth: hit.growth,
+        base: hit.base,
+        set: hit.set,
+        modifiers: sim.rage(attacker.percent) * world.state.rules.launch_rate,
+    })
+    let grounded = victim.grounded()
+    let angle = sim.launch_angle(if hit.angle >= 362 { 60 } else { hit.angle }, knockback, grounded)
+    if grounded && angle > 180.0 { angle = 360.0 - angle }
+    let fly = sim.launch_velocity(knockback, angle, grounded, a.gravity, hit.weight_independent).faced(blow.direction)
+    let hitstun = sim.hitstun(knockback, hit.hitstun, hit.set > 0.0)
+    let landing = Launch { damage, hitstun, kills: false, to: at }
+    let decay = sim.launch_decay(fly)
+    let own: f32 = 0.0
+    let tumble = sim.causes_tumble(knockback)
+    let clock = sim.HitstunClock.tumble(knockback, hit.hitstun)
+    let blast = world.stage.blast
+    for _ in 0..std.num.min(hitstun, 90) {
+        let steps: f32 = if tumble { clock.advance() } else { 1.0 }
+        let from = landing.to
+        landing.to = from.add(fly.add(sim.vec2(0.0, own)).scale(steps))
+        fly = sim.decay(fly, decay, steps)
+        own = (own - a.gravity * steps).max(-a.fall_speed)
+        let p = landing.to
+        if p.x < blast.left || p.x > blast.right || p.y < blast.bottom || (p.y > blast.top && tumble) {
+            landing.kills = tumble
+            break
+        }
+        if floor_crossed(world.stage, from, p) is .Some(y) {
+            landing.to.y = y
+            break
+        }
+    }
+    landing
+}
+
+/// Height of the first floor crossed on the way down.
+priv fn floor_crossed(stage: sim.StageDef, from: sim.Vec2, to: sim.Vec2) -> Option<f32> {
+    for f in stage.floors { if from.y >= f.y && to.y < f.y && to.x > f.x0 && to.x < f.x1 { return .Some(f.y) } }
+    .None
+}
+
+priv fn worth(h: Hunt, trial: Trial) -> f32 {
+    let l = trial.landed
+    let foe: view sim.Fighter = h.foe.now
+    // In two steps: one expression would copy the whole move, on the heap.
+    let def: view sim.FighterDef = def_of(h.world, h.me)
+    let mv: view sim.MoveDef = def.moves[l.mv.to_u64()]
+    let lag = num.sat_sub_u16(trial.ends, l.at).to_f32()
+    // Ticks the opponent has to react or move away.
+    let warning = num.sat_sub_u16(l.at, h.foe.free_at).to_f32()
+    let guarding = h.foe.is_shielding()
+    let base: f32 = if l.shot { 0.55 } else { 0.85 }
+    let chance: f32 = if l.at <= h.foe.free_at { 1.0 } else { (base - warning * ESCAPE).clamp(0.12, 0.95) }
+
+    if l.kind == .Grab {
+        let kill: f32 = if foe.percent > 110.0 { 8.0 } else { 0.0 }
+        let gain = 9.0 + kill + (if guarding { 6.0 } else { 0.0 })
+        // Nobody stays put in front of a grab for long.
+        let odds = if guarding { chance.max(0.75) } else { chance * 0.8 }
+        return odds * gain - (1.0 - odds) * lag * 0.25
+    }
+
+    let charge: f32 = if l.at > 40 && mv.kind == .Smash { 1.2 } else { 1.0 }
+    if l.blocked {
+        let class: sim.ShieldClass = if l.shot { .Projectile } else {
+            match mv.kind {
+                .Smash => .Smash,
+                .Aerial => .Aerial,
+                _ => .Normal,
+            }
+        }
+        let stun = sim.shieldstun(l.hit.damage, class, l.hit.shieldstun).to_f32()
+        let breaks = (l.hit.damage * charge + l.hit.shield_damage) * 1.19 >= foe.shield
+        let exposed: f32 = if l.shot { 0.0 } else { (lag - stun - 5.0).max(0.0) }
+        return l.hit.damage * 0.25 + (if breaks { 45.0 } else { 0.0 }) - exposed * 0.7
+    }
+
+    let blow = Blow { hit: l.hit, mv: l.mv, direction: l.direction, scale: charge }
+    let target = h.foe.at(l.at).body.center().sub(sim.vec2(0.0, 6.0))
+    let flight = launch(h.world, h.me, foe, target, blow)
+    let gain = flight.damage
+    if flight.kills {
+        gain += 45.0
+    } else {
+        let edge: f32 = 0.0
+        for f in h.world.stage.floors { if !f.soft { edge = edge.max(f.x1.abs().max(f.x0.abs())) } }
+        if flight.to.x.abs() > edge { gain += 3.0 + foe.percent * 0.04 }
+        // Acting first after the hit leads to another one.
+        gain += ((flight.hitstun.to_f32() - lag) * 0.35).clamp(-5.0, 6.0)
+    }
+    let distance = (h.foe.at(l.at).body.center().x - trial.last.pos.x).abs()
+    let danger: f32 = if l.shot && distance > 45.0 { 0.05 } else { 0.3 }
+    chance * gain - (1.0 - chance) * (lag - 8.0).max(0.0) * danger
+}

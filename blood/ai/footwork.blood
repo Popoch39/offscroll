@@ -1,0 +1,35 @@
+/// Moving along the ground without falling off it.
+namespace ai
+
+/// Below a dash, above the walking dead zone.
+priv const WALK: f32 = 0.6
+/// Room a dash needs before an edge.
+priv const DASH_ROOM: f32 = 30.0
+
+/// The floor under a grounded fighter.
+priv fn floor_of(stage: sim.StageDef, f: sim.Fighter) -> Option<sim.Floor> {
+    if f.floor.to_u64() < stage.floors.len() { .Some(stage.floors[f.floor.to_u64()]) } else { .None }
+}
+
+/// Stick that brings a grounded fighter to `goal`, running when it is far and in a hurry.
+priv fn head_for(stage: sim.StageDef, f: sim.Fighter, goal: f32, hurry: bool) -> sim.Vec2 {
+    let .Some(floor) = floor_of(stage, f) else { return sim.Vec2.ZERO }
+    let x = if floor.soft { goal } else { goal.clamp(floor.x0 + 5.0, floor.x1 - 5.0) }
+    let gap = x - f.pos.x
+    let side = sim.sign(gap)
+    let running = f.action is .Dash | .Run && f.facing == side
+    // Speed carries on after the stick is released.
+    let brake: f32 = if running { 14.0 } else { 3.0 }
+    if gap.abs() < brake { return sim.Vec2.ZERO }
+    let room = if side > 0.0 { floor.x1 - f.pos.x } else { f.pos.x - floor.x0 }
+    // Walking stops at the end of a platform.
+    if !running && floor.soft && (x > floor.x1 || x < floor.x0) {
+        return if f.input.stick.x * side >= 0.2 { sim.Vec2.ZERO } else { sim.vec2(side, 0.0) }
+    }
+    let needed: f32 = if running { 16.0 } else { DASH_ROOM }
+    let safe = floor.soft || room > needed
+    if !hurry || !safe || (!running && gap.abs() < 24.0) { return sim.vec2(side * WALK, 0.0) }
+    // A dash needs the stick to come from the centre or the other side.
+    if !running && f.input.stick.x * side >= 0.2 { return sim.Vec2.ZERO }
+    sim.vec2(side, 0.0)
+}

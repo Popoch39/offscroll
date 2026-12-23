@@ -1,0 +1,97 @@
+/// What to do while being hit, held, stunned or down.
+namespace ai
+
+priv const DIAGONAL: f32 = 0.707_106_77
+priv const STICKS: [[f32; 2]; 9] = [
+    [0.0, 0.0],
+    [1.0, 0.0],
+    [-1.0, 0.0],
+    [0.0, 1.0],
+    [0.0, -1.0],
+    [DIAGONAL, DIAGONAL],
+    [-DIAGONAL, DIAGONAL],
+    [DIAGONAL, -DIAGONAL],
+    [-DIAGONAL, -DIAGONAL],
+]
+/// Directions examined on each tick of hitlag.
+priv const TRIES: u64 = 2
+/// Ticks between the tech press and the ground.
+priv const TECH_LEAD: u64 = 7
+
+/// Reaction to one hit.
+@derive(Copy)
+pub struct Pain {
+    /// Hit this reaction was decided for.
+    priv serial: u16 = 0
+    priv influences: bool = false
+    priv techs: bool = false
+    priv pressed: bool = false
+    priv roll: f32 = 0.0
+    priv tried: u64 = 0
+    /// Best stick so far and its score.
+    priv best: Option<(sim.Vec2, f32)> = .None
+}
+
+pub fn Pain.drive(mut p: Pain, world: World, mut lab: Lab, mut rng: sim.Rng, skill: Skill) -> sim.Input {
+    let f: view sim.Fighter = world.state.fighters[world.me]
+    if f.action_serial != p.serial {
+        let influences = rng.chance(skill.influence.to_u32())
+        let techs = rng.chance(skill.tech.to_u32())
+        let roll = rng.below(3).to_f32() - 1.0
+        p = Pain { serial: f.action_serial, influences, techs, roll }
+    }
+    if f.hitlag > 0 {
+        if !f.pending_di || !f.tumble || !p.influences { return sim.Input {} }
+        for i in p.tried..std.num.min(p.tried + TRIES, 9) {
+            let stick = sim.vec2(STICKS[i][0], STICKS[i][1])
+            let score = survive(world, mut lab, f, stick)
+            let better = if p.best is .Some(best) { score > best.1 } else { true }
+            if better { p.best = .Some((stick, score)) }
+        }
+        p.tried += TRIES
+        return sim.Input.new(if p.best is .Some(best) { best.0 } else { sim.Vec2.ZERO }, 0)
+    }
+    let roll = sim.vec2(p.roll, 0.0)
+    if p.pressed { return sim.Input.new(roll, 0) }
+    if f.tumble && p.techs && f.tech_lock == 0 && about_to_crash(world, mut lab, f) {
+        p.pressed = true
+        return sim.Input.new(roll, sim.button.SHIELD)
+    }
+    sim.Input {}
+}
+
+/// How far from the blast lines a launch stays with the stick held one way.
+priv fn survive(world: World, mut lab: Lab, start: sim.Fighter, stick: sim.Vec2) -> f32 {
+    let f = start
+    let blast = world.stage.blast
+    let margin: f32 = 120.0
+    for t in 0..140u32 {
+        lab.tick(mut f, world.me, sim.Input.new(stick, 0))
+        let side = (f.pos.x - blast.left).min(blast.right - f.pos.x)
+        // Rising past the top only kills while the launch lasts.
+        margin = margin.min(side).min(blast.top - f.pos.y)
+        if margin < 0.0 || f.pos.y < blast.bottom { return t.to_f32() - 1000.0 }
+        if f.action != .Hitstun { break }
+    }
+    margin
+}
+
+/// A launched body will meet a surface within the tech window.
+priv fn about_to_crash(world: World, mut lab: Lab, start: sim.Fighter) -> bool {
+    let f = start
+    for _ in 0..TECH_LEAD {
+        lab.tick(mut f, world.me, sim.Input {})
+        if f.action != start.action || f.hitlag > 0 { return f.action is .Bounce | .Hitstun }
+    }
+    false
+}
+
+/// Alternates buttons and stick directions to shorten a grab or a stun.
+priv fn mash(tick: u32, skill: Skill) -> sim.Input {
+    let every = skill.mash.to_u32()
+    if tick % every != 0 { return sim.Input {} }
+    let turn = tick / every
+    let button = if turn % 2 == 0 { sim.button.ATTACK } else { sim.button.SPECIAL }
+    let side: f32 = if turn % 4 < 2 { 0.75 } else { -0.75 }
+    sim.Input.new(sim.vec2(side, 0.0), button)
+}

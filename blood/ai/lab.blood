@@ -1,0 +1,118 @@
+/// Runs copies of fighters into the future with the real rules, one at a time and without combat.
+namespace ai
+
+@derive(Copy)
+pub struct World {
+    pub data: view sim.GameData
+    pub state: view sim.MatchState
+    pub stage: view sim.StageDef
+    pub me: u64
+}
+
+/// A projectile that left a copy's hands.
+@derive(Copy)
+pub struct Fired {
+    pub id: u8
+    pub offset: sim.Vec2
+    pub angle: f32
+}
+
+pub struct Lab {
+    events: sim.Events
+    /// Opened once per call: everyone else stays as they are now.
+    ctx: sim.Ctx
+    /// Ticks simulated since the lab was opened, to keep a call within its budget.
+    pub spent: u32
+}
+
+/// Too much was simulated already for this call: what is left can wait for the next one.
+pub fn Lab.is_tired(l: Lab) -> bool { l.spent > 480 }
+
+pub fn Lab.new(world: World) -> Lab from { world } {
+    let ctx = sim.Ctx {
+        data: world.data,
+        stage: world.stage,
+        others: world.state.fighters,
+        me: world.me,
+        locked: false,
+        tick: world.state.tick,
+        interactions: sim.Interactions {},
+    }
+    Lab { events: sim.Events {}, ctx, spent: 0 }
+}
+
+/// Forgets the projectiles of the previous copy.
+pub fn Lab.reset(mut l: Lab) { l.ctx.interactions.len = 0 }
+
+pub fn Lab.tick(mut l: Lab, mut f: sim.Fighter, id: u64, input: sim.Input) {
+    l.spent += 1
+    l.events.clear()
+    if f.action != .Out {
+        let frozen = f.hitlag > 0
+        f.input.read(input, f.controls, frozen)
+    }
+    l.ctx.me = id
+    sim.update(mut f, mut l.ctx, mut l.events)
+}
+
+pub fn Lab.fired(l: Lab) -> Option<Fired> {
+    for i in 0..l.ctx.interactions.len {
+        if l.ctx.interactions.list[i] is .Some(.Fire { id, offset, angle, .. }) {
+            return .Some(Fired { id, offset, angle })
+        }
+    }
+    .None
+}
+
+/// Cannot act on the next tick.
+priv fn is_busy(f: sim.Fighter) -> bool {
+    if f.hitlag > 0 || (f.action is .Trip && f.frame <= sim.TRIP_FRAMES) { return true }
+    !(f.action is .Idle
+        | .Walk
+        | .Dash
+        | .Run
+        | .RunStop
+        | .RunTurn
+        | .Turn
+        | .Crouch
+        | .Air
+        | .AirJump
+        | .Tumble
+        | .Shield
+        | .GrabHold
+        | .Lying
+        | .Trip
+        | .LedgeHang
+        | .Taunt
+        | .RespawnWait)
+}
+
+/// Ticks until the fighter can act again. `.None` when only an event can free it.
+priv fn lag_left(f: sim.Fighter) -> Option<u16> {
+    if !is_busy(f) { return .Some(0) }
+    // A long hitlag can outlast the trip itself.
+    if f.action is .Trip { return .Some((sim.TRIP_FRAMES + 1).wrapping_sub(f.frame).wrapping_add(f.hitlag)) }
+    if f.action is .Helpless || f.length == 0 {
+        return if f.hitlag > 0 && !(f.action is .Helpless) { .Some(f.hitlag) } else { .None }
+    }
+    .Some(num.sat_sub_u16(f.length, f.frame) + f.hitlag)
+}
+
+/// The fighter stays busy for longer than this, or until something happens to it.
+priv fn is_stuck(f: sim.Fighter, ticks: u16) -> bool { if lag_left(f) is .Some(left) { left > ticks } else { true } }
+
+/// Some ground below the feet.
+priv fn is_over_ground(stage: sim.StageDef, p: sim.Vec2) -> bool {
+    for floor in stage.floors { if p.x > floor.x0 && p.x < floor.x1 && p.y >= floor.y - 0.01 { return true } }
+    false
+}
+
+/// In the air with nothing to land on.
+priv fn is_offstage(stage: sim.StageDef, f: sim.Fighter) -> bool {
+    !f.grounded() && !f.action.is_on_ledge() && !is_over_ground(stage, f.pos)
+}
+
+/// What the data says of this fighter.
+priv fn def_of(world: World, f: sim.Fighter) -> view sim.FighterDef from { world } {
+    world.data.fighters[f.def.to_u64()]
+}

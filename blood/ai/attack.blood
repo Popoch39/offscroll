@@ -1,0 +1,271 @@
+/// Chooses an attack by trying each one on a copy of the fighter and looking at what it would hit.
+namespace ai
+
+/// Longest attack followed to its end.
+priv const ATTACK_PATIENCE: u16 = 70
+/// Stick far enough for a direction, too short for a smash, a dash or a tap jump.
+priv const TILT: f32 = 0.6
+/// Points an attack loses for each recent miss.
+priv const MISSED: f32 = 2.5
+
+@derive(Copy)
+pub struct Hunt {
+    pub world: World
+    pub me: view sim.Fighter
+    pub foe: view Foe
+    pub arsenal: view Arsenal
+    pub skill: Skill
+    /// Projectiles are worth throwing.
+    pub shots: bool
+    /// Error on the worth of an attack, in points of damage.
+    pub doubt: f32
+    /// Moves that missed lately. The opponent expects them.
+    pub missed: [u8; 4]
+}
+
+@derive(Copy)
+pub struct Plan {
+    pub script: Script
+    /// Expected damage gained over damage risked.
+    pub score: f32
+    /// Tick of the first hit.
+    pub hit_at: u16
+    /// Lands before the opponent can do anything about it.
+    pub sure: bool
+    pub shot: bool
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+priv enum Footing {
+    Standing,
+    Running,
+    Shielding,
+    Airborne,
+}
+
+priv fn footing_of(f: sim.Fighter) -> Footing {
+    match f.action {
+        .Shield | .ShieldStun | .ShieldDrop => .Shielding,
+        .Dash | .Run => .Running,
+        _ => if f.grounded() { .Standing } else { .Airborne },
+    }
+}
+
+// ---------------------------------------------------------------- candidates
+
+priv const GROUND: u8 = 26
+priv const AIR: u8 = 14
+priv const TILTS: [sim.Slot; 4] = [sim.Slot.Jab, sim.Slot.TiltForward, sim.Slot.TiltUp, sim.Slot.TiltDown]
+priv const TILT_STICKS: [[f32; 2]; 4] = [[0.0, 0.0], [TILT, 0.0], [0.0, TILT], [0.0, -TILT]]
+priv const SMASHES: [sim.Slot; 3] = [sim.Slot.SmashForward, sim.Slot.SmashUp, sim.Slot.SmashDown]
+priv const SMASH_STICKS: [[f32; 2]; 3] = [[1.0, 0.0], [0.0, 1.0], [0.0, -1.0]]
+priv const SPECIALS: [sim.Slot; 4] = [
+    sim.Slot.SpecialNeutral,
+    sim.Slot.SpecialSide,
+    sim.Slot.SpecialDown,
+    sim.Slot.SpecialUp,
+]
+priv const SPECIAL_STICKS: [[f32; 2]; 4] = [[0.0, 0.0], [TILT, 0.0], [0.0, -TILT], [0.0, TILT]]
+priv const AERIALS: [sim.Slot; 5] = [
+    sim.Slot.AirNeutral,
+    sim.Slot.AirForward,
+    sim.Slot.AirBack,
+    sim.Slot.AirUp,
+    sim.Slot.AirDown,
+]
+/// Aerials for targets high above.
+priv const RISING: [sim.Slot; 3] = [sim.Slot.AirUp, sim.Slot.AirNeutral, sim.Slot.AirForward]
+priv const FALLING: [sim.Slot; 2] = [sim.Slot.AirNeutral, sim.Slot.AirDown]
+
+priv fn pushed(stick: [f32; 2], side: f32) -> sim.Vec2 { sim.vec2(stick[0] * side, stick[1]) }
+
+/// Side of the opponent a few ticks from now.
+priv fn side_of(h: Hunt) -> f32 {
+    let dx = h.foe.at(6).body.center().x - h.me.pos.x
+    if dx == 0.0 { h.me.facing } else { sim.sign(dx) }
+}
+
+/// Whether a move could touch the opponent, with some slack around its own reach.
+priv fn covers(h: Hunt, slot: sim.Slot, facing: f32, delay: u16, slack: sim.Vec2) -> bool {
+    let grounded = h.me.grounded() && !(slot is .AirNeutral | .AirForward | .AirBack | .AirUp | .AirDown)
+    let .Some(reach) = h.arsenal.get(slot, grounded) else { return false }
+    let middle = ((reach.first.to_u32() + reach.last.to_u32()) / 2).to_u16()
+    covers_on(h, reach, reach.first, facing, delay, slack)
+        || covers_on(h, reach, middle, facing, delay, slack)
+        || covers_on(h, reach, reach.last, facing, delay, slack)
+}
+
+priv fn covers_on(h: Hunt, reach: Reach, frame: u16, facing: f32, delay: u16, slack: sim.Vec2) -> bool {
+    let body = h.foe.at(delay + frame).body
+    let gap = body.center().sub(h.me.pos).faced(facing)
+    let half = sim.vec2((body.a.x - body.b.x).abs(), (body.a.y - body.b.y).abs()).scale(0.5)
+    let x = half.x + body.r + slack.x
+    let y = half.y + body.r + slack.y
+    let drift = (h.me.vel.x * facing * frame.to_f32()).clamp(-12.0, 12.0) + reach.travel
+    gap.x > reach.back - x - drift.abs()
+        && gap.x < reach.front + x + drift.max(0.0)
+        && gap.y > reach.low - y - reach.travel
+        && gap.y < reach.high + y + reach.travel
+}
+
+priv fn aerial_stick(slot: sim.Slot, facing: f32) -> sim.Vec2 {
+    match slot {
+        .AirForward => sim.vec2(TILT * facing, 0.0),
+        .AirBack => sim.vec2(-TILT * facing, 0.0),
+        .AirUp => sim.vec2(0.0, TILT),
+        .AirDown => sim.vec2(0.0, -TILT),
+        _ => sim.Vec2.ZERO,
+    }
+}
+
+/// A start with a tick of rest when needed: a stick already pushed cannot be flicked again.
+priv fn loose(busy: bool) -> Script { if busy { Script.new().then(sim.Vec2.ZERO, 0, 1) } else { Script.new() } }
+
+priv fn on_ground(h: Hunt, i: u8, footing: Footing) -> Option<Script> {
+    let side = side_of(h)
+    let me: view sim.Fighter = h.me
+    let held = me.input.stick
+    let ahead = sim.vec2(side, 0.0)
+    let close = sim.vec2(5.0, 6.0)
+    let hop: view sim.Attributes = def_of(h.world, me).attributes
+    let new = Script.new()
+    let running = footing == .Running
+    let standing = footing == .Standing
+    if i <= 3 {
+        if !standing && !(me.action is .Run && h.skill.pace[0] <= 6) { return .None }
+        let slot = TILTS[i.to_u64()]
+        let facing = if slot == .TiltForward { side } else { me.facing }
+        if !covers(h, slot, facing, 0, close) { return .None }
+        // Crouching is the shortest way out of a run.
+        let start = if running { new.then(sim.vec2(0.0, -1.0), 0, 1) } else { new }
+        return .Some(start.then(pushed(TILT_STICKS[i.to_u64()], side), sim.button.ATTACK, 1))
+    }
+    if i <= 6 {
+        let slot = SMASHES[i.to_u64() - 4]
+        if !standing && slot != .SmashUp { return .None }
+        let facing = if slot == .SmashForward { side } else { me.facing }
+        if !covers(h, slot, facing, 0, close) { return .None }
+        let stick = pushed(SMASH_STICKS[i.to_u64() - 4], side)
+        let stuck = held.x * stick.x + held.y * stick.y >= 0.2
+        return .Some(loose(stuck).then(stick, sim.button.ATTACK, 1))
+    }
+    if i == 7 {
+        if running || !covers(h, .Grab, side, 0, close) { return .None }
+        let turn = if me.facing == side { sim.Vec2.ZERO } else { sim.vec2(side * 0.7, 0.0) }
+        return .Some(new.then(turn, sim.button.GRAB, 1))
+    }
+    if i <= 9 {
+        let slot: sim.Slot = if i == 8 { .DashAttack } else { .DashGrab }
+        let press = if i == 8 { sim.button.ATTACK } else { sim.button.GRAB }
+        if running {
+            let slack: f32 = if i == 8 { 12.0 } else { 14.0 }
+            if !covers(h, slot, me.facing, 0, sim.vec2(slack, 6.0)) { return .None }
+            return .Some(new.then(sim.vec2(me.facing, 0.0), press, 1))
+        }
+        if !standing || !covers(h, slot, side, 3, sim.vec2(26.0, 6.0)) { return .None }
+        return .Some(loose(held.x * side >= 0.2).then(ahead, 0, 3).then(ahead, press, 1))
+    }
+    if i <= 14 {
+        let slot = AERIALS[i.to_u64() - 10]
+        if !covers(h, slot, me.facing, 3, sim.vec2(18.0, hop.short_hop)) { return .None }
+        let stick = aerial_stick(slot, me.facing)
+        return .Some(new.then(stick, sim.button.JUMP | sim.button.ATTACK, 1).drifting(side))
+    }
+    // Falling aerials, safer on shield.
+    if i <= 17 {
+        let slot = AERIALS[i.to_u64() - 15]
+        if !covers(h, slot, me.facing, 14, sim.vec2(28.0, hop.short_hop)) { return .None }
+        let rise = new.then(ahead.scale(TILT), sim.button.JUMP, 1).then(ahead, 0, 11)
+        return .Some(rise.then(aerial_stick(slot, me.facing), sim.button.ATTACK, 1).drifting(side))
+    }
+    // Full hops, for targets high above.
+    if i <= 20 {
+        let slot = RISING[i.to_u64() - 18]
+        let above = h.foe.at(16).body.center().y - me.pos.y > hop.short_hop
+        if !above || !covers(h, slot, me.facing, 12, sim.vec2(20.0, hop.full_hop)) { return .None }
+        let rise = new.then(ahead.scale(TILT), sim.button.JUMP, 5).then(ahead, 0, 5)
+        return .Some(rise.then(aerial_stick(slot, me.facing), sim.button.ATTACK, 1).drifting(side))
+    }
+    if i <= 23 { return special(h, i.to_u64() - 21, side) }
+    // Time for a full charge: the opponent is stunned.
+    if i == 24 {
+        if !standing || h.foe.free_at.to_u64() < HORIZON { return .None }
+        if !covers(h, .SmashForward, side, 0, close) { return .None }
+        return .Some(loose(held.x * side >= 0.2).then(ahead, sim.button.ATTACK, 28))
+    }
+    // The only special that comes out of a shield.
+    if i == 25 && footing == .Shielding { return special(h, 3, side) }
+    .None
+}
+
+priv fn in_air(h: Hunt, i: u8) -> Option<Script> {
+    let side = side_of(h)
+    let me: view sim.Fighter = h.me
+    let ahead = sim.vec2(side, 0.0)
+    let new = Script.new()
+    if i <= 4 {
+        let slot = AERIALS[i.to_u64()]
+        if !covers(h, slot, me.facing, 0, sim.vec2(12.0, 16.0)) { return .None }
+        return .Some(new.then(aerial_stick(slot, me.facing), sim.button.ATTACK, 1).drifting(side))
+    }
+    if i <= 8 { return special(h, i.to_u64() - 5, side) }
+    if i <= 11 {
+        let slot = RISING[i.to_u64() - 9]
+        if me.jumps_left == 0 || !covers(h, slot, me.facing, 6, sim.vec2(14.0, 34.0)) { return .None }
+        let rise = new.then(ahead, sim.button.JUMP, 1).then(ahead, 0, 5)
+        return .Some(rise.then(aerial_stick(slot, me.facing), sim.button.ATTACK, 1).drifting(side))
+    }
+    // Waits for the body to fall onto the target.
+    if i <= 13 {
+        let slot = FALLING[i.to_u64() - 12]
+        if !covers(h, slot, me.facing, 8, sim.vec2(16.0, 22.0)) { return .None }
+        let fall = new.then(ahead, 0, 6)
+        return .Some(fall.then(aerial_stick(slot, me.facing), sim.button.ATTACK, 1).drifting(side))
+    }
+    .None
+}
+
+priv fn special(h: Hunt, i: u64, side: f32) -> Option<Script> {
+    let slot = SPECIALS[i]
+    let def: view sim.FighterDef = def_of(h.world, h.me)
+    let throws = if def.moves.get_view(slot.index()) is .Some(mv) { shoots(mv) } else { false }
+    // A neutral or down special keeps the facing, unless the stick was just pushed.
+    let facing = if slot == .SpecialSide { side } else { h.me.facing }
+    let useful = (throws && h.shots && facing == side) || covers(h, slot, facing, 0, sim.vec2(8.0, 8.0))
+    if !useful { return .None }
+    .Some(Script.new().then(pushed(SPECIAL_STICKS[i], side), sim.button.SPECIAL, 1).drifting(side * TILT))
+}
+
+/// Best attack available on this tick. Candidates that do not fit in the budget wait for the next call.
+priv fn choose(h: Hunt, mut lab: Lab, mut rng: sim.Rng, mut cursor: u8, budget: u32) -> Option<Plan> {
+    let footing = footing_of(h.me)
+    let count = if footing == .Airborne { AIR } else { GROUND }
+    let limit = lab.spent + budget
+    let best: Option<Plan> = .None
+    for _ in 0..count {
+        if lab.spent >= limit { break }
+        cursor = (cursor + 1) % count
+        let candidate = if footing == .Airborne { in_air(h, cursor) } else { on_ground(h, cursor, footing) }
+        let .Some(script) = candidate else { continue }
+        let .Some(trial) = try_out(h, mut lab, script) else { continue }
+        let doubt = (rng.below(2001).to_f32() / 1000.0 - 1.0) * h.doubt
+        let misses: f32 = 0.0
+        for mv in h.missed { if mv == trial.landed.mv { misses += 1.0 } }
+        let score = worth(h, trial) + doubt - misses * MISSED
+        if best is .Some(b) && b.score >= score { continue }
+        if is_suicide(h, mut lab, trial) { continue }
+        best = .Some(Plan {
+            script,
+            score,
+            hit_at: trial.landed.at,
+            sure: trial.landed.at <= h.foe.free_at,
+            shot: trial.landed.shot,
+        })
+    }
+    best
+}
+
+/// The attack would leave its user with no way back.
+priv fn is_suicide(h: Hunt, mut lab: Lab, trial: Trial) -> bool {
+    is_offstage(h.world.stage, trial.last) && !can_return(h.world, mut lab, trial.last)
+}
