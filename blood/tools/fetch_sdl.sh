@@ -53,7 +53,7 @@ case $system in
     windows)
         download "$releases/SDL3-devel-$version-VC.zip" \
             8e2abf2c6a0d91593b1cc9af6da5368f916da7fc8defae1bb1921247ba30954b "$work/sdl.zip"
-        unzip -q "$work/sdl.zip" -d "$work"
+        unpack_zip "$work/sdl.zip" "$work"
         cp -R "$work/SDL3-$version/include/SDL3" "$content/include/SDL3"
         cp "$work/SDL3-$version/lib/x64/SDL3.dll" "$work/SDL3-$version/lib/x64/SDL3.lib" "$content/lib" ;;
     *) echo "unknown system: $system" >&2; exit 2 ;;

@@ -42,7 +42,7 @@ work=$(mktemp -d "$root/vendor/wgpu.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 download "https://github.com/gfx-rs/wgpu-native/releases/download/$version/$archive" "$sha256" "$work/$archive"
 mkdir "$work/content"
-unzip -q "$work/$archive" -d "$work/content"
+unpack_zip "$work/$archive" "$work/content"
 rm "$work/content/lib/$unused"
 echo "$version $system" > "$work/content/version"
 rm -rf "$target"

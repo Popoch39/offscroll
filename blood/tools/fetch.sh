@@ -19,6 +19,15 @@ download() {
     fi
 }
 
+# unpack_zip ARCHIVE FOLDER: the bash of Git for Windows has no unzip, but the runners of GitHub have 7-Zip.
+unpack_zip() {
+    if command -v unzip > /dev/null; then
+        unzip -q "$1" -d "$2"
+    else
+        (cd "$2" && 7z x -y -bso0 "$1")
+    fi
+}
+
 # share FROM TO: the same files in another place, without a second copy where the system allows it.
 share() {
     mkdir -p "$(dirname "$2")"
