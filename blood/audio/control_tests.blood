@@ -324,6 +324,52 @@ test "the bell tolls only for a KO" {
     }
 }
 
+/// Who hits, whether the victim is sent down through the air, whether the blow KOs, and whether it is a projectile.
+@derive(Copy)
+priv struct SpikeCase {
+    attacker: u8
+    meteor: bool
+    lethal: bool
+    shot: bool
+}
+
+// Whoever she sends down through the air hears the bell from under water. Nothing else sounds like it.
+test "a spike has its own sound once" {
+    let cases = [
+        SpikeCase { attacker: 1, meteor: true, lethal: false, shot: false },
+        SpikeCase { attacker: 1, meteor: true, lethal: true, shot: false },
+        SpikeCase { attacker: 1, meteor: false, lethal: false, shot: false },
+        SpikeCase { attacker: 1, meteor: false, lethal: true, shot: false },
+        SpikeCase { attacker: 1, meteor: true, lethal: false, shot: true },
+        SpikeCase { attacker: 0, meteor: true, lethal: false, shot: false },
+    ]
+    for case in cases {
+        let s = moves_scene([])
+        let a = case.attacker.to_u64()
+        doing(mut s.state.fighters[a], .Move, .Some(.AirDown), 14)
+        s.state.fighters[a].hitlag = if case.shot { 0 } else { 5 }
+        s.state.fighters[1 - a].meteor = case.meteor
+        let event = a_hit(case.attacker, 15.0, 90.0, .Toll, case.lethal, false)
+        // The same tick twice, as a rollback plays it.
+        let heard: Vec<Sound> = []
+        for _ in 0..2u64 {
+            s.look([event])
+            for p in s.plays() { heard.push(p.sound) }
+        }
+        s.end()
+        let spikes: u64 = if case.attacker == 1 && case.meteor && !case.shot { 1 } else { 0 }
+        let knells: u64 = if case.lethal { 1 } else { 0 }
+        assert count_of(heard, .FerrySpike) == spikes
+        assert count_of(heard, .Knell) == knells
+    }
+    let s = moves_scene([])
+    doing(mut s.state.fighters[1], .Move, .Some(.AirDown), 14)
+    s.look([sim.Event.Shielded { attacker: 1, victim: 0, at: sim.Vec2.ZERO, damage: 15.0 }])
+    let heard = sounds_of(s.plays())
+    s.end()
+    assert same(heard, [.Guard])
+}
+
 test "striking the bell does not ring it" {
     let s = cast_scene()
     s.control.cues(1, ["toll"])

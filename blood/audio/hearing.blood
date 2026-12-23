@@ -29,7 +29,7 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
             // The great bell is kept for the hit that will KO. On any other it would tire the ear and mean nothing.
             let knell = lethal && (kit_of(data, state, attacker).knell || effect == .Toll)
             let bell: Option<u8> = if knell { .Some(attacker) } else { .None }
-            hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker), bell)
+            hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker, victim), bell)
             hurt(mut c, data, state, victim, power, lethal)
             if signed {
                 // The signature is spent: the next strokes are new, even within the same attack.
@@ -238,12 +238,21 @@ priv struct Touch {
     own: bool
 }
 
+/// The same sound whatever the effect: a projectile, or a spike.
+priv fn own_touch(s: Sound) -> Touch { Touch { blow: s, edge: s, cleave: s, clang: s, own: true } }
+
 /// A limb stops when it connects. Its owner goes on moving when a projectile does.
-priv fn touch_of(data: sim.GameData, state: sim.MatchState, attacker: u8) -> Touch {
+priv fn touch_of(data: sim.GameData, state: sim.MatchState, attacker: u8, victim: u8) -> Touch {
     let kit = kit_of(data, state, attacker)
     let i = attacker.to_u64()
-    if i < sim.MAX_FIGHTERS && state.fighters[i].hitlag == 0 && !throwing(data, state, attacker) {
-        if kit.shot_hit is .Some(s) { return Touch { blow: s, edge: s, cleave: s, clang: s, own: true } }
+    let v = victim.to_u64()
+    if i < sim.MAX_FIGHTERS {
+        if state.fighters[i].hitlag == 0 && !throwing(data, state, attacker) {
+            if kit.shot_hit is .Some(s) { return own_touch(s) }
+        }
+        if v < sim.MAX_FIGHTERS && state.fighters[v].meteor {
+            if kit.spike is .Some(s) { return own_touch(s) }
+        }
     }
     Touch {
         blow: kit.blow,

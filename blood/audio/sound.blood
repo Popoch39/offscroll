@@ -130,6 +130,7 @@ pub enum Sound {
     FerryHurl,
     FerryPlant,
     FerrySlam,
+    FerrySpike,
     FerryEcho,
     FerryTemple,
     FerryPick,
@@ -187,9 +188,9 @@ pub enum Sound {
     MenuStart,
 }
 
-pub const Sound.COUNT: u64 = 162
+pub const Sound.COUNT: u64 = 163
 
-pub const Sound.ALL: [Sound; 162] = [
+pub const Sound.ALL: [Sound; 163] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -300,6 +301,7 @@ pub const Sound.ALL: [Sound; 162] = [
     Sound.FerryHurl,
     Sound.FerryPlant,
     Sound.FerrySlam,
+    Sound.FerrySpike,
     Sound.FerryEcho,
     Sound.FerryTemple,
     Sound.FerryPick,
@@ -366,7 +368,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 162] = [
+priv const TRAITS: [Traits; 163] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -477,6 +479,7 @@ priv const TRAITS: [Traits; 162] = [
     Traits { bus: .Effects, priority: 6, send: 0.20, takes: 3 }, // FerryHurl
     Traits { bus: .Effects, priority: 6, send: 0.16, takes: 3 }, // FerryPlant
     Traits { bus: .Effects, priority: 7, send: 0.28, takes: 3 }, // FerrySlam
+    Traits { bus: .Effects, priority: 7, send: 0.30, takes: 3 }, // FerrySpike
     Traits { bus: .Effects, priority: 4, send: 0.30, takes: 3 }, // FerryEcho
     Traits { bus: .Effects, priority: 9, send: 0.45, takes: 1 }, // FerryTemple
     Traits { bus: .Interface, priority: 7, send: 0.28, takes: 1 }, // FerryPick
@@ -643,6 +646,7 @@ pub fn Sound.name(s: Sound) -> str {
         .FerryHurl => "FerryHurl",
         .FerryPlant => "FerryPlant",
         .FerrySlam => "FerrySlam",
+        .FerrySpike => "FerrySpike",
         .FerryEcho => "FerryEcho",
         .FerryTemple => "FerryTemple",
         .FerryPick => "FerryPick",
@@ -719,7 +723,7 @@ pub fn Sound.looseness(s: Sound) -> f32 {
         // Bodies vary enough from take to take. More would change who is speaking.
         .ScribeEffort | .ScribeShout | .ScribeHurt | .ScribeCry | .ScribeFall => 0.02,
         .FerryEffort | .FerryShout | .FerryHurt | .FerryCry | .FerryFall => 0.02,
-        .FerryTaunt | .FerryEcho | .FerrySlam | .FerryClang => 0.002,
+        .FerryTaunt | .FerryEcho | .FerrySlam | .FerrySpike | .FerryClang => 0.002,
         .KingBroken | .KingCharge | .KingPick | .KingCheer => 0.0,
         .KingRise | .KingRoots | .KingRelease | .KingSwingHeavy => 0.002,
         .KingEffort | .KingShout | .KingHurt | .KingCry | .KingFall => 0.02,

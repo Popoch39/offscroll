@@ -34,6 +34,8 @@ pub struct Kit {
     pub cleave: Option<Sound> = .None
     /// The same for a bell used as a hammer, held so it does not ring.
     pub clang: Sound = Sound.Splat
+    /// What a blow adds instead when it sends its victim down through the air.
+    pub spike: Option<Sound> = .None
     /// The great bell tolls when a hit of this fighter will KO, and at no other time.
     pub knell: bool = false
     /// What a projectile adds instead.
@@ -200,6 +202,7 @@ const FERRY: Kit = Kit {
     blow: Sound.FerryBlow,
     edge: Sound.FerryBlow,
     clang: Sound.FerryClang,
+    spike: .Some(Sound.FerrySpike),
     knell: true,
     shot_hit: .Some(Sound.ShotToll),
     charge: Sound.FerryCharge,

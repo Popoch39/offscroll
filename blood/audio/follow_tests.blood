@@ -72,6 +72,12 @@ test "strokes given back by a correction are not new" {
 test "a waiting echo is heard once from its birth" {
     let s = cast_scene()
     s.state.projectiles[2] = sim.Projectile { active: true, owner: 1, source: 1 }
+    // Silent during the hitlag of its victim.
+    s.state.tick = 99
+    s.state.projectiles[2].wait = 1
+    s.look([])
+    assert s.plays().len() == 0
+    s.state.projectiles[2].wait = 0
     let heard: Vec<Sound> = []
     for tick in [100u32, 101, 102, 100, 101, 102] {
         s.state.tick = tick
