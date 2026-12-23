@@ -141,7 +141,7 @@ test "an autolink follows the slide and not the speed it had in mind" {
         let _ = g.until_hit()
         let slid = g.f(0).pos.sub(g.f(0).last_pos)
         assert slid.x * side > slid.y && slid.y > 0.0
-        close(g.f(1).launch.x / g.f(1).launch.length(), slid.x / slid.length(), 0.1)
+        assert_close(g.f(1).launch.x / g.f(1).launch.length(), slid.x / slid.length(), 0.1)
     }
 }
 

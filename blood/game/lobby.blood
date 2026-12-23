@@ -319,10 +319,3 @@ priv fn Lobby.change_keyboard_seat(mut l: Lobby, hand: u64, direction: i32) -> b
     l.slots[h.slot].seat = .Human(next)
     true
 }
-
-/// The open slots in order, as the simulation wants them: no holes.
-pub fn Lobby.players(l: Lobby) -> Vec<Seated> {
-    let open: Vec<Seated> = []
-    for i in 0..4u64 { if l.slots[i].is_open() { open.push(Seated { number: i, slot: l.slots[i] }) } }
-    open
-}

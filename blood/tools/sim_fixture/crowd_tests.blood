@@ -134,7 +134,7 @@ test "a signature counts when the stronger of two hits is chosen" {
             let attacks = if signer == 0 { attacks } else { [attacks[1], attacks[0]] }
             launched_by(mut g, attacks, signer)
             assert g.saw({ e => (e is .Hit { signed: true, .. }) })
-            close(g.f(1).percent, 14.0 * 1.05 * 1.5 + 18.0 * 1.05, 0.001)
+            assert_close(g.f(1).percent, 14.0 * 1.05 * 1.5 + 18.0 * 1.05, 0.001)
             assert g.f(1).stroke_count() == 0
         }
     }
@@ -169,7 +169,7 @@ test "the weakness of a short hop counts when the stronger of two hits is chosen
         swing(mut g, 2, attacks[1], 1)
         g.state.fighters[hopper].short_hop_attack = true
         g.step()
-        close(g.f(1).percent, (8.5 + 9.0) * 1.05, 0.001)
+        assert_close(g.f(1).percent, (8.5 + 9.0) * 1.05, 0.001)
         assert g.f(1).last_hit_by.to_u64() == 2 - hopper
         assert g.f(1).launch.x.signum() == hopper.to_f32() - 1.0
     }
@@ -185,7 +185,7 @@ test "a counter answers the stronger of two hits and faces it" {
         strike_together(mut g, left, right)
         let side: f32 = if left == sim.Slot.TiltForward { -1.0 } else { 1.0 }
         assert (g.f(1).percent, g.f(1).facing) == (0.0, side)
-        close(g.f(1).counter_damage, 10.0 * 1.05 * 1.3, 0.001)
+        assert_close(g.f(1).counter_damage, 10.0 * 1.05 * 1.3, 0.001)
         assert (g.f(0).hitlag, g.f(1).hitlag, g.f(2).hitlag) == (12, 12, 12)
     }
 }
@@ -287,7 +287,7 @@ test "a weak hit on a fighter being thrown only hurts" {
         assert (g.f(1).action, g.f(0).partner, g.f(1).partner) == (sim.Action.Grabbed, 1, 0)
         let _ = g.until_action(1, sim.Action.Hitstun)
         assert (g.f(0).frame, g.f(0).partner, g.f(1).partner) == (10, sim.NONE, sim.NONE)
-        close(g.f(1).percent, THROW + BLOW + 5.0 * 1.05, 1.0)
+        assert_close(g.f(1).percent, THROW + BLOW + 5.0 * 1.05, 1.0)
         assert g.f(1).launch.x > 0.0
     }
 }
@@ -328,7 +328,7 @@ test "on the tick of the release the throw comes first then the hit" {
         swing(mut g, 2, slot, 1)
         g.step()
         let damage = if hard { 10.0 } else { 5.0 }
-        close(g.f(1).percent, THROW + BLOW + damage * 1.05, 1.0)
+        assert_close(g.f(1).percent, THROW + BLOW + damage * 1.05, 1.0)
         assert (g.f(1).action, g.f(0).partner, g.f(1).partner) == (sim.Action.Hitstun, sim.NONE, sim.NONE)
         assert g.f(1).launch.x < 0.0 && g.f(1).hitlag > 0
         assert (g.f(0).action, g.f(1).last_hit_by) == (sim.Action.Move, 2)

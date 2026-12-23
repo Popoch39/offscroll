@@ -14,7 +14,7 @@ pub fn Gamepad.open(id: u32) -> Gamepad needs { Sdl } fails { Failed } {
 pub fn Gamepad.close(move g: Gamepad) needs { Sdl } { Sdl.close_pad(g.handle) }
 
 pub fn Gamepad.name(g: Gamepad) -> str needs { Sdl } {
-    if Sdl.pad_name(g.handle) is .Some(name) { return name.to_str() catch { _ => "Controller" } }
+    if Sdl.pad_name(g.handle) is .Some(name) { return name.to_str() catch { std.Malformed { .. } => "Controller" } }
     "Controller"
 }
 

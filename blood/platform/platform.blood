@@ -69,7 +69,7 @@ pub struct Flat {
 }
 
 priv fn failed() -> Failed needs { Sdl } {
-    if Sdl.error() is .Some(text) { return Failed { why: text.to_str() catch { _ => "unreadable error" } } }
+    if Sdl.error() is .Some(text) { return Failed { why: text.to_str() catch { std.Malformed { .. } => "unreadable error" } } }
     Failed { why: "unknown error" }
 }
 

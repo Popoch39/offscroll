@@ -135,7 +135,7 @@ pub fn Game.saw(g: Game, wanted: sim.Event -> bool) -> bool {
     false
 }
 
-pub fn close(got: f32, expected: f32, tolerance: f32) {
+pub fn assert_close(got: f32, expected: f32, tolerance: f32) {
     assert (got - expected).abs() <= tolerance
 }
 

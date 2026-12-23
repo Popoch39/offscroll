@@ -50,7 +50,7 @@ test "each state has its own events and hitboxes" {
         assert g.cues() == [heard, 3]
         assert shown(g).is_empty()
         let dealt = damage_of(g.until_hit())
-        close(dealt, damage * 1.05, 0.0001)
+        assert_close(dealt, damage * 1.05, 0.0001)
         assert g.f(0).frame == 3
         assert shown(g) == [damage]
     }
@@ -93,7 +93,7 @@ test "a move that leaves the edge goes on in the air" {
     g.step()
     let f = g.state.fighters[0]
     assert (f.action, f.frame, f.grounded(), f.jumps_left) == (sim.Action.Move, 5, false, 1)
-    close(f.pos.x, 81.5, 0.0001)
+    assert_close(f.pos.x, 81.5, 0.0001)
     assert shown(g) == [AIR_DAMAGE]
     g.run(5)
     assert g.cues() == [2]
@@ -125,7 +125,7 @@ test "changing state never gives a second hit" {
     let hits = hits_on_a_statue(mut g, 40)
     assert !g.f(0).grounded() && g.f(0).action == sim.Action.Move
     assert hits.len() == 1
-    close(hits[0], GROUND_DAMAGE, 0.001)
+    assert_close(hits[0], GROUND_DAMAGE, 0.001)
 
     // Only the version that is live can hit again.
     let g = slide_off()
@@ -161,7 +161,7 @@ test "landing in the middle of a move switches to the ground" {
     let hits = hits_on_a_statue(mut g, 40)
     assert g.f(0).grounded()
     assert hits.len() == 1
-    close(hits[0] * 1.05, AIR_DAMAGE * 1.05, 0.001)
+    assert_close(hits[0] * 1.05, AIR_DAMAGE * 1.05, 0.001)
 }
 
 /// Hashes of the next 80 ticks.

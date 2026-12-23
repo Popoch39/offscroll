@@ -32,7 +32,7 @@ test "one player can start against a CPU with two presses" {
     assert l.press(LOBBY_KEYS, menu_of(.Confirm)) == Reply.Picked(fighter)
     assert l.everyone_ready()
     assert l.press(LOBBY_KEYS, menu_of(.Confirm)) == Reply.Start
-    let players = l.players()
+    let players = open_slots(l)
     assert players.len() == 2
     assert players[0].slot.seat == Seat.Human(LOBBY_KEYS)
 }
@@ -111,7 +111,7 @@ test "four players never share a pigment" {
     for _ in 0..50_000u64 {
         let source = sources[random_below(mut random, 4)]
         let _ = l.press(source, menu_of(buttons[random_below(mut random, 10)]))
-        let open = l.players()
+        let open = open_slots(l)
         let fighters: u64 = 0
         for i in 0..open.len() {
             let a = open[i].slot

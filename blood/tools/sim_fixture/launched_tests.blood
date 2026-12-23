@@ -51,8 +51,9 @@ test "a hit turns the body at once then it rolls at a limited pace" {
     let f = g.state.fighters[1]
     let launch = f.launch
     let facing = f.facing
-    close(f.heading, sim.angle_of(launch.faced(facing).sub(sim.vec2(0.9, 0.0))), 0.001)
+    assert_close(f.heading, sim.angle_of(launch.faced(facing).sub(sim.vec2(0.9, 0.0))), 0.001)
     let last = f.heading
+    assert g.f(1).action == sim.Action.Hitstun
     while g.f(1).action == sim.Action.Hitstun {
         let turn = (g.f(1).heading - last).abs()
         assert turn.min(360.0 - turn) <= 11.0 + 0.001

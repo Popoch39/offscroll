@@ -114,7 +114,7 @@ priv fn read_places(bytes: [u8], rate: f32, key: u64, count: u64) -> Option<Vec<
 
 priv fn close_map(move data: std.ReadMap) {
     // Nothing is left to do for a mapping that cannot be closed.
-    data.close() catch { _ => () }
+    let _ = try data.close()
 }
 
 pub fn Bank.release(move b: Bank) {

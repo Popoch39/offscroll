@@ -112,12 +112,6 @@ pub fn mute_control() -> audio.Control {
     control
 }
 
-/// For a speaker that never played.
-pub fn Speaker.close_silent(move s: Speaker) {
-    let Speaker { mixer, .. } = move s
-    release_mixer(mixer)
-}
-
 priv fn release_mixer(handle: u64) {
     match move std.hot.try_box_into_inner<audio.Mixer>(handle) {
         .Some(mixer) => mixer.release(),

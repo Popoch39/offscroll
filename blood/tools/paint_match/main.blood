@@ -10,14 +10,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { con
         std.sys.Stdio.eprintln("usage: paint_match <directory> [scene, all or sweep] [1280x720]")
         return 2
     }
-    let only = if args.len() > 1 { args[1].clone() } else { "all".clone() }
+    let only = if args.len() > 1 { args[1].clone() } else { "all" }
     provide { render.Gpu, std.tasks.PoolTasks } { run(args[0], only, size.unwrap_or([1280, 720]))? }
     0
 }
 
 priv fn size_of(text: str) -> Option<[u32; 2]> {
     let sides: Vec<u32> = []
-    for side in text.split("x") { sides.push(std.num.parse_u32(side) catch { _ => return .None }) }
+    for side in text.split("x") { sides.push(std.num.parse_u32(side) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }) }
     if sides.len() == 2 { .Some([sides[0], sides[1]]) } else { .None }
 }
 
