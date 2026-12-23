@@ -54,6 +54,8 @@ pub struct Kit {
     pub strokes: Option<(Sound, Sound)> = .None
     /// The life of a quill, see `Mechanic.Threads`.
     pub quills: Option<Quills> = .None
+    /// The rows of `Mechanic.Downhill`.
+    pub scales: Option<Scales> = .None
     /// For menus: chosen, and victorious.
     pub pick: Sound = Sound.MenuConfirm
     pub cheer: Sound = Sound.MenuStart
@@ -67,6 +69,16 @@ pub struct Quills {
     /// The threads go tight, then each quill comes back to the hand.
     pub pulled: Sound
     pub caught: Sound
+}
+
+@derive(Copy)
+pub struct Scales {
+    /// One more row, one less, and all of them put into a blow.
+    pub lit: Sound
+    pub faded: Sound
+    pub spent: Sound
+    /// A blow or a shot met by the closed body.
+    pub stopped: Sound
 }
 
 /// The voice of a fighter.

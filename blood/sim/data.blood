@@ -280,6 +280,18 @@ pub enum EventKind {
     },
     /// Empties the crest for this many frames.
     Shed(u16),
+    /// Rolls from this frame on, see `Mechanic.Downhill`.
+    Roll(RollDef),
+    /// Closed from this frame on.
+    Shell(ShellDef),
+    /// The move takes every lit row.
+    Spend(SpendDef),
+    /// Goes straight up. Lit rows are spent to go higher.
+    Climb(ClimbDef),
+    /// Travels along the ground with the fighter held by this throw.
+    Escort(EscortDef),
+    /// Falls at this speed with the fighter held by this throw, down to the floor or to the height of the ledge.
+    Drop(f32),
     /// Turns around.
     Flip,
     /// Launches the fighter held by this throw with the first hitbox of the move.
@@ -288,6 +300,64 @@ pub enum EventKind {
     Blow(u8),
     /// Starts a named sound or effect.
     Cue(u8),
+}
+
+@derive(Copy, Eq)
+pub struct RollDef {
+    /// Units per frame when the ball comes out, then at full speed, and the frames in between.
+    pub from: f32 = 1.5
+    pub to: f32 = 2.6
+    pub over: u16 = 33
+    /// Speed of a ball that comes out in the air.
+    pub air: f32 = 1.0
+    /// Shortest and longest roll.
+    pub least: u16 = 1
+    pub lasts: u16 = 90
+    /// Moves it ends with: attack, down, the button let go, and a shield in the way.
+    pub punch: u8 = 0
+    pub slam: u8 = 0
+    pub brake: u8 = 0
+    pub bounce: u8 = 0
+    /// Speed at which a shield sends the ball back.
+    pub rebound: f32 = 1.2
+    /// An attack this strong goes through the ball, and so does any blade. Weaker ones clank with it, which stops it.
+    pub broken_by: f32 = 9.0
+}
+
+@derive(Copy, Eq)
+pub struct ShellDef {
+    /// Share of the damage that a closed body still takes.
+    pub takes: f32 = 0.4
+    /// Shortest and longest stance.
+    pub least: u16 = 12
+    pub lasts: u16 = 60
+    /// Move that opens it.
+    pub next: u8 = 0
+}
+
+/// Frames over which a blow paid with rows slides forward. Its armour lasts until the last one.
+@derive(Copy, Eq)
+pub struct SpendDef {
+    pub first: u16 = 1
+    pub last: u16 = 1
+}
+
+@derive(Copy, Eq)
+pub struct ClimbDef {
+    pub height: f32 = 0.0
+    /// Height added by each row.
+    pub row: f32 = 0.0
+    pub frames: u16 = 1
+}
+
+@derive(Copy, Eq)
+pub struct EscortDef {
+    pub frames: u16 = 1
+    pub distance: f32 = 0.0
+    /// Distance added by each row. The rows stay lit.
+    pub row: f32 = 0.0
+    /// Share of the distance that the stick of the victim can add or take away.
+    pub lean: f32 = 0.0
 }
 
 @derive(Copy, Eq)
@@ -439,6 +509,23 @@ pub enum Mechanic {
     Echo { projectile: u8 },
     /// Projectiles that `Plant` are quills on a thread, counted in a crest, see `thread.blood`.
     Threads(ThreadsDef),
+    /// Rows of scales lit by rolling and spent by the next heavy blow, see `downhill.blood`.
+    Downhill(DownhillDef),
+}
+
+@derive(Copy, Eq)
+pub struct DownhillDef {
+    /// Most rows, and the frames of roll that light one.
+    pub rows: u8 = 3
+    pub every: u8 = 16
+    /// Frames without rolling after which a row goes out.
+    pub fade: u8 = 70
+    /// What each row adds to the blow that spends it: shares of its damage and knockback, and units of slide.
+    pub damage: f32 = 0.07
+    pub knockback: f32 = 0.04
+    pub slide: f32 = 3.0
+    /// With every row, the startup ignores the knockback of hits up to this damage.
+    pub armor: f32 = 8.0
 }
 
 @derive(Copy, Eq)

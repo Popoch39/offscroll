@@ -161,6 +161,31 @@ priv fn digest_event(event: sim.Event, mut h: sim.Digester) {
             h.write(fighter.to_u64())
             h.vec(at)
         }
+        .RowLit { fighter, rows, at } => {
+            h.write(33)
+            h.write(fighter.to_u64())
+            h.write(rows.to_u64())
+            h.vec(at)
+        }
+        .RowFaded { fighter, rows, at } => {
+            h.write(34)
+            h.write(fighter.to_u64())
+            h.write(rows.to_u64())
+            h.vec(at)
+        }
+        .RowsSpent { fighter, rows, at } => {
+            h.write(35)
+            h.write(fighter.to_u64())
+            h.write(rows.to_u64())
+            h.vec(at)
+        }
+        .Stopped { fighter, at, from, shot } => {
+            h.write(36)
+            h.write(fighter.to_u64())
+            h.vec(at)
+            h.float(from)
+            h.flag(shot)
+        }
         .Knockout { fighter, by, at, kind } => {
             h.write(25)
             h.write(fighter.to_u64())

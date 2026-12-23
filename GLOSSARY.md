@@ -62,6 +62,36 @@ _Avoid_: Explosion, finisher
 The quills on Istra's back. The number of threaded ones left in it is always what is not out on the stage.
 _Avoid_: Ammo, mane
 
+## Kawara
+
+**Row**:
+One of the three bands of scales on Kawara's tail and back. It is lit or it is dark, and nothing in between.
+_Avoid_: Charge, stack, level
+
+**Light**:
+What rolling, or a blow stopped while closed, does to a row. A row that goes unused goes out.
+_Avoid_: Load, charge up
+
+**Spend**:
+What a smash, Ridge Punch or Chimney does with every lit row at once.
+_Avoid_: Consume, cash in
+
+**Ball**:
+Kawara curled up and rolling: his side special, Rooffall. It is a body and not a projectile.
+_Avoid_: Roll (the dodge), boulder
+
+**Unroll**:
+To leave the ball by one of its four ways out: Ridge Punch, Ridge Slam, a jump or the brake.
+_Avoid_: Cancel, exit
+
+**Closed**:
+Said of Kawara during Storm Shutters. Blows stop on him, and hands do not.
+_Avoid_: Shielding, armored, countering
+
+**Escort**:
+To travel with the fighter one holds, as Under the Eaves does.
+_Avoid_: Drag, carry (where the hands keep a victim)
+
 ## Ghanta
 
 **Bell hit**:

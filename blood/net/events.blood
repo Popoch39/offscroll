@@ -107,5 +107,9 @@ priv fn subjects(event: sim.Event) -> (u8, u8, u8) {
         .Planted { owner, host, .. } => (30, owner, host),
         .Pulled { fighter, .. } => (31, fighter, sim.NONE),
         .Caught { fighter, .. } => (32, fighter, sim.NONE),
+        .RowLit { fighter, rows, .. } => (33, fighter, rows),
+        .RowFaded { fighter, rows, .. } => (34, fighter, rows),
+        .RowsSpent { fighter, .. } => (35, fighter, sim.NONE),
+        .Stopped { fighter, .. } => (36, fighter, sim.NONE),
     }
 }

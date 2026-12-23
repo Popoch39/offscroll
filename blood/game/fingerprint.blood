@@ -767,6 +767,77 @@ priv fn DebugText.event_kind(mut t: DebugText, x: sim.EventKind) {
             t.whole(v.to_u64())
             t.put(")")
         },
+        .Roll(r) => {
+            t.begin("Roll", "from")
+            t.float(r.from)
+            t.next("to")
+            t.float(r.to)
+            t.next("over")
+            t.whole(r.over.to_u64())
+            t.next("air")
+            t.float(r.air)
+            t.next("least")
+            t.whole(r.least.to_u64())
+            t.next("lasts")
+            t.whole(r.lasts.to_u64())
+            t.next("punch")
+            t.whole(r.punch.to_u64())
+            t.next("slam")
+            t.whole(r.slam.to_u64())
+            t.next("brake")
+            t.whole(r.brake.to_u64())
+            t.next("bounce")
+            t.whole(r.bounce.to_u64())
+            t.next("rebound")
+            t.float(r.rebound)
+            t.next("broken_by")
+            t.float(r.broken_by)
+            t.put(" }")
+        },
+        .Shell(s) => {
+            t.begin("Shell", "takes")
+            t.float(s.takes)
+            t.next("least")
+            t.whole(s.least.to_u64())
+            t.next("lasts")
+            t.whole(s.lasts.to_u64())
+            t.next("next")
+            t.whole(s.next.to_u64())
+            t.put(" }")
+        },
+        .Spend(s) => {
+            t.begin("Spend", "first")
+            t.whole(s.first.to_u64())
+            t.next("last")
+            t.whole(s.last.to_u64())
+            t.put(" }")
+        },
+        .Climb(c) => {
+            t.begin("Climb", "height")
+            t.float(c.height)
+            t.next("row")
+            t.float(c.row)
+            t.next("frames")
+            t.whole(c.frames.to_u64())
+            t.put(" }")
+        },
+        .Escort(c) => {
+            t.begin("Escort", "frames")
+            t.whole(c.frames.to_u64())
+            t.next("distance")
+            t.float(c.distance)
+            t.next("row")
+            t.float(c.row)
+            t.next("lean")
+            t.float(c.lean)
+            t.put(" }")
+        },
+        .Drop(v) => {
+            t.put("Drop")
+            t.put("(")
+            t.float(v)
+            t.put(")")
+        },
         .Flip => t.put("Flip"),
         .Release => t.put("Release"),
         .Blow(v) => {
@@ -872,6 +943,23 @@ priv fn DebugText.mechanic(mut t: DebugText, x: sim.Mechanic) {
         .Echo { projectile } => {
             t.begin("Echo", "projectile")
             t.whole(projectile.to_u64())
+            t.put(" }")
+        },
+        .Downhill(r) => {
+            t.begin("Downhill", "rows")
+            t.whole(r.rows.to_u64())
+            t.next("every")
+            t.whole(r.every.to_u64())
+            t.next("fade")
+            t.whole(r.fade.to_u64())
+            t.next("damage")
+            t.float(r.damage)
+            t.next("knockback")
+            t.float(r.knockback)
+            t.next("slide")
+            t.float(r.slide)
+            t.next("armor")
+            t.float(r.armor)
             t.put(" }")
         },
         .Threads(r) => {

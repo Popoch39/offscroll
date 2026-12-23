@@ -311,6 +311,9 @@ priv fn leave_play(mut f: Fighter, kind: Knockout) {
     f.stale = [StaleMove {}; 9]
     f.strokes = [0; 16]
     f.strokes_by = NONE
+    f.rows = 0
+    f.row_clock = 0
+    f.row_fade = 0
     f.last_hit_by = NONE
     f.floor = NONE
     f.ledge_grabs = 0

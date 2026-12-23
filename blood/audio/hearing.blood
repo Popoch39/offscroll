@@ -137,6 +137,28 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
                 emit(mut c, q.caught, Shape { pan: side_of(data, state, at) })
             }
         }
+        .RowLit { fighter, rows, at } => {
+            if kit_of(data, state, fighter).scales is .Some(s) {
+                // Each row rings a step higher than the one before.
+                let pitch = 1.0 + 0.122 * (rows.to_f32() - 1.0)
+                emit(mut c, s.lit, Shape { pitch, pan: side_of(data, state, at) })
+            }
+        }
+        .RowFaded { fighter, at, .. } => {
+            if kit_of(data, state, fighter).scales is .Some(s) {
+                emit(mut c, s.faded, Shape { pan: side_of(data, state, at) })
+            }
+        }
+        .RowsSpent { fighter, rows, at } => {
+            if kit_of(data, state, fighter).scales is .Some(s) {
+                emit(mut c, s.spent, Shape { gain: 0.55 + 0.15 * rows.to_f32(), pan: side_of(data, state, at) })
+            }
+        }
+        .Stopped { fighter, at, .. } => {
+            if kit_of(data, state, fighter).scales is .Some(s) {
+                emit(mut c, s.stopped, Shape { pan: side_of(data, state, at) })
+            }
+        }
         .Knockout { fighter, at, kind, .. } => {
             let sound: Sound = match kind {
                 .Side => .KoSide,
