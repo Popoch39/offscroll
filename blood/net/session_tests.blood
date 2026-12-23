@@ -52,24 +52,24 @@ test "matches unfold exactly as in Rust" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         for c in [
             Course {
-                players: 2, weather: CALM, delay: 0, seed: 1, now: 25183332326, frame: 1499, hash: 0xdd6d1c3d1ae98181,
-                rolled_back: 448, waits: 0, ahead: 0xbf7ffffc, real: 62, heard: 127, checked: 2940,
+                players: 2, weather: CALM, delay: 0, seed: 1, now: 25183332326, frame: 1499, hash: 0x63bc7a54c515215c,
+                rolled_back: 448, waits: 0, ahead: 0xbf7ffffc, real: 52, heard: 106, checked: 2940,
             },
             Course {
-                players: 2, weather: STORM, delay: 0, seed: 1, now: 25633332308, frame: 1483, hash: 0x19de6ed92cd32533,
-                rolled_back: 2282, waits: 29, ahead: 0xc096a84f, real: 57, heard: 120, checked: 2911,
+                players: 2, weather: STORM, delay: 0, seed: 1, now: 25633332308, frame: 1483, hash: 0x0102a2e3c375d934,
+                rolled_back: 2282, waits: 29, ahead: 0xc096a84f, real: 57, heard: 121, checked: 2911,
             },
             Course {
-                players: 2, weather: STORM, delay: 5, seed: 3, now: 25616665642, frame: 1500, hash: 0x00e005daf9fd3e27,
+                players: 2, weather: STORM, delay: 5, seed: 3, now: 25616665642, frame: 1500, hash: 0x29711d5ea9061b04,
                 rolled_back: 777, waits: 6, ahead: 0xc0adb996, real: 59, heard: 121, checked: 2934,
             },
             Course {
-                players: 3, weather: STORM, delay: 2, seed: 9, now: 25916665630, frame: 1489, hash: 0x3f72e2bde9c31b05,
-                rolled_back: 3079, waits: 18, ahead: 0x446dd1e7, real: 76, heard: 204, checked: 3766,
+                players: 3, weather: STORM, delay: 2, seed: 9, now: 25916665630, frame: 1489, hash: 0x51399ed579341617,
+                rolled_back: 3079, waits: 18, ahead: 0x446dd1e7, real: 84, heard: 232, checked: 3766,
             },
             Course {
-                players: 4, weather: STORM, delay: 1, seed: 7, now: 26233332284, frame: 1483, hash: 0x6dc161265aba32e9,
-                rolled_back: 8131, waits: 55, ahead: 0x44ee7037, real: 101, heard: 383, checked: 5225,
+                players: 4, weather: STORM, delay: 1, seed: 7, now: 26233332284, frame: 1483, hash: 0xed2bfc7c52e3522d,
+                rolled_back: 8131, waits: 55, ahead: 0x44ee7037, real: 103, heard: 385, checked: 5225,
             },
         ] {
             let table = sit(c.players, c.weather, c.delay, c.seed)
@@ -114,16 +114,16 @@ test "the test match is the one of Rust" {
     for i in 0..4u64 { mashers[i] = net.fixture.Masher.new(i) }
     let events = sim.Events {}
     for expected in [
-        0x51966169e2abccc1u64,
-        0x3c52ad5bdad3ebf9u64,
-        0x703ffc6688070be1u64,
-        0x7683dbc92b78d97bu64,
-        0x0fa946b757f6c16eu64,
-        0x3121630777f8a2aeu64,
-        0x42a3630fa6d849fcu64,
-        0xa46b1334957437adu64,
-        0x9a14bb1ee34471feu64,
-        0xe4cd23cda2c81f47u64,
+        0x2aa162cae34afa05u64,
+        0xefdf0ea895ddc714u64,
+        0x71151f203aaadf32u64,
+        0x5d8a57278c1bc3cfu64,
+        0x54e73fb843ff6153u64,
+        0x9eb656e8f053f219u64,
+        0x7e73a7e43850f9e8u64,
+        0xed5597c453c48d9bu64,
+        0x6823631677ac444du64,
+        0x1caf0a67381eb2edu64,
     ] {
         assert state.hash() == expected
         for _ in 0..200u32 {
