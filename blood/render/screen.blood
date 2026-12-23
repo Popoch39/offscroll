@@ -1,0 +1,215 @@
+namespace render
+
+/// How frames reach the display.
+@derive(Copy, Eq)
+pub enum PresentMode {
+    /// Each refresh shows the newest finished frame. No tearing, and the frame rate is not capped.
+    Mailbox
+    /// Each frame waits for its own refresh. No tearing, frame rate capped to the display's.
+    Fifo
+    /// Frames are shown at once, even halfway through a refresh. Lowest latency, may tear.
+    Immediate
+}
+
+@derive(Copy, Eq)
+pub enum Acquired {
+    /// Read the inputs now, then call [[Screen.present]].
+    Ready
+    /// Nothing to draw on for now: the window is minimised, hidden, busy, or its surface is lost. Keep running the
+    /// game and try again after a short sleep.
+    Skip
+}
+
+/// A window's surface, kept usable whatever happens to the window.
+///
+/// Every frame: `acquire`, read inputs, advance the game, build the draw list, `present`. All the waiting happens in
+/// `acquire`, so inputs are read as late as possible.
+pub struct Screen {
+    /// Held from `acquire` to `present`, 0 the rest of the time. A frame that is never presented stays here and serves
+    /// the next one.
+    priv texture: u64
+    priv surface: Surface
+    priv pixels: [u32; 2]
+    priv wanted: PresentMode
+    priv used: PresentMode
+    /// The surface must be configured again before the next frame.
+    priv stale: bool
+    priv lost: bool
+}
+
+pub fn Screen.new(renderer: Renderer, surface: Surface, size: [u32; 2], mode: PresentMode) -> Screen needs { Gpu } {
+    let used = supported(mode, offered(surface, renderer.adapter).modes)
+    Screen { texture: 0, surface, pixels: size, wanted: mode, used, stale: true, lost: false }
+}
+
+/// Releases the surface. The window must still exist.
+pub fn Screen.destroy(move s: Screen) needs { Gpu } {
+    drop_frame(mut s)
+    Gpu.release_surface(s.surface.handle)
+}
+
+/// Takes effect at the next `acquire`. Zero is fine.
+pub fn Screen.resize(mut s: Screen, size: [u32; 2]) {
+    if s.pixels != size { s.stale = true }
+    s.pixels = size
+}
+
+/// Size in pixels the next acquired frame will have.
+pub fn Screen.size(s: Screen) -> [u32; 2] { s.pixels }
+
+/// Takes effect at the next `acquire`. Returns the mode that will really be used, like `present_mode`.
+pub fn Screen.set_present_mode(mut s: Screen, renderer: Renderer, mode: PresentMode) -> PresentMode needs { Gpu } {
+    let used = supported(mode, offered(s.surface, renderer.adapter).modes)
+    if s.used != used { s.stale = true }
+    s.wanted = mode
+    s.used = used
+    used
+}
+
+/// The mode really in use, which differs from the one asked for when the surface does not support it.
+pub fn Screen.present_mode(s: Screen) -> PresentMode { s.used }
+
+/// True once the window system took the surface away. Every frame is skipped until `replace`.
+pub fn Screen.is_lost(s: Screen) -> bool { s.lost }
+
+/// Takes a new surface for the same window.
+pub fn Screen.replace(mut s: Screen, renderer: Renderer, surface: Surface) needs { Gpu } {
+    drop_frame(mut s)
+    Gpu.release_surface(s.surface.handle)
+    s.surface = surface
+    s.lost = false
+    s.stale = true
+    let wanted = s.wanted
+    let _ = s.set_present_mode(renderer, wanted)
+}
+
+/// Waits until a frame can be drawn. Fails only when the graphics device itself does.
+pub fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs { Gpu } fails { Error } {
+    renderer.check()?
+    if s.lost || s.pixels[0] == 0 || s.pixels[1] == 0 { return .Skip }
+    renderer.catch_up()
+    // A surface can go stale again between the configure and the acquire while the window is being dragged.
+    for _ in 0..3u64 {
+        if s.stale {
+            drop_frame(mut s)
+            configure(mut s, renderer)?
+        }
+        if s.texture != 0 { return .Ready }
+        let status: u32 = 0
+        let texture = Gpu.acquire(s.surface.handle, mut status)
+        match status {
+            1 => s.texture = texture,
+            // Suboptimal, still fine to show: the surface is configured again for the frame after.
+            2 => {
+                s.texture = texture
+                s.stale = true
+                return .Ready
+            },
+            // Timeout, or a window nobody sees.
+            3 | 0x0003_0001 => return .Skip,
+            // Outdated.
+            4 => s.stale = true,
+            // Lost.
+            5 => {
+                renderer.check()?
+                s.lost = true
+                return .Skip
+            },
+            // Refused by the validation.
+            _ => {
+                renderer.check()?
+                s.stale = true
+            },
+        }
+    }
+    if s.texture != 0 { .Ready } else { .Skip }
+}
+
+/// Paints the list on the acquired frame and shows it. Does nothing when no frame was acquired.
+pub fn Screen.present(mut s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu } {
+    if s.texture == 0 { return }
+    let view = Gpu.view(s.texture, renderer.format(), 0, 0, ALL, 0, ALL)
+    renderer.resize([Gpu.texture_width(s.texture), Gpu.texture_height(s.texture)])
+    renderer.render(list, view)
+    let _ = Gpu.present(s.surface.handle)
+    Gpu.release_view(view)
+    drop_frame(mut s)
+}
+
+/// Gives the acquired frame back. One that was not presented is thrown away.
+priv fn drop_frame(mut s: Screen) needs { Gpu } {
+    if s.texture != 0 { Gpu.release_texture(s.texture) }
+    s.texture = 0
+}
+
+priv fn configure(mut s: Screen, renderer: Renderer) needs { Gpu } fails { Error } {
+    let offer = offered(s.surface, renderer.adapter)
+    let (kind, view_kind) = formats(offer.formats)?
+    s.used = supported(s.wanted, offer.modes)
+    let w = std.num.min(s.pixels[0], renderer.largest)
+    let h = std.num.min(s.pixels[1], renderer.largest)
+    Gpu.configure(s.surface.handle, renderer.device, kind, view_kind, w, h, wgpu_mode(s.used), frame_latency(s.used))
+    s.stale = false
+    renderer.check()?
+}
+
+/// What a surface can show.
+priv struct Offer { formats: Vec<u32>, modes: Vec<u32> }
+
+priv fn offered(surface: Surface, adapter: u64) -> Offer needs { Gpu } {
+    let offer = Offer { formats: Vec.filled(64, 0u32), modes: Vec.filled(8, 0u32) }
+    let counts = Counts {}
+    Gpu.capabilities(surface.handle, adapter, mut offer.formats, mut offer.modes, mut counts)
+    offer.formats.truncate(counts.formats.to_u64())
+    offer.modes.truncate(counts.modes.to_u64())
+    offer
+}
+
+priv fn offered_formats(surface: Surface, adapter: u64) -> Vec<u32> needs { Gpu } {
+    let offer = offered(surface, adapter)
+    move offer.formats
+}
+
+/// The WGPUPresentMode of a mode.
+priv fn wgpu_mode(mode: PresentMode) -> u32 {
+    match mode {
+        .Fifo => 1,
+        .Immediate => 3,
+        .Mailbox => 4,
+    }
+}
+
+priv fn has(available: [u32], wanted: u32) -> bool { available.any { a => a == wanted } }
+
+/// The closest mode the surface supports. Fifo always is.
+priv fn supported(wanted: PresentMode, available: [u32]) -> PresentMode {
+    let has_mailbox = has(available, wgpu_mode(.Mailbox))
+    match wanted {
+        .Immediate if has(available, wgpu_mode(.Immediate)) => .Immediate,
+        .Immediate | .Mailbox if has_mailbox => .Mailbox,
+        _ => .Fifo,
+    }
+}
+
+/// Images queued ahead of the display. In Fifo each one adds a refresh of input lag, and a frame fits well within a
+/// refresh, so there is only one. Mailbox drops old frames instead of queueing them: it needs three to never wait for
+/// the display. [[Renderer.catch_up]] keeps the GPU from falling behind in the modes without a cap.
+priv fn frame_latency(mode: PresentMode) -> u32 {
+    match mode {
+        .Fifo => 1,
+        .Immediate => 2,
+        .Mailbox => 3,
+    }
+}
+
+/// Picks the format of the surface and the format of the views drawn to, which must not convert to sRGB.
+priv fn formats(available: [u32]) -> (u32, u32) fails { Error } {
+    let choices = [
+        (render.format.BGRA8_UNORM, render.format.BGRA8_UNORM),
+        (render.format.RGBA8_UNORM, render.format.RGBA8_UNORM),
+        (render.format.BGRA8_UNORM_SRGB, render.format.BGRA8_UNORM),
+        (render.format.RGBA8_UNORM_SRGB, render.format.RGBA8_UNORM),
+    ]
+    for (kind, view_kind) in choices { if has(available, kind) { return (kind, view_kind) } }
+    fail Error.NoDevice("the window offers no 8-bit format")
+}

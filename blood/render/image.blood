@@ -1,0 +1,36 @@
+namespace render
+
+/// The atlas pages are 4096 x 4096. This leaves room for the largest texture a GPU takes.
+priv const MAX_PIXELS: u64 = 16384 * 16384
+
+/// A picture in memory, 4 bytes per pixel, sRGB.
+@derive(Eq)
+pub struct Image { pub size: [u32; 2], pub rgba: Vec<u8> }
+
+pub fn Image.pixel(image: Image, x: u32, y: u32) -> [u8; 4] {
+    let i = (y.to_u64() * image.size[0].to_u64() + x.to_u64()) * 4
+    [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2], image.rgba[i + 3]]
+}
+
+pub fn Image.read_png(path: str) -> Image needs { std.sys.Fs } fails { Error } {
+    let bytes = std.sys.Fs.read(path) catch { e => fail Error.Image("$path: $e") }
+    decode_png(path, bytes)?
+}
+
+/// `path` only names the picture in the error.
+priv fn decode_png(path: str, bytes: [u8]) -> Image fails { Error } {
+    // The colour type, in the header that starts every PNG. The decoder would turn grey into RGB without a word.
+    if bytes.len() > 25 && bytes[25] != 2 && bytes[25] != 3 && bytes[25] != 6 {
+        fail Error.Image("$path: expected an RGB image")
+    }
+    let caps = image.Caps { max_pixels: MAX_PIXELS }
+    let out = image.png_decode(bytes, caps, .Libpng) catch { e => fail Error.Image("$path: $e") }
+    Image { size: [out.w, out.h], rgba: move out.pixels }
+}
+
+/// Takes the picture, which the encoder needs whole.
+pub fn Image.write_png(move picture: Image, path: str) needs { std.sys.Fs } fails { Error } {
+    let source = image.Image { w: picture.size[0], h: picture.size[1], pixels: move picture.rgba }
+    let bytes = image.png_encode(source) catch { e => fail Error.Image("$path: $e") }
+    std.sys.Fs.write(path, bytes) catch { e => fail Error.Image("$path: $e") }
+}

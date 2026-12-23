@@ -1,0 +1,233 @@
+/// The C side of the renderer: wgpu-native, and `shim_gpu.c` where a call takes nested descriptors or a callback.
+///
+/// Handles are the C pointers as `u64`, 0 for none. Labels are C strings.
+namespace render
+
+pub extern service Gpu {
+    // Instance, surface, adapter, device.
+    fn instance(backends: u64, flags: u64) -> u64 = "gpu_instance"
+    fn release_instance(instance: u64) = "wgpuInstanceRelease"
+    fn wayland_surface(instance: u64, display: u64, surface: u64) -> u64 = "gpu_wayland_surface"
+    fn xlib_surface(instance: u64, display: u64, window: u64) -> u64 = "gpu_xlib_surface"
+    fn release_surface(surface: u64) = "wgpuSurfaceRelease"
+    fn adapter(instance: u64, surface: u64, preference: u32, mut error: [u8], mut length: u64) -> u64 = "gpu_adapter"
+    fn adapter_sizes(adapter: u64, mut out: Sizes) = "gpu_adapter_sizes"
+    fn adapter_info(adapter: u64, mut name: [u8], mut backend: u32) -> u64 = "gpu_adapter_info"
+    fn adapter_has(adapter: u64, feature: u32) -> u32 = "wgpuAdapterHasFeature"
+    fn release_adapter(adapter: u64) = "wgpuAdapterRelease"
+    fn device(adapter: u64, label: std.ffi.CStr, features: [u32], sizes: Sizes, faults: u64, mut error: [u8], mut length: u64) -> u64 = "gpu_device"
+    fn device_sizes(device: u64, mut out: Sizes) = "gpu_device_sizes"
+    fn device_has(device: u64, feature: u32) -> u32 = "wgpuDeviceHasFeature"
+    fn release_device(device: u64) = "wgpuDeviceRelease"
+    fn queue(device: u64) -> u64 = "wgpuDeviceGetQueue"
+    fn release_queue(queue: u64) = "wgpuQueueRelease"
+    /// Returns 0 when work is left. `index` is what `submit` returned, `.None` for all the work.
+    fn poll(device: u64, wait: u32, @ptr index: Option<[u64]>) -> u32 = "wgpuDevicePoll"
+
+    // What went wrong on a device.
+    fn faults() -> u64 = "gpu_faults"
+    fn is_lost(faults: u64) -> u32 = "gpu_is_lost"
+    fn take_fault(faults: u64, mut out: [u8]) -> u64 = "gpu_take_fault"
+
+    // Buffers.
+    fn buffer(device: u64, label: std.ffi.CStr, size: u64, usage: u64, mapped: u32) -> u64 = "gpu_buffer"
+    fn release_buffer(buffer: u64) = "wgpuBufferRelease"
+    fn write_vertices(queue: u64, buffer: u64, offset: u64, @ptr data: [draw.Vertex], bytes: u64) = "wgpuQueueWriteBuffer"
+    fn write_globals(queue: u64, buffer: u64, offset: u64, data: Globals, bytes: u64) = "wgpuQueueWriteBuffer"
+    fn write_mapped(buffer: u64, @ptr data: [u32], bytes: u64) -> bool = "gpu_write_mapped"
+    fn read_mapped(buffer: u64, offset: u64, mut out: [u8]) -> bool = "gpu_read_mapped"
+    fn unmap(buffer: u64) = "wgpuBufferUnmap"
+    fn slots(count: u64) -> u64 = "gpu_slots"
+    fn slot(slots: u64, i: u64) -> u32 = "gpu_slot"
+    fn set_slot(slots: u64, i: u64, state: u32) = "gpu_set_slot"
+    /// Stores `ready` or `failed` in a slot once the buffer can be read.
+    fn map_read(buffer: u64, size: u64, slots: u64, i: u64, ready: u32, failed: u32) = "gpu_map_read"
+
+    // Textures and samplers.
+    fn texture(device: u64, label: std.ffi.CStr, width: u32, height: u32, layers: u32, levels: u32, format: u32, usage: u64) -> u64 = "gpu_texture"
+    fn texture_width(texture: u64) -> u32 = "wgpuTextureGetWidth"
+    fn texture_height(texture: u64) -> u32 = "wgpuTextureGetHeight"
+    fn release_texture(texture: u64) = "wgpuTextureRelease"
+    fn view(texture: u64, format: u32, dimension: u32, level: u32, levels: u32, layer: u32, layers: u32) -> u64 = "gpu_view"
+    fn release_view(view: u64) = "wgpuTextureViewRelease"
+    fn write_texture(queue: u64, texture: u64, layer: u32, texels: [u8], bytes_per_row: u32, width: u32, height: u32) = "gpu_write_texture"
+    fn copy_texture(encoder: u64, texture: u64, buffer: u64, bytes_per_row: u32, width: u32, height: u32) = "gpu_copy_texture"
+    fn sampler(device: u64, label: std.ffi.CStr, address: u32, filter: u32, mips: u32, anisotropy: u32) -> u64 = "gpu_sampler"
+    fn release_sampler(sampler: u64) = "wgpuSamplerRelease"
+
+    // Pipelines and what they read.
+    fn layout(device: u64, label: std.ffi.CStr, visibility: u64, slots: [Slot]) -> u64 = "gpu_layout"
+    fn release_layout(layout: u64) = "wgpuBindGroupLayoutRelease"
+    fn bind_group(device: u64, label: std.ffi.CStr, layout: u64, resources: [Resource]) -> u64 = "gpu_bind_group"
+    fn release_bind_group(group: u64) = "wgpuBindGroupRelease"
+    fn pipeline_layout(device: u64, label: std.ffi.CStr, layout: u64) -> u64 = "gpu_pipeline_layout"
+    fn release_pipeline_layout(layout: u64) = "wgpuPipelineLayoutRelease"
+    fn ink_shader(device: u64) -> u64 = "gpu_ink_shader"
+    fn mips_shader(device: u64) -> u64 = "gpu_mips_shader"
+    fn release_shader(module: u64) = "wgpuShaderModuleRelease"
+    fn pipeline(device: u64, label: std.ffi.CStr, layout: u64, module: u64, vertex: std.ffi.CStr, fragment: std.ffi.CStr, attributes: [Attribute], stride: u64, format: u32, blend: [Blend]) -> u64 = "gpu_pipeline"
+    fn pipeline_bindings(pipeline: u64, group: u32) -> u64 = "wgpuRenderPipelineGetBindGroupLayout"
+    fn release_pipeline(pipeline: u64) = "wgpuRenderPipelineRelease"
+
+    // Commands.
+    fn encoder(device: u64, @ptr descriptor: Option<[u64]>) -> u64 = "wgpuDeviceCreateCommandEncoder"
+    fn begin_pass(encoder: u64, label: std.ffi.CStr, target: u64, r: f64, g: f64, b: f64, a: f64, timestamps: u64, first: u32) -> u64 = "gpu_begin_pass"
+    fn set_pipeline(pass: u64, pipeline: u64) = "wgpuRenderPassEncoderSetPipeline"
+    fn set_bind_group(pass: u64, index: u32, group: u64, offset_count: u64, @ptr offsets: Option<[u32]>) = "wgpuRenderPassEncoderSetBindGroup"
+    fn set_vertices(pass: u64, slot: u32, buffer: u64, offset: u64, size: u64) = "wgpuRenderPassEncoderSetVertexBuffer"
+    fn set_indices(pass: u64, buffer: u64, format: u32, offset: u64, size: u64) = "wgpuRenderPassEncoderSetIndexBuffer"
+    fn draw(pass: u64, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32) = "wgpuRenderPassEncoderDraw"
+    fn draw_indexed(pass: u64, indices: u32, instances: u32, first_index: u32, base_vertex: i32, first_instance: u32) = "wgpuRenderPassEncoderDrawIndexed"
+    fn end_pass(pass: u64) = "wgpuRenderPassEncoderEnd"
+    fn release_pass(pass: u64) = "wgpuRenderPassEncoderRelease"
+    fn submit(queue: u64, encoder: u64) -> u64 = "gpu_submit"
+
+    // Timestamps.
+    fn timestamps(device: u64, label: std.ffi.CStr, count: u32) -> u64 = "gpu_timestamps"
+    fn release_timestamps(queries: u64) = "wgpuQuerySetRelease"
+    fn timestamp_period(queue: u64) -> f32 = "wgpuQueueGetTimestampPeriod"
+    fn resolve(encoder: u64, queries: u64, first: u32, count: u32, buffer: u64, offset: u64) = "wgpuCommandEncoderResolveQuerySet"
+    fn copy_buffer(encoder: u64, source: u64, source_offset: u64, target: u64, target_offset: u64, size: u64) = "wgpuCommandEncoderCopyBufferToBuffer"
+
+    // Surfaces.
+    fn capabilities(surface: u64, adapter: u64, mut formats: [u32], mut modes: [u32], mut counts: Counts) = "gpu_capabilities"
+    fn configure(surface: u64, device: u64, format: u32, view_format: u32, width: u32, height: u32, mode: u32, latency: u32) = "gpu_configure"
+    fn acquire(surface: u64, mut status: u32) -> u64 = "gpu_acquire"
+    fn present(surface: u64) -> u32 = "wgpuSurfacePresent"
+}
+
+@derive(Copy)
+@repr(C)
+pub struct Sizes { pub side_1d: u32 = 0, pub side_2d: u32 = 0, pub side_3d: u32 = 0, pub layers: u32 = 0 }
+
+/// The uniforms of `ink.wgsl`.
+@derive(Copy)
+@repr(C)
+pub struct Globals {
+    pub view: [f32; 4] = [0.0; 4]
+    pub size: [f32; 2] = [0.0; 2]
+    pub negative: f32 = 0.0
+    pub time: f32 = 0.0
+    pub pigments: [[f32; 4]; 8] = [[0.0; 4]; 8]
+}
+
+/// One binding of a layout: only the member that applies is not 0.
+@derive(Copy)
+@repr(C)
+pub struct Slot { pub binding: u32, pub buffer: u32 = 0, pub sampler: u32 = 0, pub sample: u32 = 0, pub dimension: u32 = 0 }
+
+/// One bound resource: only one of the three handles is not 0.
+@derive(Copy)
+@repr(C)
+pub struct Resource { pub binding: u64, pub buffer: u64 = 0, pub sampler: u64 = 0, pub view: u64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct Attribute { pub location: u32, pub format: u32, pub offset: u32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Blend { pub operation: u32, pub source: u32, pub target: u32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Counts { pub formats: u32 = 0, pub modes: u32 = 0 }
+
+/// Values of webgpu.h and wgpu.h.
+priv const DEFAULT_FLAGS: u64 = 0x100_0000
+priv const FLAGS_WITH_ENV: u64 = 0x800_0000
+priv const HIGH_PERFORMANCE: u32 = 2
+priv const TIMESTAMP_QUERY: u32 = 9
+priv const ALL: u32 = 0xffff_ffff
+priv const WHOLE: u64 = 0xffff_ffff_ffff_ffff
+
+pub const render.format.R8_UNORM: u32 = 0x01
+pub const render.format.RGBA8_UNORM: u32 = 0x16
+pub const render.format.RGBA8_UNORM_SRGB: u32 = 0x17
+pub const render.format.BGRA8_UNORM: u32 = 0x1b
+pub const render.format.BGRA8_UNORM_SRGB: u32 = 0x1c
+
+priv const BUFFER_MAP_READ: u64 = 0x001
+priv const BUFFER_COPY_SRC: u64 = 0x004
+priv const BUFFER_COPY_DST: u64 = 0x008
+priv const BUFFER_INDEX: u64 = 0x010
+priv const BUFFER_VERTEX: u64 = 0x020
+priv const BUFFER_UNIFORM: u64 = 0x040
+priv const BUFFER_QUERY_RESOLVE: u64 = 0x200
+
+pub const render.texture_use.COPY_SRC: u64 = 0x01
+pub const render.texture_use.COPY_DST: u64 = 0x02
+pub const render.texture_use.TEXTURE_BINDING: u64 = 0x04
+pub const render.texture_use.RENDER_ATTACHMENT: u64 = 0x10
+
+priv const VIEW_2D: u32 = 2
+priv const VIEW_2D_ARRAY: u32 = 3
+priv const CLAMP_TO_EDGE: u32 = 1
+priv const REPEAT: u32 = 2
+priv const LINEAR: u32 = 2
+priv const UNIFORM_BUFFER: u32 = 2
+priv const FILTERING_SAMPLER: u32 = 2
+priv const FLOAT_TEXTURE: u32 = 2
+priv const VERTEX_FRAGMENT: u64 = 3
+priv const UINT32_INDICES: u32 = 2
+
+priv const VERTEX_UINT8X4: u32 = 0x03
+priv const VERTEX_FLOAT32: u32 = 0x1c
+priv const VERTEX_FLOAT32X2: u32 = 0x1d
+priv const VERTEX_FLOAT32X4: u32 = 0x1f
+
+priv const BLEND_ADD: u32 = 1
+priv const BLEND_ZERO: u32 = 1
+priv const BLEND_ONE: u32 = 2
+priv const BLEND_SRC: u32 = 3
+priv const BLEND_ONE_MINUS_SRC_ALPHA: u32 = 6
+priv const BLEND_DST: u32 = 7
+
+/// The connection to the graphics drivers. Surfaces are made from it, and so is the [[Renderer]].
+pub struct Instance { pub handle: u64 }
+
+/// Obeys the same variables as the Rust build: `WGPU_BACKEND` picks the backends, the other `WGPU_*` the debug flags.
+pub fn Instance.from_env() -> Instance needs { Gpu, std.sys.Env } {
+    let backends = if std.sys.Env.var("WGPU_BACKEND") is .Some(names) { backends(names) } else { 0 }
+    Instance { handle: Gpu.instance(backends, DEFAULT_FLAGS | FLAGS_WITH_ENV) }
+}
+
+pub fn Instance.destroy(move i: Instance) needs { Gpu } { Gpu.release_instance(i.handle) }
+
+/// A comma-separated list, as wgpu reads it. 0 stands for every backend.
+priv fn backends(names: str) -> u64 {
+    let found: u64 = 0
+    for name in names.split(",") {
+        let known: u64 = match std.text.lower(name.trim()) {
+            "vulkan" | "vk" => 1,
+            "opengl" | "gles" | "gl" => 2,
+            "metal" | "mtl" => 4,
+            "dx12" | "d3d12" => 8,
+            "webgpu" => 32,
+            _ => 0,
+        }
+        found = found | known
+    }
+    found
+}
+
+/// A window as the graphics drivers see it. The [[Screen]] that takes it releases it.
+@derive(Copy, Eq)
+pub struct Surface { pub handle: u64 }
+
+/// `display` and `surface` are the `wl_display` and the `wl_surface` of a window, which must outlive the surface.
+pub fn Instance.wayland_surface(i: Instance, display: u64, surface: u64) -> Surface needs { Gpu } fails { Error } {
+    made(Gpu.wayland_surface(i.handle, display, surface))?
+}
+
+/// `display` is an Xlib `Display`, `window` the identifier of the window.
+pub fn Instance.xlib_surface(i: Instance, display: u64, window: u64) -> Surface needs { Gpu } fails { Error } {
+    made(Gpu.xlib_surface(i.handle, display, window))?
+}
+
+priv fn made(handle: u64) -> Surface fails { Error } {
+    if handle == 0 { fail Error.NoDevice("the window cannot be drawn on") }
+    Surface { handle }
+}
+
+priv fn whole_view(texture: u64) -> u64 needs { Gpu } { Gpu.view(texture, 0, 0, 0, ALL, 0, ALL) }

@@ -1,1 +1,30 @@
+/// Turns draw lists into pixels with wgpu.
+///
+/// Colours are blended as sRGB-encoded values, not in linear light: the art was painted and tuned that way. So the
+/// target must be a view in a plain `Unorm` format ([[Renderer.format]]), never an `UnormSrgb` one.
+///
+/// Every call needs [[Gpu]]. An entry provides it: `provide { render.Gpu } { .. }`. What owns GPU objects has a
+/// `destroy`, because Blood has no destructor to release C handles.
 namespace render
+
+@derive(Eq)
+pub enum Error {
+    /// No usable graphics adapter or device.
+    NoDevice(str)
+    /// An image could not be read or written.
+    Image(str)
+    /// The device is gone, after a driver reset for example: build a new [[Renderer]].
+    DeviceLost
+    /// The driver or wgpu refused a command.
+    Gpu(str)
+}
+
+/// What to show to the player or to print.
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .NoDevice(why) => "no usable graphics device: $why",
+        .Image(why) => why.clone(),
+        .DeviceLost => "the graphics device was lost",
+        .Gpu(why) => "graphics error: $why",
+    }
+}
