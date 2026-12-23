@@ -47,7 +47,7 @@ test "no horizon shows its end" {
                         for sprite in data.stages[s].sprites {
                             if sprite.depth.is_none() || !is_horizon(data.atlas, sprite) { continue }
                             let alone = content.Sprite { mist: .None, ..sprite }
-                            let one = content.StageLook { title: "", form: .Original, sprites: [alone], hours: [] }
+                            let one = content.StageLook { title: "", music: "", form: .Original, sprites: [alone], hours: [] }
                             list.begin(shot.view(size, 0.0))
                             draw_distance(mut list, data.atlas, one, Air {})
                             let left = std.f32.MAX
@@ -92,6 +92,7 @@ test "the evening follows the timer, and comes from the state alone" {
 test "the hours of a stage blend into each other" {
     let look = content.StageLook {
         title: "",
+        music: "",
         form: .Original,
         sprites: [],
         hours: [content.Hour { at: 0.2, risen: 0.0 }, content.Hour { at: 0.6, light: [1.0; 3], risen: 1.0 }],

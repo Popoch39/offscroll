@@ -1,0 +1,107 @@
+/// The pieces as they come out of the mixer.
+namespace audio
+
+test "a track asked for is the one that plays" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        for track in Track.ALL {
+            control.music(.Some(track))
+            let _ = seconds(mut mixer, 1.0, 256)
+            let power = power_of(seconds(mut mixer, 2.0, 256))
+            assert mixer.track() == .Some(track)
+            assert power > 0.01
+        }
+        control.release()
+        mixer.release()
+    }
+}
+
+/// Mean loudness of two minutes, in LUFS. The music never stops, so the standard's gates would change little.
+priv fn loudness_of(track: Track) -> f32 needs { std.tasks.Tasks } {
+    let (control, mixer) = mixer(LOW_RATE)
+    control.music(.Some(track))
+    let stereo = seconds(mut mixer, 120.0, 256)
+    control.release()
+    mixer.release()
+    assert loudest_of(stereo) < THRESHOLD
+    let energy: f64 = 0.0
+    for side in 0..2u64 {
+        let one: Vec<f32> = Vec.with_capacity(stereo.len() / 2)
+        for i in 0..stereo.len() / 2 { one.push(stereo[i * 2 + side]) }
+        for hop in weighted_hops(one, LOW_RATE.to_f32()) { energy += hop }
+    }
+    10.0 * (energy / (120.0 * LOW_RATE.to_f64())).log10().to_f32() - 0.691
+}
+
+test "every track is as loud as the others, and leaves the limiter alone" {
+    provide { std.tasks.PoolTasks } {
+        let least = std.f32.INFINITY
+        let most = -std.f32.INFINITY
+        for track in Track.ALL {
+            let loud = loudness_of(track)
+            least = least.min(loud)
+            most = most.max(loud)
+        }
+        assert most - least < 1.0
+    }
+}
+
+/// Whether every voice of `before` went on for one block from where it was, or came to its own end.
+priv fn went_on(before: [Voice], after: [Voice]) -> bool {
+    for i in 0..before.len() {
+        let old = before[i]
+        let now = after[i]
+        if !old.active || !now.active { continue }
+        let waited = old.delay.to_u64() - now.delay.to_u64()
+        if now.serial != old.serial || now.position != old.position + old.step * (BLOCK - waited) { return false }
+        if now.hold == 0 && old.hold.to_u64() > BLOCK { return false }
+    }
+    true
+}
+
+/// Every recording begins and ends at zero, so only a note that is cut or moved could click.
+test "every track starts again under the notes that still ring, and never lacks a voice" {
+    provide { std.tasks.PoolTasks } {
+        for track in Track.ALL {
+            let (control, mixer) = mixer(LOW_RATE)
+            control.music(.Some(track))
+            let block: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+            let blocks = (track.first_pass() * LOW_RATE.to_f64() / BLOCK.to_f64()).to_u64()
+            for i in 0..blocks - 6 {
+                mixer.fill(mut block)
+                // A voice that loses its place would be cut short.
+                let held: u64 = 0
+                for v in mixer.music.voices { if holding(v) { held += 1 } }
+                assert held < MUSIC_VOICES
+            }
+            // The last step sounds, and the next one is the first after the introduction, which is only for the first time.
+            let band = mixer.player.band
+            assert band.section == 1 && band.bar == 0 && band.step == 0
+            let ringing: u64 = 0
+            for _ in 0..12u64 {
+                let before = mixer.music.voices.clone()
+                let returns = mixer.player.band.step == 0
+                mixer.fill(mut block)
+                assert went_on(before, mixer.music.voices)
+                if returns && mixer.player.band.step == 1 { for v in before { if v.active { ringing += 1 } } }
+            }
+            assert mixer.player.band.section == 1 && mixer.player.band.step == 1
+            assert ringing > 0
+            control.release()
+            mixer.release()
+        }
+    }
+}
+
+test "the pitched instruments are in tune" {
+    for instrument in [Instrument.Slats, Instrument.Fiddle, Instrument.Dulcimer, Instrument.Shawm] {
+        for index in 0..instrument.keys() {
+            let wanted = hertz(instrument.key(index))
+            let clip = render_instrument(instrument, index, TEST_RATE)
+            // Past the slide into the note.
+            let from: u64 = if instrument == .Slats { 2_400 } else { 12_000 }
+            let cents = 1200.0 * (pitch_of(clip.wave[from..], wanted) / wanted).log2()
+            assert cents.abs() < 8.0
+        }
+    }
+}

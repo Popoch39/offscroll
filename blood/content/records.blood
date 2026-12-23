@@ -380,6 +380,8 @@ impl Read for ProjectileFile {
 
 priv struct StageFile {
     name: str
+    /// See [[StageLook.music]].
+    music: str
     floors: Vec<sim.Floor>
     solids: Vec<Vec<sim.Vec2>>
     ledges: Vec<sim.Ledge>
@@ -511,11 +513,15 @@ impl Read for StageFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         v.check_fields(
             "StageFile",
-            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "hours", "forms"],
-            ["name", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "forms"],
+            [
+                "name", "music", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "hours",
+                "forms",
+            ],
+            ["name", "music", "floors", "solids", "ledges", "blast", "camera", "spawns", "respawns", "sprites", "forms"],
         )?
         StageFile {
             name: need(v, "name")?,
+            music: need(v, "music")?,
             floors: need(v, "floors")?,
             solids: need(v, "solids")?,
             ledges: need(v, "ledges")?,

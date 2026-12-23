@@ -188,13 +188,13 @@ priv struct Player {
     track: Option<Track>
     /// Means nothing while `track` is `None`.
     band: Ensemble
-    /// Frames before the next sixteenth.
+    /// Frames before the next step.
     wait: f64
     fade: f32
     fade_step: f32
-    /// Both scores, by track.
+    /// Every score, by track.
     styles: Vec<Style>
-    /// Notes of the current sixteenth.
+    /// Notes of the current step.
     notes: Vec<Note>
 }
 
@@ -226,7 +226,8 @@ pub fn playing_rate(sample_rate: u32) -> f32 { std.num.max(sample_rate, 8_000).t
 /// Silent until `ready` gives the recordings.
 pub fn Mixer.new(move receiver: Receiver, move ready: std.sync.Channel<Bank>, sample_rate: u32) -> Mixer {
     let rate = playing_rate(sample_rate)
-    let styles: Vec<Style> = [Style.of(.Menu), Style.of(.Battle)]
+    let styles: Vec<Style> = []
+    for track in Track.ALL { styles.push(Style.of(track)) }
     let band = Ensemble.new(styles[0], .Menu)
     Mixer {
         receiver: move receiver,
@@ -261,6 +262,9 @@ pub fn Mixer.release(move m: Mixer) {
     bank.release()
     std.sync.Channel.close_drain(move ready) { move late => late.release() }
 }
+
+/// The music that plays now. The one asked for takes its place once it has faded out.
+pub fn Mixer.track(m: Mixer) -> Option<Track> { m.player.track }
 
 /// Overwrites `stereo` with interleaved left and right samples.
 pub fn Mixer.fill(mut m: Mixer, mut stereo: [f32]) {

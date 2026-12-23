@@ -1,0 +1,330 @@
+/// The music of Lantern Gorge: a night festival at full speed, with a hammered dulcimer, a loud reed pipe and a hand gong.
+///
+/// Mixolydian on A: major, with the flat seventh that the chord of G brings.
+namespace audio
+
+priv fn gorge_themes() -> Vec<[str; 8]> {
+    [
+        [
+            "l..l..l.m.l.j.h.",
+            "i..i..i.k.i.g...",
+            "k..k..k.m.o.m.k.",
+            "l.......h...j...",
+            "o..o..o.n.l.j.l.",
+            "n..n..n.m.k.i.k.",
+            "l..i..l.n...l...",
+            "i.......l.m.n...",
+        ],
+        [
+            "h.jl..l.o...l...",
+            "n.mk..i.k.......",
+            "m.km..o.m...k...",
+            "j.hj..l.j.......",
+            "h.jl..o.q...o...",
+            "p.on..k.n...p...",
+            "n.l.i.l.n.l.i.l.",
+            "n...m...l.......",
+        ],
+        [
+            "l.l.....o.o.....",
+            "n.m.k...i.......",
+            "k.k.....m.m.....",
+            "l.k.j...h.......",
+            "l.l.....q.q.....",
+            "p.n.k...n.......",
+            "l...n...p...n...",
+            "l...i...l.......",
+        ],
+    ]
+}
+
+priv fn gorge_leads() -> Vec<[str; 8]> {
+    [
+        [
+            "m-------k---m---",
+            "l-----------h-j-",
+            "k-------i---m---",
+            "n-----m-k-------",
+            "o-------m---k---",
+            "l-------j-------",
+            "n---m---k---i---",
+            "l-------------..",
+        ],
+        [
+            "k---m---o-------",
+            "q---o---l-------",
+            "m-----k-m---i---",
+            "k-----------i-k-",
+            "m-------o---m---",
+            "l-----j-h-------",
+            "i---k---n-------",
+            "p-----n-l-----..",
+        ],
+        [
+            "o-----------m---",
+            "l---j---l-------",
+            "m-----------k---",
+            "i---g---i-k-----",
+            "m---k---m---o---",
+            "q-------o---l---",
+            "n-------p---n---",
+            "l-------i-----..",
+        ],
+    ]
+}
+
+priv fn gorge_answers() -> Vec<[str; 8]> {
+    [
+        [
+            "................",
+            "........k---i---",
+            "h-----------....",
+            "........j---l---",
+            "................",
+            "........n---k---",
+            "i-----------....",
+            "l-----------....",
+        ],
+        [
+            "h---------------",
+            "............i-k-",
+            "m-----------....",
+            "l-----------....",
+            "............l-m-",
+            "n-----------....",
+            "n-------l-------",
+            "i-----------....",
+        ],
+    ]
+}
+
+priv fn gorge_quiet() -> Vec<[str; 8]> {
+    [
+        [
+            "i...k...m.......",
+            "k...n...k.......",
+            "m...k...h.......",
+            "j...h...l.......",
+            "m...k...i.......",
+            "n...p...n.......",
+            "l...n...p.......",
+            "l...............",
+        ],
+        [
+            "m.......k...i...",
+            "n.......k.......",
+            "o.......m...k...",
+            "l.......j.......",
+            "k...m...p.......",
+            "n...k...i.......",
+            "l.......n.......",
+            "i...............",
+        ],
+    ]
+}
+
+priv fn gorge_low() -> Vec<[str; 8]> {
+    [
+        [
+            "................",
+            "........g---i---",
+            "h---------------",
+            "e---------------",
+            "................",
+            "........b---d---",
+            "e---------------",
+            "g-------e-------",
+        ],
+    ]
+}
+
+priv fn gorge_grooves() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9.....7...8.7..."),
+            (.Chu, "....6..4....6.4."),
+            (.Shime, "..5...5...5...55"),
+            (.Gong, "7.447.447.447.44"),
+        ],
+        [
+            (.Odaiko, "9..7..8.....7.7."),
+            (.Chu, "......5.6....66."),
+            (.Shime, "5.345.345.345.34"),
+            (.Gong, "7..7..7.7..7..7."),
+        ],
+        [
+            (.Odaiko, "9...8...9...8..."),
+            (.Chu, "..5...5...5..55."),
+            (.Shime, "6.446.446.446.44"),
+            (.Gong, "..7...7...7...7."),
+        ],
+        [
+            (.Odaiko, "9..9....8..8...."),
+            (.Chu, "......55......66"),
+            (.Rim, "....7.......7..."),
+            (.Gong, "7.447.447.447.44"),
+        ],
+    ]
+}
+
+priv fn gorge_fills() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9.......9......."),
+            (.Chu, "6.6.66.677778888"),
+            (.Gong, "7.447.44........"),
+        ],
+        [
+            (.Odaiko, "9..9..9.9..9..9."),
+            (.Shime, "5.55.55.66667777"),
+            (.Gong, "7..7..7.7..7..7."),
+        ],
+        [
+            (.Odaiko, "9.......9...9..."),
+            (.Shime, "4455556666777788"),
+            (.Rim, "....8.......8.8."),
+        ],
+    ]
+}
+
+/// Drums alone, one figure per bar.
+priv fn gorge_break() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9..9..9.....9..."),
+            (.Gong, "7.447.447.447.44"),
+        ],
+        [
+            (.Chu, "8.8.88.88.8.88.8"),
+            (.Odaiko, "9.......9......."),
+            (.Gong, "7...7...7...7..."),
+        ],
+        [
+            (.Odaiko, "9...9..9..9.9..."),
+            (.Shime, "6.446.446.446.44"),
+            (.Rim, "..8...8...8...8."),
+        ],
+        [
+            (.Odaiko, "9.......9..9...."),
+            (.Chu, "....7777....8888"),
+            (.Gong, "7..7..7.7..7..7."),
+        ],
+    ]
+}
+
+priv fn gorge_calm() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "7..............."),
+            (.Shaker, "2...3...2...3..."),
+            (.Gong, "5.......4......."),
+        ],
+        [
+            (.Odaiko, "7.........4....."),
+            (.Shaker, "2...3...2...3..."),
+            (.Gong, "5.....4........."),
+        ],
+    ]
+}
+
+priv fn gorge_rise() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9...7...8...7..."),
+            (.Shime, "4.3.4.3.5.4.5.45"),
+            (.Gong, "6...6...6...6.6."),
+        ],
+    ]
+}
+
+priv fn gorge_intro() -> Section {
+    Section {
+        bars: 4,
+        chords: "AGAG",
+        figures: 0.8,
+        bass: 0.8,
+        reeds: 0.5,
+        grooves: gorge_rise(),
+        fills: gorge_fills(),
+    }
+}
+priv fn gorge_a() -> Section {
+    Section {
+        chords: "AGDAAGEE",
+        theme: gorge_themes(),
+        figures: 0.4,
+        bass: 1.0,
+        reeds: 0.35,
+        grooves: gorge_grooves(),
+        fills: gorge_fills(),
+    }
+}
+priv fn gorge_a_answered() -> Section { Section { doubled: true, lead: gorge_answers(), ..gorge_a() } }
+priv fn gorge_b() -> Section {
+    Section {
+        chords: "DABGDAGE",
+        lead: gorge_leads(),
+        figures: 0.75,
+        bass: 1.0,
+        reeds: 0.7,
+        grooves: gorge_grooves(),
+        fills: gorge_fills(),
+    }
+}
+priv fn gorge_drums() -> Section {
+    Section { bars: 4, chords: "A", reeds: 0.35, grooves: gorge_break(), hold: 1, fills: gorge_fills() }
+}
+/// The lanterns go up: the festival is far below.
+priv fn gorge_c() -> Section {
+    Section {
+        chords: "BGDABGEE",
+        theme: gorge_quiet(),
+        lead: gorge_low(),
+        bass: 0.5,
+        reeds: 1.0,
+        grooves: gorge_calm(),
+        fills: gorge_rise(),
+    }
+}
+priv fn gorge_build() -> Section {
+    Section {
+        bars: 4,
+        chords: "DGEE",
+        figures: 0.9,
+        bass: 0.9,
+        reeds: 0.7,
+        grooves: gorge_rise(),
+        fills: gorge_fills(),
+    }
+}
+
+priv fn gorge_style() -> Style {
+    Style {
+        tempo: 144.0,
+        level: 0.95,
+        swing: 0.1,
+        // The letter `h` is the A above middle C.
+        key: 57.0,
+        scale: [0.0, 2.0, 4.0, 5.0, 7.0, 9.0, 10.0],
+        theme: .Dulcimer,
+        lead: .Shawm,
+        chords: [
+            Chord { letter: 'A', root: 33.0, figures: ["h.l.j.l.h.l.j.l.", "h..l..j.h..l..j."] },
+            Chord { letter: 'G', root: 43.0, figures: ["g.k.i.k.g.k.i.k.", "g..k..i.g..k..i."] },
+            Chord { letter: 'D', root: 38.0, figures: ["f.k.h.k.f.k.h.k.", "f..k..h.f..k..h."] },
+            Chord { letter: 'E', root: 40.0, figures: ["g.l.i.l.g.l.i.l.", "g..l..i.g..l..i."] },
+            Chord { letter: 'B', root: 35.0, figures: ["f.k.i.k.f.k.i.k.", "f..k..i.f..k..i."] },
+        ],
+        bass: ["r..r..r.r..r..o.", "r.r...o.r.r...f.", "r...r...r.r.o.r."],
+        sections: [
+            gorge_intro(),
+            gorge_a(),
+            gorge_a_answered(),
+            gorge_b(),
+            gorge_drums(),
+            gorge_c(),
+            gorge_build(),
+        ],
+        form: [0, 1, 2, 3, 4, 2, 3, 5, 6, 1, 3, 4, 5, 6, 2, 3, 6],
+    }
+}
