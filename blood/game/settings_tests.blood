@@ -40,6 +40,17 @@ test "missing fields and wild values are repaired" {
     assert s.video.vsync == VSync.Mailbox
 }
 
+test "an address from the file only keeps what can be typed" {
+    let s = Settings.from_ron("(address: \"caf\u{e9} 127.0.0.1:7000\")")?
+    s.repair()
+    assert s.address == "caf127.0.0.1:7000"
+    drop_last(mut s.address)
+    assert s.address == "caf127.0.0.1:700"
+    let long = Settings { address: "\u{e9}a".repeat(100) }
+    long.repair()
+    assert long.address.len() == LONGEST
+}
+
 test "unplayable bindings lose nothing else" {
     let settings = Settings {}
     let mine = input.Bindings.pad(.Xbox)

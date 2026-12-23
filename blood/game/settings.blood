@@ -140,6 +140,9 @@ pub fn Settings.repair(mut s: Settings) {
     s.rules.stocks = clamped(s.rules.stocks.to_u64(), 1, MAX_STOCKS.to_u64()).to_u8()
     s.rules.minutes = std.num.min(s.rules.minutes, MAX_MINUTES)
     s.rules.launch_rate = clamped(s.rules.launch_rate.to_u64(), LAUNCH_RATE_MIN.to_u64(), LAUNCH_RATE_MAX.to_u64()).to_u16()
+    let address = ""
+    for c in s.address.chars() { if is_typable(c) && address.len() < LONGEST { address.push_char(c) } }
+    s.address = address
     for p in mut s.profiles {
         p.pad = repaired_bindings(p.pad.take(), input.Bindings.pad(.Xbox))
         p.keys_alone = repaired_bindings(p.keys_alone.take(), input.Bindings.keyboard(.Alone))
