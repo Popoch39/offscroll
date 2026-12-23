@@ -902,6 +902,30 @@ fn a_blow_hurts_and_freezes_without_letting_go() {
 }
 
 #[test]
+fn a_command_grab_joins_the_throw_of_the_ground_where_it_caught_its_victim() {
+    let mut g = Game::new();
+    let grab = g.mv(Slot::Grab).hitboxes.clone();
+    *g.mv(Slot::SpecialSide) = MoveDef {
+        kind: MoveKind::Special,
+        total: 40,
+        hitboxes: grab,
+        follow_up: Some(FollowUp { next: Slot::ThrowForward as u8, window: (1, 40), trigger: Trigger::Hit }),
+        ..MoveDef::default()
+    };
+    // In the air the victim would be 10 units away on frame 2, on the ground on frame 6.
+    let reel = |at: [f32; 9]| at.map(|x| Carry { at: vec2(x, 0.0), ..Carry::default() }).to_vec();
+    g.mv(Slot::ThrowForward).carry = reel([14.0, 10.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0]);
+    g.mv(Slot::ThrowForward).on_ground = Some(Slot::ThrowUp as u8);
+    g.mv(Slot::ThrowUp).carry = reel([30.0, 26.0, 22.0, 18.0, 14.0, 10.0, 6.0, 4.0, 4.0]);
+    g.face_off();
+    let x = g.f(1).pos.x;
+    assert_eq!(x - g.f(0).pos.x, 10.0);
+    g.start_move(0, Slot::SpecialSide);
+    g.until_action(1, Action::Grabbed);
+    assert_eq!((g.f(0).mv, g.f(0).frame, g.f(1).pos.x), (Slot::ThrowUp as u8, 6, x));
+}
+
+#[test]
 fn a_thrown_fighter_cannot_be_grabbed_again_at_once() {
     let mut g = grab(0.0);
     g.tap(0, UP);

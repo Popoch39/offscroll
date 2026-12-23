@@ -59,6 +59,16 @@ pub(crate) fn build(
         let grabs = mv.kind == MoveKind::Special && mv.hitboxes.iter().any(|h| h.kind == HitKind::Grab);
         let throws = mv.follow_up.is_some_and(|f| defs[usize::from(f.next)].kind == MoveKind::Throw);
         report.check(!grabs || throws, format!("moves.{id}.follow_up"), "a command grab must lead to a throw")?;
+        if let Some(aim) = mv.aim_down {
+            let next = &defs[usize::from(aim.next)];
+            let first = |m: &MoveDef| m.hitboxes.iter().map(|h| h.frames.0).min().unwrap_or(0);
+            let early = aim.until >= 1 && aim.until < first(mv).min(first(next));
+            report.check(
+                early && next.kind == mv.kind,
+                format!("moves.{id}.aim_down"),
+                "must lead to a move of its kind, before the first hit of either",
+            )?;
+        }
         if let Some(c) = mv.choice {
             let field = format!("moves.{id}.throw.choice");
             // First frame on which a throw does something to its victim.
@@ -444,6 +454,10 @@ fn build_move(m: &MoveFile, baker: &Baker, names: &Names, cues: &mut Vec<String>
         choice,
         once_per_air: m.once_per_air,
         on_ground: m.on_ground.as_ref().map(|next| names.mv(next, field("on_ground"))).transpose()?,
+        aim_down: match &m.aim_down {
+            Some((next, until)) => Some(AimDown { next: names.mv(next, field("aim_down"))?, until: *until }),
+            None => None,
+        },
     };
     check_move(&def, m, &field, report)?;
     Ok(def)

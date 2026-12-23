@@ -1,7 +1,7 @@
 //! Projectiles: small entities with their own hitbox, speed and lifetime.
 
 use crate::collision;
-use crate::combat::{self, Clashes, stale_of};
+use crate::combat::{self, Clashes, Hit, stale_of};
 use crate::consts::*;
 use crate::data::*;
 use crate::events::{Event, Events};
@@ -18,22 +18,27 @@ pub fn shape(def: &ProjectileDef, shot: &Projectile) -> Capsule {
     Capsule { a: shot.pos + tail, b: shot.pos, r: grown }
 }
 
-/// Starts a projectile. Without a `mv`, it belongs to the owner's current move. With one, it prolongs a hit of that move,
-/// which the stale queue has already counted.
-pub fn spawn(data: &GameData, state: &mut MatchState, owner: u8, id: u8, at: Vec2, angle: f32, mv: Option<u8>) {
+/// Starts a projectile of the owner's current move. An `echo_of` a hit prolongs it instead: the stale queue has already
+/// counted that move, and nothing starts before the victim leaves hitlag.
+pub fn spawn(data: &GameData, state: &mut MatchState, owner: u8, id: u8, at: Vec2, angle: f32, echo_of: Option<&Hit>) {
     let f = state.fighters[usize::from(owner)];
     let Some(def) = data.fighters[usize::from(f.def)].projectiles.get(usize::from(id)) else { return };
     let same = |p: &Projectile| p.active && p.owner == owner && p.def == id && p.source == f.def;
     if def.max_active > 0 {
         let alive = state.projectiles.iter().filter(|p| same(p)).count();
         if alive >= usize::from(def.max_active)
-            && let Some(oldest) = state.projectiles.iter_mut().filter(|p| same(p)).max_by_key(|p| p.age)
+            && let Some(oldest) = state
+                .projectiles
+                .iter_mut()
+                .filter(|p| same(p))
+                .max_by_key(|p| state.projectile_serial.wrapping_sub(p.serial))
         {
             oldest.active = false;
         }
     }
     let free = state.projectiles.iter().position(|p| !p.active);
     let Some(slot) = free else { return };
+    let wait = echo_of.map_or(0, |hit| state.fighters[usize::from(hit.victim)].hitlag);
     state.projectile_serial = state.projectile_serial.wrapping_add(1);
     state.projectiles[slot] = Projectile {
         active: true,
@@ -41,13 +46,14 @@ pub fn spawn(data: &GameData, state: &mut MatchState, owner: u8, id: u8, at: Vec
         owner,
         source: f.def,
         def: id,
-        mv: mv.unwrap_or(f.mv),
+        mv: echo_of.map_or(f.mv, |hit| hit.mv),
         attack: f.attack,
-        counted: mv.is_some(),
+        counted: echo_of.is_some(),
         pos: at,
         last_pos: at,
         vel: polar(angle, def.speed).faced(f.facing),
         facing: f.facing,
+        wait,
         life: def.lifetime.saturating_add(def.delay),
         ..Projectile::default()
     };
@@ -63,6 +69,10 @@ pub fn update(data: &GameData, stage: &StageDef, state: &mut MatchState, events:
             state.projectiles[i].active = false;
             continue;
         };
+        if shot.wait > 0 {
+            state.projectiles[i].wait -= 1;
+            continue;
+        }
         shot.last_pos = shot.pos;
         shot.age = shot.age.saturating_add(1);
         if shot.age > shot.life {

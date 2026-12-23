@@ -149,7 +149,7 @@ fn special(name: &'static str, airborne: bool, stick: [f32; 2]) -> Scene {
 /// Ghanta uses a special on a victim that stands close, or at the end of her rope.
 fn ferry(name: &'static str, far: bool, stick: [f32; 2]) -> Scene {
     let prepare: fn(&mut MatchState) =
-        if far { |s| place(s, &[(-30.0, 1.0), (22.0, -1.0)]) } else { |s| place(s, &[(-12.0, 1.0), (6.0, -1.0)]) };
+        if far { |s| place(s, &[(-30.0, 1.0), (8.0, -1.0)]) } else { |s| place(s, &[(-12.0, 1.0), (6.0, -1.0)]) };
     Scene {
         script: vec![Hold(0, 3, 4, stick, SPECIAL)],
         shots: (4..=76).step_by(2).collect(),
@@ -198,6 +198,20 @@ fn aimed(name: &'static str, stick: [f32; 2]) -> Scene {
         script: vec![Hold(0, 3, 4, R, SPECIAL), Hold(0, 20, 60, stick, 0)],
         shots: (30..=90).step_by(2).collect(),
         ..mooring
+    }
+}
+
+/// Ghanta casts her hook down from the air, then throws whoever it caught toward `stick`.
+fn sounding(name: &'static str, stick: [f32; 2]) -> Scene {
+    let down = [0.71, -0.71];
+    Scene {
+        script: vec![Hold(0, 3, 4, down, SPECIAL), Hold(0, 5, 17, down, 0), Hold(0, 22, 60, stick, 0)],
+        shots: (4..=76).step_by(2).collect(),
+        ..crash(name, &[1, 0], |s| {
+            above(s);
+            s.fighters[1].pos.x = 14.0;
+            s.fighters[1].last_pos.x = 14.0;
+        })
     }
 }
 
@@ -400,6 +414,8 @@ fn scenes() -> Vec<Scene> {
         ferry("ghanta_mooring", true, R),
         ferry("ghanta_mooring_close", false, R),
         ferry("ghanta_maelstrom", false, D),
+        sounding("ghanta_sounding", N),
+        sounding("ghanta_sounding_back", L),
         aimed("ghanta_mooring_back", L),
         aimed("ghanta_mooring_up", U),
         aimed("ghanta_mooring_down", D),

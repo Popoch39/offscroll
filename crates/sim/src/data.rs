@@ -157,6 +157,7 @@ anims! {
     Lying, GetupStand, GetupRoll, Tech, TechRoll, TechWall, Dizzy, GrabHold, Grabbed, GrabRelease,
     LedgeHang, LedgeGetup, LedgeRoll, LedgeJump, WallJump, Respawn, Taunt, Victory, Defeat, Trip,
     Launched, Spin, Carried, LedgeSnap, GetupRollBack, TechRollBack,
+    AirJumpBack,
 }
 
 /// Hurtboxes of one animation, sampled once per tick in the fighter's local space (facing right).
@@ -252,6 +253,16 @@ pub struct MoveDef {
     pub once_per_air: bool,
     /// Move that takes the place of this one when its user stands on the ground. Both count as the same attack.
     pub on_ground: Option<u8>,
+    /// Other version of the move, for a stick held diagonally down in the air.
+    pub aim_down: Option<AimDown>,
+}
+
+/// Both versions count as the same attack, and share their frames until the choice is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AimDown {
+    pub next: u8,
+    /// Last frame on which the stick is read, and on which landing straightens the move again.
+    pub until: u16,
 }
 
 /// How the body of a held fighter hangs from its holder.
@@ -521,6 +532,8 @@ pub enum Direction {
     Away,
     Forward,
     Backward,
+    /// Toward the attacker's current position, for a projectile too.
+    Toward,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

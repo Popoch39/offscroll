@@ -3,11 +3,12 @@
 
 use std::thread;
 
+use crate::balance::survive;
 use crate::common::{IDLE, Sim, arena, load, press};
 use content::Content;
 use sim::data::{MoveKind, Slot};
 use sim::input::button;
-use sim::{Action, Event, Input, MatchState, combat, vec2};
+use sim::{Action, Event, Fighter, Input, MatchState, combat, vec2};
 
 /// Longest wait for a second hit.
 const PATIENCE: u32 = 90;
@@ -34,22 +35,25 @@ fn free(action: Action) -> bool {
     matches!(action, Idle | Walk | Dash | Run | RunStop | Turn | Crouch | Air | AirJump)
 }
 
-/// The victim cannot do anything about the next hit.
-fn helpless(state: &MatchState) -> bool {
-    matches!(state.fighters[1].action, Action::Hitstun | Action::Grabbed)
-}
-
 /// Plays on from a hit, and returns the state right after `mv` connects while the victim is still in hitstun.
 fn link(content: &Content, from: MatchState, mv: u8, plan: Plan, di: Input) -> Option<MatchState> {
+    chase(content, from, mv, plan, |victim| matches!(victim.action, Action::Hitstun | Action::Grabbed).then_some(di))
+}
+
+/// The same against a victim that answers with `reply`, for as long as it gives one.
+fn chase(
+    content: &Content,
+    from: MatchState,
+    mv: u8,
+    plan: Plan,
+    reply: impl Fn(&Fighter) -> Option<Input>,
+) -> Option<MatchState> {
     let mut sim = Sim::new(content, from);
     let def = &content.game.fighters[usize::from(from.fighters[0].def)];
     let kind = def.moves[usize::from(mv)].kind;
     let (mut chased, mut airborne, mut started) = (0, 0, false);
     for _ in 0..PATIENCE {
-        let was_helpless = helpless(&sim.state);
-        if !was_helpless {
-            return None;
-        }
+        let di = reply(&sim.state.fighters[1])?;
         let me = &sim.state.fighters[0];
         let side = (sim.state.fighters[1].pos.x - me.pos.x).signum();
         let toward = vec2(side, 0.0);
@@ -267,6 +271,182 @@ fn everyone_has_a_throw_that_combos() {
     }
 }
 
+/// Ghanta's hook, neutral on the stick, right after the slam lets go of its victim: caught close, halfway and far.
+fn slammed(content: &Content, a: usize, v: usize, x: f32, percent: f32) -> Vec<MatchState> {
+    [8.0, 20.0, 34.0]
+        .into_iter()
+        .map(|gap| {
+            let mut sim = Sim::new(content, arena(content, a, v, x, gap));
+            sim.state.fighters[1].percent = percent;
+            sim.start(0, Slot::SpecialSide as u8);
+            while sim.state.fighters[1].action != Action::Grabbed {
+                assert_eq!(sim.state.fighters[0].action, Action::Move, "misses from {gap}");
+                sim.tick(IDLE, IDLE);
+            }
+            released(content, sim.state)
+        })
+        .collect()
+}
+
+/// Whether the move itself landed, not an echo left by the one before.
+fn struck(state: &MatchState) -> bool {
+    state.fighters[0].connected
+}
+
+fn ferrywoman(content: &Content) -> usize {
+    content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster")
+}
+
+const AFTER_A_SLAM: [Slot; 7] =
+    [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::SmashUp, Slot::SpecialUp];
+
+#[test]
+fn a_slam_combos_at_low_and_mid_percent() {
+    let content = &load();
+    let a = ferrywoman(content);
+    let mut dropped = Vec::new();
+    for v in 0..content.game.fighters.len() {
+        for percent in [0.0, 20.0, 40.0, 60.0] {
+            let starts = slammed(content, a, v, 0.0, percent);
+            let links: Vec<_> = AFTER_A_SLAM
+                .into_iter()
+                .filter(|next| {
+                    let kind = content.game.fighters[a].moves[*next as usize].kind;
+                    // From any distance, whatever the victim holds.
+                    starts.iter().all(|&s| {
+                        defences().into_iter().all(|di| {
+                            let mut tries = plans(kind).into_iter();
+                            tries.any(|p| link(content, s, *next as u8, p, di).is_some_and(|s| struck(&s)))
+                        })
+                    })
+                })
+                .map(Slot::name)
+                .collect();
+            println!("  slam on {} at {percent}%: {links:?}", content.game.fighters[v].name);
+            if links.is_empty() {
+                dropped.push((v, percent));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "the slam leads to nothing: {dropped:?}");
+}
+
+/// Whether a victim that has just been struck, and holds `di` until it can recover, is lost.
+fn dies(content: &Content, from: MatchState, di: Input) -> bool {
+    let mut sim = Sim::new(content, from);
+    for _ in 0..300 {
+        let victim = &sim.state.fighters[1];
+        let input = if victim.hitlag > 0 { di } else { survive(victim) };
+        sim.tick(IDLE, input);
+        if sim.events.as_slice().iter().any(|e| matches!(e, Event::Knockout { fighter: 1, .. })) {
+            return true;
+        }
+    }
+    false
+}
+
+/// At high percent the slam is a guess. Nothing after it KOs for certain: a victim that holds the right way survives, or
+/// is out of reach before she gets there. But one whose escape she guesses, here a jump as soon as it can, is lost.
+#[test]
+fn a_slam_leads_to_a_ko_on_a_read_and_never_for_certain() {
+    let content = &load();
+    let a = ferrywoman(content);
+    let mut wrong = Vec::new();
+    for v in 0..content.game.fighters.len() {
+        for percent in [90.0, 100.0, 110.0] {
+            let mut reads = 0;
+            for x in [0.0, 20.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0] {
+                let start = slammed(content, a, v, x, percent)[1];
+                let follow_ups = || {
+                    AFTER_A_SLAM.into_iter().flat_map(|next| {
+                        let plans = plans(content.game.fighters[a].moves[next as usize].kind);
+                        plans.into_iter().map(move |plan| (next as u8, plan))
+                    })
+                };
+                let certain = defences().into_iter().all(|di| {
+                    let mut hits = follow_ups().filter_map(|(mv, plan)| link(content, start, mv, plan, di));
+                    hits.any(|hit| struck(&hit) && defences().into_iter().all(|second| dies(content, hit, second)))
+                });
+                let read = defences().into_iter().any(|di| {
+                    let jumps = |victim: &Fighter| {
+                        let ready = matches!(victim.action, Action::Tumble | Action::Air) && victim.jumps_left > 0;
+                        Some(if ready { Input { buttons: button::JUMP, ..di } } else { di })
+                    };
+                    let mut hits = follow_ups().filter_map(|(mv, plan)| chase(content, start, mv, plan, jumps));
+                    hits.any(|hit| struck(&hit) && dies(content, hit, di))
+                });
+                reads += u32::from(read);
+                if certain {
+                    wrong.push(format!("{v} at {percent}% from {x}: certain"));
+                }
+            }
+            println!("  slam on {v} at {percent}%: a read KOs from {reads} places of 9");
+            if reads == 0 {
+                wrong.push(format!("{v} at {percent}%: no KO"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+const FOLLOW_UPS: [Slot; 6] =
+    [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::Grab];
+
+/// The moves that a starter leads to at a percent, whichever way the victim holds.
+fn follow_ups(content: &Content, a: usize, v: usize, starter: Slot, percent: f32) -> Vec<&'static str> {
+    let def = &content.game.fighters[a];
+    let starts = open(content, a, v, starter as u8, percent);
+    let holds = |next: &Slot| {
+        let kind = def.moves[*next as usize].kind;
+        defences().into_iter().all(|di| {
+            starts.iter().any(|&s| plans(kind).into_iter().any(|p| link(content, s, *next as u8, p, di).is_some()))
+        })
+    };
+    FOLLOW_UPS.iter().filter(|next| holds(next)).map(|next| next.name()).collect()
+}
+
+#[test]
+fn the_neutral_air_of_ghanta_starts_combos_on_everyone() {
+    let content = &load();
+    let fighters = &content.game.fighters;
+    let me = fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    let mut dropped = Vec::new();
+    for (v, victim) in fighters.iter().enumerate() {
+        for percent in [0.0, 20.0, 40.0] {
+            let links = follow_ups(content, me, v, Slot::AirNeutral, percent);
+            println!("  {} at {percent}%: {links:?}", victim.name);
+            if links.is_empty() {
+                dropped.push(format!("{} at {percent}%", victim.name));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "neutral air leads to nothing on {dropped:?}");
+}
+
+/// Her answers up close, on every fighter and not only on the next one of the roster.
+#[test]
+fn ghanta_starts_combos_from_the_ground() {
+    let content = &load();
+    let a = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    let percents = [0.0, 20.0, 40.0, 60.0];
+    let mut wrong = Vec::new();
+    for (v, victim) in content.game.fighters.iter().enumerate() {
+        // Before her rework, up tilt led to something at 0% only, and down tilt at two of these percents at most.
+        for (starter, least) in [(Slot::ThrowDown, 4), (Slot::TiltUp, 2), (Slot::TiltDown, 3)] {
+            let mut linked = 0;
+            for percent in percents {
+                let links = follow_ups(content, a, v, starter, percent);
+                println!("  {} on {} at {percent}%: {links:?}", starter.name(), victim.name);
+                linked += usize::from(!links.is_empty());
+            }
+            if linked < least {
+                wrong.push(format!("{} on {}: {linked} of {percents:?}", starter.name(), victim.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn everyone_has_a_combo_starter() {
     let content = &load();
@@ -284,20 +464,7 @@ fn everyone_has_a_combo_starter() {
             Slot::ThrowUp,
         ] {
             for percent in [0.0, 20.0, 40.0, 60.0] {
-                let v = (a + 1) % fighters;
-                let mut links = Vec::new();
-                let starts = open(content, a, v, starter as u8, percent);
-                for next in [Slot::AirNeutral, Slot::AirForward, Slot::AirBack, Slot::AirUp, Slot::TiltUp, Slot::Grab] {
-                    let kind = def.moves[next as usize].kind;
-                    let holds = defences().into_iter().all(|di| {
-                        starts
-                            .iter()
-                            .any(|&s| plans(kind).into_iter().any(|p| link(content, s, next as u8, p, di).is_some()))
-                    });
-                    if holds {
-                        links.push(next.name());
-                    }
-                }
+                let links = follow_ups(content, a, (a + 1) % fighters, starter, percent);
                 if !links.is_empty() {
                     println!("  {} {} at {percent}%: {links:?}", def.name, starter.name());
                     found += 1;

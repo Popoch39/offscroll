@@ -6,6 +6,7 @@ use crate::consts::*;
 use crate::data::*;
 use crate::events::{Event, Events};
 use crate::fighter::{self, body};
+use crate::flow::bottom_line;
 use crate::input::button;
 use crate::knockback::{self as kb, HitstunClock, KnockbackInput, ShieldClass};
 use crate::math::{Capsule, Vec2, angle_of, polar, sign, vec2};
@@ -98,7 +99,7 @@ pub fn resolve(data: &GameData, stage: &StageDef, state: &mut MatchState, events
     // Everything is gathered before anything is applied, so two attacks can trade.
     let mut hits = Hits { list: [None; MAX_HITS], len: 0 };
     gather_fighter_hits(data, state, &clashes, &mut hits);
-    gather_projectile_hits(data, state, &clashes, &mut hits, events);
+    gather_projectile_hits(data, stage, state, &clashes, &mut hits, events);
     let reaches = gather_grabs(data, state);
 
     let list = &mut hits.list[..hits.len];
@@ -437,9 +438,10 @@ fn gather_fighter_hits(data: &GameData, state: &mut MatchState, clashes: &Clashe
                 let mut direction = match h.hit.direction {
                     Direction::Forward => attacker.facing,
                     Direction::Backward => -attacker.facing,
-                    Direction::Away => {
+                    Direction::Away | Direction::Toward => {
                         let away = sign(victim.pos.x - attacker.pos.x);
-                        if away == 0.0 { attacker.facing } else { away }
+                        let away = if away == 0.0 { attacker.facing } else { away };
+                        if h.hit.direction == Direction::Toward { -away } else { away }
                     }
                 };
                 let mut hit_def = h.hit;
@@ -541,6 +543,7 @@ fn outcome(data: &GameData, victim: &Fighter, hit: &HitDef, shape: Capsule, swep
 
 fn gather_projectile_hits(
     data: &GameData,
+    stage: &StageDef,
     state: &mut MatchState,
     clashes: &Clashes,
     hits: &mut Hits,
@@ -567,6 +570,11 @@ fn gather_projectile_hits(
                 continue;
             }
             let Some((outcome, at)) = outcome(data, &victim, &def.hit, shape, swept) else { continue };
+            // Being drawn in must not save anyone from a launch that KOs.
+            if def.hit.direction == Direction::Toward && leaves(stage, &victim, &data.fighters[usize::from(victim.def)])
+            {
+                continue;
+            }
             let stale = stale_of(&state.fighters[usize::from(shot.owner)], shot.mv);
             let reflectable = def.reflectable && def.hit.damage * shot.power * stale <= REFLECT_MAX_DAMAGE;
             if victim.reflect_left > 0 && outcome != Outcome::Shield && reflectable {
@@ -575,7 +583,11 @@ fn gather_projectile_hits(
             }
             let along = sign(shot.vel.x);
             let away = sign(victim.pos.x - shot.pos.x);
+            let owner = &state.fighters[usize::from(shot.owner)];
+            let toward = sign(owner.pos.x - victim.pos.x);
             let direction = match def.hit.direction {
+                Direction::Toward if toward != 0.0 => toward,
+                Direction::Toward => -owner.facing,
                 Direction::Away if away != 0.0 => away,
                 Direction::Backward => -shot.facing,
                 _ if along != 0.0 => along,
@@ -641,6 +653,7 @@ fn apply(
             // Toward the attacker, wherever its hit launches. A shot may come from far behind its owner.
             let toward = match hit.source {
                 Source::Fighter(a) => sign(state.fighters[usize::from(a)].pos.x - state.fighters[v].pos.x),
+                Source::Projectile(_) if hit.def.direction == Direction::Toward => hit.direction,
                 Source::Projectile(_) => -hit.direction,
             };
             if let Some((multiplier, min, max, next)) = counter {
@@ -1026,15 +1039,20 @@ pub(crate) fn release_ties(state: &mut MatchState, i: usize) {
     }
 }
 
-/// Bell hits ring again after a delay.
+/// Bell hits ring again, a delay after the victim leaves hitlag.
 fn echo(data: &GameData, state: &mut MatchState, hit: &Hit) {
     if hit.def.effect != Effect::Toll || !matches!(hit.source, Source::Fighter(_)) {
         return;
     }
     let owner = state.fighters[usize::from(hit.owner)];
     if let Mechanic::Echo { projectile } = data.fighters[usize::from(owner.def)].mechanic {
-        projectile::spawn(data, state, hit.owner, projectile, hit.at, 0.0, Some(hit.mv));
+        projectile::spawn(data, state, hit.owner, projectile, hit.at, 0.0, Some(hit));
     }
+}
+
+/// About to be launched, or on its way to a blast line.
+fn leaves(stage: &StageDef, f: &Fighter, def: &FighterDef) -> bool {
+    f.action == Action::Hitstun && (f.hitlag > 0 && f.pending_di || will_die(stage, f, def))
 }
 
 /// Follows the launch without DI until it crosses a blast line, touches ground, or loses its speed.
@@ -1043,10 +1061,11 @@ fn will_die(stage: &StageDef, f: &Fighter, def: &FighterDef) -> bool {
         return false;
     }
     let a = &def.attributes;
-    let (mut pos, mut own, mut launch, mut clock) = (f.pos, 0.0f32, f.launch, f.clock);
+    let (mut pos, mut own, mut launch, mut clock) = (f.pos, f.vel.y, f.launch, f.clock);
     let (gravity, limit) =
         if f.vertical { (a.launch_gravity, VERTICAL_LAUNCH_FALL_SPEED) } else { (a.gravity, a.fall_speed) };
-    for _ in 0..f.length {
+    let bottom = bottom_line(stage, f);
+    for _ in f.frame..f.length {
         let mut steps = clock.advance();
         while steps > 0.0 {
             let dt = steps.min(1.0);
@@ -1058,7 +1077,7 @@ fn will_die(stage: &StageDef, f: &Fighter, def: &FighterDef) -> bool {
             if pos.x < stage.blast.left || pos.x > stage.blast.right || pos.y > stage.blast.top {
                 return true;
             }
-            if pos.y < stage.blast.bottom {
+            if pos.y < bottom {
                 return true;
             }
             let lands = |fl: &Floor| from.y >= fl.y && pos.y < fl.y && pos.x > fl.x0 && pos.x < fl.x1;
@@ -1085,7 +1104,7 @@ fn hit_held(data: &GameData, state: &mut MatchState, by: u8, hitbox: u8) -> Opti
     // Everyone has moved since the last tick: the hit lands where the hands are now.
     place(data, state, usize::from(victim));
     let direction = match hit.direction {
-        Direction::Backward => -attacker.facing,
+        Direction::Backward | Direction::Toward => -attacker.facing,
         _ => attacker.facing,
     };
     Some(Hit {
@@ -1242,13 +1261,15 @@ fn resolve_grabs(
 
 /// Fighter `a` takes hold of fighter `v`. A command grab goes straight on to its own throw.
 fn seize(data: &GameData, state: &mut MatchState, events: &mut Events, a: usize, v: usize) {
-    let apart = (state.fighters[v].pos.x - state.fighters[a].pos.x) * state.fighters[a].facing;
+    let apart = (state.fighters[v].pos - state.fighters[a].pos).faced(state.fighters[a].facing);
+    let middle = data.fighters[usize::from(state.fighters[v].def)].attributes.height * 0.5;
     let holder = &mut state.fighters[a];
     let def = &data.fighters[usize::from(holder.def)];
     let follow_up = def.moves.get(usize::from(holder.mv)).and_then(|m| m.follow_up);
     if let Some(next) = follow_up.filter(|f| f.trigger == Trigger::Hit) {
         holder.chain_move(next.next, def, a, events);
-        holder.frame = def.moves.get(usize::from(next.next)).map_or(0, |throw| reeled_from(throw, apart));
+        // The one it goes on to can differ on the ground.
+        holder.frame = def.moves.get(usize::from(holder.mv)).map_or(0, |throw| reeled_from(throw, apart, middle));
     } else {
         holder.start_late(Action::GrabHold, 0);
     }
@@ -1274,11 +1295,12 @@ fn seize(data: &GameData, state: &mut MatchState, events: &mut Events, a: usize,
 
 /// Frames of a command throw to skip, so that it takes its victim from where it was caught: a short cast is reeled in
 /// sooner than a long one. Never past the first thing the throw does to the victim, nor into the choice of another throw.
-fn reeled_from(throw: &MoveDef, apart: f32) -> u16 {
+/// `apart` goes from the feet of the holder to those of the victim, whose middle is `middle` above.
+fn reeled_from(throw: &MoveDef, apart: Vec2, middle: f32) -> u16 {
     let acts = |e: &&MoveEvent| matches!(e.kind, EventKind::Blow(_) | EventKind::Release);
     let first = throw.events.iter().find(acts).map_or(0, |e| e.frame);
     let first = throw.choice.map_or(first, |c| first.min(c.window.0));
-    let off = |c: &Carry| (c.at.x - apart).abs();
+    let off = |c: &Carry| (c.at - vec2(0.0, middle * c.middle) - apart).length();
     // `carry` starts on frame 1. A cast at full length skips nothing, not even what happens on that frame.
     let reel = (1..first).zip(&throw.carry);
     reel.min_by(|a, b| off(a.1).total_cmp(&off(b.1))).map_or(0, |(frame, _)| if frame == 1 { 0 } else { frame })
@@ -1310,7 +1332,9 @@ fn place(data: &GameData, state: &mut MatchState, v: usize) {
         _ => Carry { at: def.attributes.hold, ..Carry::default() },
     };
     let floors = &data.stages[usize::from(state.stage)].floors;
+    let lowest = |f: &Fighter| hurtboxes(data, f).map(|c| c.a.y.min(c.b.y) - c.r).fold(f32::MAX, f32::min);
     let f = &mut state.fighters[v];
+    let from = lowest(f);
     let middle = data.fighters[usize::from(f.def)].attributes.height * 0.5;
     let offset = carry.at - vec2(0.0, middle * carry.middle);
     f.pos = holder.pos + offset.faced(holder.facing);
@@ -1325,10 +1349,17 @@ fn place(data: &GameData, state: &mut MatchState, v: usize) {
         f.pos.y = holder.pos.y;
     }
     (f.grip, f.turn) = (carry.grip, carry.turn);
-    // Neither do the hands push a long body through it.
-    if f.grip == Grip::Carried && holder.grounded() && over_floor {
-        let lowest = hurtboxes(data, f).map(|c| c.a.y.min(c.b.y) - c.r).fold(f32::MAX, f32::min);
-        f.pos.y += (holder.pos.y - lowest).max(0.0);
+    // Neither do the hands push a long body through it, nor through solid ground it was above when the holder is in the air.
+    if f.grip == Grip::Carried {
+        let above = |fl: &&Floor| !fl.soft && f.pos.x >= fl.x0 && f.pos.x <= fl.x1 && from >= fl.y - HELD_FLOOR_SLACK;
+        let floor = if holder.grounded() {
+            over_floor.then_some(holder.pos.y)
+        } else {
+            floors.iter().filter(above).map(|fl| fl.y).reduce(f32::max)
+        };
+        if let Some(y) = floor {
+            f.pos.y += (y - lowest(f)).max(0.0);
+        }
     }
 }
 

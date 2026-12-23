@@ -160,6 +160,7 @@ sounds! {
     FerryHurl: Effects 6 0.20 3,
     FerryPlant: Effects 6 0.16 3,
     FerrySlam: Effects 7 0.28 3,
+    FerrySpike: Effects 7 0.30 3,
     FerryEcho: Effects 4 0.30 3,
     FerryTemple: Effects 9 0.45 1,
     FerryPick: Interface 7 0.28 1,
@@ -233,7 +234,7 @@ impl Sound {
             // Bodies vary enough from take to take. More would change who is speaking.
             Sound::ScribeEffort | Sound::ScribeShout | Sound::ScribeHurt | Sound::ScribeCry | Sound::ScribeFall => 0.02,
             Sound::FerryEffort | Sound::FerryShout | Sound::FerryHurt | Sound::FerryCry | Sound::FerryFall => 0.02,
-            Sound::FerryTaunt | Sound::FerryEcho | Sound::FerrySlam | Sound::FerryClang => 0.002,
+            Sound::FerryTaunt | Sound::FerryEcho | Sound::FerrySlam | Sound::FerrySpike | Sound::FerryClang => 0.002,
             Sound::KingBroken | Sound::KingCharge | Sound::KingPick | Sound::KingCheer => 0.0,
             Sound::KingRise | Sound::KingRoots | Sound::KingRelease | Sound::KingSwingHeavy => 0.002,
             Sound::KingEffort | Sound::KingShout | Sound::KingHurt | Sound::KingCry | Sound::KingFall => 0.02,

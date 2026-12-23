@@ -641,6 +641,30 @@ fn a_meteor_sends_an_airborne_target_down() {
     assert!(g.f(1).meteor && g.f(1).launch.y < -2.4 && !g.f(1).untechable);
 }
 
+/// The bottom line is higher for a meteor: the hit must know it, or its KO passes for an ordinary blow.
+#[test]
+fn a_meteor_that_kos_is_announced_as_lethal() {
+    let mut outcomes = Vec::new();
+    for percent in (0..=200).step_by(10) {
+        let mut g = Game::new();
+        g.step();
+        g.float(0, 145.0, 0.0, 1.0);
+        g.float(1, 155.0, 0.0, -1.0);
+        g.f_mut(1).percent = percent as f32;
+        g.start_move(0, Slot::AirForward);
+        let event = g.until_hit();
+        assert!(g.f(1).meteor);
+        let Event::Hit { lethal, .. } = event else { unreachable!() };
+        while g.f(1).action == Action::Hitstun {
+            g.step();
+        }
+        let dies = g.f(1).action == Action::Dead;
+        assert_eq!(lethal, dies, "at {percent}%");
+        outcomes.push(dies);
+    }
+    assert!(outcomes.contains(&true) && outcomes.contains(&false), "{outcomes:?}");
+}
+
 #[test]
 fn a_meteor_bounces_a_grounded_target_that_cannot_tech() {
     let (mut g, event) = strike(Slot::SmashDown, 60.0);
@@ -833,7 +857,131 @@ fn a_bell_rings_again_where_it_struck() {
     g.stand(1, at.x, 0.0, -1.0);
     let before = g.f(1).percent;
     let again = g.until("the second ring", |g| g.f(1).percent > before);
-    assert_eq!(12 + 5 + again, 31, "after a delay of 30 frames");
+    assert_eq!(12 + 5 + again, 12 + 17, "after 12 frames of hitlag and a wait of 16");
+}
+
+/// A bell hit whose victim is back where it was struck, a few ticks before the echo. Returns that place.
+fn before_the_echo(g: &mut Game) -> f32 {
+    g.face_off();
+    g.start_move(0, Slot::TiltForward);
+    let Event::Hit { at, .. } = g.until_hit() else { panic!("no hit") };
+    g.run(12 + 5);
+    g.stand(1, at.x, 0.0, -1.0);
+    at.x
+}
+
+#[test]
+fn an_echo_waits_for_the_end_of_the_hitlag() {
+    for hitlag in [0.5, 1.0, 2.0] {
+        let mut g = Game::with_fighters(&[2, 0]);
+        g.data.fighters[2].moves[Slot::TiltForward as usize].hitboxes[0].hit.hitlag = hitlag;
+        g.face_off();
+        g.start_move(0, Slot::TiltForward);
+        let Event::Hit { at, .. } = g.until_hit() else { panic!("no hit") };
+        g.until("the end of the hitlag", |g| g.f(1).hitlag == 0);
+        g.stand(1, at.x, 0.0, -1.0);
+        let before = g.f(1).percent;
+        assert_eq!(g.until("the echo", |g| g.f(1).percent > before), 17, "hitlag x{hitlag}");
+    }
+}
+
+#[test]
+fn an_echo_draws_toward_where_its_owner_is_now() {
+    for (owner, facing) in [(-30.0, 1.0), (-30.0, -1.0), (30.0, 1.0), (30.0, -1.0)] {
+        let mut g = Game::with_fighters(&[2, 0]);
+        let at = before_the_echo(&mut g);
+        g.stand(0, owner, 0.0, facing);
+        g.until_hit();
+        assert!(g.f(1).launch.x * (owner - at) > 0.0, "owner at {owner} facing {facing}: {:?}", g.f(1).launch);
+        assert!(g.state.projectiles.iter().all(|p| !p.active), "it leaves nothing behind");
+    }
+}
+
+#[test]
+fn an_echo_on_its_owner_sends_behind_her() {
+    for facing in [1.0, -1.0] {
+        let mut g = Game::with_fighters(&[2, 0]);
+        let at = before_the_echo(&mut g);
+        // Too late for the bodies to push each other apart.
+        g.run(11);
+        g.stand(0, at, 0.0, facing);
+        g.f_mut(0).pos = vec2(at, 40.0);
+        g.f_mut(0).leave_ground();
+        g.until_hit();
+        assert_eq!(g.f(0).pos.x, g.f(1).pos.x);
+        assert!(g.f(1).launch.x * facing < 0.0);
+    }
+}
+
+#[test]
+fn an_echo_slides_a_shield_toward_its_owner() {
+    for owner in [-30.0, 30.0] {
+        let mut g = Game::with_fighters(&[2, 0]);
+        let at = before_the_echo(&mut g);
+        g.stand(0, owner, 0.0, 1.0);
+        g.held[1] = SHIELD;
+        assert!(matches!(g.until_hit(), Event::Shielded { attacker: 0, victim: 1, .. }));
+        g.run(20);
+        assert!((g.f(1).pos.x - at) * owner.signum() > 0.5, "from {at} to {}", g.f(1).pos.x);
+    }
+}
+
+#[test]
+fn a_counter_faces_the_owner_of_an_echo() {
+    for owner in [-30.0, 30.0] {
+        let mut g = Game::with_fighters(&[2, 0]);
+        before_the_echo(&mut g);
+        g.stand(0, owner, 0.0, 1.0);
+        g.start_move(1, Slot::SpecialDown);
+        g.until("the counter", |g| g.saw(|e| matches!(e, Event::Countered { fighter: 1, .. })));
+        assert_eq!(g.f(1).facing, owner.signum());
+    }
+}
+
+#[test]
+fn a_bell_hit_on_a_shield_and_an_echo_leave_no_echo() {
+    let mut g = Game::with_fighters(&[2, 0]);
+    g.data.fighters[2].projectiles[1].hit.effect = Effect::Toll;
+    before_the_echo(&mut g);
+    g.until_hit();
+    assert!(g.state.projectiles.iter().all(|p| !p.active));
+
+    let mut g = Game::with_fighters(&[2, 0]);
+    g.face_off();
+    g.held[1] = SHIELD;
+    g.run(5);
+    g.start_move(0, Slot::TiltForward);
+    assert!(matches!(g.until_hit(), Event::Shielded { .. }));
+    assert!(g.state.projectiles.iter().all(|p| !p.active));
+}
+
+/// The echo of a first hit is still waiting when a second one launches its victim to a KO, on any tick of the wait.
+#[test]
+fn an_echo_never_saves_its_victim_from_a_ko() {
+    let falls = |rings: bool, wait: u32| {
+        let mut g = Game::with_fighters(&[2, 0]);
+        if !rings {
+            g.data.fighters[2].mechanic = Mechanic::None;
+        }
+        let at = before_the_echo(&mut g);
+        g.run(wait);
+        g.stand(0, at - 8.0, 0.0, 1.0);
+        g.stand(1, at, 0.0, -1.0);
+        g.f_mut(1).percent = 200.0;
+        g.start_move(0, Slot::TiltForward);
+        let struck = g.until("the second hit", |g| g.saw(|e| matches!(e, Event::Hit { damage, .. } if *damage > 5.0)));
+        let stocks = g.f(1).stocks;
+        (0..150)
+            .any(|_| {
+                g.step();
+                g.f(1).stocks < stocks
+            })
+            .then_some(struck)
+    };
+    for wait in 0..12 {
+        assert!(falls(false, wait).is_some(), "{wait}: a KO without the echo");
+        assert!(falls(true, wait).is_some(), "{wait}: saved by the echo");
+    }
 }
 
 /// Entries of the forward tilt in the stale queue of fighter 0.

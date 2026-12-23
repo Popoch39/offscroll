@@ -127,7 +127,7 @@ fn segment_distance(p: Vec2, s: Capsule) -> f32 {
 fn the_fingerprint_only_changes_with_the_data() {
     let content = common::load();
     assert_eq!(content.hash, common::load().hash, "loading twice gives two different results");
-    assert_eq!(content.hash, 0xadef_b3a8_be2a_9aaa, "new fingerprint {:#018x}", content.hash);
+    assert_eq!(content.hash, 0xda14_224f_ea42_8cf9, "new fingerprint {:#018x}", content.hash);
 }
 
 // ---------------------------------------------------------------- broken files

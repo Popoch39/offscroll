@@ -2,7 +2,7 @@
 
 use crate::effects::*;
 use crate::sound::Sound;
-use crate::synth::{AIR, Air, Band, Clip, Take};
+use crate::synth::{AIR, Air, Band, Clip, Take, Tone};
 use crate::throat::{CALL, Call, Throat};
 
 const BUFFALO: Throat = Throat {
@@ -494,22 +494,51 @@ pub(crate) fn render(sound: Sound, take: usize, rate: f32) -> Option<Clip> {
             flood(&mut t, 0.01, 0.8, 0.9);
             t.finish(-12.0)
         }
+        Sound::FerrySpike => {
+            // The bell goes under with whoever it caught: bronze with the water closed over it, sinking, on a heavy body.
+            let mut t = make(2.6);
+            for (ratio, gain, decay) in
+                [(0.5, 0.7, 0.75), (1.0, 1.0, 0.6), (1.19, 0.45, 0.5), (2.0, 0.5, 0.3), (3.0, 0.25, 0.16)]
+            {
+                let from = D3 * ratio;
+                t.tone(Tone { at: 0.0, from, to: from * 0.75, glide: 0.28, attack: 0.004, decay, gain });
+                // A hair apart, so that it beats like bronze.
+                let near = from + 1.3 + ratio;
+                t.tone(Tone {
+                    at: 0.0,
+                    from: near,
+                    to: near * 0.75,
+                    glide: 0.28,
+                    attack: 0.004,
+                    decay,
+                    gain: gain * 0.6,
+                });
+            }
+            t.filter(Band::Low, 620.0, 0.8);
+            taiko(&mut t, 0.0, 56.0 + 2.0 * n, 0.2, 0.3, 1.3);
+            sub(&mut t, 0.0, 150.0, 36.0, 0.26, 0.8);
+            t.drive(1.6);
+            crack(&mut t, 0.0, 760.0, 1.0);
+            flood(&mut t, 0.03, 0.7, 0.5);
+            t.bubbles(0.12, 0.8, 22, (220.0, 1100.0), 0.12);
+            t.finish(-12.5)
+        }
         Sound::FerryEcho => {
-            // Water that closes in for as long as the echo waits, 29 ticks, then the wave that comes back.
+            // Water that closes in for as long as the echo waits, 16 ticks, then the wave that comes back.
             let mut t = make(2.6);
             t.air(Air {
                 path: [280.0, 520.0, 1500.0],
                 q: 3.0,
-                length: 0.49,
+                length: 0.272,
                 rise: 0.96,
                 fall: 1.0,
                 gain: 0.6,
                 grain: (0.3, 22.0),
                 ..AIR
             });
-            taiko(&mut t, 0.483, 96.0 + 3.0 * n, 0.09, 0.1, 0.8);
-            flood(&mut t, 0.483, 0.3, 0.6);
-            t.bubbles(0.483, 0.3, 8, (500.0, 1800.0), 0.12);
+            taiko(&mut t, 0.267, 96.0 + 3.0 * n, 0.09, 0.1, 0.8);
+            flood(&mut t, 0.267, 0.3, 0.6);
+            t.bubbles(0.267, 0.3, 8, (500.0, 1800.0), 0.12);
             t.finish(-22.0)
         }
         Sound::FerryTemple => {

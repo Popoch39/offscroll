@@ -2,11 +2,11 @@
 
 use crate::common::{IDLE, Sim, arena, flat, load, press, reach};
 use content::Content;
-use sim::data::{Attributes, MoveKind, Slot};
+use sim::data::{Attributes, Effect, HitDef, Mechanic, MoveKind, Slot};
 use sim::events::Knockout;
 use sim::input::button;
 use sim::math::Capsule;
-use sim::{Action, Event, Fighter, Input, vec2};
+use sim::{Action, Event, Fighter, Input, Vec2, vec2};
 
 /// Adds a fighter with the middleweight attributes of the reference, and returns its index.
 fn add_middleweight(content: &mut Content) -> usize {
@@ -48,7 +48,7 @@ fn every_attack_can_connect() {
 // ---------------------------------------------------------------- KO percents
 
 /// What a player does to survive: drift back, then spend the jump and the up special when too low.
-fn survive(f: &Fighter) -> Input {
+pub fn survive(f: &Fighter) -> Input {
     let toward = -f.pos.x.signum();
     let free = matches!(f.action, Action::Air | Action::AirJump | Action::Tumble);
     if free && f.pos.y < -10.0 && f.jumps_left > 0 {
@@ -73,6 +73,11 @@ fn sweetspots(mut content: Content) -> Content {
 
 /// Lowest percent at which a sweetspot sends a victim standing at `x` past a side or the top, without DI.
 fn ko_percent(content: &Content, attacker: usize, victim: usize, mv: u8, x: f32) -> Option<u32> {
+    ko_percent_from(content, attacker, victim, Slot::Grab, mv, x)
+}
+
+/// The same for a throw that comes out of `grab`, a normal grab or a command grab.
+fn ko_percent_from(content: &Content, attacker: usize, victim: usize, grab: Slot, mv: u8, x: f32) -> Option<u32> {
     let kind = content.game.fighters[attacker].moves[usize::from(mv)].kind;
     let slot = Slot::ALL[usize::from(mv)];
     let throw = kind == MoveKind::Throw;
@@ -89,11 +94,14 @@ fn ko_percent(content: &Content, attacker: usize, victim: usize, mv: u8, x: f32)
             sim.lift(0, vec2(x - gap, 20.0));
         }
         sim.state.fighters[0].facing = facing;
-        sim.start(0, if throw { Slot::Grab as u8 } else { mv });
+        sim.start(0, if throw { grab as u8 } else { mv });
         let mut hit = false;
         for _ in 0..300 {
             let mut input = IDLE;
-            if throw && sim.state.fighters[0].action == Action::GrabHold {
+            // A normal grab waits for the throw, a command grab takes the one asked for on its way.
+            let held = sim.state.fighters[0].action == Action::GrabHold
+                || (grab != Slot::Grab && sim.state.fighters[1].action == Action::Grabbed);
+            if throw && held {
                 input = press(slot);
                 input.stick[0] *= facing as i8;
             }
@@ -156,6 +164,121 @@ fn kill_moves_kill_when_they_should() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Pressed back or up, Ghanta's hook is a finisher: it KOs sooner than the throw it looks like.
+#[test]
+fn the_hook_throws_harder_than_a_grab() {
+    let mut content = sweetspots(load());
+    let ghanta = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    let middle = add_middleweight(&mut content);
+    for (slot, x, range) in [(Slot::ThrowBack, 72.0, 90..=105), (Slot::ThrowUp, 0.0, 120..=140)] {
+        let [normal, hook] = [Slot::Grab, Slot::SpecialSide]
+            .map(|grab| ko_percent_from(&content, ghanta, middle, grab, slot as u8, x).expect("it KOs"));
+        println!("{}: {normal}% out of a grab, {hook}% out of a hook", slot.name());
+        assert!(hook + 10 <= normal && range.contains(&hook), "{}: {hook}% against {normal}%", slot.name());
+    }
+}
+
+/// Her forward smash is the huge one, her up smash ends combos.
+#[test]
+fn ghanta_smashes_ko_when_they_should() {
+    let mut content = sweetspots(load());
+    let middle = add_middleweight(&mut content);
+    let me = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    for (slot, expected) in [(Slot::SmashForward, 45..=59), (Slot::SmashUp, 76..=84), (Slot::SmashDown, 60..=74)] {
+        let percent = ko_percent(&content, me, middle, slot as u8, 72.0);
+        println!("{} at the ledge: {percent:?}", slot.name());
+        assert!(percent.is_some_and(|p| expected.contains(&p)), "{}: {percent:?}, not {expected:?}", slot.name());
+    }
+}
+
+/// The echo of a bell hit draws its victim back in: it must never do so to one that the hit alone KOs.
+#[test]
+fn an_echo_never_prevents_a_ko() {
+    let ringing = sweetspots(load());
+    let mut silent = sweetspots(load());
+    for def in &mut silent.game.fighters {
+        def.mechanic = Mechanic::None;
+    }
+    for (a, def) in ringing.game.fighters.iter().enumerate() {
+        if !matches!(def.mechanic, Mechanic::Echo { .. }) {
+            continue;
+        }
+        let tolls = |s: &&Slot| def.moves[**s as usize].hitboxes.iter().any(|h| h.hit.effect == Effect::Toll);
+        for slot in Slot::ALL.iter().filter(tolls) {
+            let kind = def.moves[*slot as usize].kind;
+            if matches!(kind, MoveKind::Pummel | MoveKind::Getup | MoveKind::LedgeAttack) {
+                continue;
+            }
+            for victim in 0..ringing.game.fighters.len() {
+                for x in [72.0, 0.0] {
+                    let [with, without] =
+                        [&ringing, &silent].map(|c| ko_percent(c, a, victim, *slot as u8, x).unwrap_or(u32::MAX));
+                    let name = &def.moves[*slot as usize].name;
+                    assert!(with <= without, "{name} on {victim} from {x}: {with}% with its echo, {without}% without");
+                }
+            }
+        }
+    }
+}
+
+/// Lowest percent from which nothing brings a middleweight back from a spike, both fighters in the air at `from`. It
+/// holds the stick toward the stage, and spends its jump and its up special at the best of several moments.
+fn spike_ko_percent(content: &Content, attacker: usize, victim: usize, from: Vec2) -> u32 {
+    let returns = |percent: u32, jump_after: u32, up_after: u32| {
+        let mut sim = Sim::new(content, arena(content, attacker, victim, from.x, 0.0));
+        sim.lift(0, from);
+        sim.lift(1, from);
+        sim.state.fighters[1].percent = percent as f32;
+        sim.start(0, Slot::AirDown as u8);
+        let (mut hit, mut free) = (false, 0);
+        for _ in 0..300 {
+            let f = &sim.state.fighters[1];
+            free += u32::from(hit && matches!(f.action, Action::Air | Action::AirJump | Action::Tumble));
+            let input = match free {
+                0 => Input::new(vec2(-1.0, 0.0), 0),
+                n if n == jump_after => Input::new(vec2(-1.0, 0.0), button::JUMP),
+                n if n >= jump_after + up_after => Input::new(vec2(-0.5, 1.0), button::SPECIAL),
+                _ => Input::new(vec2(-1.0, 0.0), 0),
+            };
+            sim.tick(IDLE, if hit { input } else { IDLE });
+            hit |= sim.hit();
+            if sim.events.as_slice().iter().any(|e| matches!(e, Event::Knockout { fighter: 1, .. })) {
+                return false;
+            }
+            let f = &sim.state.fighters[1];
+            if hit && (f.grounded() || f.action.is_on_ledge()) {
+                return true;
+            }
+        }
+        panic!("neither back nor KO'd");
+    };
+    let saved = |percent| [1, 8, 16].iter().any(|jump| [4, 12, 20, 30].iter().any(|up| returns(percent, *jump, *up)));
+    (0..=200).rev().find(|p| saved(*p)).map_or(0, |p| p + 1)
+}
+
+/// Her down air used to spike with growth 76 and base 24. And like any bell hit it leaves an echo, which must not bring
+/// its victim back.
+#[test]
+fn ghanta_spikes_much_harder_than_she_did() {
+    let mut content = sweetspots(load());
+    let middle = add_middleweight(&mut content);
+    let me = content.game.fighters.iter().position(|f| f.name == "Ghanta").expect("she is in the roster");
+    for from in [vec2(100.0, 20.0), vec2(100.0, 0.0), vec2(100.0, -20.0)] {
+        let after = spike_ko_percent(&content, me, middle, from);
+        let mechanic = std::mem::replace(&mut content.game.fighters[me].mechanic, Mechanic::None);
+        let silent = spike_ko_percent(&content, me, middle, from);
+        content.game.fighters[me].mechanic = mechanic;
+        let hit = content.game.fighters[me].moves[Slot::AirDown as usize].hitboxes[0].hit;
+        content.game.fighters[me].moves[Slot::AirDown as usize].hitboxes[0].hit =
+            HitDef { growth: 76.0, base: 24.0, ..hit };
+        let before = spike_ko_percent(&content, me, middle, from);
+        content.game.fighters[me].moves[Slot::AirDown as usize].hitboxes[0].hit = hit;
+        println!("spiked from {from:?}: KO from {before}% before, {after}% now, {silent}% without the echo");
+        assert!(after + 15 <= before, "from {from:?}: {after}% after {before}%");
+        assert!(after <= silent, "from {from:?}: {after}% with the echo, {silent}% without");
+    }
+}
+
 // ---------------------------------------------------------------- recovery
 
 /// Where a fighter starts its fall, right of the stage, and whether it gets back.
@@ -202,7 +325,7 @@ fn recovers(content: &Content, fighter: usize, x: f32, y: f32) -> bool {
 }
 
 /// What `recovery_reach` measures for each fighter of the roster, as decided: launching anyone sideways must pay.
-const REACHES: [[f32; 4]; 3] = [[185.0, 165.0, 150.0, 90.0], [125.0, 105.0, 95.0, 80.0], [160.0, 140.0, 125.0, 85.0]];
+const REACHES: [[f32; 4]; 3] = [[185.0, 165.0, 150.0, 90.0], [155.0, 135.0, 115.0, 80.0], [160.0, 140.0, 125.0, 85.0]];
 
 /// Lowest point, 40 units away from the ledge, from which a fighter gets back with its jump and specials.
 fn recovery_depth(content: &Content, fighter: usize) -> f32 {

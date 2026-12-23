@@ -34,6 +34,8 @@ pub(crate) struct Kit {
     pub cleave: Option<Sound>,
     /// The same for a bell used as a hammer, held so it does not ring.
     pub clang: Sound,
+    /// What a blow adds instead when it sends its victim down through the air.
+    pub spike: Option<Sound>,
     /// The great bell tolls when a hit of this fighter will KO, and at no other time.
     pub knell: bool,
     /// What a projectile adds instead.
@@ -119,6 +121,7 @@ static SHARED: Kit = Kit {
     edge: Sound::Slash,
     cleave: None,
     clang: Sound::Splat,
+    spike: None,
     knell: false,
     shot_hit: None,
     charge: Sound::Charge,
@@ -158,6 +161,7 @@ static SCRIBE: Kit = Kit {
     edge: Sound::ScribeEdge,
     cleave: None,
     clang: Sound::ScribePat,
+    spike: None,
     knell: false,
     shot_hit: Some(Sound::ScribeSplash),
     charge: Sound::ScribeCharge,
@@ -207,6 +211,7 @@ static FERRY: Kit = Kit {
     edge: Sound::FerryBlow,
     cleave: None,
     clang: Sound::FerryClang,
+    spike: Some(Sound::FerrySpike),
     knell: true,
     shot_hit: Some(Sound::ShotToll),
     charge: Sound::FerryCharge,
@@ -256,6 +261,7 @@ static KING: Kit = Kit {
     edge: Sound::KingEdge,
     cleave: Some(Sound::KingCleave),
     clang: Sound::KingBlow,
+    spike: None,
     knell: false,
     shot_hit: None,
     charge: Sound::KingCharge,

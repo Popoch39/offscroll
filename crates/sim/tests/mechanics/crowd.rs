@@ -210,7 +210,7 @@ fn a_counter_answers_the_stronger_of_two_hits_and_faces_it() {
 
 #[test]
 fn a_counter_faces_its_attacker_even_when_the_hit_launches_backward() {
-    for direction in [Direction::Forward, Direction::Backward, Direction::Away] {
+    for direction in [Direction::Forward, Direction::Backward, Direction::Away, Direction::Toward] {
         for facing in [1.0, -1.0] {
             let mut g = Game::new();
             g.face_off();

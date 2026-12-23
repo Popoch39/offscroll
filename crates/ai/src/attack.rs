@@ -337,9 +337,10 @@ fn strike(h: &Hunt, f: &Fighter, t: u16) -> Option<Landed> {
         let direction = match hitbox.hit.direction {
             Direction::Forward => f.facing,
             Direction::Backward => -f.facing,
-            Direction::Away => {
+            Direction::Away | Direction::Toward => {
                 let away = sign(moment.body.center().x - f.pos.x);
-                if away == 0.0 { f.facing } else { away }
+                let away = if away == 0.0 { f.facing } else { away };
+                if hitbox.hit.direction == Direction::Toward { -away } else { away }
             }
         };
         let landed = Landed { at: t, hit: hitbox.hit, kind: hitbox.kind, mv: f.mv, direction, blocked, shot: false };

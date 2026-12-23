@@ -251,6 +251,10 @@ pub(crate) fn incoming_shot(world: &World, shadow: &Shadow, delay: usize) -> Opt
         }
         let mut s = *shot;
         for (t, body) in shadow.bodies.iter().enumerate().skip(1) {
+            if s.wait > 0 {
+                s.wait -= 1;
+                continue;
+            }
             s.age += 1;
             if s.age > s.life {
                 break;
