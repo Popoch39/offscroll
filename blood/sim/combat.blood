@@ -245,7 +245,7 @@ impl std.Iter<ActiveHitbox> for sim.ActiveHitboxes {
         while s.at < s.end {
             let index = s.at
             s.at += 1
-            let h = s.def.moves[s.mv].hitboxes[index]
+            let h: view HitboxDef = s.def.moves[s.mv].hitboxes[index]
             if s.frame < h.frames.0 || s.frame > h.frames.1 || !h.when.allows(s.grounded) || h.shapes.is_empty() {
                 continue
             }
@@ -306,7 +306,7 @@ pub struct VisibleHitboxes { priv inner: ActiveHitboxes }
 impl std.Iter<VisibleHitbox> for sim.VisibleHitboxes {
     fn next(mut s: Self) -> Option<VisibleHitbox> {
         let .Some(active) = s.inner.next() else { return .None }
-        let h = s.inner.def.moves[s.inner.mv].hitboxes[active.index]
+        let h: view HitboxDef = s.inner.def.moves[s.inner.mv].hitboxes[active.index]
         .Some(VisibleHitbox {
             id: h.id,
             group: h.group,

@@ -43,7 +43,7 @@ priv struct Touch {
 priv fn best_touch(data: GameData, mv: MoveDef, attacker: Fighter, victim: Fighter, v: u64) -> Option<Touch> {
     let best: Option<Touch> = .None
     for active in active_hitboxes(data, attacker) {
-        let h = mv.hitboxes[active.index]
+        let h: view HitboxDef = mv.hitboxes[active.index]
         if h.kind == .Grab || (attacker.hit_mask[(h.group & 7).to_u64()] & mask_of(v)) != 0 { continue }
         if best is .Some(b) { if mv.hitboxes[b.index].id <= h.id { continue } }
         // A pummel cannot miss.

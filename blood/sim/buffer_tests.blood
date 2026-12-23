@@ -1,0 +1,81 @@
+namespace sim
+
+priv fn feed(mut buffer: InputBuffer, x: f32, y: f32, buttons: u16) { buffer.read(Input.new(vec2(x, y), buttons), Controls {}, false) }
+
+test "wire format round trips" {
+    let input = Input { stick: [-120, 87], cstick: [127, -128], buttons: 0x5a }
+    assert Input.from_bits(input.to_bits()) == input
+}
+
+test "a press stays buffered for nine ticks" {
+    let b = InputBuffer {}
+    feed(mut b, 0.0, 0.0, button.ATTACK)
+    for _ in 0..9 { feed(mut b, 0.0, 0.0, 0) }
+    assert b.wants(.Attack)
+    feed(mut b, 0.0, 0.0, 0)
+    assert !b.wants(.Attack)
+}
+
+test "a held button stays buffered until used once" {
+    let b = InputBuffer {}
+    for _ in 0..40 { feed(mut b, 0.0, 0.0, button.JUMP) }
+    let taken = b.take(.Jump)
+    assert taken.is_some()
+    feed(mut b, 0.0, 0.0, button.JUMP)
+    assert !b.wants(.Jump)
+}
+
+test "a flick smashes and a slow tilt does not" {
+    let b = InputBuffer {}
+    feed(mut b, 0.4, 0.0, 0)
+    feed(mut b, 1.0, 0.0, button.ATTACK)
+    assert b.peek(.Attack).smash
+
+    let b = InputBuffer {}
+    for _ in 0..10 { feed(mut b, 0.5, 0.0, 0) }
+    feed(mut b, 1.0, 0.0, button.ATTACK)
+    assert !b.peek(.Attack).smash
+}
+
+test "dash needs a fast push" {
+    let b = InputBuffer {}
+    feed(mut b, 0.5, 0.0, 0)
+    feed(mut b, 1.0, 0.0, 0)
+    assert b.wants(.Dash)
+
+    let b = InputBuffer {}
+    for x in [0.3f32, 0.5, 0.7, 0.9] { feed(mut b, x, 0.0, 0) }
+    assert !b.wants(.Dash)
+}
+
+test "attack and special make a smash only when pressed together" {
+    for special_last in [true, false] {
+        let first = if special_last { button.ATTACK } else { button.SPECIAL }
+        let second = if special_last { button.SPECIAL } else { button.ATTACK }
+        let command: Command = if special_last { .Special } else { .Attack }
+        for apart in 0..9u64 {
+            let b = InputBuffer {}
+            if apart > 0 {
+                feed(mut b, 0.0, 1.0, first)
+                // An action has used the first press.
+                b.consume(.Attack)
+                b.consume(.Special)
+            }
+            for _ in 1..std.num.max(apart, 1) { feed(mut b, 0.0, 1.0, first) }
+            feed(mut b, 0.0, 1.0, first | second)
+            let smash = b.wants(.Attack) && b.peek(.Attack).smash
+            assert smash == (apart <= 3)
+            // The second press keeps its own meaning.
+            assert apart <= 3 || b.wants(command)
+            assert b.wants(.Special) == (apart > 3 && special_last)
+        }
+    }
+}
+
+test "tap jump can be turned off" {
+    for tap_jump in [true, false] {
+        let b = InputBuffer {}
+        b.read(Input.new(vec2(0.0, 1.0), 0), Controls { tap_jump }, false)
+        assert b.wants(.Jump) == tap_jump
+    }
+}

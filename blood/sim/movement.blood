@@ -169,7 +169,7 @@ priv fn fly(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events, veloc
     let wavedash = f.action is .AirDodge && f.dodge_direction != Vec2.ZERO
     let floats = wavedash || f.action is .Hitstun | .Tumble | .BreakLaunch
     let holds_down = f.input.stick.y <= CROUCH_STICK && !floats
-    let stage = ctx.stage
+    let stage: view StageDef = ctx.stage
     let drop = f.drop_floor
     let shape = body(f, def)
     let pos = f.pos

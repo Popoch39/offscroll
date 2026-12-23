@@ -1,0 +1,330 @@
+/// Long random matches: identical replays, clean save and restore, and invariants that hold on every tick.
+namespace sim_fixture
+
+/// Random players that mostly run at each other, with sticks held for a while and buttons pressed often.
+pub struct Players {
+    rng: sim.Rng
+    held: [sim.Input; 4]
+    /// Ticks left doing one single thing, which is what rare states need: lying still, holding a shield.
+    calm: [u32; 4]
+    /// One match in three is mostly about grabs.
+    grabs: bool
+}
+
+pub fn Players.new(seed: u64) -> Players {
+    Players { rng: sim.Rng.new(seed ^ 0x5eed), held: [NEUTRAL; 4], calm: [0; 4], grabs: seed % 3 == 1 }
+}
+
+pub fn Players.inputs(mut p: Players, state: sim.MatchState) -> [sim.Input; 4] {
+    for i in 0..state.players() { p.play(i, state) }
+    p.held
+}
+
+priv fn Players.play(mut p: Players, i: u64, state: sim.MatchState) {
+    if p.calm[i] > 0 {
+        p.calm[i] -= 1
+        return
+    }
+    if p.rng.below(400) == 0 {
+        p.calm[i] = 100 + p.rng.below(400)
+        p.held[i] = if p.rng.chance(50) { NEUTRAL } else { SHIELD }
+        return
+    }
+    if p.rng.below(120) == 0 {
+        // Runs one way without a button, then stops, turns around or goes on mashing.
+        p.calm[i] = 10 + p.rng.below(40)
+        p.held[i] = p.way()
+        return
+    }
+    let others = state.players() - 1
+    let other = (i + 1 + p.rng.below(others.to_u32()).to_u64()) % state.players()
+    let toward: i8 = if state.fighters[other].pos.x > state.fighters[i].pos.x { 120 } else { -120 }
+    if p.rng.chance(15) {
+        let ys: [i8; 7] = [0, 0, 120, -120, 90, -90, 50]
+        let y = ys[p.rng.below(7).to_u64()]
+        let xs: [i8; 8] = [toward, toward, toward, -toward, 0, 0, toward / 3, -toward / 2]
+        let x = xs[p.rng.below(8).to_u64()]
+        p.held[i].stick = [x, y]
+    }
+    if p.rng.chance(3) {
+        let x = p.rng.below(255).to_u64()
+        let y = p.rng.below(255).to_u64()
+        p.held[i].cstick = sim.Input.from_bits((x << 16) | (y << 24)).cstick
+    } else if p.rng.chance(50) {
+        p.held[i].cstick = [0, 0]
+    }
+    if p.rng.chance(20) {
+        let grab = p.grabs && p.rng.chance(60)
+        p.held[i].buttons = if grab { GRAB.buttons } else { 1u16 << p.rng.below(7).to_u16() }
+    } else if p.rng.chance(5) {
+        p.held[i].buttons = p.rng.below(128).to_u16()
+    } else if p.rng.chance(35) {
+        p.held[i].buttons = 0
+    }
+}
+
+/// Left, right or nowhere.
+priv fn Players.way(mut p: Players) -> sim.Input {
+    let ways = [LEFT, RIGHT, NEUTRAL]
+    ways[p.rng.below(3).to_u64()]
+}
+
+/// Now and then, drops a fighter into a situation that random play seldom reaches.
+priv fn Players.disturb(mut p: Players, mut state: sim.MatchState) {
+    if p.rng.below(300) != 0 || state.phase != .Fight { return }
+    let kind = p.rng.below(7)
+    let speed = 3.0 + p.rng.below(4).to_f32()
+    let first = p.rng.below(state.players().to_u32()).to_u64()
+    disturb(mut state.fighters[first], first, kind, speed, mut p)
+    if kind == 0 {
+        let second = (first + 1) % state.players()
+        disturb(mut state.fighters[second], second, kind, speed, mut p)
+    }
+}
+
+priv fn disturb(mut f: sim.Fighter, i: u64, kind: u32, speed: f32, mut p: Players) {
+    if f.action.is_absent() || f.partner != sim.NONE || f.ledge != sim.NONE { return }
+    let standing = f.grounded()
+    if kind == 0 {
+        f.leave_ground()
+        f.start(.Air, 0)
+        f.pos = sim.vec2(-85.0 - i.to_f32() / 2.0, 6.0 * i.to_f32())
+        f.facing = 1.0
+    } else if kind == 1 {
+        f.shield = 2.0
+    } else if kind == 2 {
+        f.percent = 180.0
+    } else if kind == 3 {
+        f.leave_ground()
+        f.start(.Air, 0)
+        f.pos = sim.vec2(-84.0, -40.0)
+    } else if kind == 4 && standing {
+        f.start_late(.Lying, 220)
+    } else if kind == 5 && standing {
+        // About to fall on the floor, with a tech and a direction.
+        f.leave_ground()
+        f.start_late(.Hitstun, 50)
+        f.pos.y += 8.0
+        f.launch = sim.vec2(0.0, -1.5)
+        f.launch_speed = 1.5
+        f.tumble = true
+        p.held[i] = with(p.way(), SHIELD)
+        p.calm[i] = 12
+    } else {
+        f.leave_ground()
+        f.start_late(.Hitstun, 50)
+        f.pos.y = f.pos.y.max(0.0) + 60.0
+        f.launch = sim.vec2(0.0, speed)
+        f.launch_speed = speed
+        f.tumble = true
+    }
+}
+
+/// The fixture with what a short run would seldom meet, and a sloped underside every other time.
+priv fn busy_data(seed: u64) -> sim.GameData {
+    let data = data()
+    if seed % 2 == 1 { data.stages[0].solids = [underside()] }
+    for k in 0..data.fighters.len() {
+        data.fighters[k].moves[sim.Slot.Jab.index()].hitboxes[0].hit.angle = 0
+        data.fighters[k].moves[sim.Slot.Jab.index()].hitboxes[0].hit.base = 60.0
+        data.fighters[k].moves[sim.Slot.Jab.index()].hitboxes[0].hit.trip = 40
+        // Carried overhead, crushed on the floor by a blow, then thrown.
+        for slot in [sim.Slot.ThrowForward, sim.Slot.ThrowDown] {
+            let mv: sim.MoveDef = data.fighters[k].moves[slot.index()].clone()
+            mv.hitboxes.push(sim.HitboxDef { hit: sim.HitDef { damage: 5.0 }, ..mv.hitboxes[0].clone() })
+            put_first(mut mv, sim.MoveEvent { frame: 6, when: .Any, kind: .Blow(1) })
+            let up = sim.Carry { at: sim.vec2(4.0, 20.0), middle: 1.0, grip: .Carried, turn: 90.0 }
+            let down = sim.Carry { at: sim.vec2(10.0, 0.0), grip: .Crushed }
+            mv.carry = [up, up, up, up, up, down]
+            data.fighters[k].moves[slot.index()] = mv
+        }
+    }
+    data
+}
+
+priv fn random_match(seed: u64) -> (sim.GameData, sim.MatchState) {
+    let data = busy_data(seed)
+    let rules = sim.Rules {
+        stocks: 2 + (seed / 4 % 3).to_u8(),
+        time: if seed % 4 == 0 { 40 } else { 0 },
+        final_smash: seed % 2 == 0,
+    }
+    let setup = sim.MatchSetup { stage: 0, rules, seed }
+    for i in 0..2 + seed % 3 { setup.entrants[i] = .Some(sim.Entrant { fighter: ((seed + i) % 3).to_u8() }) }
+    let state = sim.new_match(data, setup)
+    (data, state)
+}
+
+priv fn finite(f: sim.Fighter) -> bool {
+    let vectors = [f.pos, f.last_pos, f.vel, f.launch, f.launch_decay, f.dodge_direction, f.shield_tilt, f.sdi_queued]
+    for v in vectors { if !v.is_finite() { return false } }
+    let numbers = [
+        f.percent,
+        f.push,
+        f.facing,
+        f.stride,
+        f.move_gravity,
+        f.move_drift,
+        f.move_traction,
+        f.counter_damage,
+        f.power,
+        f.power_knockback,
+        f.staleness,
+        f.rise_speed,
+        f.rise_after,
+        f.shield,
+        f.clock.total,
+        f.clock.left,
+        f.launch_speed,
+        f.sdi_scale,
+        f.roll_direction,
+        f.hold,
+        f.hold_damage,
+        f.stats.dealt,
+        f.stats.taken,
+    ]
+    for n in numbers { if !n.is_finite() { return false } }
+    true
+}
+
+/// Actions a player can leave at will, or that end with the situation around them.
+priv fn is_open_ended(action: sim.Action) -> bool {
+    action is .Idle | .Walk | .Run | .Crouch | .Air | .AirJump | .Tumble | .Helpless | .Shield | .Out | .Dead
+}
+
+/// Someone who loses their target is free on the next tick.
+priv fn empty_handed(f: sim.Fighter) -> bool { f.action == .GrabHold && f.partner == sim.NONE }
+
+priv fn check(data: sim.GameData, before: sim.MatchState, state: sim.MatchState) {
+    for i in 0..sim.MAX_FIGHTERS {
+        assert !(empty_handed(before.fighters[i]) && empty_handed(state.fighters[i]))
+        check_fighter(data, state, i)
+    }
+    for p in state.projectiles { if p.active { assert p.pos.is_finite() && p.vel.is_finite() && p.power.is_finite() } }
+}
+
+priv fn check_fighter(data: sim.GameData, state: sim.MatchState, i: u64) {
+    let f: view sim.Fighter = state.fighters[i]
+    assert finite(f)
+    assert f.percent >= 0.0 && f.percent < 1000.0
+    assert (f.shield >= 0.0 && f.shield < 51.0) || f.action == .Shield
+    assert f.facing.abs() == 1.0
+    assert f.heading >= 0.0 && f.heading < 360.0
+    if f.ledge != sim.NONE || f.action is .Bounce | .Lying | .Land | .Dead { assert f.heading == sim.Fighter {}.heading }
+    assert f.hitlag <= f.hitlag_total
+
+    let partner = f.partner.to_u64()
+    if partner < sim.MAX_FIGHTERS {
+        assert state.fighters[partner].partner.to_u64() == i
+        assert (f.action == .Grabbed) != (state.fighters[partner].action == .Grabbed)
+    } else {
+        assert f.partner == sim.NONE
+        assert f.action != .Grabbed
+    }
+
+    assert f.action.is_on_ledge() == (f.ledge != sim.NONE)
+    if f.ledge != sim.NONE && f.action == .LedgeHang {
+        let rivals: u64 = 0
+        for o in state.fighters { if o.ledge == f.ledge && o.action == .LedgeHang { rivals += 1 } }
+        assert rivals == 1
+    }
+
+    let on = f.floor.to_u64()
+    if on < data.stages[0].floors.len() {
+        let floor = data.stages[0].floors[on]
+        assert f.pos.y == floor.y
+        assert f.pos.x >= floor.x0 && f.pos.x <= floor.x1
+    } else {
+        assert f.floor == sim.NONE
+        assert !(f.action is .Idle | .Walk | .Dash | .Run | .Shield | .Land)
+    }
+}
+
+/// States that the random matches have to go through.
+priv const EXPECTED: [sim.Action; 51] = [
+    .Dash, .Run, .RunStop, .RunTurn, .Turn, .Crouch, .JumpSquat, .Land,
+    .Air, .AirJump, .PlatformDrop, .WallJump, .Helpless, .Move, .GrabHold, .Rebound,
+    .Shield, .ShieldStun, .ShieldDrop, .SpotDodge, .RollForward, .RollBack, .AirDodge, .Hitstun,
+    .Tumble, .Bounce, .Lying, .JabLock, .GetupStand, .GetupRoll, .TechPlace, .TechRoll,
+    .Trip, .Grabbed, .GrabRelease, .BreakLaunch, .BreakStand, .Dizzy, .LedgeSnap, .LedgeHang,
+    .LedgeGetup, .LedgeRoll, .LedgeJump, .LedgeTrumped, .Dead, .StarKo, .ScreenKo, .RespawnDescent,
+    .RespawnWait, .Taunt, .Out,
+]
+
+test "random matches stay sound and replay to the same state" {
+    let seen: [bool; 64] = [false; 64]
+    let ended: u64 = 0
+    let events = sim.Events {}
+    let other_events = sim.Events {}
+    for seed in 0..120u64 {
+        let (data, state) = random_match(seed)
+        let players = Players.new(seed)
+        // A second run resumes from a save taken at a random tick, again and again.
+        let replay = state
+        let serials: [u16; 4] = [0; 4]
+        let ticks: [u32; 4] = [0; 4]
+        for _ in 0..6000 {
+            let inputs = players.inputs(state)
+            players.disturb(mut state)
+            // The save goes through the disturbed state, or both runs would differ from here on.
+            if state.hash() != replay.hash() || players.rng.chance(2) { replay = state }
+            let before = state
+            events = sim.Events {}
+            sim.step(data, mut state, inputs, mut events)
+            other_events = sim.Events {}
+            sim.step(data, mut replay, inputs, mut other_events)
+            assert state.hash() == replay.hash()
+            assert events.as_slice() == other_events.as_slice()
+            check(data, before, state)
+            for i in 0..4u64 {
+                let action = state.fighters[i].action
+                let serial = state.fighters[i].action_serial
+                if serial != serials[i] { seen[action.index()] = true }
+                ticks[i] = if serial == serials[i] { ticks[i] + 1 } else { 0 }
+                serials[i] = serial
+                assert ticks[i] < 2500 || is_open_ended(action)
+            }
+            if state.phase == .Over {
+                ended += 1
+                break
+            }
+        }
+    }
+    assert ended >= 60
+    for action in EXPECTED { assert seen[action.index()] }
+}
+
+test "rolling back eight ticks changes nothing" {
+    let events = sim.Events {}
+    for seed in 1000..1010u64 {
+        let (data, state) = random_match(seed)
+        let players = Players.new(seed)
+        // The states before the last eight ticks and their inputs, each on the place of its tick.
+        let states: [sim.MatchState; 8] = [state; 8]
+        let played: [[sim.Input; 4]; 8] = [[NEUTRAL; 4]; 8]
+        for tick in 0..2000u64 {
+            let inputs = players.inputs(state)
+            states[tick % 8] = state
+            played[tick % 8] = inputs
+            sim.step(data, mut state, inputs, mut events)
+            if tick >= 7 {
+                let again = states[(tick + 1) % 8]
+                for k in 1..9u64 { sim.step(data, mut again, played[(tick + k) % 8], mut events) }
+                assert again.hash() == state.hash()
+            }
+        }
+    }
+}
+
+test "every input bit pattern is accepted" {
+    let (data, state) = random_match(3)
+    let rng = sim.Rng.new(99)
+    let events = sim.Events {}
+    for _ in 0..5000 {
+        let inputs: [sim.Input; 4] = [NEUTRAL; 4]
+        for i in 0..4u64 { inputs[i] = sim.Input.from_bits(rng.draw()) }
+        let before = state
+        sim.step(data, mut state, inputs, mut events)
+        check(data, before, state)
+    }
+}

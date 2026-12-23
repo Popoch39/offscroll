@@ -1,0 +1,864 @@
+namespace sim_fixture
+
+/// Ticks until each fighter jumps, both holding the button.
+priv fn first_jumps(mut g: Game) -> [u64; 2] {
+    g.held[0] = JUMP
+    g.held[1] = JUMP
+    let ticks: [u64; 2] = [0u64; 2]
+    for tick in 1..200u64 {
+        g.step()
+        for i in 0..2u64 {
+            if ticks[i] == 0 && g.f(i).action is .JumpSquat | .AirJump { ticks[i] = tick }
+        }
+    }
+    ticks
+}
+
+/// Fighter 0 uses a move on fighter 1, who has this percent. Stops on the tick of the hit.
+priv fn strike(slot: sim.Slot, percent: f32) -> (Game, sim.Event) {
+    let g = Game.new()
+    g.face_off()
+    g.start_with(slot, percent)
+    let event = g.until_hit()
+    (g, event)
+}
+
+pub fn Game.start_with(mut g: Game, slot: sim.Slot, percent: f32) {
+    g.state.fighters[1].percent = percent
+    // No random trip.
+    g.state.fighters[1].trip_lock = 100
+    g.start_move(0, slot)
+}
+
+priv fn hit_values(event: sim.Event) -> (f32, f32, u16) {
+    if event is .Hit { damage, knockback, hitlag, .. } { return (damage, knockback, hitlag) }
+    assert false
+    (0.0, 0.0, 0)
+}
+
+test "a hit follows the reference vector" {
+    let (g, event) = strike(sim.Slot.TiltForward, 0.0)
+    assert g.f(0).frame == 5
+    let (damage, knockback, hitlag) = hit_values(event)
+    close(damage, 10.5, 0.0001)
+    close(knockback, 57.020, 0.002)
+    assert hitlag == 12
+    // 1.2 in one against one, on the percent only.
+    close(g.f(1).percent, 12.6, 0.0001)
+    assert (g.f(1).action, g.f(1).length, g.f(1).tumble) == (sim.Action.Hitstun, 21, false)
+
+    // Both freeze for the same 12 frames.
+    let a = g.f(0).pos
+    let b = g.f(1).pos
+    for _ in 0..12 {
+        g.step()
+        assert (g.f(0).pos, g.f(1).pos, g.f(0).frame, g.f(1).frame) == (a, b, 5, 0)
+    }
+    g.step()
+    assert (g.f(0).frame, g.f(1).frame) == (6, 1)
+    // Low Sakurai angle: slides along the ground at 0.8 of the launch speed.
+    close(g.f(1).pos.x - b.x, 57.020 * 0.03 * 0.8, 0.001)
+    assert g.f(1).pos.y == 0.0
+}
+
+test "frame advantage is hitstun minus recovery" {
+    let (g, _) = strike(sim.Slot.TiltForward, 0.0)
+    // 12 frames of hitlag, then 20 frames of recovery against 21 of hitstun, and the next frame is free.
+    assert first_jumps(mut g) == [12 + 20 + 1, 12 + 21 + 1]
+}
+
+test "a strong hit tumbles for the reference hitstun" {
+    let (g, event) = strike(sim.Slot.SmashForward, 100.0)
+    let (_, knockback, hitlag) = hit_values(event)
+    close(knockback, 181.992, 0.002)
+    assert (hitlag, g.f(1).length, g.f(1).tumble) == (15, 46, true)
+    let speed = 181.992 * 0.03
+    close(g.f(1).launch.x, sim.polar(38.0, speed).x, 0.001)
+    close(g.f(1).launch.y, sim.polar(38.0, speed).y + 5.0 * (0.087 - 0.075), 0.001)
+    g.state.fighters[1].pos.x = -150.0
+    g.run(15 + 46)
+    assert (g.f(1).action, g.f(1).frame) == (sim.Action.Hitstun, 46)
+    g.step()
+    assert g.f(1).action == sim.Action.Tumble
+}
+
+test "the speed up of tumble hitstun does not change the path" {
+    let (g, _) = strike(sim.Slot.SmashForward, 100.0)
+    g.state.fighters[1].pos = sim.vec2(-150.0, 60.0)
+    g.run(15)
+    let f = g.state.fighters[1]
+    let pos = f.pos
+    let launch = f.launch
+    let fall = 0.0f32
+    let path: Vec<sim.Vec2> = [pos]
+    for _ in 0..80 {
+        pos = pos.add(launch.add(sim.vec2(0.0, fall)))
+        launch = sim.decay(launch, f.launch_decay, 1.0)
+        fall = (fall - 0.087).max(-1.5)
+        path.push(pos)
+    }
+    for _ in 0..46 {
+        g.step()
+        let p = g.f(1).pos
+        let off = std.f32.INFINITY
+        for k in 1..path.len() { off = off.min(sim.closest_on_segment(p, path[k - 1], path[k]).sub(p).length()) }
+        assert off < 0.35
+    }
+    // 46 real frames cover the 72 physics frames of the original hitstun.
+    let done: u64 = 0
+    while done < path.len() && path[done].x <= g.f(1).pos.x { done += 1 }
+    assert (done >= 71 && done < 74)
+}
+
+/// Both fighters face to face, before a smash that hits at 100%.
+priv fn before_a_smash() -> Game {
+    let g = Game.new()
+    g.face_off()
+    g
+}
+
+test "rage and crouch scale knockback" {
+    let g = before_a_smash()
+    g.state.fighters[0].percent = 150.0
+    g.start_with(.SmashForward, 100.0)
+    let raging = hit_values(g.until_hit())
+    close(raging.1, 200.191, 0.002)
+
+    let g = before_a_smash()
+    g.held[1] = tilt(0, -120)
+    g.state.fighters[1].start_late(.Crouch, 0)
+    g.state.fighters[1].input.stick = sim.vec2(0.0, -1.0)
+    g.start_with(.SmashForward, 100.0)
+    let crouched = hit_values(g.until_hit())
+    close(crouched.1, 181.992 * 0.85, 0.002)
+    assert crouched.2 == 10
+}
+
+test "moves get stale and fresh again" {
+    let g = Game.new()
+    let damages: Vec<f32> = []
+    for slot in [sim.Slot.TiltForward, sim.Slot.TiltForward, sim.Slot.TiltForward, sim.Slot.TiltUp, sim.Slot.TiltForward] {
+        g.face_off()
+        g.state.fighters[1].percent = 0.0
+        g.state.fighters[1].trip_lock = 100
+        g.state.fighters[0].hitlag = 0
+        g.state.fighters[1].hitlag = 0
+        g.start_move(0, slot)
+        damages.push(hit_values(g.until_hit()).0)
+    }
+    close(damages[0], 10.5, 0.0001)
+    close(damages[1], 10.0 * (1.0 - 0.09), 0.0001)
+    close(damages[2], 10.0 * (1.0 - 0.09 - 0.08545), 0.0001)
+    close(damages[3], 6.0 * 1.05, 0.0001)
+    close(damages[4], 10.0 * (1.0 - 0.08545 - 0.07635 - 0.0679), 0.0001)
+}
+
+test "a multi hit enters the stale queue once" {
+    let g = Game.new()
+    g.float(0, -5.0, 100.0, 1.0)
+    g.float(1, 5.0, 100.0, -1.0)
+    g.start_move(0, sim.Slot.AirDown)
+    let hits: u64 = 0
+    for _ in 0..60 {
+        g.step()
+        hits += g.count({ e => (e is .Hit { .. }) })
+    }
+    assert hits >= 3
+    assert (g.uses(0, sim.Slot.AirDown)) == 1
+}
+
+test "an autolink carries the victim along on both sides" {
+    for side in [1.0f32, -1.0] {
+        let g = Game.new()
+        g.float(0, -5.0 * side, 100.0, side)
+        g.float(1, 5.0 * side, 100.0, -side)
+        g.state.fighters[0].vel = sim.vec2(1.0 * side, 0.0)
+        g.start_move(0, sim.Slot.AirDown)
+        let _ = g.until_hit()
+        assert g.f(1).launch.x * side > 0.0
+    }
+}
+
+test "angle 362 goes from the hitbox to the body" {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.AirNeutral.index()].hitboxes[0].hit =
+        sim.HitDef { angle: 362, base: 60.0, growth: 0.0, damage: 5.0 }
+    g.float(0, -5.0, 100.0, 1.0)
+    // The body is above and in front of the hitbox.
+    g.float(1, 5.0, 104.0, -1.0)
+    g.start_move(0, sim.Slot.AirNeutral)
+    let _ = g.until_hit()
+    let from = g.f(0).pos.add(sim.vec2(8.0, 7.0))
+    let expected = sim.angle_of(g.f(1).pos.add(sim.vec2(0.0, 7.5)).sub(from))
+    close(sim.angle_of(g.f(1).launch), expected, 1.5)
+}
+
+test "short hop aerials deal less damage" {
+    for (short, damage) in [(true, 8.0f32 * 1.05f32 * 0.85f32), (false, 8.0 * 1.05)] {
+        let g = Game.new()
+        g.float(0, -5.0, 100.0, 1.0)
+        g.float(1, 5.0, 100.0, -1.0)
+        g.state.fighters[0].short_hop = short
+        g.start_move(0, sim.Slot.AirNeutral)
+        close(hit_values(g.until_hit()).0, damage, 0.0001)
+    }
+}
+
+test "a jump with a buffered attack is a short hop aerial" {
+    let g = Game.new()
+    g.held[0] = with(JUMP, ATTACK)
+    g.run(4)
+    let f = g.state.fighters[0]
+    assert (f.action, f.mv, f.frame) == (sim.Action.Move, sim.Slot.AirNeutral.index().to_u8(), 1)
+    assert f.short_hop && f.short_hop_attack
+}
+
+test "smash charge raises damage up to 40 percent" {
+    // Held ticks after the charge frame, damage factor, ticks spent charging.
+    for (held, factor, ticks) in [(0u64, 1.0f32, 0u64), (30, 1.2, 30), (60, 1.4, 60), (100, 1.4, 100), (300, 1.4, 180)] {
+        let g = Game.new()
+        g.face_off()
+        g.start_move(0, sim.Slot.SmashForward)
+        g.held[0] = ATTACK
+        g.run(8)
+        assert g.f(0).charging
+        let spent: u64 = 0
+        for _ in 0..held {
+            g.step()
+            spent += 1
+            if !g.f(0).charging {
+                break
+            }
+        }
+        g.held[0] = NEUTRAL
+        let start = spent
+        let left: u64 = 0
+        let event: sim.Event = .SuddenDeath
+        while event == .SuddenDeath {
+            g.step()
+            left += 1
+            for e in g.events.as_slice() { if e is .Hit { .. } && event == .SuddenDeath { event = e } }
+        }
+        close(hit_values(event).0, 14.0 * 1.05 * factor, 0.001)
+        assert start + left == ticks + 7
+    }
+}
+
+/// Launch of a strong hit with this stick held from the hit on.
+priv fn launch_holding(stick: sim.Vec2) -> sim.Vec2 {
+    let (g, _) = strike(.SmashForward, 100.0)
+    g.held[1] = sim.Input.new(stick, 0)
+    g.run(15)
+    g.f(1).launch
+}
+
+test "directional influence turns the launch and changes its speed" {
+    let free = launch_holding(sim.Vec2.ZERO)
+    let angle = sim.angle_of(free)
+    let turned = launch_holding(sim.polar(angle + 90.0, 1.0))
+    close(sim.angle_of(turned) - angle, 9.74, 0.05)
+    close(turned.length() / free.length(), 1.0 + 0.095 * sim.polar(angle + 90.0, 1.0).y, 0.01)
+    let down = launch_holding(sim.polar(angle - 90.0, 1.0))
+    close(sim.angle_of(down) - angle, -9.74, 0.05)
+    close(down.length() / free.length(), 1.0 + 0.08 * sim.polar(angle - 90.0, 1.0).y, 0.01)
+}
+
+test "no influence on a hit that does not tumble" {
+    let (g, _) = strike(sim.Slot.TiltForward, 0.0)
+    let before = g.f(1).launch
+    g.held[1] = tilt(80, 80)
+    g.run(12)
+    assert g.f(1).launch == before
+}
+
+test "smash di moves two units every four frames" {
+    let g = Game.new()
+    g.float(0, -5.0, 100.0, 1.0)
+    g.float(1, 5.0, 100.0, -1.0)
+    g.data.fighters[0].moves[sim.Slot.AirNeutral.index()].hitboxes[0].hit.damage = 30.0
+    g.start_move(0, sim.Slot.AirNeutral)
+    let _ = g.until_hit()
+    let start = g.f(1).pos
+    g.held[1] = RIGHT
+    g.step()
+    assert g.f(1).pos == start
+    g.held[1] = NEUTRAL
+    g.step()
+    g.held[1] = RIGHT
+    g.step()
+    close(g.f(1).pos.x - start.x, 2.0, 0.0001)
+    g.held[1] = NEUTRAL
+    g.step()
+    g.held[1] = UP
+    g.step()
+    assert g.f(1).pos.y == start.y
+    g.run(2)
+    close(g.f(1).pos.y - start.y, 2.0, 0.0001)
+    // Holding does nothing more.
+    let held = g.f(1).pos
+    g.run(5)
+    assert g.f(1).pos == held
+}
+
+/// Height gained by pushing up on this frame of the hitlag.
+priv fn up_on_frame(frame: u64) -> f32 {
+    let (g, _) = strike(.SmashForward, 0.0)
+    let y = g.f(1).pos.y
+    g.run(frame - 1)
+    g.held[1] = UP
+    g.run(3)
+    g.f(1).pos.y - y
+}
+
+test "smash di of a grounded target is horizontal" {
+    close(up_on_frame(2), 2.0, 0.0001)
+    assert up_on_frame(3) == 0.0
+}
+
+test "an electric hit freezes longer" {
+    let g = Game.new()
+    g.face_off()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.effect = sim.Effect.Electric
+    g.start_move(0, sim.Slot.TiltForward)
+    assert hit_values(g.until_hit()).2 == ((10.5f32 * 0.65 + 6.0) * 1.5).to_u16()
+}
+
+test "landing during an aerial costs its lag unless it autocancels" {
+    // The neutral aerial has 6 frames of lag and autocancels on frames 1-2 and from 39.
+    for (frame, lag) in [(2u64, 1u16), (3, 6), (38, 6), (39, 1)] {
+        let g = Game.new()
+        g.float(0, 70.0, 60.0, 1.0)
+        g.start_move(0, sim.Slot.AirNeutral)
+        g.run(frame - 1)
+        let y = g.f(0).pos.y
+        g.state.fighters[0].pos.y -= y - 0.01
+        g.state.fighters[0].vel.y = -0.5
+        g.state.fighters[0].fall_frames = 0
+        g.step()
+        assert (g.f(0).action, g.f(0).length) == (sim.Action.Land, lag)
+    }
+}
+
+test "landing lag of zero does not lock the fighter" {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.AirNeutral.index()].landing_lag = 0
+    g.float(0, 0.0, 6.0, 1.0)
+    g.start_move(0, sim.Slot.AirNeutral)
+    let _ = g.until_action(0, sim.Action.Land)
+    g.run(2)
+    assert g.f(0).action == sim.Action.Idle
+}
+
+test "clanking attacks both rebound" {
+    let g = Game.new()
+    // Hitboxes meet, bodies are out of reach.
+    g.stand(0, -10.0, 0.0, 1.0)
+    g.stand(1, 10.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.TiltForward)
+    g.start_move(1, sim.Slot.TiltForward)
+    g.run(5)
+    assert g.saw({ e => (e is .Clanked { .. }) })
+    for i in 0..2 {
+        // floor((10 + 4) * 15 / 8) after the freeze of the stronger attack.
+        assert (g.f(i).action, g.f(i).length, g.f(i).hitlag, g.f(i).percent) == (sim.Action.Rebound, 26, 12, 0.0)
+    }
+    assert first_jumps(mut g) == [12 + 26 + 1, 12 + 26 + 1]
+}
+
+test "a much stronger attack goes through and hits on the next frame" {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = 20.0
+    g.stand(0, -6.0, 0.0, 1.0)
+    g.stand(1, 6.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.TiltForward)
+    g.state.fighters[0].frame = 1
+    g.start_move(1, sim.Slot.TiltDown)
+    g.run(4)
+    assert g.saw({ e => (e is .Clanked { .. }) })
+    assert (g.f(1).action, g.f(1).percent) == (sim.Action.Rebound, 0.0)
+    assert (g.f(0).action, g.f(0).hitlag) == (sim.Action.Move, 0)
+    g.step()
+    assert g.saw({ e => (e is .Hit { attacker: 0, victim: 1, .. }) })
+    assert g.f(0).percent == 0.0
+}
+
+test "a transcendent attack never clanks and a trample never rebounds" {
+    for (clank, first, second) in [
+        (sim.Clank.Transcendent, sim.Action.Move, sim.Action.Move), (sim.Clank.Trample, sim.Action.Move, sim.Action.Rebound),
+    ] {
+        let g = Game.new()
+        g.stand(0, -10.0, 0.0, 1.0)
+        g.stand(1, 10.0, 0.0, -1.0)
+        g.start_move(0, sim.Slot.TiltForward)
+        g.start_move(1, sim.Slot.TiltUp)
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.clank = clank
+        g.run(5)
+        assert (g.f(0).action, g.f(1).action) == (first, second)
+    }
+}
+
+test "aerials trade and both fighters take the full hit" {
+    let g = Game.new()
+    g.float(0, -5.0, 100.0, 1.0)
+    g.float(1, 5.0, 100.0, -1.0)
+    g.state.fighters[0].percent = 60.0
+    g.state.fighters[1].percent = 60.0
+    g.start_move(0, sim.Slot.AirNeutral)
+    g.start_move(1, sim.Slot.AirNeutral)
+    g.run(3)
+    let hits = g.count({ e => (e is .Hit { .. }) })
+    assert hits == 2
+    let a = g.state.fighters[0]
+    let b = g.state.fighters[1]
+    assert (a.action, b.action) == (sim.Action.Hitstun, sim.Action.Hitstun)
+    assert (a.percent, a.length, a.hitlag, a.launch) == (b.percent, b.length, b.hitlag, b.launch.faced(-1.0))
+}
+
+test "armor takes the damage without the knockback" {
+    for (armor, slot, holds) in [
+        (sim.Armor.Super, sim.Slot.SmashForward, true),
+        (sim.Armor.Damage(11.0), sim.Slot.TiltForward, true),
+        (sim.Armor.Damage(10.0), sim.Slot.TiltForward, false),
+        (sim.Armor.Knockback(58.0), sim.Slot.TiltForward, true),
+        (sim.Armor.Knockback(57.0), sim.Slot.TiltForward, false),
+    ] {
+        let g = Game.new()
+        g.face_off()
+        g.start_move(1, sim.Slot.SpecialSide)
+        g.state.fighters[1].armor = armor
+        g.state.fighters[1].armor_left = 30
+        g.start_move(0, slot)
+        let _ = g.until("the hit", { now => now.f(1).percent > 0.0 })
+        assert (g.f(1).action == sim.Action.Move) == holds
+        assert g.f(1).hitlag > 0 && g.f(1).hitlag == g.f(0).hitlag
+        assert g.saw({ e => (e is .Armored { victim: 1, .. }) }) == holds
+    }
+}
+
+test "an invincible body only freezes the attacker and an intangible one does nothing" {
+    let g = Game.new()
+    g.face_off()
+    g.state.fighters[1].invincible = 60
+    g.start_move(0, sim.Slot.TiltForward)
+    g.run(5)
+    assert (g.f(0).hitlag, g.f(1).hitlag, g.f(1).percent) == (12, 0, 0.0)
+
+    let g = Game.new()
+    g.face_off()
+    g.state.fighters[1].intangible = 60
+    g.start_move(0, sim.Slot.TiltForward)
+    g.run(5)
+    assert (g.f(0).hitlag, g.f(1).percent) == (0, 0.0)
+}
+
+test "a counter answers with the incoming damage" {
+    // Incoming damage, answer: 1.3 times, at least 8 and at most 50.
+    for (incoming, answer) in [(10.0f32, 10.5f32 * 1.3f32), (2.0, 8.0), (60.0, 50.0)] {
+        let g = Game.new()
+        g.face_off()
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = incoming
+        g.start_move(1, sim.Slot.SpecialDown)
+        g.run(5)
+        g.start_move(0, sim.Slot.TiltForward)
+        let _ = g.until("the counter", { now => now.saw({ e => (e is .Countered { fighter: 1, .. }) }) })
+        assert g.f(1).percent == 0.0
+        close(g.f(1).counter_damage, answer, 0.001)
+        let (damage, _, _) = hit_values(g.until_hit())
+        close(damage, answer * 1.05, 0.001)
+        assert g.f(0).percent > 0.0
+    }
+}
+
+test "a counter freezes for twelve frames and protects eight more" {
+    let g = Game.new()
+    g.face_off()
+    g.start_move(1, sim.Slot.SpecialDown)
+    g.run(5)
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until("the counter", { now => now.saw({ e => (e is .Countered { fighter: 1, .. }) }) })
+    assert (g.f(0).hitlag, g.f(1).hitlag) == (12, 12)
+    // Out of reach, so the answer freezes nobody.
+    g.stand(0, -60.0, 0.0, 1.0)
+    g.run(12)
+    let protected: u64 = 0
+    for _ in 1..21 {
+        g.step()
+        if g.f(1).intangible > 0 { protected += 1 }
+    }
+    assert protected == 8
+}
+
+test "a projectile freezes only its target" {
+    let g = Game.new()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.tap(0, SPECIAL)
+    g.run(10)
+    assert (g.shots() == 0)
+    g.step()
+    assert g.saw({ e => (e is .Fired { fighter: 0, projectile: 0, .. }) })
+    let (damage, _, hitlag) = hit_values(g.until_hit())
+    close(damage, 6.3, 0.0001)
+    assert (g.f(1).hitlag, g.f(0).hitlag) == (hitlag, 0)
+    assert (g.shots() == 0)
+    assert g.f(0).stale[0].mv == sim.Slot.SpecialNeutral.index().to_u8()
+}
+
+test "a reflected projectile comes back stronger" {
+    let g = Game.new()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.SpecialNeutral)
+    g.run(18)
+    g.start_move(1, sim.Slot.SpecialSide)
+    let _ = g.until("the reflection", { now => now.saw({ e => (e is .Reflected { fighter: 1, .. }) }) })
+    let shot = g.shot()
+    assert (shot.owner, shot.power, shot.reflections) == (1, 1.4, 1)
+    close(shot.vel.x, -2.6, 0.00001)
+    let event = g.until_hit()
+    assert (event is .Hit { attacker: 1, victim: 0, .. })
+    close(hit_values(event).0, 6.0 * 1.4 * 1.05, 0.001)
+    assert g.f(1).percent == 0.0
+}
+
+test "a reflected projectile belongs to the reflecting move" {
+    // Its lifetime starts again, whatever was left, and does not add up over several reflections.
+    for (lifetime, left) in [(0.5f32, 30u16), (1.0, 60), (1.25, 75)] {
+        let g = Game.new()
+        g.data.fighters[0].moves[sim.Slot.SpecialSide.index()].events[0].kind = sim.EventKind.Reflect { frames: 20, damage: 1.4, speed: 1.3, lifetime }
+        g.stand(0, -40.0, 0.0, 1.0)
+        g.stand(1, 0.0, 0.0, -1.0)
+        // Both used their own neutral special many times. Neither matters once reflected.
+        for i in 0..2 {
+            g.state.fighters[i].stale = [sim.StaleMove { mv: sim.Slot.SpecialNeutral.index().to_u8(), on_shield: false }; 9]
+        }
+        g.start_move(0, sim.Slot.SpecialNeutral)
+        g.run(18)
+        g.start_move(1, sim.Slot.SpecialSide)
+        let _ = g.until("the reflection", { now => now.saw({ e => (e is .Reflected { fighter: 1, .. }) }) })
+        let shot = g.shot()
+        assert (shot.life - shot.age, shot.mv) == (left, sim.Slot.SpecialSide.index().to_u8())
+        // Fresh: this is the first hit of the reflecting move.
+        close(hit_values(g.until_hit()).0, 6.0 * 1.4 * 1.05, 0.001)
+        assert g.f(1).stale[0].mv == sim.Slot.SpecialSide.index().to_u8()
+        assert g.f(0).stale[0].mv == sim.Slot.SpecialNeutral.index().to_u8()
+    }
+}
+
+test "a projectile too strong for the reflector goes through" {
+    let g = Game.new()
+    g.data.fighters[0].projectiles[0].hit.damage = 60.0
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.SpecialNeutral)
+    g.run(18)
+    g.start_move(1, sim.Slot.SpecialSide)
+    let _ = g.until_hit()
+    assert g.f(1).percent > 0.0
+    // Struck: the reflector is over with the move.
+    assert (g.f(1).action, g.f(1).reflect_left) == (sim.Action.Hitstun, 0)
+}
+
+test "attacks and projectiles meet" {
+    // Attack damage, is the shot destroyed, does the attack rebound.
+    for (damage, destroyed, rebounds) in [(10.0f32, true, true), (20.0, true, false)] {
+        let g = Game.new()
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = damage
+        shoot_at_a_tilt(mut g)
+        assert (g.shots() == 0) == destroyed
+        assert (g.f(1).action == sim.Action.Rebound) == rebounds
+        assert g.f(1).percent == 0.0
+    }
+    // A much stronger shot stops the attack and hits on the next frame.
+    let g = Game.new()
+    g.data.fighters[0].projectiles[0].hit.damage = 30.0
+    shoot_at_a_tilt(mut g)
+    assert (g.f(1).action, g.f(1).percent) == (sim.Action.Rebound, 0.0)
+    let _ = g.until("the shot", { now => now.f(1).percent > 0.0 })
+}
+
+priv fn shoot_at_a_tilt(mut g: Game) {
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.SpecialNeutral)
+    let _ = g.until("the shot in range", { now => now.state.projectiles[0].active && now.state.projectiles[0].pos.x > -18.0 })
+    g.start_move(1, sim.Slot.TiltForward)
+    g.state.fighters[1].frame = 4
+    let _ = g.until("the clank", { now => now.saw({ e => (e is .Clanked { .. }) }) })
+}
+
+test "equal projectiles destroy each other" {
+    let g = Game.new()
+    g.stand(0, -40.0, 0.0, 1.0)
+    g.stand(1, 40.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.SpecialNeutral)
+    g.start_move(1, sim.Slot.SpecialNeutral)
+    let _ = g.until("the clank", { now => now.saw({ e => (e is .Clanked { .. }) }) })
+    assert (g.shots() == 0)
+}
+
+test "a meteor sends an airborne target down" {
+    let g = Game.new()
+    g.float(0, -5.0, 100.0, 1.0)
+    g.float(1, 5.0, 100.0, -1.0)
+    g.state.fighters[1].percent = 60.0
+    g.start_move(0, sim.Slot.AirForward)
+    let _ = g.until_hit()
+    assert g.f(1).meteor && g.f(1).launch.y < -2.4 && !g.f(1).untechable
+}
+
+test "a meteor bounces a grounded target that cannot tech" {
+    let (g, event) = strike(sim.Slot.SmashDown, 60.0)
+    let (_, knockback, _) = hit_values(event)
+    assert knockback >= 80.0
+    assert g.f(1).length == sim.hitstun(knockback, 0.0, false)
+    close(g.f(1).launch.y, knockback * 0.03 * 0.95, 0.001)
+    assert g.f(1).untechable && !g.f(1).grounded() && !g.f(1).meteor
+
+    // Too weak to tumble: hitstun only.
+    g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.SmashDown.index()].hitboxes[0].hit.base = 20.0
+    g.face_off()
+    g.start_with(.SmashDown, 0.0)
+    let _ = g.until_hit()
+    assert (g.f(1).action, g.f(1).tumble, g.f(1).grounded()) == (sim.Action.Hitstun, false, true)
+    close(g.f(1).launch.length(), 0.0, 0.001)
+}
+
+test "a hit without knockback only freezes the attacker" {
+    let g = Game.new()
+    g.face_off()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit = sim.HitDef { damage: 5.0, growth: 0.0 }
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until_hit()
+    assert (g.f(1).action, g.f(1).hitlag) == (sim.Action.Idle, 0)
+    assert g.f(0).hitlag > 0 && g.f(1).percent > 0.0
+}
+
+test "set knockback ignores percent and is not sped up" {
+    let g = Game.new()
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit = sim.HitDef { damage: 5.0, angle: 45, set: 100.0 }
+    for percent in [0.0f32, 200.0] {
+        g.face_off()
+        g.state.fighters[1].hitlag = 0
+        g.state.fighters[0].hitlag = 0
+        g.state.fighters[1].percent = percent
+        g.start_move(0, sim.Slot.TiltForward)
+        let knockback = hit_values(g.until_hit()).1
+        close(knockback, 51.0 * 200.0 / 198.0 * 1.4 + 18.0, 0.01)
+        assert g.f(1).length == (knockback * 0.4).to_u16() - 1
+        assert g.f(1).tumble
+        let hitlag = g.f(1).hitlag.to_u64()
+        g.run(hitlag)
+        let x = g.f(1).pos.x
+        let vx = g.f(1).launch.x
+        g.step()
+        close(g.f(1).pos.x - x, vx, 0.0001)
+    }
+}
+
+test "hitting two fighters counts as one use of the move" {
+    let g = Game.with_fighters([0, 0, 0])
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, 9.0, 0.0, -1.0)
+    g.stand(2, 11.0, 0.0, -1.0)
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until_hit()
+    assert g.f(1).percent > 0.0 && g.f(2).percent > 0.0
+    close(g.f(1).percent, 10.5, 0.0001)
+    let used: u64 = 0
+    for s in g.f(0).stale { if s.mv != sim.NONE { used += 1 } }
+    assert used == 1
+}
+
+test "a late or weaker hitbox loses to the lowest id" {
+    let g = Game.new()
+    let sweet = g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].clone()
+    let sour = sweet.clone()
+    sour.id = 1
+    sour.hit.damage = 3.0
+    g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes = [sour, sweet]
+    g.face_off()
+    g.start_move(0, sim.Slot.TiltForward)
+    close(hit_values(g.until_hit()).0, 10.5, 0.0001)
+}
+
+test "holding attack goes on to the next hit of a jab" {
+    let g = Game.new()
+    let next = sim.Slot.COUNT.to_u8()
+    g.data.fighters[0].moves[sim.Slot.Jab.index()].follow_up = .Some(sim.FollowUp { next, window: sim.span(8, 15), trigger: sim.Trigger.Attack })
+    g.held[0] = ATTACK
+    g.run(7)
+    assert (g.f(0).mv, g.f(0).frame) == (sim.Slot.Jab.index().to_u8(), 7)
+    g.step()
+    assert (g.f(0).mv, g.f(0).frame) == (next, 1)
+}
+
+test "specials turn around and b reverse" {
+    let g = Game.new()
+    g.float(0, 0.0, 100.0, 1.0)
+    g.state.fighters[0].vel.x = 0.5
+    g.tap(0, LEFT)
+    g.run(3)
+    g.tap(0, SPECIAL)
+    assert (g.f(0).mv, g.f(0).facing) == (sim.Slot.SpecialNeutral.index().to_u8(), -1.0)
+    assert g.f(0).vel.x > 0.0
+
+    let g = Game.new()
+    g.float(0, 0.0, 100.0, 1.0)
+    g.state.fighters[0].vel.x = 0.5
+    g.tap(0, SPECIAL)
+    g.tap(0, LEFT)
+    assert g.f(0).facing == -1.0
+    assert g.f(0).vel.x < 0.0
+}
+
+test "a real stick takes three ticks to b reverse and a slow push does not" {
+    for side in [1.0f32, -1.0] {
+        let ways: Vec<(Vec<i8>, bool)> = [
+            ([-120], true),
+            ([-60, -100], true),
+            ([-35, -60, -100], true),
+            // Too slow, then too late.
+            ([-32, -45, -60, -100], false),
+            ([0, 0, 0, -120], false),
+        ]
+        for (way, reversed) in ways {
+            let g = Game.new()
+            g.float(0, 0.0, 100.0, side)
+            g.state.fighters[0].vel.x = 0.5 * side
+            g.tap(0, SPECIAL)
+            for x in way {
+                g.tap(0, tilt(x * side.to_i8(), 0))
+            }
+            g.run(3)
+            let f = g.state.fighters[0]
+            assert (f.mv, f.facing == -side) == (sim.Slot.SpecialNeutral.index().to_u8(), reversed)
+            assert (f.vel.x * side < 0.0) == reversed
+        }
+    }
+}
+
+test "an up special works once and leaves the fighter helpless" {
+    let g = Game.new()
+    g.float(0, 0.0, 60.0, 1.0)
+    g.tap(0, with(UP, SPECIAL))
+    assert g.f(0).mv == sim.Slot.SpecialUp.index().to_u8()
+    assert g.until_action(0, sim.Action.Helpless) == 30
+    g.held[0] = with(UP, SPECIAL)
+    g.run(5)
+    assert g.f(0).action == sim.Action.Helpless
+    g.held[0] = NEUTRAL
+    let _ = g.until_action(0, sim.Action.Land)
+    assert g.f(0).length == 20
+    assert g.f(0).specials_spent == 0
+}
+
+test "a signature is painted then spent" {
+    let g = Game.with_fighters([1, 0])
+    for (slot, strokes) in [(sim.Slot.Jab, 1u64), (sim.Slot.TiltDown, 2), (sim.Slot.TiltDown, 2), (sim.Slot.TiltUp, 3)] {
+        reset(mut g)
+        g.start_move(0, slot)
+        let _ = g.until_hit()
+        // The same move twice paints a single stroke.
+        assert g.f(1).stroke_count().to_u64() == strokes
+    }
+    reset(mut g)
+    g.start_move(0, sim.Slot.TiltForward)
+    assert (g.until_hit() is .Hit { signed: false, .. })
+    reset(mut g)
+    g.start_move(0, sim.Slot.SmashForward)
+    let hit = g.until_hit()
+    assert hit is .Hit { signed: true, .. }
+    let damage = damage_of(hit)
+    close(damage, 14.0 * 1.05 * 1.5, 0.001)
+    assert g.f(1).stroke_count() == 0
+}
+
+priv fn reset(mut g: Game) {
+    g.face_off()
+    for i in 0..2 {
+        g.state.fighters[i].hitlag = 0
+        g.state.fighters[i].percent = 0.0
+        g.state.fighters[i].trip_lock = 100
+        g.state.fighters[i].pending_di = false
+        g.state.fighters[i].clear_launch()
+    }
+}
+
+test "a bell rings again where it struck" {
+    let g = Game.with_fighters([2, 0])
+    g.face_off()
+    g.start_move(0, sim.Slot.TiltForward)
+    let hit = g.until_hit()
+    assert hit is .Hit { effect: .Toll, .. }
+    let at = place_of(hit)
+    let echo = g.shot()
+    assert (echo.def, echo.pos, echo.mv) == (1, at, sim.Slot.TiltForward.index().to_u8())
+    g.run(12 + 5)
+    g.stand(1, at.x, 0.0, -1.0)
+    let before = g.f(1).percent
+    let again = g.until("the second ring", { now => now.f(1).percent > before })
+    assert 12 + 5 + again == 31
+}
+
+/// Entries of the forward tilt in the stale queue of fighter 0.
+priv fn tilts_counted(g: Game) -> u64 { g.uses(0, .TiltForward) }
+
+test "a move and its echo enter the stale queue once" {
+    let g = Game.with_fighters([2, 0])
+    g.face_off()
+    g.start_move(0, sim.Slot.TiltForward)
+    let at = place_of(g.until_hit())
+    assert tilts_counted(g) == 1
+    g.run(17)
+    g.stand(1, at.x, 0.0, -1.0)
+    let before = g.f(1).percent
+    let _ = g.until("the second ring", { now => now.f(1).percent > before })
+    assert tilts_counted(g) == 1
+}
+
+test "a move that only met an invincible body first still counts once" {
+    let g = Game.with_fighters([2, 0, 0])
+    g.stand(0, -5.0, 0.0, 1.0)
+    g.stand(1, 5.0, 0.0, -1.0)
+    g.stand(2, 60.0, 0.0, -1.0)
+    g.state.fighters[1].invincible = 200
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until("the first contact", { now => now.f(0).hitlag > 0 })
+    assert tilts_counted(g) == 0
+    g.stand(2, 5.0, 0.0, -1.0)
+    let hit = g.until_hit()
+    assert hit is .Hit { victim: 2, .. }
+    let at = place_of(hit)
+    assert tilts_counted(g) == 1
+    g.run(17)
+    g.stand(2, at.x, 0.0, -1.0)
+    let before = g.f(2).percent
+    let _ = g.until("the second ring", { now => now.f(2).percent > before })
+    assert tilts_counted(g) == 1
+}
+
+test "the final smash meter fills and drains" {
+    let rules = sim.Rules { time: 0, final_smash: true }
+    let g = Game.with_rules([0, 0], rules)
+    g.face_off()
+    g.start_move(0, sim.Slot.TiltForward)
+    let _ = g.until_hit()
+    let passive = (g.state.tick / 15 - 179 / 15).to_u16()
+    // 12.6%: 9 points per percent taken, 3 per percent dealt.
+    assert (g.f(1).meter, g.f(0).meter) == (113 + passive, 38 + passive)
+
+    g.state.fighters[0].meter = 1999
+    g.run(15)
+    assert g.f(0).meter == 2000
+    let spent = g.state
+    let left = g.f(0).meter_ready.to_u64()
+    g.run(left)
+    assert (g.f(0).meter, g.f(0).meter_ready) == (0, 0)
+    g.state = spent
+    g.state.fighters[0].start_late(sim.Action.Idle, 0)
+    g.state.fighters[0].hitlag = 0
+    g.tap(0, SPECIAL)
+    assert (g.f(0).mv, g.f(0).meter, g.f(0).meter_ready) == (sim.Slot.FinalSmash.index().to_u8(), 0, 0)
+}

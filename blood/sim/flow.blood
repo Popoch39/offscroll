@@ -18,7 +18,7 @@ pub struct MatchSetup {
 
 /// Builds the state before the first tick. Entrants must fill the first slots.
 pub fn new_match(data: GameData, setup: MatchSetup) -> MatchState {
-    let stage = data.stages[setup.stage.to_u64()]
+    let stage: view StageDef = data.stages[setup.stage.to_u64()]
     let rules = setup.rules
     rules.players = 0
     for entrant in setup.entrants { if entrant.is_some() { rules.players += 1 } }
@@ -31,7 +31,7 @@ pub fn new_match(data: GameData, setup: MatchSetup) -> MatchState {
     }
     for i in 0..MAX_FIGHTERS {
         let .Some(entrant) = setup.entrants[i] else { continue }
-        let def = data.fighters[entrant.fighter.to_u64()]
+        let def: view FighterDef = data.fighters[entrant.fighter.to_u64()]
         state.fighters[i].def = entrant.fighter
         state.fighters[i].controls = entrant.controls
         state.fighters[i].stocks = std.num.max(rules.stocks, 1)
@@ -62,7 +62,7 @@ priv fn floor_under(stage: StageDef, p: Vec2) -> u8 {
 pub fn step(data: GameData, mut state: MatchState, inputs: [Input; 4], mut events: Events) {
     events.clear()
     if state.phase is .Over { return }
-    let stage = data.stages[state.stage.to_u64()]
+    let stage: view StageDef = data.stages[state.stage.to_u64()]
     state.tick += 1
     state.phase_ticks = state.phase_ticks.saturating_add(1)
     count_down(mut state, mut events)
@@ -314,7 +314,7 @@ priv fn leave_play(mut f: Fighter, kind: Knockout) {
 
 /// Star KO flight, waiting, the way down on the platform, and leaving it. `decided` once nobody comes back.
 priv fn between_stocks(data: GameData, stage: StageDef, mut f: Fighter, i: u64, decided: bool, mut events: Events) {
-    let def = data.fighters[f.def.to_u64()]
+    let def: view FighterDef = data.fighters[f.def.to_u64()]
     let home = if i < stage.respawns.len() { stage.respawns[i] } else { vec2(0.0, 60.0) }
     match f.action {
         .StarKo | .ScreenKo => {
@@ -431,7 +431,7 @@ priv fn tied_mask(state: MatchState, tied: Fighter -> bool) -> u8 {
 
 /// One stock each at 300%.
 priv fn begin_sudden_death(data: GameData, mut state: MatchState, tied: u8, mut events: Events) {
-    let stage = data.stages[state.stage.to_u64()]
+    let stage: view StageDef = data.stages[state.stage.to_u64()]
     state.sudden_death = true
     state.projectiles = [Projectile {}; 16]
     for i in 0..state.players() { start_over(data, stage, mut state.fighters[i], i, (tied & mask_of(i)) != 0) }

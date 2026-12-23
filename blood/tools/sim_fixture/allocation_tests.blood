@@ -1,0 +1,28 @@
+/// A tick must never touch the heap.
+namespace sim_fixture
+
+test "a tick never allocates" {
+    let before = std.perf.heap_allocs()
+    let boxed: Vec<u64> = []
+    boxed.push(before.black_box())
+    let _ = boxed.len().black_box()
+    assert std.perf.heap_allocs() > before
+
+    let data = data()
+    let events = sim.Events {}
+    for seed in 0..20u64 {
+        let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { stocks: 5, final_smash: true }, seed }
+        let line_up: [u8; 4] = [0, 1, 2, 0]
+        for i in 0..4u64 { setup.entrants[i] = .Some(sim.Entrant { fighter: line_up[i] }) }
+        let state = sim.new_match(data, setup)
+        let rng = sim.Rng.new(seed)
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        let before = std.perf.heap_allocs()
+        for tick in 0..6000u64 {
+            if tick % 6 == 0 { for i in 0..4u64 { inputs[i] = sim.Input.from_bits(rng.draw()) } }
+            sim.step(data, mut state, inputs, mut events)
+            let _ = state.hash().black_box()
+        }
+        assert std.perf.heap_allocs() - before == 0
+    }
+}

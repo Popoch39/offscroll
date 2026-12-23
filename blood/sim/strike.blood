@@ -47,7 +47,7 @@ priv fn counter(data: GameData, mut state: MatchState, mut events: Events, hit: 
         for e in mv.events {
             if e.kind is .Counter { multiplier, min, max, next, .. } {
                 let dealt = (damage * multiplier).clamp(min, max)
-                let def = data.fighters[state.fighters[v].def.to_u64()]
+                let def: view FighterDef = data.fighters[state.fighters[v].def.to_u64()]
                 answer(mut state.fighters[v], def, v, mut events, toward, next, dealt)
                 events.push(.Countered { fighter: hit.victim, at: hit.at })
                 break
@@ -134,7 +134,7 @@ priv fn block(
         state.fighters[v].shield -= (damage + hit.def.shield_damage) * SHIELD_DAMAGE
         if state.fighters[v].shield <= 0.0 {
             shields.broken = shields.broken | mask_of(v)
-            let def = data.fighters[state.fighters[v].def.to_u64()]
+            let def: view FighterDef = data.fighters[state.fighters[v].def.to_u64()]
             break_shield(mut state.fighters[v], v, def, mut events)
         } else {
             stun_shield(mut state.fighters[v], shieldstun(damage, hit.class, hit.def.shieldstun), lag)

@@ -1,0 +1,475 @@
+/// Three or four fighters: several attacks, grabs and throws that meet on the same tick.
+namespace sim_fixture
+
+/// Fighter 1 stands between fighter 0 on its left and fighter 2 on its right, both turned toward it.
+priv fn surrounded() -> Game {
+    let g = Game.with_fighters([0, 0, 0])
+    g.stand(0, -10.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, 1.0)
+    g.stand(2, 10.0, 0.0, -1.0)
+    // The attacks of both neighbours would stop each other.
+    for slot in [sim.Slot.TiltDown, sim.Slot.TiltForward] {
+        g.data.fighters[0].moves[slot.index()].hitboxes[0].hit.clank = sim.Clank.Transcendent
+    }
+    g
+}
+
+/// Starts a move that becomes active in this many ticks.
+priv fn swing(mut g: Game, i: u64, slot: sim.Slot, ticks: u16) {
+    g.start_move(i, slot)
+    let first = g.data.fighters[0].moves[slot.index()].hitboxes[0].frames.0
+    g.state.fighters[i].frame = first - ticks
+}
+
+/// Both neighbours of fighter 1 strike it on the next tick.
+priv fn strike_together(mut g: Game, left: sim.Slot, right: sim.Slot) {
+    swing(mut g, 0, left, 1)
+    swing(mut g, 2, right, 1)
+    g.step()
+}
+
+/// Fighter 1 has held its shield for a while.
+priv fn shielding() -> Game {
+    let g = surrounded()
+    g.held[1] = SHIELD
+    g.run(20)
+    assert g.f(1).action == sim.Action.Shield
+    g
+}
+
+/// A weak and a strong attack, from each side in turn.
+priv const BOTH_WAYS: [(sim.Slot, sim.Slot); 2] = [(.TiltDown, .TiltForward), (.TiltForward, .TiltDown)]
+
+// ---------------------------------------------------------------- shields
+
+test "a shield broken by one hit stays broken after the next" {
+    for (left, right) in BOTH_WAYS {
+        for breaker in [sim.Slot.TiltDown, sim.Slot.TiltForward] {
+            let g = shielding()
+            g.data.fighters[0].moves[breaker.index()].hitboxes[0].hit.shield_damage = 80.0
+            strike_together(mut g, left, right)
+            assert g.f(1).action == sim.Action.BreakLaunch
+            assert g.count({ e => (e is .ShieldBroken { .. }) }) == 1
+            assert g.f(1).shield == 37.5
+            assert g.f(0).hitlag > 0 && g.f(2).hitlag > 0
+            let _ = g.until_action(1, sim.Action.Dizzy)
+        }
+    }
+}
+
+test "a parry answers every hit of its tick" {
+    for (left, right) in BOTH_WAYS {
+        let g = shielding()
+        g.held[1] = NEUTRAL
+        g.run(2)
+        let shield = g.f(1).shield
+        strike_together(mut g, left, right)
+        assert g.count({ e => (e is .Parried { victim: 1, .. }) }) == 2
+        assert g.count({ e => (e is .Shielded { .. }) }) == 0
+        assert (g.f(1).action, g.f(1).shield) == (sim.Action.Idle, shield)
+        // The longest freeze, which is the one of the strongest attack: 8 frames, and 11 or 14 more.
+        assert g.f(1).hitlag == 8 + 11
+        assert g.f(if left == sim.Slot.TiltForward { 0 } else { 2 }).hitlag == 8 + 14
+    }
+}
+
+test "a body struck through a small shield is launched whatever the shield stops" {
+    for (left, right) in BOTH_WAYS {
+        for poke in [sim.Slot.TiltDown, sim.Slot.TiltForward] {
+            let g = shielding()
+            g.state.fighters[1].shield = 20.0
+            // At the feet, below the shield.
+            g.data.fighters[0].moves[poke.index()].hitboxes[0].shapes[0] = sim.Capsule.circle(sim.vec2(8.0, 0.5), 1.5)
+            strike_together(mut g, left, right)
+            assert g.count({ e => (e is .Hit { .. }) }) == 1
+            assert g.count({ e => (e is .Shielded { .. }) }) == 1
+            assert g.f(1).action == sim.Action.Hitstun
+            assert g.f(1).launch.x != 0.0 && g.f(1).shield < 18.0
+        }
+    }
+}
+
+test "the launch of the stronger hit has no protection left from a trip" {
+    for (left, right) in BOTH_WAYS {
+        let g = surrounded()
+        g.data.fighters[0].moves[sim.Slot.TiltDown.index()].hitboxes[0].hit.angle = 0
+        g.data.fighters[0].moves[sim.Slot.TiltDown.index()].hitboxes[0].hit.base = 70.0
+        g.data.fighters[0].moves[sim.Slot.TiltDown.index()].hitboxes[0].hit.trip = 100
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.angle = 45
+        strike_together(mut g, left, right)
+        assert g.count({ e => (e is .Hit { victim: 1, .. }) }) == 2
+        assert (g.f(1).action, g.f(1).intangible) == (sim.Action.Hitstun, 0)
+    }
+}
+
+/// Strikes fighter 1 from both sides on one tick, and checks that the attack of `winner` launches it.
+priv fn launched_by(mut g: Game, attacks: [sim.Slot; 2], winner: u64) {
+    strike_together(mut g, attacks[0], attacks[1])
+    assert g.count({ e => (e is .Hit { victim: 1, .. }) }) == 2
+    let side: f32 = if winner == 0 { 1.0 } else { -1.0 }
+    assert (g.f(1).last_hit_by.to_u64(), g.f(1).launch.x.signum()) == (winner, side)
+}
+
+/// Fighter 1 carries every stroke of this attacker.
+priv fn painted(mut g: Game, by: u64) {
+    for mv in 0..3u8 { g.state.fighters[1].paint_stroke(mv) }
+    g.state.fighters[1].strokes_by = by.to_u8()
+    assert g.f(1).stroke_count() == 3
+}
+
+test "a signature counts when the stronger of two hits is chosen" {
+    // 14 alone, 21 when it spends the strokes, against 18.
+    for signer in [0u64, 2] {
+        for tick in 0..2u32 {
+            let g = surrounded()
+            g.state.tick += tick
+            g.state.fighters[signer].def = 1
+            for k in 0..g.data.fighters.len() {
+                g.data.fighters[k].moves[sim.Slot.SmashForward.index()].hitboxes[0].hit.clank = sim.Clank.Transcendent
+                g.data.fighters[k].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = 18.0
+                g.data.fighters[k].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.clank = sim.Clank.Transcendent
+            }
+            painted(mut g, signer)
+            let attacks = [sim.Slot.SmashForward, sim.Slot.TiltForward]
+            let attacks = if signer == 0 { attacks } else { [attacks[1], attacks[0]] }
+            launched_by(mut g, attacks, signer)
+            assert g.saw({ e => (e is .Hit { signed: true, .. }) })
+            close(g.f(1).percent, 14.0 * 1.05 * 1.5 + 18.0 * 1.05, 0.001)
+            assert g.f(1).stroke_count() == 0
+        }
+    }
+}
+
+test "a weaker hit of the same tick does not wipe a complete signature" {
+    for signer in [0u64, 2] {
+        let g = surrounded()
+        for i in [0u64, 2] {
+            g.state.fighters[i].def = 1
+        }
+        for k in 0..g.data.fighters.len() {
+            for slot in [sim.Slot.SmashForward, sim.Slot.TiltDown] {
+                g.data.fighters[k].moves[slot.index()].hitboxes[0].hit.clank = sim.Clank.Transcendent
+            }
+        }
+        painted(mut g, signer)
+        let attacks = [sim.Slot.SmashForward, sim.Slot.TiltDown]
+        launched_by(mut g, if signer == 0 { attacks } else { [attacks[1], attacks[0]] }, signer)
+        assert g.saw({ e => (e is .Hit { signed: true, .. }) })
+    }
+}
+
+test "the weakness of a short hop counts when the stronger of two hits is chosen" {
+    // 10 on paper, 8.5 out of a short hop, against 9.
+    for hopper in [0u64, 2] {
+        let g = surrounded()
+        g.data.fighters[0].moves[sim.Slot.TiltDown.index()].hitboxes[0].hit.damage = 9.0
+        let attacks = [sim.Slot.TiltForward, sim.Slot.TiltDown]
+        let attacks = if hopper == 0 { attacks } else { [attacks[1], attacks[0]] }
+        swing(mut g, 0, attacks[0], 1)
+        swing(mut g, 2, attacks[1], 1)
+        g.state.fighters[hopper].short_hop_attack = true
+        g.step()
+        close(g.f(1).percent, (8.5 + 9.0) * 1.05, 0.001)
+        assert g.f(1).last_hit_by.to_u64() == 2 - hopper
+        assert g.f(1).launch.x.signum() == hopper.to_f32() - 1.0
+    }
+}
+
+// ---------------------------------------------------------------- counters
+
+test "a counter answers the stronger of two hits and faces it" {
+    for (left, right) in BOTH_WAYS {
+        let g = surrounded()
+        g.start_move(1, sim.Slot.SpecialDown)
+        g.run(6)
+        strike_together(mut g, left, right)
+        let side: f32 = if left == sim.Slot.TiltForward { -1.0 } else { 1.0 }
+        assert (g.f(1).percent, g.f(1).facing) == (0.0, side)
+        close(g.f(1).counter_damage, 10.0 * 1.05 * 1.3, 0.001)
+        assert (g.f(0).hitlag, g.f(1).hitlag, g.f(2).hitlag) == (12, 12, 12)
+    }
+}
+
+test "a counter faces its attacker even when the hit launches backward" {
+    for direction in [sim.Direction.Forward, sim.Direction.Backward, sim.Direction.Away] {
+        for facing in [1.0f32, -1.0] {
+            let g = Game.new()
+            g.face_off()
+            g.state.fighters[1].facing = facing
+            g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.direction = direction
+            g.start_move(1, sim.Slot.SpecialDown)
+            g.run(5)
+            g.start_move(0, sim.Slot.TiltForward)
+            let _ = g.until("the counter", { now => now.saw({ e => (e is .Countered { fighter: 1, .. }) }) })
+            assert g.f(1).facing == -1.0
+            let _ = g.until_hit()
+        }
+    }
+}
+
+// ---------------------------------------------------------------- grabs
+
+test "a grab does not undo a parry a shield break or a counter" {
+    // Fighter 1 parries, breaks or counters the attack of fighter 2 while fighter 0 grabs it.
+    let parry = shielding()
+    parry.held[1] = NEUTRAL
+    parry.run(2)
+    let broken = shielding()
+    broken.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.shield_damage = 80.0
+    let counter = surrounded()
+    counter.start_move(1, sim.Slot.SpecialDown)
+    counter.run(6)
+    let answer = sim.Slot.COUNT.to_u8()
+    let cases: Vec<(Game, sim.Action)> = [(parry, .Idle), (broken, .BreakLaunch), (counter, .Move)]
+    for (ready, action) in cases {
+        let g = ready.clone()
+        strike_together(mut g, sim.Slot.Grab, sim.Slot.TiltForward)
+        assert (g.f(1).action, g.f(1).partner, g.f(0).partner) == (action, sim.NONE, sim.NONE)
+        assert action != sim.Action.Move || g.f(1).mv == answer
+        assert g.f(0).action == sim.Action.Move
+    }
+}
+
+test "a struck fighter is not grabbed and a blocking one is" {
+    let g = surrounded()
+    strike_together(mut g, sim.Slot.Grab, sim.Slot.TiltDown)
+    assert (g.f(1).action, g.f(0).partner) == (sim.Action.Hitstun, sim.NONE)
+
+    let g = shielding()
+    strike_together(mut g, sim.Slot.Grab, sim.Slot.TiltDown)
+    assert (g.f(1).action, g.f(0).action, g.f(1).hitlag) == (sim.Action.Grabbed, sim.Action.GrabHold, 0)
+}
+
+test "the nearest of two grabbers gets the fighter" {
+    for (left, right, winner) in [(-9.0f32, 10.0f32, 0u64), (-10.0, 9.0, 2)] {
+        let g = surrounded()
+        g.stand(0, left, 0.0, 1.0)
+        g.stand(2, right, 0.0, -1.0)
+        strike_together(mut g, sim.Slot.Grab, sim.Slot.Grab)
+        let loser = 2 - winner
+        assert (g.f(1).partner.to_u64(), g.f(winner).partner) == (winner, 1)
+        assert (g.f(loser).action, g.f(loser).partner) == (sim.Action.Move, sim.NONE)
+    }
+}
+
+// ---------------------------------------------------------------- throws, with a third fighter around
+
+/// Fighter 0 throws fighter 1 forward: a blow on frame 5, the release on frame 10. Fighter 2 is behind the victim.
+priv fn throwing(frame: u16) -> Game {
+    let g = surrounded()
+    let blow = sim.HitDef { damage: 5.0, growth: 0.0, base: 0.0 }
+    g.data.fighters[0].moves[sim.Slot.ThrowForward.index()].hitboxes.push(sim.HitboxDef { hit: blow, ..g.data.fighters[0].moves[sim.Slot.ThrowForward.index()].hitboxes[0].clone() })
+    put_first(mut g.data.fighters[0].moves[sim.Slot.ThrowForward.index()], sim.MoveEvent { frame: 5, when: sim.When.Any, kind: sim.EventKind.Blow(1) })
+    swing(mut g, 0, sim.Slot.Grab, 1)
+    g.step()
+    assert g.f(1).action == sim.Action.Grabbed
+    g.tap(0, RIGHT)
+    while g.f(0).frame < frame {
+        g.step()
+    }
+    assert (g.f(0).mv, g.f(0).frame) == (sim.Slot.ThrowForward.index().to_u8(), frame)
+    let x = g.f(1).pos.x + 10.0
+    g.stand(2, x, 0.0, -1.0)
+    g
+}
+
+/// Damage of the throw and of its blow on a fighter at 0%.
+priv const THROW: f32 = 8.0 * 1.05
+priv const BLOW: f32 = 5.0 * 1.05
+
+test "a weak hit on a fighter being thrown only hurts" {
+    // Between the grab and the blow, on the tick of the blow, and between the blow and the release.
+    for frame in [2u16, 4, 6] {
+        let g = throwing(frame)
+        swing(mut g, 2, sim.Slot.TiltDown, 1)
+        g.step()
+        assert g.saw({ e => (e is .Hit { attacker: 2, victim: 1, .. }) })
+        assert (g.f(1).action, g.f(0).partner, g.f(1).partner) == (sim.Action.Grabbed, 1, 0)
+        let _ = g.until_action(1, sim.Action.Hitstun)
+        assert (g.f(0).frame, g.f(0).partner, g.f(1).partner) == (10, sim.NONE, sim.NONE)
+        close(g.f(1).percent, THROW + BLOW + 5.0 * 1.05, 1.0)
+        assert g.f(1).launch.x > 0.0
+    }
+}
+
+test "a hard hit takes a fighter out of a throw" {
+    for frame in [2u16, 4, 6] {
+        let g = throwing(frame)
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = 12.0
+        swing(mut g, 2, sim.Slot.TiltForward, 1)
+        g.step()
+        assert (g.f(1).action, g.f(0).partner, g.f(1).partner) == (sim.Action.Hitstun, sim.NONE, sim.NONE)
+        assert g.f(1).launch.x < 0.0
+        let percent = g.f(1).percent
+        let _ = g.until_action(0, sim.Action.Idle)
+        assert g.f(1).percent == percent
+    }
+}
+
+test "nothing touches a thrower before the release" {
+    for frame in [2u16, 4, 6, 9] {
+        let g = throwing(frame)
+        let x = g.f(0).pos.x - 10.0
+        g.stand(2, x, 0.0, 1.0)
+        // Too far to reach the victim.
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].frames.1 = 5
+        swing(mut g, 2, sim.Slot.TiltForward, 1)
+        g.step()
+        assert (g.f(0).percent, g.f(0).action) == (0.0, sim.Action.Move)
+        if frame != 9 { let _ = g.until_action(1, sim.Action.Hitstun) }
+        assert (g.f(0).frame, g.f(1).action) == (10, sim.Action.Hitstun)
+    }
+}
+
+test "on the tick of the release the throw comes first then the hit" {
+    for hard in [false, true] {
+        let g = throwing(9)
+        let slot = if hard { sim.Slot.TiltForward } else { sim.Slot.TiltDown }
+        swing(mut g, 2, slot, 1)
+        g.step()
+        let damage = if hard { 10.0 } else { 5.0 }
+        close(g.f(1).percent, THROW + BLOW + damage * 1.05, 1.0)
+        assert (g.f(1).action, g.f(0).partner, g.f(1).partner) == (sim.Action.Hitstun, sim.NONE, sim.NONE)
+        assert g.f(1).launch.x < 0.0 && g.f(1).hitlag > 0
+        assert (g.f(0).action, g.f(1).last_hit_by) == (sim.Action.Move, 2)
+    }
+}
+
+test "nobody grabs a thrower or its victim" {
+    for frame in [2u16, 4, 6, 9] {
+        for side in [1.0f32, -1.0] {
+            let g = throwing(frame)
+            let x = if side > 0.0 { g.f(1).pos.x + 10.0 } else { g.f(0).pos.x - 10.0 }
+            g.stand(2, x, 0.0, -side)
+            swing(mut g, 2, sim.Slot.Grab, 1)
+            g.step()
+            assert (g.f(2).action, g.f(2).partner) == (sim.Action.Move, sim.NONE)
+            assert g.f(1).partner == (if frame == 9 { sim.NONE } else { 0 })
+        }
+    }
+}
+
+test "one weak hit on a holder and its victim frees the victim without launching it" {
+    // The same picture with the victim in a slot before its holder, then after it.
+    for (holder, victim) in [(0u64, 1u64), (1, 0)] {
+        for tick in 0..2u32 {
+            let g = Game.with_fighters([0, 0, 0])
+            g.state.tick += tick
+            g.stand(holder, -10.0, 0.0, 1.0)
+            g.stand(victim, 0.0, 0.0, -1.0)
+            swing(mut g, holder, sim.Slot.Grab, 1)
+            g.step()
+            assert g.f(victim).action == sim.Action.Grabbed
+            g.stand(2, 14.0, 0.0, -1.0)
+            g.data.fighters[0].moves[sim.Slot.TiltDown.index()].hitboxes[0].shapes[0] = sim.Capsule.circle(sim.vec2(16.0, 7.0), 14.0)
+            swing(mut g, 2, sim.Slot.TiltDown, 1)
+            g.step()
+            assert g.count({ e => (e is .Hit { attacker: 2, .. }) }) == 2
+            assert g.f(holder).action == sim.Action.Hitstun
+            assert g.f(victim).action != sim.Action.Hitstun
+            assert (g.f(holder).partner, g.f(victim).partner) == (sim.NONE, sim.NONE)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- clanks
+
+/// The orders in which three players can take their slots.
+priv const ORDERS: [[u64; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+
+test "three attacks that meet are settled together whatever the slots" {
+    // Slot of the attack on the left, in the middle and on the right, and who is stopped.
+    let cases = [
+        // Each one meets an equal.
+        ([sim.Slot.TiltForward, sim.Slot.TiltForward, sim.Slot.TiltForward], [true, true, true]),
+        // The middle one is much stronger than both.
+        ([sim.Slot.TiltDown, sim.Slot.SmashForward, sim.Slot.TiltDown], [true, false, true]),
+        // It stops against its equal, which it could not do if it went through the weak one first.
+        ([sim.Slot.TiltDown, sim.Slot.SmashForward, sim.Slot.SmashForward], [true, true, true]),
+    ]
+    for (attacks, stopped) in cases {
+        for order in ORDERS {
+            let g = Game.with_fighters([0, 0, 0])
+            g.data.fighters[0].moves[sim.Slot.SmashForward.index()].hitboxes[0].hit.damage = 20.0
+            // The middle one reaches both others, who do not reach each other.
+            let places = [(-20.0f32, 1.0f32), (0.0, 1.0), (20.0, -1.0)]
+            let wide = sim.Capsule { a: sim.vec2(-10.0, 7.0), b: sim.vec2(10.0, 7.0), r: 4.0 }
+            for role in 0..3u64 {
+                let i = order[role]
+                let (x, facing) = places[role]
+                g.stand(i, x, 0.0, facing)
+            }
+            let middle = attacks[1]
+            for slot in [sim.Slot.TiltForward, sim.Slot.TiltDown, sim.Slot.SmashForward] {
+                g.data.fighters[0].moves[slot.index()].charge = .None
+                if slot == middle {
+                    g.data.fighters[0].moves[slot.index()].hitboxes[0].shapes = [wide]
+                }
+            }
+            for role in 0..3u64 {
+                let i = order[role]
+                swing(mut g, i, attacks[role], 1)
+            }
+            g.step()
+            for role in 0..3u64 {
+                let f = g.f(order[role])
+                assert (f.action == .Rebound) == stopped[role]
+                assert f.percent == 0.0
+            }
+        }
+    }
+}
+
+test "a shot that meets two shots stops both" {
+    // One shot in the middle meets one from each side. Whatever the order of the array, all three are gone.
+    for order in ORDERS {
+        let g = Game.with_fighters([0, 0, 0])
+        for role in 0..3u64 {
+                let i = order[role]
+            g.stand(i, 60.0 * (role.to_f32() - 1.0), 0.0, 1.0)
+        }
+        for role in 0..3u64 {
+                let i = order[role]
+            let shot = sim.Projectile {
+                active: true,
+                owner: i.to_u8(),
+                mv: sim.Slot.SpecialNeutral.index().to_u8(),
+                pos: sim.vec2(3.0 * (role.to_f32() - 1.0), 100.0),
+                last_pos: sim.vec2(3.0 * (role.to_f32() - 1.0), 100.0),
+                vel: sim.vec2(0.01, 0.0),
+                life: 60,
+            }
+            g.state.projectiles[i] = shot
+        }
+        g.step()
+        assert (g.shots() == 0)
+    }
+}
+
+test "an attack that meets an attack and a shot clanks with both" {
+    for order in ORDERS {
+        let g = Game.with_fighters([0, 0, 0])
+        let left = order[0]
+        let right = order[1]
+        let archer = order[2]
+        g.stand(left, -10.0, 0.0, 1.0)
+        g.stand(right, 10.0, 0.0, -1.0)
+        g.stand(archer, 60.0, 0.0, -1.0)
+        let at = sim.vec2(-3.0, 9.0)
+        g.state.projectiles[0] = sim.Projectile {
+            active: true,
+            owner: archer.to_u8(),
+            mv: sim.Slot.SpecialNeutral.index().to_u8(),
+            pos: at,
+            last_pos: at,
+            vel: sim.vec2(-0.01, 0.0),
+            life: 60,
+        }
+        swing(mut g, left, sim.Slot.TiltForward, 1)
+        swing(mut g, right, sim.Slot.TiltForward, 1)
+        g.step()
+        assert (g.f(left).action, g.f(right).action) == (sim.Action.Rebound, sim.Action.Rebound)
+        assert !g.state.projectiles[0].active
+        assert (g.f(left).percent, g.f(right).percent) == (0.0, 0.0)
+    }
+}

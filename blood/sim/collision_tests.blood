@@ -1,0 +1,73 @@
+namespace sim
+
+priv fn slab() -> StageDef {
+    StageDef {
+        floors: [
+            Floor { x0: -80.0, x1: 80.0, y: 0.0, soft: false },
+            Floor { x0: -20.0, x1: 20.0, y: 25.0, soft: true },
+        ],
+        solids: [[vec2(-80.0, 0.0), vec2(-50.0, -20.0), vec2(50.0, -20.0), vec2(80.0, 0.0)]],
+    }
+}
+
+/// A block with straight walls, and no floor.
+priv fn walls() -> StageDef {
+    StageDef { solids: [[vec2(-80.0, 0.0), vec2(-80.0, -60.0), vec2(80.0, -60.0), vec2(80.0, 0.0)]] }
+}
+
+priv const BODY: Body = Body { half_width: 3.5, height: 15.0 }
+
+test "a fast fall never goes through the floor" {
+    let p = vec2(30.0, 9.0)
+    let c = move_airborne(slab(), mut p, vec2(0.0, -400.0), BODY, { _ => false })
+    assert c.floor == .Some(0)
+    assert p == vec2(30.0, 0.0)
+}
+
+test "soft platforms let bodies rise through and catch them after" {
+    let stage = slab()
+    let p = vec2(0.0, 1.0)
+    let up = move_airborne(stage, mut p, vec2(0.0, 30.0), BODY, { _ => false })
+    assert up.floor.is_none()
+    let down = move_airborne(stage, mut p, vec2(0.0, -30.0), BODY, { _ => false })
+    assert down.floor == .Some(1)
+}
+
+test "a body under the stage hits its head" {
+    let p = vec2(0.0, -60.0)
+    let c = move_airborne(slab(), mut p, vec2(0.0, 50.0), BODY, { _ => false })
+    assert c.ceiling
+    assert p.y + BODY.height <= -20.0 + 0.001
+}
+
+test "a wall stops a body level with its bottom corner on both sides" {
+    let stage = walls()
+    for side in [-1.0f32, 1.0] {
+        let p = vec2(82.0 * side, -72.3)
+        for _ in 0..5 { let _ = move_airborne(stage, mut p, vec2(-1.47 * side, 0.0), BODY, { _ => false }) }
+        assert p.x * side > 80.0
+    }
+}
+
+test "a diagonal into a bottom corner slides up the wall on both sides" {
+    let stage = walls()
+    for side in [-1.0f32, 1.0] {
+        let p = vec2(83.5 * side, -67.5)
+        let c = move_airborne(stage, mut p, vec2(-0.9 * side, 0.9), BODY, { _ => false })
+        assert c.wall == .Some(side)
+        assert !c.ceiling
+        assert (p.y + 66.6).abs() < 0.001 && (p.x * side - 83.5).abs() < 0.001
+    }
+}
+
+test "a body falling past the edge slides along it" {
+    let stage = slab()
+    let p = vec2(80.5, 1.0)
+    let last = p.x
+    for _ in 0..40 {
+        let _ = move_airborne(stage, mut p, vec2(0.0, -1.0), BODY, { _ => false })
+        assert (p.x - last).abs() < 1.6
+        last = p.x
+    }
+    assert p.y < -30.0
+}

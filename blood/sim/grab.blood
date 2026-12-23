@@ -9,7 +9,8 @@ priv fn gather_grabs(data: GameData, state: MatchState) -> [u8; 4] {
         if attacker.action != .Move || attacker.partner != NONE { continue }
         let nearest = std.f32.INFINITY
         for active in active_hitboxes(data, attacker) {
-            if current_move(data, attacker).hitboxes[active.index].kind != .Grab { continue }
+            let mv: view MoveDef = current_move(data, attacker)
+            if mv.hitboxes[active.index].kind != .Grab { continue }
             for v in 0..MAX_FIGHTERS {
                 let victim: view Fighter = state.fighters[v]
                 let distance = gap(attacker, victim)
@@ -103,12 +104,12 @@ priv fn seize(data: GameData, mut state: MatchState, mut events: Events, a: u64,
     let apart = (state.fighters[v].pos.x - state.fighters[a].pos.x) * state.fighters[a].facing
     take_hold(data, mut state.fighters[a], mut events, a, v, apart)
     let facing = state.fighters[a].facing
-    let def = data.fighters[state.fighters[v].def.to_u64()]
+    let def: view FighterDef = data.fighters[state.fighters[v].def.to_u64()]
     be_held(mut state.fighters[v], def, a, facing)
 }
 
 priv fn take_hold(data: GameData, mut holder: Fighter, mut events: Events, a: u64, v: u64, apart: f32) {
-    let def = data.fighters[holder.def.to_u64()]
+    let def: view FighterDef = data.fighters[holder.def.to_u64()]
     let follow_up: Option<FollowUp> = if move_of(data, holder) is .Some(mv) { mv.follow_up } else { .None }
     if follow_up is .Some(next) && next.trigger == .Hit {
         holder.chain_move(next.next, def, a, mut events)
@@ -195,7 +196,7 @@ priv fn place(data: GameData, mut state: MatchState, v: u64) {
 priv fn put(data: GameData, stage: StageDef, mut f: Fighter, hands: Hands) {
     let carry = hands.carry
     let floor = hands.floor
-    let def = data.fighters[f.def.to_u64()]
+    let def: view FighterDef = data.fighters[f.def.to_u64()]
     let middle = def.attributes.height * 0.5
     let offset = carry.at.sub(vec2(0.0, middle * carry.middle))
     f.pos = hands.at.add(offset.faced(hands.facing))

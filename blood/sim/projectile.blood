@@ -200,7 +200,8 @@ priv fn clank_attack(
     let fighter: view Fighter = state.fighters[f]
     let body = shape(def, state.projectiles[p])
     for active in active_hitboxes(data, fighter) {
-        let h = current_move(data, fighter).hitboxes[active.index]
+        let mv: view MoveDef = current_move(data, fighter)
+        let h: view HitboxDef = mv.hitboxes[active.index]
         if h.kind != .Strike || h.hit.clank == .Transcendent || !active.shape.overlaps(body) { continue }
         let mine = attack_damage(fighter, h.hit)
         let theirs = shot_damage(state, def, state.projectiles[p])

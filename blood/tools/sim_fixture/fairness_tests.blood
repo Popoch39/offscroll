@@ -1,0 +1,194 @@
+/// No player slot and no side of the stage has an advantage.
+namespace sim_fixture
+
+/// The same fight seen in a mirror, with the players in each other's slot.
+priv fn mirrored(f: sim.Fighter) -> sim.Fighter {
+    let m = f
+    m.pos = m.pos.faced(-1.0)
+    m.last_pos = m.last_pos.faced(-1.0)
+    m.vel = m.vel.faced(-1.0)
+    m.launch = m.launch.faced(-1.0)
+    m.dodge_direction = m.dodge_direction.faced(-1.0)
+    m.shield_tilt = m.shield_tilt.faced(-1.0)
+    m.sdi_queued = m.sdi_queued.faced(-1.0)
+    m.push = -m.push
+    m.facing = -m.facing
+    m.roll_direction = -m.roll_direction
+    m.last_hit_by = swapped(m.last_hit_by)
+    m.strokes_by = swapped(m.strokes_by)
+    m.partner = swapped(m.partner)
+    m.ledge = swapped(m.ledge)
+    // One bit per victim slot.
+    for k in 0..m.hit_mask.len() {
+        let mask = m.hit_mask[k]
+        m.hit_mask[k] = (mask & ~3) | ((mask & 1) << 1) | ((mask >> 1) & 1)
+    }
+    m.floor = other_floor(m.floor)
+    m.drop_floor = other_floor(m.drop_floor)
+    m.input.now = [flip(m.input.raw()).to_bits()]
+    m.input.stick = m.input.stick.faced(-1.0)
+    m.input.cstick = m.input.cstick.faced(-1.0)
+    m.input.dodge_stick = m.input.dodge_stick.faced(-1.0)
+    m.input.press_stick = [m.input.press_stick[0].faced(-1.0), m.input.press_stick[1].faced(-1.0)]
+    m.input.push_age = [m.input.push_age[1], m.input.push_age[0]]
+    m.input.last_side = -m.input.last_side
+    m.input.dash_side = -m.input.dash_side
+    m
+}
+
+priv fn swapped(i: u8) -> u8 { if i < 2 { 1 - i } else { i } }
+
+/// The two side platforms change places.
+priv fn other_floor(i: u8) -> u8 { if i == 1 { 2 } else if i == 2 { 1 } else { i } }
+
+priv fn flip(input: sim.Input) -> sim.Input {
+    sim.Input { stick: [-input.stick[0], input.stick[1]], cstick: [-input.cstick[0], input.cstick[1]], ..input }
+}
+
+/// Random trips would be drawn in another order when several fighters are hit at once.
+priv fn no_trips(mut state: sim.MatchState) { for i in 0..sim.MAX_FIGHTERS { state.fighters[i].trip_lock = 9 } }
+
+test "neither player slot nor side has an advantage" {
+    let events = sim.Events {}
+    for seed in 0..100u64 {
+        let data = busy_data(seed)
+        let a: Option<sim.Entrant> = .Some(sim.Entrant { fighter: (seed % 3).to_u8() })
+        let b: Option<sim.Entrant> = .Some(sim.Entrant { fighter: (seed / 3 % 3).to_u8() })
+        let rules = sim.Rules { time: 0, stocks: 99 }
+        let state = sim.new_match(data, sim.MatchSetup { stage: 0, rules, entrants: [a, b, .None, .None], seed })
+        let mirror = sim.new_match(data, sim.MatchSetup { stage: 0, rules, entrants: [b, a, .None, .None], seed })
+        // Complete ties go to one slot on odd ticks and to the other on even ones. One tick apart, the mirror
+        // gives them to the same fighter.
+        mirror.tick += 1
+        let players = Players.new(seed)
+        for _ in 0..4000 {
+            let inputs = players.inputs(state)
+            // -128 has no mirror image.
+            for i in 0..4u64 { inputs[i].cstick[0] = std.num.max(inputs[i].cstick[0], -127) }
+            no_trips(mut state)
+            no_trips(mut mirror)
+            sim.step(data, mut state, inputs, mut events)
+            sim.step(data, mut mirror, [flip(inputs[1]), flip(inputs[0]), NEUTRAL, NEUTRAL], mut events)
+            for i in 0..2u64 {
+                let expected = mirrored(state.fighters[i])
+                expected.last_hit_tick = mirror.fighters[1 - i].last_hit_tick
+                expected.stats.out_at = mirror.fighters[1 - i].stats.out_at
+                assert mirror.fighters[1 - i] == expected
+            }
+        }
+    }
+}
+
+/// The same fighter when the players have taken these slots.
+priv fn seated(f: sim.Fighter, slots: [u64; 4]) -> sim.Fighter {
+    let m = f
+    m.last_hit_by = seat(m.last_hit_by, slots)
+    m.strokes_by = seat(m.strokes_by, slots)
+    m.partner = seat(m.partner, slots)
+    for k in 0..m.hit_mask.len() {
+        let mask = m.hit_mask[k]
+        let moved: u8 = 0
+        for i in 0..4u64 { if mask & (1u8 << i.to_u8()) != 0 { moved |= 1u8 << slots[i].to_u8() } }
+        m.hit_mask[k] = moved
+    }
+    m
+}
+
+priv fn seat(i: u8, slots: [u64; 4]) -> u8 { if i < 4 { slots[i.to_u64()].to_u8() } else { i } }
+
+/// Shots of one player. Which place each one takes in the array does not matter, nor which of two that left on the
+/// same tick came first.
+priv fn shots_of(state: sim.MatchState, owner: u64) -> Vec<sim.Projectile> {
+    let shots: Vec<sim.Projectile> = []
+    for p in state.projectiles { if p.active && p.owner.to_u64() == owner { shots.push(p) } }
+    shots.sort_by { a, b =>
+        if a.age != b.age {
+            a.age.cmp(b.age)
+        } else if a.pos.x != b.pos.x {
+            num.total_order(a.pos.x).cmp(num.total_order(b.pos.x))
+        } else {
+            num.total_order(a.pos.y).cmp(num.total_order(b.pos.y))
+        }
+    }
+    shots
+}
+
+/// Whether a player is in the same state in both matches.
+priv fn same(state: sim.MatchState, twin: sim.MatchState, i: u64, slots: [u64; 4]) -> bool {
+    let expected = seated(state.fighters[i], slots)
+    expected.last_hit_tick = twin.fighters[slots[i]].last_hit_tick
+    if twin.fighters[slots[i]] != expected { return false }
+    let mine = shots_of(state, i)
+    let theirs = shots_of(twin, slots[i])
+    if mine.len() != theirs.len() { return false }
+    for k in 0..mine.len() {
+        let a = mine[k]
+        let b = theirs[k]
+        if (a.pos, a.vel, a.age) != (b.pos, b.vel, b.age) { return false }
+        if (a.life, a.power, a.counted) != (b.life, b.power, b.counted) { return false }
+    }
+    true
+}
+
+/// The first player who is not in the same state in both matches.
+priv fn apart(state: sim.MatchState, twin: sim.MatchState, slots: [u64; 4]) -> Option<u64> {
+    for i in 0..state.players() { if !same(state, twin, i, slots) { return .Some(i) } }
+    .None
+}
+
+/// Plays a match twice, with the players in other slots the second time. Returns the first tick that differs, and who.
+/// Reversed slots, one tick apart, give every exact tie to the same player: nothing may differ. In another order, a tick
+/// may only differ by an exact tie, so it must come out the same on a tick of the other parity.
+priv fn seats_matter(seed: u64, slots: [u64; 4], players: u64, ticks: u64) -> Option<(u64, u64)> {
+    let reversed = true
+    for i in 0..players { if slots[i] != players - 1 - i { reversed = false } }
+    let data = busy_data(seed)
+    let other = busy_data(seed)
+    let rules = sim.Rules { time: 0, stocks: 99 }
+    let setup = sim.MatchSetup { stage: 0, rules, seed }
+    let moved = sim.MatchSetup { stage: 0, rules, seed }
+    for i in 0..players {
+        let entrant = sim.Entrant { fighter: ((seed + i) % 3).to_u8() }
+        setup.entrants[i] = .Some(entrant)
+        moved.entrants[slots[i]] = .Some(entrant)
+        other.stages[0].spawns[slots[i]] = data.stages[0].spawns[i]
+        other.stages[0].respawns[slots[i]] = data.stages[0].respawns[i]
+    }
+    let state = sim.new_match(data, setup)
+    let twin = sim.new_match(other, moved)
+    if reversed { twin.tick += 1 }
+    let hands = Players.new(seed)
+    let events = sim.Events {}
+    for tick in 0..ticks {
+        let inputs = hands.inputs(state)
+        let swapped_inputs: [sim.Input; 4] = [NEUTRAL; 4]
+        for i in 0..4u64 { swapped_inputs[slots[i]] = inputs[i] }
+        no_trips(mut state)
+        no_trips(mut twin)
+        sim.step(data, mut state, inputs, mut events)
+        let before = twin
+        sim.step(other, mut twin, swapped_inputs, mut events)
+        let .Some(who) = apart(state, twin, slots) else { continue }
+        if reversed { return .Some((tick, who)) }
+        twin = before
+        twin.tick ^= 1
+        sim.step(other, mut twin, swapped_inputs, mut events)
+        if apart(state, twin, slots).is_some() { return .Some((tick, who)) }
+        // An exact tie: goes on from the same place.
+        twin.tick = state.tick
+        for i in 0..4u64 { twin.fighters[slots[i]].last_hit_tick = state.fighters[i].last_hit_tick }
+    }
+    .None
+}
+
+test "three players can take any slot" {
+    for seed in 0..60u64 {
+        for slots in [[2u64, 1, 0, 3], [1, 2, 0, 3], [1, 0, 2, 3]] { assert seats_matter(seed, slots, 3, 4000).is_none() }
+    }
+}
+
+test "four players can take any slot" {
+    for seed in 0..60u64 {
+        for slots in [[3u64, 2, 1, 0], [2, 0, 3, 1], [0, 2, 1, 3]] { assert seats_matter(seed, slots, 4, 4000).is_none() }
+    }
+}

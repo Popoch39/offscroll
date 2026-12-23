@@ -1,0 +1,409 @@
+/// Grabs, holds, pummels and throws.
+namespace sim_fixture
+
+/// Fighter 0 has just grabbed fighter 1, who has this percent.
+priv fn grabbed_at(percent: f32) -> Game {
+    let g = Game.new()
+    g.face_off()
+    g.state.fighters[1].percent = percent
+    g.tap(0, GRAB)
+    assert (g.f(0).mv, g.f(0).frame) == (sim.Slot.Grab.index().to_u8(), 1)
+    g.run(5)
+    assert g.saw({ e => (e is .Grabbed { attacker: 0, victim: 1, .. }) })
+    assert (g.f(0).action, g.f(1).action) == (sim.Action.GrabHold, sim.Action.Grabbed)
+    assert (g.f(0).partner, g.f(1).partner) == (1, 0)
+    g
+}
+
+test "a hold lasts longer with percent" {
+    for (percent, hold) in [(0.0f32, 90u64), (100.0, 260)] {
+        let g = grabbed_at(percent)
+        let ticks = g.until("the release", { now => now.f(1).action == sim.Action.GrabRelease })
+        // The tick of the grab is the first one of the hold.
+        assert ticks + 1 == hold
+        assert (g.f(0).action, g.f(0).length, g.f(1).length) == (sim.Action.GrabRelease, 29, 29)
+        assert (g.f(0).vel.x, g.f(1).vel.x) == (-1.9, 1.9)
+        assert (g.f(0).partner, g.f(1).partner, g.f(1).grab_immunity) == (sim.NONE, sim.NONE, 60)
+        g.held = [JUMP; 4]
+        g.run(29)
+        assert g.f(0).action == sim.Action.GrabRelease
+        g.step()
+        assert (g.f(0).action, g.f(1).action) == (sim.Action.JumpSquat, sim.Action.JumpSquat)
+    }
+}
+
+test "mashing shortens a hold but never below nineteen frames" {
+    // The same button counts every second frame, another one every third.
+    let g = grabbed_at(100.0)
+    let before = g.f(1).hold
+    for _ in 0..3 {
+        g.tap(1, ATTACK)
+        g.tap(1, NEUTRAL)
+    }
+    close(before - g.f(1).hold, 6.0 + 3.0 * 14.4, 0.001)
+
+    let g = grabbed_at(100.0)
+    let before = g.f(1).hold
+    g.tap(1, ATTACK)
+    g.tap(1, NEUTRAL)
+    g.tap(1, SPECIAL)
+    close(before - g.f(1).hold, 3.0 + 14.4, 0.001)
+
+    let g = grabbed_at(100.0)
+    let before = g.f(1).hold
+    // Pushed twice, released in between: 8 each. Going back from a diagonal does not count.
+    for stick in [LEFT, NEUTRAL, tilt(-100, 100), LEFT] {
+        g.tap(1, stick)
+    }
+    close(before - g.f(1).hold, 4.0 + 16.0, 0.001)
+
+    let g = grabbed_at(0.0)
+    let ticks: u64 = 1
+    while g.f(1).action == sim.Action.Grabbed {
+        g.tap(1, if ticks % 2 == 0 { ATTACK } else { NEUTRAL })
+        ticks += 1
+    }
+    assert ticks == 19
+    g = grabbed_at(0.0)
+    for _ in 0..6 {
+        g.tap(1, JUMP)
+        g.tap(1, NEUTRAL)
+    }
+    let _ = g.until_action(1, sim.Action.GrabRelease)
+    assert !g.f(1).grounded() && g.f(1).vel.y > 0.0
+}
+
+test "a pummel hurts without letting go" {
+    let g = grabbed_at(0.0)
+    g.tap(0, ATTACK)
+    let percent = g.f(1).percent
+    close(percent, 1.3 * 1.05 * 1.2, 0.0001)
+    assert (g.f(0).mv, g.f(1).action) == (sim.Slot.Pummel.index().to_u8(), sim.Action.Grabbed)
+    assert g.f(0).hitlag > 0 && g.f(0).hitlag == g.f(1).hitlag
+    assert g.f(0).stale[0].mv == sim.Slot.Pummel.index().to_u8()
+    let _ = g.until_action(0, sim.Action.GrabHold)
+    assert (g.f(0).partner, g.f(1).partner) == (1, 0)
+}
+
+test "four throws" {
+    for (stick, slot, direction) in [
+        (RIGHT, sim.Slot.ThrowForward, sim.vec2(1.0, 1.0)),
+        (LEFT, sim.Slot.ThrowBack, sim.vec2(-1.0, 1.0)),
+        (UP, sim.Slot.ThrowUp, sim.vec2(0.0, 1.0)),
+        (DOWN, sim.Slot.ThrowDown, sim.vec2(1.0, 1.0)),
+    ] {
+        let g = grabbed_at(20.0)
+        g.tap(0, stick)
+        assert (g.f(0).mv, g.f(0).frame) == (slot.index().to_u8(), 1)
+        for _ in 1..10 {
+            assert g.f(0).intangible > 0
+            assert g.f(1).action == sim.Action.Grabbed
+            g.step()
+        }
+        assert g.f(0).frame == 10
+        close(g.f(1).percent, 20.0 + 8.0 * 1.05 * 1.2, 0.001)
+        assert (g.f(1).action, g.f(1).hitlag, g.f(0).hitlag) == (sim.Action.Hitstun, 0, 0)
+        assert (g.f(0).partner, g.f(1).partner) == (sim.NONE, sim.NONE)
+        let launch = g.f(1).launch
+        assert launch.x.abs() < 0.001 || launch.x * direction.x > 0.0
+        assert launch.y > 0.0
+        g.step()
+        assert g.f(0).intangible == 0
+    }
+}
+
+test "a vertical launch turns nobody round" {
+    // An up throw, thrown to each side: the victim goes on facing its thrower.
+    for facing in [1.0f32, -1.0] {
+        let g = Game.new()
+        g.stand(0, -5.0 * facing, 0.0, facing)
+        g.stand(1, 5.0 * facing, 0.0, -facing)
+        g.start_move(0, sim.Slot.Grab)
+        let _ = g.until_action(1, sim.Action.Grabbed)
+        g.tap(0, UP)
+        let _ = g.until_action(1, sim.Action.Hitstun)
+        assert (g.f(1).launch.x, g.f(1).facing) == (0.0, -facing)
+    }
+    // An up tilt from in front, then from behind.
+    for facing in [1.0f32, -1.0] {
+        let g = Game.new()
+        g.face_off()
+        g.state.fighters[1].facing = facing
+        g.start_move(0, sim.Slot.TiltUp)
+        let _ = g.until_hit()
+        assert g.f(1).launch.y > 0.0
+        assert (g.f(1).launch.x, g.f(1).facing) == (0.0, facing)
+    }
+}
+
+/// Whether a standing grab catches a fighter at this distance and height.
+priv fn catches(x: f32, height: f32) -> bool {
+    let g = Game.new()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, x, 0.0, -1.0)
+    if height > 0.0 { g.float(1, x, height, -1.0) }
+    g.start_move(0, .Grab)
+    g.state.fighters[0].frame = 5
+    g.step()
+    g.f(1).action == .Grabbed
+}
+
+/// The greatest distance, to a hundredth, at which a standing grab catches a fighter this high above the floor.
+priv fn grab_range(height: f32) -> f32 {
+    let distance: u64 = 3000
+    while distance > 0 {
+        distance -= 1
+        if catches(distance.to_f32() / 100.0, height) { return distance.to_f32() / 100.0 }
+    }
+    assert false
+    0.0
+}
+
+test "a grab reaches airborne fighters with half its radius" {
+    let standing = grab_range(0.0)
+    let airborne = grab_range(2.0)
+    // The grab of the fixture is a circle of radius 4, level with the chest.
+    close(standing - airborne, 2.0, 0.02)
+}
+
+test "a held fighter set on the floor has landed" {
+    // The holder is struck, or the held fighter is, by a hit that leaves it on the floor.
+    for target in [0u64, 1] {
+        let g = Game.with_fighters([0, 0, 0])
+        g.stand(0, -5.0, 0.0, 1.0)
+        g.stand(2, -40.0, 0.0, 1.0)
+        g.float(1, 2.0, 2.0, -1.0)
+        g.state.fighters[1].ledge_grabs = 3
+        g.state.fighters[1].trumped = true
+        g.state.fighters[1].wall_jumps = 2
+        g.state.fighters[1].footstools = 1
+        g.state.fighters[1].trip_lock = 100
+        g.start_move(0, sim.Slot.Grab)
+        g.state.fighters[0].frame = 5
+        g.step()
+        assert (g.f(1).action, g.f(1).grounded()) == (sim.Action.Grabbed, true)
+
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.angle = 0
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = 12.0
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.growth = 0.0
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.base = 30.0
+        let x = g.f(target).pos.x
+        let side: f32 = if target == 0 { 1.0 } else { -1.0 }
+        g.stand(2, x - 10.0 * side, 0.0, side)
+        g.start_move(2, sim.Slot.TiltForward)
+        let _ = g.until_hit()
+        let f = g.state.fighters[1]
+        let expected = if target == 0 { sim.Action.Idle } else { sim.Action.Hitstun }
+        assert (f.action, f.grounded(), f.partner) == (expected, true, sim.NONE)
+        assert (f.ledge_grabs, f.trumped, f.wall_jumps, f.footstools) == (0, false, 0, 0)
+    }
+}
+
+/// A forward throw that turns its victim over from frame 3 to frame 7, then hits it against the floor on frame 8.
+priv fn slam() -> Game {
+    let g = grabbed_at(20.0)
+    let blow = sim.HitDef { damage: 5.0, growth: 0.0, base: 0.0 }
+    g.data.fighters[0].moves[sim.Slot.ThrowForward.index()].hitboxes.push(sim.HitboxDef { hit: blow, ..g.data.fighters[0].moves[sim.Slot.ThrowForward.index()].hitboxes[0].clone() })
+    put_first(mut g.data.fighters[0].moves[sim.Slot.ThrowForward.index()], sim.MoveEvent { frame: 8, when: sim.When.Any, kind: sim.EventKind.Blow(1) })
+    let carry: Vec<sim.Carry> = []
+    for frame in 1..11u16 {
+        carry.push(if frame < 3 {
+            sim.Carry { at: sim.vec2(8.0, 0.0) }
+        } else if frame < 8 {
+            sim.Carry { at: sim.vec2(4.0, 20.0), middle: 1.0, grip: .Carried, turn: 45.0 * frame.to_f32() }
+        } else {
+            sim.Carry { at: sim.vec2(10.0, 0.0), grip: .Crushed }
+        })
+    }
+    g.data.fighters[0].moves[sim.Slot.ThrowForward.index()].carry = carry
+    g.tap(0, RIGHT)
+    g
+}
+
+test "a throw turns its victim and puts it where the data says" {
+    let g = slam()
+    let x = g.f(0).pos.x
+    let height = g.data.fighters[1].attributes.height
+    assert (g.f(1).grip, g.f(1).pos, g.f(1).grounded()) == (sim.Grip.Upright, sim.vec2(x + 8.0, 0.0), true)
+    g.step()
+    for frame in 3..8u16 {
+        g.step()
+        let f = g.state.fighters[1]
+        assert (f.grip, f.turn, f.grounded()) == (sim.Grip.Carried, 45.0 * frame.to_f32(), false)
+        assert f.pos == sim.vec2(x + 4.0, 20.0 - height * 0.5)
+        let shown = sim.pose(f, g.data.fighters[1])
+        assert (shown.anim, shown.frame) == (sim.Anim.Carried.index(), 1.0 + 9.0 * frame.to_f32())
+    }
+    g.step()
+    assert (g.f(1).grip, g.f(1).pos, g.f(1).grounded()) == (sim.Grip.Crushed, sim.vec2(x + 10.0, 0.0), true)
+}
+
+test "a blow hurts and freezes without letting go" {
+    let g = slam()
+    g.run(7)
+    assert g.f(0).frame == 8
+    close(g.f(1).percent, 20.0 + 5.0 * 1.05 * 1.2, 0.001)
+    let lag = g.f(0).hitlag
+    assert lag > 0 && lag == g.f(1).hitlag
+    assert (g.f(1).action, g.f(0).partner, g.f(1).partner) == (sim.Action.Grabbed, 1, 0)
+    let at = g.f(1).pos
+    g.run(lag.to_u64())
+    assert (g.f(0).frame, g.f(1).action, g.f(1).pos) == (8, sim.Action.Grabbed, at)
+    g.run(2)
+    assert (g.f(0).frame, g.f(1).action) == (10, sim.Action.Hitstun)
+    // Both hits, once each, and one entry in the stale queue.
+    close(g.f(1).percent, 20.0 + 13.0 * 1.05 * 1.2, 0.001)
+    assert (g.f(0).stale[0].mv, g.f(0).stale[1].mv) == (sim.Slot.ThrowForward.index().to_u8(), sim.NONE)
+    assert (g.f(1).grip, g.f(1).turn) == (sim.Grip.Upright, 0.0)
+}
+
+test "a thrown fighter cannot be grabbed again at once" {
+    let g = grabbed_at(0.0)
+    g.tap(0, UP)
+    g.run(10)
+    assert g.f(1).grab_immunity > 0
+    g.face_off()
+    g.start_move(0, sim.Slot.Grab)
+    g.run(8)
+    assert g.f(1).action == sim.Action.Idle
+}
+
+test "an attack beats a grab and takes three percent" {
+    let g = Game.new()
+    g.face_off()
+    g.start_move(0, sim.Slot.Grab)
+    g.run(1)
+    g.start_move(1, sim.Slot.TiltForward)
+    g.state.fighters[0].trip_lock = 100
+    g.run(5)
+    assert (g.f(0).action, g.f(1).action) == (sim.Action.Hitstun, sim.Action.Move)
+    close(g.f(0).percent, 12.6, 0.0001)
+    assert g.f(1).percent == 3.0
+}
+
+test "two grabs bounce apart" {
+    let g = Game.new()
+    g.face_off()
+    g.start_move(0, sim.Slot.Grab)
+    g.start_move(1, sim.Slot.Grab)
+    g.run(6)
+    for i in 0..2 {
+        assert (g.f(i).action, g.f(i).hitlag, g.f(i).length) == (sim.Action.Rebound, 10, 15)
+        assert (g.f(i).percent, g.f(i).partner) == (1.0, sim.NONE)
+    }
+}
+
+test "a third fighter breaks a grab by hitting hard enough" {
+    for (damage, breaks) in [(5.0f32, false), (11.0, true)] {
+        let g = Game.with_fighters([0, 0, 0])
+        g.stand(0, -5.0, 0.0, 1.0)
+        g.stand(1, 5.0, 0.0, -1.0)
+        g.stand(2, 14.0, 0.0, -1.0)
+        g.start_move(0, sim.Slot.Grab)
+        g.run(6)
+        assert g.f(1).action == sim.Action.Grabbed
+        g.data.fighters[0].moves[sim.Slot.TiltForward.index()].hitboxes[0].hit.damage = damage
+        g.start_move(2, sim.Slot.TiltForward)
+        let _ = g.until_hit()
+        assert (g.f(1).action != sim.Action.Grabbed) == breaks
+        g.step()
+        assert (g.f(0).partner == sim.NONE) == breaks
+        if breaks {
+            let _ = g.until("the grabber is free", { now => now.f(0).action == sim.Action.Idle })
+        }
+    }
+}
+
+test "pummelling without a break does not hold forever" {
+    for mash_every in [1u64, 2, 3, 7] {
+        let g = grabbed_at(0.0)
+        let frozen: u64 = 0
+        let ticks: u64 = 0
+        while g.f(1).action == sim.Action.Grabbed && ticks < 1000 {
+            g.held[0] = if ticks % mash_every == 0 { ATTACK } else { NEUTRAL }
+            let before = g.f(1).percent
+            g.step()
+            ticks += 1
+            if g.f(0).frozen { frozen += 1 }
+            if g.saw({ e => (e is .Hit { .. }) }) {
+                assert g.f(1).percent > before
+            }
+        }
+        // 90 frames at 0%, the freezes, and the pummel that was going on when time ran out.
+        let pummel = g.data.fighters[0].moves[sim.Slot.Pummel.index()].total.to_u64()
+        assert ticks - frozen >= 89 && ticks - frozen <= 90 + pummel
+        assert (g.f(0).action, g.f(1).action) == (sim.Action.GrabRelease, sim.Action.GrabRelease)
+        assert (g.f(0).partner, g.f(1).partner) == (sim.NONE, sim.NONE)
+    }
+}
+
+test "a pummel does not clank with a third fighter" {
+    let g = Game.with_fighters([0, 0, 0])
+    g.stand(0, -5.0, 0.0, 1.0)
+    g.stand(1, 5.0, 0.0, -1.0)
+    g.stand(2, 14.0, 0.0, -1.0)
+    // Weak enough to leave the grab alone.
+    g.data.fighters[0].moves[sim.Slot.Jab.index()].hitboxes[0].hit.damage = 1.0
+    g.start_move(0, sim.Slot.Grab)
+    g.run(6)
+    // Both hitboxes come out on the same tick, on the same spot.
+    g.start_move(2, sim.Slot.Jab)
+    g.run(2)
+    g.tap(0, ATTACK)
+    assert (g.f(0).mv, g.f(2).frame) == (sim.Slot.Pummel.index().to_u8(), 3)
+    assert !g.saw({ e => (e is .Clanked { .. }) })
+    assert (g.f(0).partner, g.f(1).partner, g.f(1).action) == (1, 0, sim.Action.Grabbed)
+    g.run(60)
+    assert (g.f(0).partner, g.f(1).partner) == (1, 0)
+}
+
+test "a projectile does not stop a pummel" {
+    let g = Game.with_fighters([0, 0, 0])
+    g.stand(0, -5.0, 0.0, 1.0)
+    g.stand(1, 5.0, 0.0, -1.0)
+    g.stand(2, 60.0, 0.0, -1.0)
+    g.start_move(2, sim.Slot.SpecialNeutral)
+    let _ = g.until("the shot", { now => now.state.projectiles[0].active })
+    g.start_move(0, sim.Slot.Grab)
+    g.run(6)
+    assert g.f(1).partner == 0
+    let target = g.f(0).pos.add(sim.vec2(8.0, 7.0))
+    g.state.projectiles[0].pos = target
+    g.state.projectiles[0].vel = sim.Vec2.ZERO
+    // The shot meets the pummel only.
+    g.state.fighters[1].invincible = 60
+    g.tap(0, ATTACK)
+    assert g.f(0).mv == sim.Slot.Pummel.index().to_u8()
+    assert !g.saw({ e => (e is .Clanked { .. }) })
+    assert (g.f(0).partner, g.f(1).partner) == (1, 0)
+}
+
+test "hitting the grabber frees its target" {
+    let g = Game.with_fighters([0, 0, 0])
+    g.stand(0, -5.0, 0.0, 1.0)
+    g.stand(1, 5.0, 0.0, -1.0)
+    g.stand(2, -15.0, 0.0, 1.0)
+    g.start_move(0, sim.Slot.Grab)
+    g.run(6)
+    g.start_move(2, sim.Slot.TiltForward)
+    let _ = g.until_hit()
+    assert g.f(0).action == sim.Action.Hitstun
+    assert (g.f(0).partner, g.f(1).partner, g.f(1).action) == (sim.NONE, sim.NONE, sim.Action.Idle)
+}
+
+test "grabs reach through shields but not lying fighters" {
+    let g = Game.new()
+    g.face_off()
+    g.held[1] = SHIELD
+    g.run(3)
+    g.start_move(0, sim.Slot.Grab)
+    g.run(6)
+    assert g.f(1).action == sim.Action.Grabbed
+
+    let g = Game.new()
+    g.face_off()
+    g.state.fighters[1].start_late(sim.Action.Lying, 220)
+    g.start_move(0, sim.Slot.Grab)
+    g.run(10)
+    assert g.f(1).action == sim.Action.Lying
+}
