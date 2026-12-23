@@ -10,9 +10,9 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Status:** ready-for-agent
 
-- [ ] She gets back from about 155, 135, 115 and 80 units away at heights 0, -30, -50 and -70, from 130, 105, 90 and 80 today
-- [ ] The test that heavier fighters recover from less far passes unchanged, apart from her expected reach
-- [ ] The stick chooses the side: neutral still goes almost straight up
-- [ ] High Water out of shield is no faster than today
-- [ ] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
+- [x] She gets back from about 155, 135, 115 and 80 units away at heights 0, -30, -50 and -70, from 130, 105, 90 and 80 today
+- [x] The test that heavier fighters recover from less far passes unchanged, apart from her expected reach
+- [x] The stick chooses the side: neutral still goes almost straight up
+- [x] High Water out of shield is no faster than today
+- [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision

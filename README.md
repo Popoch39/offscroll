@@ -73,7 +73,7 @@ Huge, heavy, and dangerous from far away. She swings a temple bell on a rope.
 
 *Echo*: every bell hit rings again where it landed.
 
-*Weakness*: a large body, slow startup, and a recovery that goes straight up.
+*Weakness*: a large body that is easy to juggle, slow movement, and a hook that leaves her open when it misses.
 
 </td>
 <td valign="top">
