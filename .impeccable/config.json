@@ -65,6 +65,15 @@
         ],
         "createdAt": "2026-12-23T00:30:00.000Z",
         "reason": "Claude: project art direction. #f0e8d6 is the paper colour of Living ink, set in sheet.css before this change and matching PAPER in src/gl.js"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "design/proposals/fourth-fighter/index.html"
+        ],
+        "createdAt": "2026-12-23T16:06:11.856Z",
+        "reason": "Agent decision: #f0e8d6 is the paper colour of the Living ink art direction, already used by design/proposals/swordfighter/index.html"
       }
     ]
   }
