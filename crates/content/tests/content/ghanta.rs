@@ -379,6 +379,61 @@ fn side_special_works_in_the_air_and_lets_go_of_the_sky() {
     assert!(sim.state.fighters[0].grounded(), "hangs in the air");
 }
 
+/// The stick, held only until she leaves, chooses the side. Without it she goes almost straight up.
+#[test]
+fn up_special_leans_where_the_stick_points() {
+    let content = load();
+    let me = ghanta(&content);
+    for facing in [1.0, -1.0] {
+        let rise = |stick: f32| {
+            let mut sim = Sim::new(&content, arena(&content, me, 0, 0.0, 70.0));
+            sim.lift(0, vec2(0.0, 40.0));
+            sim.state.fighters[0].facing = facing;
+            sim.tick(Input::new(vec2(stick * facing, 1.0), button::SPECIAL), IDLE);
+            let from = sim.state.fighters[0].pos;
+            while sim.state.fighters[0].frame < 9 {
+                sim.tick(Input::new(vec2(stick * facing, 1.0), 0), IDLE);
+            }
+            while sim.state.fighters[0].vel.y > 0.0 {
+                sim.tick(IDLE, IDLE);
+            }
+            assert_eq!(sim.state.fighters[0].mv, Slot::SpecialUp as u8);
+            let to = sim.state.fighters[0].pos - from;
+            vec2(to.x * facing, to.y)
+        };
+        let (back, neutral, forward) = (rise(-0.6), rise(0.0), rise(0.6));
+        println!("facing {facing}: back {back:?}, neutral {neutral:?}, forward {forward:?}");
+        assert!(neutral.x.abs() < 0.1 * neutral.y, "neutral drifts away: {neutral:?}");
+        assert!(forward.x > 0.4 * forward.y, "forward stays above her: {forward:?}");
+        assert!(back.x < -0.4 * back.y, "back stays above her: {back:?}");
+    }
+}
+
+/// Straight out of a shield, it comes out on the same frame as ever, armored, and leaves her helpless if it misses.
+#[test]
+fn up_special_out_of_shield_keeps_its_frame_data() {
+    let content = load();
+    let me = ghanta(&content);
+    let mv = &content.game.fighters[me].moves[Slot::SpecialUp as usize];
+    let active: Vec<_> = mv.hitboxes.iter().map(|h| h.frames).collect();
+    assert_eq!((active.as_slice(), mv.total), (&[(9, 13), (14, 25)][..], 49));
+
+    let shield = Input::new(vec2(0.0, 0.0), button::SHIELD);
+    let mut sim = Sim::new(&content, arena(&content, me, 0, 0.0, 70.0));
+    (0..10).for_each(|_| sim.tick(shield, IDLE));
+    sim.tick(Input::new(vec2(0.0, 1.0), button::SHIELD | button::SPECIAL), IDLE);
+    let mut armored = Vec::new();
+    while sim.state.fighters[0].action == Action::Move {
+        let f = &sim.state.fighters[0];
+        if f.armor_left > 0 {
+            armored.push(f.frame);
+        }
+        sim.tick(IDLE, IDLE);
+    }
+    assert_eq!((armored.first(), armored.last()), (Some(&5), Some(&12)), "armor");
+    assert_eq!(sim.state.fighters[0].action, Action::Helpless);
+}
+
 /// The blow up close, the sound further away.
 #[test]
 fn neutral_special_strikes_near_and_carries_far() {
