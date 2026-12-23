@@ -11,9 +11,8 @@ fn test_app() -> App needs { System } fails { Failure } {
     let content = content.load(root) catch { e => fail Failure { why: "$e" } }
     let devices = Devices.new(.Qwerty)
     devices.plug(1, "Pad", .Xbox)
-    let (control, speaker) = open_speaker()
-    speaker.close_silent()
-    let app = App.new(content, Store.in_memory(), devices, move control, 1)
+    let print = print_now(content.game)
+    let app = App.new(content, move print, Store.in_memory(), devices, mute_control(), 1)
     app.shared.replay_dir = .None
     app
 }

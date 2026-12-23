@@ -13,8 +13,7 @@ pub struct Renderer {
     priv queue: u64
     priv target_format: u32
     priv pixels: [u32; 2]
-    priv ink: u64
-    priv sheet: u64
+    priv pipelines: Pipelines
     priv art: Art
     priv globals: u64
     priv vertices: u64
@@ -35,9 +34,37 @@ pub struct Renderer {
 /// Name of the graphics card and of the API that drives it.
 pub struct AdapterInfo { pub name: str, pub backend: str }
 
-/// Compiles every pipeline and draws once with each brush, so nothing is left to prepare during a match.
-/// Without a surface, the renderer only works offscreen.
-pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error } {
+/// The part of a [[Renderer]] that does not wait for the atlas: the device, the pipelines and the textures made here.
+pub struct Studio {
+    priv adapter: u64
+    priv device: u64
+    priv queue: u64
+    priv target_format: u32
+    priv sizes: Sizes
+    priv faults: u64
+    priv globals: u64
+    priv layout: u64
+    priv pipelines: Pipelines
+    priv sheets: Sheets
+}
+
+/// Opens the graphics card and compiles every pipeline. Without a surface, the renderer only works offscreen.
+pub fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error } {
+    scope {
+        let noise = fork { noise() }
+        let paper = fork { paper() }
+        let opened = try Studio.bare(instance, surface)
+        let noise = std.tasks.Task.join_ok(move noise)
+        let paper = std.tasks.Task.join_ok(move paper)
+        let studio = (move opened)?
+        studio.sheets = Sheets.new(studio.device, studio.queue, noise, paper)
+        studio
+    }
+}
+
+/// Without its sheets.
+priv fn Studio.bare(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu } fails { Error } {
+
     let error: Vec<u8> = Vec.filled(MESSAGE_ROOM, 0u8)
     let length: u64 = 0
     let window = if surface is .Some(s) { s.handle } else { 0 }
@@ -45,7 +72,11 @@ pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2]
     if adapter == 0 { fail Error.NoDevice(std.text.from_utf8_lossy(error[0..length])) }
     let target_format = if surface is .Some(s) { formats(offered_formats(s, adapter))?.1 } else { render.format.RGBA8_UNORM }
 
-    let features: Vec<u32> = []
+    if Gpu.adapter_has(adapter, TEXTURE_COMPRESSION_BC) == 0 {
+        Gpu.release_adapter(adapter)
+        fail Error.NoDevice("this graphics card does not read BC7 textures")
+    }
+    let features: Vec<u32> = [TEXTURE_COMPRESSION_BC]
     if Gpu.adapter_has(adapter, TIMESTAMP_QUERY) != 0 { features.push(TIMESTAMP_QUERY) }
     let sizes = Sizes {}
     Gpu.adapter_sizes(adapter, mut sizes)
@@ -57,20 +88,51 @@ pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2]
     }
     let queue = Gpu.queue(device)
     Gpu.device_sizes(device, mut sizes)
-    let w = atlas.size()[0]
-    let h = atlas.size()[1]
-    let pages = atlas.pages().len()
-    if std.num.max(w, h) > sizes.side_2d || pages > sizes.layers.to_u64() {
-        Gpu.release_queue(queue)
-        Gpu.release_device(device)
-        Gpu.release_adapter(adapter)
+    let layout = bindings_layout(device)
+    let pipelines = pipelines(device, layout, target_format)
+    Studio {
+        adapter,
+        device,
+        queue,
+        target_format,
+        sizes,
+        faults,
+        globals: Gpu.buffer(device, c"globals", std.mem.size_of<Globals>(), BUFFER_UNIFORM | BUFFER_COPY_DST, 0),
+        layout,
+        pipelines,
+        sheets: Sheets { noise: 0, paper: 0 },
+    }
+}
+
+/// For a studio that no renderer took.
+pub fn Studio.destroy(move s: Studio) needs { Gpu } {
+    s.sheets.destroy()
+    Gpu.release_buffer(s.globals)
+    Gpu.release_layout(s.layout)
+    s.pipelines.destroy()
+    Gpu.release_queue(s.queue)
+    Gpu.release_device(s.device)
+    Gpu.release_adapter(s.adapter)
+}
+
+/// Compiles every pipeline and draws once with each brush, so nothing is left to prepare during a match.
+/// Without a surface, the renderer only works offscreen.
+pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error } {
+    Renderer.open(Studio.new(instance, surface)?, size, atlas)?
+}
+
+/// Brings the atlas into the studio, and draws once with each brush.
+pub fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu } fails { Error } {
+    let sizes = studio.sizes
+    let w = atlas.texels[0]
+    let h = atlas.texels[1]
+    let pages = atlas.layers
+    if std.num.max(w, h) > sizes.side_2d || pages > sizes.layers {
+        studio.destroy()
         fail Error.Image("this GPU cannot hold $pages atlas pages of ${w}x$h")
     }
-
-    let globals = Gpu.buffer(device, c"globals", std.mem.size_of<Globals>(), BUFFER_UNIFORM | BUFFER_COPY_DST, 0)
-    let layout = bindings_layout(device)
-    let art = Art.new(device, queue, layout, globals, atlas)
-    let (ink, sheet) = pipelines(device, layout, target_format)
+    let Studio { adapter, device, queue, target_format, faults, globals, layout, pipelines, sheets, .. } = move studio
+    let art = Art.new(device, queue, layout, globals, atlas, move sheets)
     Gpu.release_layout(layout)
     let (vertices, indices) = quad_buffers(device, draw.DrawList.FIRST_QUADS)
     let renderer = Renderer {
@@ -79,14 +141,13 @@ pub fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2]
         queue,
         target_format,
         pixels: [0, 0],
-        ink,
-        sheet,
+        pipelines,
         art: move art,
         globals,
         vertices,
         indices,
         quads: draw.DrawList.FIRST_QUADS,
-        timer: Timer.new(device, queue),
+        timer: Timer {},
         frame: 0,
         submitted: [.None, .None],
         faults,
@@ -111,8 +172,7 @@ pub fn Renderer.destroy(move r: Renderer) needs { Gpu } {
     Gpu.release_buffer(r.globals)
     Gpu.release_buffer(r.vertices)
     Gpu.release_buffer(r.indices)
-    Gpu.release_pipeline(r.ink)
-    Gpu.release_pipeline(r.sheet)
+    r.pipelines.destroy()
     Gpu.release_queue(r.queue)
     Gpu.release_device(r.device)
     Gpu.release_adapter(r.adapter)
@@ -138,7 +198,7 @@ priv fn warm_up(mut r: Renderer) needs { Gpu } fails { Error } {
         r.render(list, target.view)
     }
     target.destroy()
-    r.wait()
+    // Nobody waits for these frames: the pipelines were compiled before they could be drawn with.
     r.check()?
 }
 
@@ -182,6 +242,11 @@ pub fn Renderer.wait(r: Renderer) needs { Gpu } {
     let _ = Gpu.poll(r.device, 1, .None)
 }
 
+/// Starts measuring the frames for [[Renderer.gpu_time]]. The driver sets 64 MB aside for it, so only benchmarks ask.
+pub fn Renderer.time_frames(mut r: Renderer) needs { Gpu } {
+    if r.timer.queries == 0 { r.timer = Timer.new(r.device, r.queue) }
+}
+
 /// Nanoseconds the GPU spent on the most recent finished frame, when it can measure them.
 pub fn Renderer.gpu_time(mut r: Renderer) -> Option<u64> needs { Gpu } {
     r.timer.newest()
@@ -209,12 +274,20 @@ pub fn Renderer.render(mut r: Renderer, list: draw.DrawList, target: u64) needs 
     let pass = Gpu.begin_pass(encoder, c"frame", target, bare[0], bare[1], bare[2], 1.0, queries, (slot ?? 0).to_u32() * 2)
     Gpu.set_bind_group(pass, 0, r.art.bindings, 0, .None)
     if first < count {
-        Gpu.set_pipeline(pass, r.ink)
         Gpu.set_vertices(pass, 0, r.vertices, 0, WHOLE)
         Gpu.set_indices(pass, r.indices, UINT32_INDICES, 0, WHOLE)
-        Gpu.draw_indexed(pass, (count - first) * 6, 1, first * 6, 0, 0)
+        // Painter's order: the pipelines take turns.
+        let from = first
+        while from < count {
+            let brush = brush_of(vertices[from.to_u64() * 4])
+            let to = from + 1
+            while to < count && brush_of(vertices[to.to_u64() * 4]) == brush { to += 1 }
+            Gpu.set_pipeline(pass, r.pipelines.ink[brush])
+            Gpu.draw_indexed(pass, (to - from) * 6, 1, from * 6, 0, 0)
+            from = to
+        }
     }
-    Gpu.set_pipeline(pass, r.sheet)
+    Gpu.set_pipeline(pass, r.pipelines.sheet)
     Gpu.draw(pass, 3, 1, 0, 0)
     Gpu.end_pass(pass)
     Gpu.release_pass(pass)

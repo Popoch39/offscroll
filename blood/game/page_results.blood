@@ -228,7 +228,7 @@ pub fn ReplaysPage.new(dir: Option<str>) -> ReplaysPage needs { std.sys.Fs } {
 /// Reads a replay for this version of the game.
 pub fn load_replay(path: str, shared: Shared) -> Replay needs { std.sys.Fs } fails { Failure } {
     let bytes = std.sys.Fs.read(path) catch { e => fail Failure { why: "$e" } }
-    Replay.from_bytes(bytes, shared.content.game, shared.fingerprint) catch { e => fail Failure { why: e.message() } }
+    Replay.from_bytes(bytes, shared.content.game, shared.data_print()) catch { e => fail Failure { why: e.message() } }
 }
 
 pub fn ReplaysPage.update(mut p: ReplaysPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs } {

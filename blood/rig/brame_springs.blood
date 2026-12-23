@@ -152,6 +152,8 @@ priv fn lag(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air) {
 priv fn thigh_angle(leg: BrameLeg) -> f32 { angle_between(leg.joints[0], leg.joints[1]) }
 
 pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, posed: BrameJoints, air: Air) {
+    // Every point of Brame is on his body.
+    if !air.drawn { return }
     let j = posed
     let h = air.h
     let size = q.get(.Sy).max(0.1)

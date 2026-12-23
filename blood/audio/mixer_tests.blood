@@ -33,12 +33,24 @@ priv fn is_clean(wave: [f32]) -> bool {
     true
 }
 
+/// The recording as the mixer hears it.
+priv fn unpacked(bank: Bank, index: u64) -> Clip {
+    let place = bank.places[index]
+    Clip { wave: samples_of(bank.wave(place)), side: samples_of(bank.side(place)) }
+}
+
+priv fn samples_of(bytes: [u8]) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..bytes.len() / 2 { out.push(from_sample(std.bytes.load_u16_le(bytes, i * 2))) }
+    out
+}
+
 test "every sound is clean" {
     provide { std.tasks.PoolTasks } {
         let bank = Bank.new(LOW_RATE.to_f32())
         for sound in Sound.ALL {
             for take in 0..sound.takes() {
-                let clip = bank.clip(bank.sound(sound, take))
+                let clip = unpacked(bank, bank.sound(sound, take))
                 let len = clip.wave.len()
                 assert is_clean(clip.wave)
                 assert loudest_of(clip.wave) >= 0.02
@@ -50,6 +62,7 @@ test "every sound is clean" {
                 assert (sum / len.to_f32()).abs() < 0.002
             }
         }
+        bank.release()
     }
 }
 
@@ -62,12 +75,13 @@ test "every recording starts and ends without a click" {
     provide { std.tasks.PoolTasks } {
         let bank = Bank.new(LOW_RATE.to_f32())
         for i in 0..bank.count() {
-            let clip = bank.clip(i)
+            let clip = unpacked(bank, i)
             assert starts_and_ends_quietly(clip.wave)
             if clip.side.len() == 0 { continue }
             assert clip.side.len() == clip.wave.len()
             assert starts_and_ends_quietly(clip.side)
         }
+        bank.release()
     }
 }
 
@@ -116,15 +130,18 @@ test "a voice that loses its place fades" {
     let wave: Vec<f32> = []
     for i in 0..48_000u64 { wave.push((i.to_f32() * step).sin()) }
     for _ in 0..PADDING { wave.push(0.0) }
-    let clip = Clip { wave: move wave }
+    let short = shorten(Clip { wave: move wave })
+    let place = Place { at: 0, len: short.len }
+    let bank = Bank { data: std.ReadMap.from_vec(short.samples), places: [place], sounds: [], instruments: [] }
     let voice = Voice { step: fixed(1.0), left: 1.0, hold: NO_HOLD_LIMIT, fade: 1.0, active: true }
     let out: Vec<f32> = []
     for block in 0..40u64 {
         if block == 10 { voice_release(mut voice, 1.0 / (STEAL * rate)) }
         let stem: [[f32; 128]; 3] = [[0.0; 128]; 3]
-        if voice.active { voice_render(mut voice, clip, mut stem, BLOCK) }
+        if voice.active { voice_render(mut voice, bank, place, mut stem, BLOCK) }
         for x in stem[0] { out.push(x) }
     }
+    bank.release()
     let jump: f32 = 0.0
     for i in 1..out.len() { jump = jump.max((out[i] - out[i - 1]).abs()) }
     assert jump < step + 1.5 / (STEAL * rate)
@@ -284,5 +301,48 @@ test "the mixer can move to another thread" {
         }
         control.release()
         assert power > 0.01
+    }
+}
+
+test "a file gives the same recordings, unless something else made it" {
+    provide { std.tasks.PoolTasks } {
+        let rate = LOW_RATE.to_f32()
+        let file = record_all(rate, 7)
+        let copy = file.view_of().to_vec()
+        let .Some(bank) = move Bank.read(std.ReadMap.from_vec(copy), rate, 7) else { return assert false }
+        assert bank.count() > 100
+        bank.release()
+        assert is_refused(copy, rate, 8)
+        assert is_refused(copy, 48_000.0, 7)
+        let short = copy.view_of()[..copy.len() - 1].to_vec()
+        assert is_refused(short, rate, 7)
+        copy[HEAD] = copy[HEAD] ^ 1
+        assert is_refused(copy, rate, 7)
+        assert is_refused([], rate, 7)
+    }
+}
+
+priv fn is_refused(bytes: Vec<u8>, rate: f32, key: u64) -> bool {
+    match move Bank.read(std.ReadMap.from_vec(bytes), rate, key) {
+        .Some(bank) => {
+            bank.release()
+            false
+        },
+        .None => true,
+    }
+}
+
+test "a mixer without its recordings is silent, then plays" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer, ready) = silent_mixer(LOW_RATE)
+        control.music(.Some(.Battle))
+        control.play(.Finish)
+        let before = loudest_of(seconds(mut mixer, 0.5, 256))
+        deliver(move ready, Bank.new(LOW_RATE.to_f32()))
+        let after = loudest_of(seconds(mut mixer, 1.0, 256))
+        control.release()
+        mixer.release()
+        assert before < 0.000001
+        assert after > 0.01
     }
 }

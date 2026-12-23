@@ -90,6 +90,7 @@ test "a window, a controller and a sound device work without hardware" {
         start_video()?
         start_audio()?
         start_gamepads()?
+        finish_gamepads()
 
         let window = Window.open("test", [800, 450], false)?
         window.set_minimum_size([640, 360])?

@@ -97,32 +97,58 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     if options.windowed { store.settings.video.fullscreen = false }
     let video = store.settings.video
     let window = open_window(TITLE, options.size, video.fullscreen)?
-    let Loaded { content, image } = load_all()?
+    let folder = cache_dir()
     let display = Display.new(window)
-    display.start(image, video.vsync)?
-    let (control, speaker) = open_speaker()
+    let loaded = scope {
+        let files = fork { try load_all(folder) }
+        let easel = try Easel.new(display.window)
+        let found = std.tasks.Task.join_ok(move files)
+        (move found, move easel)
+    }
+    let Loaded { content, image, root } = loaded.0?
+    display.start(loaded.1?, image, video.vsync)?
+    let (control, speaker, ready) = open_speaker()
     let audible = heard && bench.is_none()
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
     let seed = std.sys.Clock.wall().ns.to_u64()
-    let app = App.new(content, store, Devices.new(platform.layout()), move control, seed)
+    // The title page does without the fingerprint, which takes 40 ms. The task below cannot read what the app owns.
+    let data = content.game.clone()
+    let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
+    let printed = print.sink()
+    let app = App.new(content, move print, store, Devices.new(platform.layout()), move control, seed)
     app.shared.program = program_path() ?? ""
-    provide { Pump.Window } {
-        let done = try {
-            open_first(mut app, options)?
-            display.window.show()
-            std.sys.Stdio.eprintln("ready in ${(std.perf.now_ns() - started) / 1000000} ms")
-            loop_window(mut app, mut display, mut speaker, image, audible, bench)?
-            if bench.is_none() {
-                if forced { app.shared.store.settings.video.fullscreen = true }
-                // Nothing is drawn any more, so the caller shows this one.
-                app.shared.store.save() catch { e => fail Failure { why: "The settings could not be saved: ${e}" } }
-            }
+    scope {
+        // Nobody waits for them: the first launch of a build is silent for half a second.
+        let sounds = fork { fetch_sounds(ready.share(), folder) }
+        let hashing = fork {
+            let to = printed.share()
+            let _ = to.try_send(fingerprint(data))
+            to.release()
         }
-        while app.shared.devices.opened.try_pop() is .Some(o) { o.pad.close() }
-        app.close()
-        speaker.close()
-        display.close()
-        done?
+        provide { Pump.Window } {
+            let done = try { 
+                // Its players are counted on the controllers.
+                if options.mode is .Match(_) { platform.finish_gamepads() }
+                open_first(mut app, options)?
+                display.window.show()
+                std.sys.Stdio.eprintln("ready in ${(std.perf.now_ns() - started) / 1000000} ms")
+                loop_window(mut app, mut display, mut speaker, root, audible, bench)?
+                if bench.is_none() {
+                    if forced { app.shared.store.settings.video.fullscreen = true }
+                    // Nothing is drawn any more, so the caller shows this one.
+                    app.shared.store.save() catch { e => fail Failure { why: "The settings could not be saved: ${e}" } }
+                }
+            }
+            while app.shared.devices.opened.try_pop() is .Some(o) { o.pad.close() }
+            app.close()
+            std.tasks.Task.join_ok(move sounds)
+            std.tasks.Task.join_ok(move hashing)
+            printed.release()
+            ready.release()
+            speaker.close()
+            display.close()
+            done?
+        }
     }
 }
 
@@ -150,7 +176,7 @@ priv fn loop_window(
     mut app: App,
     mut display: Display,
     mut speaker: Speaker,
-    image: render.AtlasImage,
+    root: str,
     audible: bool,
     bench: Option<u32>,
 ) needs { System, Pump, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
@@ -166,7 +192,9 @@ priv fn loop_window(
             .Ok(ready) => ready,
             .Err(.DeviceLost) => {
                 std.sys.Stdio.eprintln("the graphics device was lost, starting it again")
-                display.start(image, app.shared.store.settings.video.vsync)?
+                // Read again: it is not worth its memory until then.
+                let image = load_atlas(app.shared.content.atlas, root, cache_dir())?
+                display.restart(image, app.shared.store.settings.video.vsync)?
                 false
             },
             .Err(e) => fail Failure { why: e.message() },
@@ -217,6 +245,7 @@ priv fn loop_window(
             // The first second covers the countdown and the window settling.
             let start = begin ?? (now + SECOND)
             begin = .Some(start)
+            if ready { display.gpu[0].renderer.time_frames() }
             if now >= start && ready {
                 let end = std.perf.now_ns()
                 report.frame.push(elapsed)

@@ -374,18 +374,34 @@ fn negative_at(at: vec2f) -> f32 {
     return globals.negative * smoothstep(-0.002, 0.004, far * (1.0 + ragged) - front);
 }
 
+// Painted parts alone. They cover most of the screen, and a shader without the effects runs on twice as many pixels at once.
+@fragment
+fn fragment_part(in: Varyings) -> @location(0) vec4f {
+    night = negative_at(in.clip.xy);
+    return part(in, globals.pigments[in.tag.y].rgb);
+}
+
+// The two effects with the longest code, kept out of the way of the mist and the strokes.
+@fragment
+fn fragment_cloud(in: Varyings) -> @location(0) vec4f {
+    night = negative_at(in.clip.xy);
+    let absorption = globals.pigments[in.tag.y].rgb;
+    if in.tag.x == SPLAT {
+        return splat(in, absorption);
+    }
+    return smoke(in, absorption);
+}
+
+// Everything else.
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4f {
     night = negative_at(in.clip.xy);
     let absorption = globals.pigments[in.tag.y].rgb;
     switch in.tag.x {
-        case ATLAS: { return part(in, absorption); }
         case STROKE: { return stroke(in, absorption); }
         case DROP: { return drop(in, absorption); }
         case BLOOM: { return bloom(in, absorption); }
         case GLINT: { return glint(in, absorption); }
-        case SMOKE: { return smoke(in, absorption); }
-        case SPLAT: { return splat(in, absorption); }
         case SHOCK: { return shock(in, absorption); }
         case MIST: { return mist(in, absorption); }
         case SHEET: { return paint(1.0, 1.0, absorption, in.params.x); }

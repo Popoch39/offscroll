@@ -82,7 +82,7 @@ priv fn Play.new(shared: Shared, move bout: Bout, state: sim.MatchState, online:
 }
 
 pub fn Play.local(shared: Shared, plan: Plan) -> Play {
-    let bout = Bout.new(shared.content.game, plan, .Some(shared.fingerprint))
+    let bout = Bout.new(shared.content.game, plan, .Some(shared.data_print()))
     let state = bout.state
     Play.new(shared, bout, state, false)
 }
@@ -99,7 +99,7 @@ pub fn Play.online(shared: Shared) -> Play {
     plan.setup = shared.session[0].setup()
     let players = shared.session[0].players()
     for i in 0..PLAYERS { if players[i] is .Some(player) { plan.palettes[i] = player.palette } }
-    Play.new(shared, Bout.new(shared.content.game, plan, .Some(shared.fingerprint)), shared.session[0].state(), true)
+    Play.new(shared, Bout.new(shared.content.game, plan, .Some(shared.data_print())), shared.session[0].state(), true)
 }
 
 /// Everything training mode can show.

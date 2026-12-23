@@ -114,8 +114,8 @@ test "the fingerprint only changes with the data" {
     provide { std.sys.Host } {
         let first = shipped()?
         let second = shipped()?
-        assert first.hash == second.hash
-        assert first.hash == 0xd34d_7a5a_794c_dd93
+        assert first.hash() == second.hash()
+        assert first.hash() == 0xd34d_7a5a_794c_dd93
     }
 }
 

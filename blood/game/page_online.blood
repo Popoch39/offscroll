@@ -81,7 +81,7 @@ priv fn identity(shared: Shared) -> net.Identity needs { std.sys.Fs } {
     if (try std.sys.Fs.read(shared.program)) is .Ok(program) {
         for byte in program { hash = (hash ^ byte.to_u64()).wrapping_mul(0x0100_0000_01b3) }
     }
-    net.Identity.new("$hash", shared.content.hash, shared.content.game)
+    net.Identity.new("$hash", shared.content.hash(), shared.content.game)
 }
 
 /// Of the device that would play if the match started now.

@@ -10,7 +10,9 @@ pub struct Failed { pub why: str }
 
 pub extern service Sdl {
     fn init(flags: u32) -> bool = "SDL_InitSubSystem"
-    fn quit() = "SDL_Quit"
+    fn quit() = "platform_quit"
+    fn start_pads() -> bool = "platform_start_pads"
+    fn finish_pads() = "platform_finish_pads"
     fn error() -> Option<std.ffi.CStr> = "SDL_GetError"
     fn set_hint(name: std.ffi.CStr, value: std.ffi.CStr) -> bool = "SDL_SetHint"
     fn message_box(flags: u32, title: std.ffi.CStr, text: std.ffi.CStr, window: u64) -> bool = "SDL_ShowSimpleMessageBox"
@@ -73,7 +75,6 @@ priv fn failed() -> Failed needs { Sdl } {
 
 priv const INIT_AUDIO: u32 = 0x10
 priv const INIT_VIDEO: u32 = 0x20
-priv const INIT_GAMEPAD: u32 = 0x2000
 
 /// The window system. Nothing else works before it.
 pub fn start_video() needs { Sdl } fails { Failed } { if !Sdl.init(INIT_VIDEO) { fail failed() } }
@@ -81,8 +82,12 @@ pub fn start_video() needs { Sdl } fails { Failed } { if !Sdl.init(INIT_VIDEO) {
 /// A game without sound is still a game: go on when this fails.
 pub fn start_audio() needs { Sdl } fails { Failed } { if !Sdl.init(INIT_AUDIO) { fail failed() } }
 
-/// Controllers already plugged in are then announced as events. A game without them is still a game.
-pub fn start_gamepads() needs { Sdl } fails { Failed } { if !Sdl.init(INIT_GAMEPAD) { fail failed() } }
+/// Looks for controllers in the background. Those already plugged in are announced as events, a moment later. A game
+/// without them is still a game.
+pub fn start_gamepads() needs { Sdl } fails { Failed } { if !Sdl.start_pads() { fail failed() } }
+
+/// Waits until the controllers already plugged in are known.
+pub fn finish_gamepads() needs { Sdl } { Sdl.finish_pads() }
 
 /// Ends everything. Close windows, controllers and streams first.
 pub fn quit() needs { Sdl } { Sdl.quit() }

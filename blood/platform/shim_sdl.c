@@ -57,6 +57,44 @@ void platform_handles(SDL_Window *window, Handles *out) {
 #endif
 }
 
+// Looking for controllers takes a quarter of a second, spent in the drivers. On Linux another thread can do it.
+static SDL_Thread *search;
+static SDL_AtomicInt search_over;
+
+#ifdef SDL_PLATFORM_LINUX
+static int SDLCALL look_for_pads(void *unused) {
+    (void)unused;
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) SDL_Log("no controllers: %s", SDL_GetError());
+    SDL_SetAtomicInt(&search_over, 1);
+    return 0;
+}
+#endif
+
+bool platform_start_pads(void) {
+#ifdef SDL_PLATFORM_LINUX
+    // Reading events updates the controllers, and would wait for the whole search.
+    SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "0");
+    SDL_SetAtomicInt(&search_over, 0);
+    search = SDL_CreateThread(look_for_pads, "controllers", NULL);
+    if (search) return true;
+    SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "1");
+#endif
+    return SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+}
+
+// Waits for the controllers that are plugged in.
+void platform_finish_pads(void) {
+    if (!search) return;
+    SDL_WaitThread(search, NULL);
+    search = NULL;
+    SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "1");
+}
+
+void platform_quit(void) {
+    platform_finish_pads();
+    SDL_Quit();
+}
+
 // The members of SDL_Event that the game reads. `which` is a controller, `code` a scancode, a button or an axis.
 typedef struct {
     uint32_t kind, which, code, mods;
@@ -66,6 +104,7 @@ typedef struct {
 
 // Takes the next event, false when there is none. Typed text goes to `text`.
 bool platform_poll(Flat *out, uint8_t *text, size_t room) {
+    if (search && SDL_GetAtomicInt(&search_over)) platform_finish_pads();
     SDL_Event e;
     if (!SDL_PollEvent(&e)) return false;
     *out = (Flat){.kind = e.type};
