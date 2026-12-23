@@ -5,15 +5,18 @@ namespace rig
 priv const FOLDS: u64 = 6
 priv const ROWS: u64 = 13
 priv const POINTS: u64 = 78
-priv const LENGTH: f32 = 570.0
+priv const LENGTH: f32 = 480.0
 /// `LENGTH` over the 12 gaps between the rows.
-priv const ROW: f32 = 47.5
+priv const ROW: f32 = 40.0
 /// Width of the mantle at the collar and at the hem.
 priv const COLLAR: f32 = 84.0
 priv const HEM: f32 = 270.0
 priv const GRAVITY: f32 = 7200.0
 /// How far under the soles the hem may drag.
 priv const DRAG: f32 = 5.0
+
+/// How far cloth that touches his back slides along it, each time it is pushed out.
+priv const SLIDE: f32 = 0.35
 
 @derive(Copy)
 struct Mantle {
@@ -42,6 +45,10 @@ struct Weather {
     clocks: [Clock; 2]
     /// Hips and knees: they push the cloth behind him.
     bodies: [Bulk; 3]
+    /// From the shoulders to the hips.
+    back: [[f32; 2]; 2]
+    /// Which way his front is.
+    front: [f32; 2]
 }
 
 priv fn mantle_width(row: u64) -> f32 { lerp(COLLAR, HEM, row.to_f32() / (ROWS - 1).to_f32()) }
@@ -98,6 +105,10 @@ pub fn Mantle.step(mut m: Mantle, chest: Frame, w: Weather) {
         if v[1] < 0.0 { v[1] *= fall }
         // A mantle belongs behind him.
         v[0] -= (at[0] - m.at[fold][0]).max(0.0) * 70.0 * h * h
+        // Thrown over his shoulders it streams behind him and comes down, or it would stand on his neck like a chimney.
+        let above = (m.at[fold][1] - at[1]).max(0.0)
+        v[0] -= above * 95.0 * h * h
+        v[1] += above * 26.0 * h * h
         // Each fold has its own fall, so the heavy cloth fans out at rest.
         let flare = GRAVITY * 0.3 * (1.0 - 0.8 * across)
         let push_x = w.wind[0] * (0.3 + down) - flare + gust * w.gust * down
@@ -122,7 +133,36 @@ pub fn Mantle.step(mut m: Mantle, chest: Frame, w: Weather) {
                 m.last[i][0] = lerp(m.last[i][0], m.at[i][0], 0.16)
             }
         }
-        if pass > 5 { keep_behind(mut m, w.bodies) }
+        if pass > 5 {
+            keep_behind(mut m, w.bodies)
+            keep_on_back(mut m, w.back, w.front)
+        }
+    }
+}
+
+/// However low he bends, the cloth lies along his back instead of falling past his head.
+priv fn keep_on_back(mut m: Mantle, back: [[f32; 2]; 2], front: [f32; 2]) {
+    let top = back[0]
+    let x = back[1][0] - top[0]
+    let y = back[1][1] - top[1]
+    let length = hypot(x, y).max(1.0)
+    let along: [f32; 2] = [x / length, y / length]
+    let out: [f32; 2] = [-along[1], along[0]]
+    if out[0] * front[0] + out[1] * front[1] < 0.0 { out = [along[1], -along[0]] }
+    for i in FOLDS..POINTS {
+        let gap: [f32; 2] = [m.at[i][0] - top[0], m.at[i][1] - top[1]]
+        let down = (gap[0] * along[0] + gap[1] * along[1]) / length
+        if down > 1.15 { continue }
+        // The near edge of the sheet hangs over his side.
+        let side = lerp(-34.0, 26.0, (i % FOLDS).to_f32() / (FOLDS - 1).to_f32())
+        let over = gap[0] * out[0] + gap[1] * out[1] - side
+        if over <= 0.0 { continue }
+        let push = over.min(60.0) * 0.5
+        for c in 0..2u64 {
+            // It slides down to his hips, or a thrown mantle would stay folded up between his shoulders.
+            m.at[i][c] += along[c] * SLIDE - out[c] * push
+            m.last[i][c] -= out[c] * push * 0.92
+        }
     }
 }
 

@@ -26,6 +26,12 @@ priv const STRETCH: f32 = BLADE / 446.0
 /// From the near hand to the ground when the sword is planted. The rest of the blade is under it.
 priv const PLANTED: f32 = 448.0
 
+/// From the middle of a sole to the point of the hoof.
+priv const HOOF: f32 = 34.0
+
+/// How far each shoulder travels along the picture when the chest turns, one forward and the other back.
+priv const SHOULDERS: f32 = 46.0
+
 /// How much lower the near side of a turn around him looks than its far side: the eye is a little above him.
 priv const LEAN: f32 = 0.24
 
@@ -86,6 +92,17 @@ priv fn is_beyond(q: Pose) -> bool {
 
 pub fn BrameJoints.chest(j: BrameJoints) -> Frame { Frame.new(j.spine[3], j.chest_angle) }
 
+/// The same body with its head late on its chest, by some degrees at the skull and some more at the crown.
+pub fn BrameJoints.nodded(j: BrameJoints, neck: f32, skull: f32) -> BrameJoints {
+    let out = j
+    out.neck_angle = [j.neck_angle[0] + neck * 0.4, j.neck_angle[1] + neck * 0.8]
+    out.head_angle = j.head_angle + skull
+    out.spine[4] = polar(j.spine[3], out.neck_angle[0], NECK[0])
+    out.spine[5] = polar(out.spine[4], out.neck_angle[1], NECK[1])
+    out.head = polar(out.spine[5], out.head_angle - 20.0, 22.0)
+    out
+}
+
 pub fn BrameJoints.skull(j: BrameJoints) -> Frame { Frame.scaled(j.head, j.head_angle, SCALE) }
 
 /// A point of the sword, from the near hand along the blade.
@@ -121,7 +138,9 @@ priv fn flat(turn: f32, yaw: f32) -> (f32, f32) {
 priv fn brame_leg(q: Pose, turn: f32, pelvis: [f32; 2], hip: [f32; 2], x: P, y: P, a: P, b: P) -> BrameLeg {
     let pitch = q.get(a)
     let hoof_angle = pitch + turn
-    let sole = turned(pelvis, [q.get(x), q.get(y)], turn)
+    // A hoof that tips forward stands on its point instead of going through the ground.
+    let (tip, _) = sin_cos(pitch)
+    let sole = turned(pelvis, [q.get(x), q.get(y) - tip.max(0.0) * HOOF], turn)
     let fetlock = polar(sole, hoof_angle - 90.0, 42.0 * SCALE)
     let closed = (1.0 - distance(hip, fetlock) / (FEMUR + TIBIA + CANNON - 8.0)).clamp(0.0, 1.0)
     let raised = polar(fetlock, -99.0 - 78.0 * closed + pitch * 0.62 + turn, CANNON)
@@ -168,8 +187,8 @@ priv fn brame_joints(q: Pose) -> BrameJoints {
     let sword_angle = pitch + turn
     let twist = q.get(.Tw)
     let slide = -q.get(.Gp) * 84.0 * SCALE
-    let near_root = chest.at(-30.0, -34.0 - twist * 26.0)
-    let far_root = chest.at(-22.0, 30.0 + twist * 30.0)
+    let near_root = chest.at(-30.0, -34.0 - twist * SHOULDERS)
+    let far_root = chest.at(-22.0, 30.0 + twist * SHOULDERS)
     let carried = polar(near_root, arm + turn, reach * BRAME_ARM)
     let planted = polar([q.get(.Plx), 0.0], q.get(.SA) + 180.0, PLANTED - slide)
     // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.

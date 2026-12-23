@@ -61,7 +61,7 @@ class BrameRig {
     // Turned around him (az), blade and arm lose the length that points at us, and the near side of the turn looks lower.
     let nA = q.nA, nR = q.nR, sA = q.sA, seen = 1, stuck = 0;
     if (q.az || q.aw) { const turn = (p, az, most) => { const n = Math.sin(az * D2R), x = clamp(Math.cos(az * D2R) * q.yaw / Math.max(.09, q.yaw * q.yaw), -most, most), c = Math.cos(p * D2R), v = [c * x, Math.sin(p * D2R) + c * n * .24]; return [Math.atan2(v[1], v[0]) / D2R, Math.hypot(v[0], v[1])]; }; let k; [nA, k] = turn(nA, q.az, 1); nR *= k; [sA, seen] = turn(sA, q.az + q.aw, 1e9); }
-    J.beyond = Math.sin((q.az + q.aw) * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
+    J.beyond = Math.sin((q.az + q.aw) * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 46), sF = C(-22, 30 + q.tw * 46), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
     // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.
     if (q.pl > 0) { const h = polar([q.plx, 0], q.sA + 180, L.planted - slide), k = clamp((Math.sin(q.sA * D2R) - .3) / .5); stuck = q.pl * k * k * (3 - 2 * k); H0 = mix(H0, h, stuck); }
     // shoulder blades glide towards what the hands reach for
@@ -71,7 +71,7 @@ class BrameRig {
     J.sF = glide(sF, F); [J.eF, J.hF] = limbIK(J.sF, angOf(J.sF, F), len(J.sF, F) / (L.arm + L.fore), L.arm, L.fore, q.fB); J.nAng = J.sA; const wr = angOf(J.eF, J.hF) + q.fH; J.fAng = wr + near360(J.sA - wr) * q.fg; J.fOpen = q.fg < .5;
     // deer legs: the cannon bone folds as the leg closes and rises when the heel leaves the ground
     J.hipN = B(4, -12); J.hipF = B(8, 26);
-    const leg = (hip, x, y, a, bend) => { const s = R([x, y]), A = a + r, ft = polar(s, A - 90, 42 * BK), D = L.femur + L.tibia + L.cannon - 8, c = clamp(1 - len(hip, ft) / D), ca = -99 - 78 * c + a * .62 + r, hk = polar(ft, ca, L.cannon), [kn, h2] = footIK(hip, hk, L.femur, L.tibia, bend); return [kn, h2, ft, A]; };
+    const leg = (hip, x, y, a, bend) => { const s = R([x, y - Math.max(0, Math.sin(a * D2R)) * 34]), A = a + r, ft = polar(s, A - 90, 42 * BK), D = L.femur + L.tibia + L.cannon - 8, c = clamp(1 - len(hip, ft) / D), ca = -99 - 78 * c + a * .62 + r, hk = polar(ft, ca, L.cannon), [kn, h2] = footIK(hip, hk, L.femur, L.tibia, bend); return [kn, h2, ft, A]; };
     [J.kN, J.kkN, J.fN, J.aN] = leg(J.hipN, q.lx, q.ly, q.la, q.lb); [J.kF, J.kkF, J.fF, J.aF] = leg(J.hipF, q.rx, q.ry, q.ra, q.rb);
     // how much of the blade's length we see
     const dip = Math.sin(J.sA * D2R) * (L.blade + q.sp * 118) * seen, room = -14 - J.grip[1]; J.fs = (q.gd > .5 && dip > room ? clamp(room / dip, .3, 1) : 1) * Math.max(.12, seen) * lerp(1, L.planted / L.blade, stuck);

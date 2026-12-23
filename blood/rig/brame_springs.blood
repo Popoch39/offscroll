@@ -96,7 +96,17 @@ struct BrameSprings {
     idle: Clock = Clock {}
     flutter: Clock = Clock {}
     wind: [f32; 2] = [0.0; 2]
+    /// The wind of the last moments: only a change of pace makes him nod.
+    calm: [f32; 2] = [0.0; 2]
     chest: [f32; 2] = [0.0; 2]
+    /// How late the neck, then the skull, follow the chest, in degrees.
+    nod: [Swing; 2] = [Swing {}; 2]
+    /// How far the point of the sword bends behind its hilt, in degrees.
+    flex: Swing = Swing {}
+    sword_angle: f32 = 0.0
+    twist: f32 = 0.0
+    /// What a turn of the chest does to the mantle.
+    whirl: f32 = 0.0
     floor: f32 = std.f32.MAX
 }
 
@@ -113,9 +123,36 @@ priv fn set_swing(mut w: Swing, air: Air, goal: f32, pace: f32, damping: f32) {
     w.step(goal, pace, damping, air.h)
 }
 
+/// Weight that the clip does not know about: the head is late on the chest, the blade on its hilt, and the mantle on the
+/// shoulders. All of it settles after the body has stopped.
+priv fn lag(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air) {
+    let h = air.h
+    if air.first || air.fresh {
+        s.sword_angle = j.sword_angle
+        s.twist = q.get(.Tw)
+    }
+    if air.first { s.calm = s.wind }
+    s.calm = mix(s.calm, s.wind, 1.0 - num.expf(-h * 7.0))
+    let rush: [f32; 2] = [s.wind[0] - s.calm[0], s.wind[1] - s.calm[1]]
+    let late = (rush[0] * -0.0075 - rush[1] * 0.006).clamp(-15.0, 15.0)
+    set_swing(mut s.nod[0], air, late, 3.6, 0.42)
+    set_swing(mut s.nod[1], air, s.nod[0].s[0] * 0.9, 3.0, 0.34)
+
+    // Blade speeds are in degrees per second. A sword seen from its end does not bend.
+    let speed = near_zero(j.sword_angle - s.sword_angle) / h
+    s.sword_angle = j.sword_angle
+    if speed.abs() > 9000.0 { speed = 0.0 }
+    set_swing(mut s.flex, air, (speed * -0.0042 * j.shown).clamp(-13.0, 13.0), 8.5, 0.24)
+
+    let turning = (q.get(.Tw) - s.twist) / h
+    s.twist = q.get(.Tw)
+    s.whirl += (turning.abs().min(40.0) * -900.0 - s.whirl) * (1.0 - num.expf(-h * 9.0))
+}
+
 priv fn thigh_angle(leg: BrameLeg) -> f32 { angle_between(leg.joints[0], leg.joints[1]) }
 
-pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air) {
+pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, posed: BrameJoints, air: Air) {
+    let j = posed
     let h = air.h
     let size = q.get(.Sy).max(0.1)
     let chest = j.spine[3]
@@ -127,6 +164,8 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air)
     let speed: [f32; 2] = [travel[0] + (chest[0] - s.chest[0]) / h, travel[1] + (chest[1] - s.chest[1]) / h]
     s.chest = chest
     if speed[0].abs() + speed[1].abs() < 90_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-h * 34.0)) }
+    lag(mut s, q, posed, air)
+    j = s.loosened(posed, 1.0)
     let wind = s.wind
     let rush = (hypot(wind[0], wind[1]) / 2400.0).min(1.0)
     s.gusts[0].advance(h * 2.3)
@@ -144,7 +183,7 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air)
         h,
         shift: [travel[0].clamp(-12_000.0, 12_000.0) * h, travel[1].clamp(-12_000.0, 12_000.0) * h],
         floor: s.floor,
-        wind: [blow * -5200.0 - 190.0, -blow.abs() * 900.0],
+        wind: [blow * -5200.0 - 190.0 + s.whirl, -blow.abs() * 900.0 - s.whirl.abs() * 0.35],
         gust: 230.0 + rush * 900.0,
         clocks: s.gusts,
         bodies: [
@@ -152,6 +191,8 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air)
             Bulk { at: j.near_leg.joints[1], radius: 40.0 },
             Bulk { at: j.far_leg.joints[1], radius: 40.0 },
         ],
+        back: [chest, j.spine[0]],
+        front: [frame.at(0.0, 1.0)[0] - frame.at(0.0, 0.0)[0], frame.at(0.0, 1.0)[1] - frame.at(0.0, 0.0)[1]],
     }
     s.mantle.step(frame, weather)
 
@@ -201,6 +242,11 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air)
         hang + flutter.wave(-i.to_f32() * 0.9) * 4.0 * (0.3 + rush)
     }
     s.tabard.relax(38.0)
+}
+
+/// The joints as they are drawn. Hitboxes and hurtboxes stay those of the clip.
+pub fn BrameSprings.loosened(s: BrameSprings, j: BrameJoints, blend: f32) -> BrameJoints {
+    j.nodded(s.nod[0].at(blend), s.nod[1].at(blend))
 }
 
 pub fn BrameSprings.point(s: BrameSprings, q: Pose, j: BrameJoints, name: str, blend: f32) -> Option<[f32; 2]> {

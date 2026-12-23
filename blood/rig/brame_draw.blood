@@ -87,8 +87,12 @@ priv fn draw_brame_arm(p: BrameParts, atlas: draw.Atlas, arm: [[f32; 2]; 3], mut
 /// For each piece of the blade: how far the gold pushes it along, aside, and how much it tilts.
 priv const PIECES: [[f32; 3]; 3] = [[0.16, 0.0, 0.0], [0.52, 5.0, -2.4], [1.0, -4.0, 1.8]]
 
-/// Three pieces, with the gold that holds them together stretched between them.
-priv fn draw_sword(p: BrameParts, atlas: draw.Atlas, j: BrameJoints, mut list: draw.DrawList) {
+/// Where each piece starts along the blade, and its share of the bend.
+priv const SEAMS: [f32; 3] = [50.0, 212.0, 378.0]
+priv const BEND: [f32; 3] = [0.2, 0.6, 1.0]
+
+/// Three pieces, with the gold that holds them together stretched between them. A fast swing bends them one after the other.
+priv fn draw_sword(p: BrameParts, atlas: draw.Atlas, j: BrameJoints, flex: f32, mut list: draw.DrawList) {
     let angle = j.sword_angle
     let open = j.opening
     let shown = j.shown
@@ -107,10 +111,15 @@ priv fn draw_sword(p: BrameParts, atlas: draw.Atlas, j: BrameJoints, mut list: d
         ribbon(mut list, atlas, p.vein, line[0..n], [0.0, 600.0]) { _ => width }
     }
     stretched(mut list, atlas, p.hilt, j.grip, angle, [SCALE * lerp(1.0, shown, 0.5), SCALE])
+    // Each piece turns about its seam, which the one before it carries.
+    let seams: [[f32; 2]; 3] = [j.sword(SEAMS[0]); 3]
+    for i in 1..3u64 { seams[i] = polar(seams[i - 1], angle + flex * BEND[i - 1], (SEAMS[i] - SEAMS[i - 1]) * shown) }
     for back in 0..3u64 {
         let i = 2 - back
-        let at = polar(j.sword(PIECES[i][0] * open * OPENING), angle + 90.0, PIECES[i][1] * open)
-        stretched(mut list, atlas, p.shards[i], at, angle + PIECES[i][2] * open, [SCALE * shown * STRETCH, SCALE])
+        let bent = angle + flex * BEND[i]
+        let hilt = polar(seams[i], bent, (PIECES[i][0] * open * OPENING - SEAMS[i]) * shown)
+        let at = polar(hilt, bent + 90.0, PIECES[i][1] * open)
+        stretched(mut list, atlas, p.shards[i], at, bent + PIECES[i][2] * open, [SCALE * shown * STRETCH, SCALE])
     }
 }
 
@@ -141,7 +150,9 @@ priv fn draw_mantle(p: BrameParts, atlas: draw.Atlas, m: Mantle, j: BrameJoints,
     }
 }
 
-priv const DROP: f32 = 196.0
+priv const DROP: f32 = 138.0
+/// How far down the thighs the tunic hangs: the knees stay in sight, or he has no legs.
+priv const THIGH: f32 = 0.56
 
 /// The cloth keeps its length whatever the knees do.
 priv fn fit(top: [f32; 2], hem: [f32; 2]) -> [f32; 2] {
@@ -158,8 +169,8 @@ priv fn fit(top: [f32; 2], hem: [f32; 2]) -> [f32; 2] {
 priv fn draw_tunic(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, j: BrameJoints, k: f32, mut list: draw.DrawList) {
     let sweep = s.hem.at(k)
     // Worked out as if he stood upright, then turned over with him: the hem stays on the side of the hooves.
-    let near = turned(j.spine[0], j.near_leg.joints[1], -j.turn)
-    let far = turned(j.spine[0], j.far_leg.joints[1], -j.turn)
+    let near = turned(j.spine[0], mix(j.near_leg.joints[0], j.near_leg.joints[1], THIGH), -j.turn)
+    let far = turned(j.spine[0], mix(j.far_leg.joints[0], j.far_leg.joints[1], THIGH), -j.turn)
     let (back, front) = if near[0] < far[0] { (near, far) } else { (far, near) }
     let hips = Frame.new(j.spine[0], j.pelvis_angle)
     let belt: [[f32; 2]; 2] = [
@@ -225,7 +236,9 @@ priv fn draw_chain(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, j: BrameJo
     }
 }
 
-pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pose, j: BrameJoints, k: f32, mut list: draw.DrawList) {
+pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pose, posed: BrameJoints, k: f32, mut list: draw.DrawList) {
+    let j = s.loosened(posed, k)
+    let flex = s.flex.at(k)
     let line: [[f32; 2]; 24] = [[0.0; 2]; 24]
     let skull = j.skull()
     let behind = q.get(.Sb) > 0.5 || is_beyond(q)
@@ -236,7 +249,7 @@ pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pos
     sprite(mut list, atlas, p.broken_antler, skull.at(26.0, -44.0), j.head_angle - 84.0, SCALE * 0.86)
     draw_brame_leg(p, atlas, j.far_leg, mut list)
     list.far = 0.0
-    if behind { draw_sword(p, atlas, j, mut list) }
+    if behind { draw_sword(p, atlas, j, flex, mut list) }
     list.far = 0.8
     draw_brame_arm(p, atlas, j.far_arm, mut list)
     if open_hand {
@@ -252,7 +265,8 @@ pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pos
     let skull_base = j.spine[5]
     let trunk: [[f32; 2]; 5] = [polar(pelvis, j.pelvis_angle, -10.0), pelvis, j.spine[1], j.spine[2], chest]
     let n = through(mut line, trunk, 5)
-    let breath = SCALE * q.get(.Br)
+    // A chest that turns shows its breadth.
+    let breath = SCALE * q.get(.Br) * (1.0 + 0.12 * q.get(.Tw).abs().min(1.4))
     ribbon(mut list, atlas, p.torso, line[0..n], [-12.0, 335.0]) { _ => breath }
     let neck: [[f32; 2]; 5] = [
         polar(chest, j.chest_angle, -34.0),
@@ -274,7 +288,7 @@ pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pos
     sprite(mut list, atlas, p.ear, skull.at(-46.0, -26.0), j.head_angle + 168.0 + s.ears[0].at(k), SCALE * 1.02)
     sprite(mut list, atlas, p.antler, skull.at(-14.0, -52.0), j.head_angle - 104.0, SCALE * 1.02)
 
-    if !behind { draw_sword(p, atlas, j, mut list) }
+    if !behind { draw_sword(p, atlas, j, flex, mut list) }
     if !open_hand {
         list.far = 0.35
         sprite(mut list, atlas, p.fist, j.far_arm[2], j.far_hand_angle, SCALE)
