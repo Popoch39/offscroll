@@ -485,8 +485,13 @@ fn act(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
                 f.turn_around();
                 f.start(Action::RunTurn, RUN_TURN);
                 run_turn(f, ctx, def, false);
-            } else {
-                on_ground(f, ctx, def, FROM_SKID);
+            } else if !on_ground(f, ctx, def, FROM_SKID)
+                && !ctx.locked
+                && f.frame >= RUN_STOP_DASH
+                && f.input.wants(Command::Dash)
+                && f.input.stick.x * f.facing >= DASH_STICK
+            {
+                begin_dash(f, ctx, def, f.facing);
             }
         }
         Action::RunTurn => run_turn(f, ctx, def, ended),
@@ -694,9 +699,11 @@ fn on_ground(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, allowed: Allowed)
         }
         let aimed = press.stick.x.abs().max(press.stick.y.abs()) >= TILT_STICK;
         if allowed.dash_attack && allowed.smashes && press.smash && aimed {
-            // The flick of the smash started this dash: stand still, as if it had not.
+            // The flick of the smash started this dash: stand still, as if it had not. Right after a reversal, the
+            // dash before it carries on instead.
             f.input.consume(Command::Attack);
-            f.vel.x = 0.0;
+            let pivots = f.action == Action::Dash && f.pivots && f.frame <= PIVOT_FRAMES;
+            f.vel.x = if pivots { f.vel.x * -PIVOT_SLIDE } else { 0.0 };
             ground_attack(f, ctx, def, press.stick, true);
             return true;
         }
@@ -848,6 +855,7 @@ fn steer(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
 
 fn begin_dash(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, direction: f32) {
     let reversing = direction != f.facing;
+    f.pivots = reversing && f.action == Action::Dash;
     f.facing = direction;
     f.input.consume(Command::Dash);
     f.input.flick_age[0] = u8::MAX;
@@ -886,6 +894,14 @@ fn dash(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
         } else {
             become_free(f, ctx, def);
         }
+    } else if f.frame >= DASH_SLIDE
+        && !f.turn_waits()
+        && f.input.stick.y <= CROUCH_STICK
+        && f.input.stick.y.abs() > f.input.stick.x.abs()
+    {
+        // Keeps its speed, which traction then stops.
+        f.start(Action::Crouch, 0);
+        ctx.events.push(Event::Skidded { fighter: ctx.id(), at: f.pos });
     }
 }
 
@@ -1190,6 +1206,13 @@ fn air_dodge(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
     air_dodging(f, ctx, def, false);
 }
 
+impl Fighter {
+    /// Frames before a directional air dodge leaves. None when it is aimed at the ground.
+    fn dodge_windup(&self) -> u16 {
+        if self.dodge_direction.y <= -WAVEDASH_AIM { 0 } else { AIR_DODGE_WINDUP }
+    }
+}
+
 fn air_dodging(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, ended: bool) {
     let d = &def.attributes.dodge;
     let level = f.dodge_level;
@@ -1202,13 +1225,14 @@ fn air_dodging(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, ended: bool) {
         f.set_intangible(window.1 - window.0 + 1);
     }
     if directional {
-        let burst = AIR_DODGE_WINDUP + 1..=AIR_DODGE_WINDUP + AIR_DODGE_BURST;
-        if f.frame <= AIR_DODGE_WINDUP {
+        let windup = f.dodge_windup();
+        let burst = windup + 1..=windup + AIR_DODGE_BURST;
+        if f.frame <= windup {
             f.vel = f.dodge_direction * -AIR_DODGE_WINDUP_SPEED;
         } else if burst.contains(&f.frame) {
             // Decelerating: speeds n, n-1, ..., 1 that add up to the full distance.
             let n = f32::from(AIR_DODGE_BURST);
-            let left = f32::from(AIR_DODGE_WINDUP + AIR_DODGE_BURST + 1 - f.frame);
+            let left = f32::from(windup + AIR_DODGE_BURST + 1 - f.frame);
             let distance = AIR_DODGE_DISTANCE * (1.0 - f32::from(level) * AIR_DODGE_STALE_DISTANCE);
             f.vel = f.dodge_direction * (distance * left * 2.0 / (n * (n + 1.0)));
         }
@@ -2135,7 +2159,7 @@ fn move_in_air(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
     }
     // Moves on rails: no gravity and no steering.
     let weightless = match f.action {
-        Action::AirDodge => f.dodge_direction != Vec2::ZERO && f.frame <= AIR_DODGE_WINDUP + AIR_DODGE_BURST,
+        Action::AirDodge => f.dodge_direction != Vec2::ZERO && f.frame <= f.dodge_windup() + AIR_DODGE_BURST,
         Action::WallJump => f.frame <= WALL_JUMP_STARTUP,
         Action::PlatformDrop => true,
         _ => false,
@@ -2270,6 +2294,9 @@ fn land(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, floor: u8, velocity: V
             let (short, long) = AIR_DODGE_LANDING_DIRECTIONAL;
             let progress = (f32::from(f.frame) / AIR_DODGE_LANDING_BEST).min(1.0);
             let lag = if f.frame <= WAVEDASH_FRAMES {
+                // Movement, not defence: it does not wear dodges out, so the tenth in a row slides like the first.
+                f.dodge_stale = f.dodge_level;
+                ctx.events.push(Event::Skidded { fighter: ctx.id(), at });
                 WAVEDASH_LANDING
             } else {
                 (f32::from(long) - f32::from(long - short) * progress).round() as u16

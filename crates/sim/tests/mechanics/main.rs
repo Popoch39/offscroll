@@ -18,4 +18,5 @@ mod movement;
 mod rules;
 mod slopes;
 mod sticks;
+mod techniques;
 mod turning;

@@ -274,6 +274,8 @@ impl Actor {
                 // Moved by the hands that hold it, until the floor stops it dead.
                 _ if f.action == Action::Grabbed => (if f.grip == Grip::Crushed { 1.0 } else { 4.0 }, 0.0),
                 ticks if is_thrown(f) => (ticks, 0.0),
+                // Between two ways of standing or moving nothing has to be read at once: the body flows.
+                ticks if flows(f) => (ticks + 3.0, 0.25),
                 ticks => (ticks, 0.5),
             };
             self.fade = (ticks > 0.0).then_some(Fade { from: self.pose, start: m.tick, ticks, at_once });
@@ -622,7 +624,15 @@ fn side(pose: &Pose) -> f32 {
 /// How much of the new animation shows. An action the player chose is already half there on the first tick, so it reads
 /// at once.
 fn fade_share(ticks: u32, alpha: f32, length: f32, at_once: f32) -> f32 {
-    at_once + (1.0 - at_once) * (since(ticks, alpha) / length).min(1.0)
+    // Fast at first, then settles into the new pose.
+    let left = 1.0 - (since(ticks, alpha) / length).min(1.0);
+    at_once + (1.0 - at_once) * (1.0 - left * left)
+}
+
+/// Standing, moving on the ground or falling, with nothing to announce to the opponent.
+fn flows(f: &Fighter) -> bool {
+    use Action::*;
+    matches!(f.action, Idle | Walk | Run | RunStop | RunTurn | Turn | Crouch | Land | Air)
 }
 
 /// Ticks shown since the end of the one that started something, `ticks` ago.
