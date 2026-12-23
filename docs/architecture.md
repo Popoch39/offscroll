@@ -46,6 +46,25 @@ draw ─> render ─> platform ────────┴─> game
   flies off with the victim: `view.Beat`.
 - **HUD**: `blood run tool_hud_sheet.main --release -- <folder>`, from `blood/`, draws the damage plates and the timer at every stage of a match.
 
+## Startup and what is kept
+
+The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
+
+- Side by side: the data files with one task per fighter, the graphics card (`render.Studio`, which needs no atlas), and on
+  Linux the search for controllers. `Renderer.open` then brings the atlas into the studio.
+- Behind the first page: the sounds, and the fingerprint that replays carry. The sound is silent until `audio.deliver`.
+- `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
+  without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (63 MB) holds every sound, is
+  mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
+  of all cores, and plays no sound for the first half second.
+- A change to `render/bc7.blood` or `render/atlas_image.blood` that gives other bytes needs another `VERSION` there.
+
+The graphics card must read BC7, as every desktop one does. Vulkan is tried alone first, except on macOS: loading OpenGL
+beside it takes 30 MB. `WGPU_BACKEND` still decides when it is set.
+
+Each quad is drawn by one of three pipelines (`render.brush_of`), in painter's order. A list that switches between them
+often costs the processor more, so draw effects of one kind together.
+
 ## Contracts between packages
 
 The main functions of each package, all public. `blood map --sig 'view.*'` lists the rest.
@@ -112,6 +131,8 @@ fn Cpu.think(mut c: Cpu, data: sim.GameData, state: sim.MatchState, me: u8) -> s
 fn Mixer.release(move m: Mixer)
 fn Mixer.fill(mut m: Mixer, mut stereo: [f32])
 fn mixer(sample_rate: u32) -> (Control, Mixer) needs { std.tasks.Tasks }   // Control: main thread. Mixer: audio thread, no lock, no allocation
+fn silent_mixer(sample_rate: u32) -> (Control, Mixer, std.sync.Sink<Bank>)   // plays once `deliver` gives the recordings
+fn deliver(move ready: std.sync.Sink<Bank>, move bank: Bank)   // from any thread
 fn Control.release(move c: Control)
 fn Control.cues(mut c: Control, def: u64, names: [str])   // names behind Event.Cue
 fn Control.events(mut c: Control, data: sim.GameData, state: sim.MatchState, events: [sim.Event])   // after every tick, even with no events
@@ -129,6 +150,9 @@ fn Screen.set_present_mode(mut s: Screen, renderer: Renderer, mode: PresentMode)
 fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs { Gpu } fails { Error }   // may block, may say to skip this frame. Then: read inputs, tick, draw, present
 fn Screen.present(mut s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu }
 fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error }
+fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error }   // everything but the atlas
+fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu } fails { Error }
+fn Renderer.time_frames(mut r: Renderer) needs { Gpu }   // before gpu_time, benchmarks only: it takes 64 MB
 fn Renderer.destroy(move r: Renderer) needs { Gpu }
 fn Renderer.resize(mut r: Renderer, size: [u32; 2])
 fn Renderer.render(mut r: Renderer, list: draw.DrawList, target: u64) needs { Gpu }
