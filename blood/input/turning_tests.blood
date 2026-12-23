@@ -1,0 +1,194 @@
+/// From the keys and the raw stick to the fighter: turning back and forth, and the reverse aerial rush.
+namespace input
+
+@derive(Copy, Eq)
+priv enum Hands {
+    /// Lets go of one key, then presses the other two ticks later.
+    Keyboard,
+    /// Sweeps the stick across in four ticks, a little off its axis like a real thumb.
+    Pad,
+}
+
+priv struct Player {
+    data: sim.GameData
+    state: sim.MatchState
+    events: sim.Events
+    hands: Hands
+    bindings: Bindings
+    pad: PadState = PadState {}
+    keys: KeyState = KeyState {}
+}
+
+priv fn player(hands: Hands) -> Player {
+    let bindings = if hands == .Pad { Bindings.pad(.Xbox) } else { Bindings.keyboard(.Alone) }
+    let data = sim_fixture.data()
+    let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { time: 0 }, seed: 7 }
+    setup.entrants[0] = .Some(sim.Entrant { fighter: 0, controls: bindings.controls })
+    setup.entrants[1] = .Some(sim.Entrant { fighter: 0 })
+    let state = sim.new_match(data, setup)
+    let p = Player { data, state, events: sim.Events {}, hands, bindings }
+    p.run(180)
+    p
+}
+
+priv fn Player.run(mut p: Player, ticks: u32) {
+    for _ in 0..ticks {
+        p.pad.tick()
+        p.keys.tick()
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        inputs[0] = p.bindings.read(p.pad, p.keys)
+        sim.step(p.data, mut p.state, inputs, mut p.events)
+    }
+}
+
+/// Back to the middle, so nobody runs off the stage.
+priv fn Player.center(mut p: Player) { p.state.fighters[0].pos.x = 0.0 }
+
+/// Goes from the other side to this one.
+priv fn Player.push(mut p: Player, side: f32) {
+    if p.hands == .Pad {
+        for x in [-0.5f32, 0.05, 0.55, 0.97] {
+            p.pad.set_axis(.LeftX, (x * side * 32767.0).to_i16())
+            p.pad.set_axis(.LeftY, 2500)
+            p.run(1)
+        }
+        return
+    }
+    let from: Key = if side > 0.0 { .A } else { .D }
+    let to: Key = if side > 0.0 { .D } else { .A }
+    p.keys.set(from, false)
+    p.run(2)
+    p.keys.set(to, true)
+    p.run(1)
+}
+
+priv fn Player.tap(mut p: Player, button: PadButton, key: Key) {
+    if p.hands == .Pad {
+        p.pad.set_button(button, true)
+        p.run(1)
+        p.pad.set_button(button, false)
+    } else {
+        p.keys.set(key, true)
+        p.run(1)
+        p.keys.set(key, false)
+    }
+}
+
+/// Empty when every flick turns the fighter, else the first that does not.
+priv fn back_and_forth(hands: Hands) -> str {
+    for rest in 6..31u32 {
+        let p = player(hands)
+        let side: f32 = 1.0
+        for flick in 0..12u64 {
+            p.center()
+            p.push(side)
+            p.run(rest)
+            if p.state.fighters[0].facing != side { return "flick $flick, $rest ticks on each side" }
+            side = -side
+        }
+    }
+    ""
+}
+
+/// Runs right, turns, jumps, and attacks while pushing right again: always a back aerial.
+priv fn reverse_aerial_rush(hands: Hands) -> str {
+    for ran in 12..41u32 {
+        for wait in 0..6u32 {
+            let p = player(hands)
+            p.push(1.0)
+            p.run(ran)
+            p.center()
+            p.push(-1.0)
+            p.run(wait)
+            p.tap(.West, .Space)
+            p.push(1.0)
+            p.tap(.South, .J)
+            let f: view sim.Fighter = p.state.fighters[0]
+            let back = f.mv == sim.Slot.AirBack.index().to_u8()
+            if f.action != .Move || !back || f.facing != -1.0 { return "ran $ran, jumped $wait after the turn" }
+        }
+    }
+    ""
+}
+
+@derive(Copy)
+priv struct KeyChange {
+    at: u32
+    key: Key
+    down: bool
+}
+
+priv fn change(at: u32, key: Key, down: bool) -> KeyChange { KeyChange { at, key, down } }
+
+/// Plays key changes at their tick, from a standstill on the left, and stops after `ticks`.
+priv fn keyboard_plays(changes: [KeyChange], ticks: u32) -> Player {
+    let p = player(.Keyboard)
+    p.state.fighters[0].pos.x = -40.0
+    for tick in 0..ticks {
+        for c in changes { if c.at == tick { p.keys.set(c.key, c.down) } }
+        p.run(1)
+    }
+    p
+}
+
+test "attack just after a direction is a forward smash and later a dash attack" {
+    for (key, facing) in [(Key.D, 1.0f32), (Key.A, -1.0f32)] {
+        for late in 0..10u32 {
+            let p = keyboard_plays([change(0, key, true), change(late, .J, true)], late + 1)
+            let slot: sim.Slot = if late <= 5 { .SmashForward } else { .DashAttack }
+            assert p.state.fighters[0].mv == slot.index().to_u8()
+            assert p.state.fighters[0].facing == facing
+        }
+    }
+}
+
+test "a wavedash slides whatever the order of shield and jump" {
+    for shield in 2..8u32 {
+        let keys = [
+            change(0, .D, true),
+            change(0, .S, true),
+            change(3, .Space, true),
+            change(shield, .L, true),
+            change(6, .Space, false),
+            change(shield + 4, .L, false),
+        ]
+        let p = keyboard_plays(keys, 8)
+        assert p.state.fighters[0].action == .AirDodge
+        while p.state.fighters[0].action == .AirDodge { p.run(1) }
+        assert p.state.fighters[0].action == .Land
+        assert p.state.fighters[0].length == 10
+        let from = p.state.fighters[0].pos.x
+        p.run(10)
+        assert p.state.fighters[0].pos.x > from + 5.0
+    }
+}
+
+/// Run right, tap left without letting go of right, jump, back aerial.
+test "a reverse aerial rush survives a late jump" {
+    for tap in [3u32, 5, 7] {
+        for jump in 7..17u32 {
+            let keys = [
+                change(0, .D, true),
+                change(25, .A, true),
+                change(25 + tap, .A, false),
+                change(25 + jump, .Space, true),
+                change(28 + jump, .Space, false),
+                change(29 + jump, .J, true),
+            ]
+            let p = keyboard_plays(keys, 30 + jump)
+            let f: view sim.Fighter = p.state.fighters[0]
+            assert f.mv == sim.Slot.AirBack.index().to_u8()
+            assert f.facing == -1.0
+            // Keeps going.
+            assert f.vel.x > 0.0
+        }
+    }
+}
+
+test "the keyboard turns back and forth" { assert back_and_forth(.Keyboard) == "" }
+
+test "a pad turns back and forth" { assert back_and_forth(.Pad) == "" }
+
+test "the keyboard does a reverse aerial rush" { assert reverse_aerial_rush(.Keyboard) == "" }
+
+test "a pad does a reverse aerial rush" { assert reverse_aerial_rush(.Pad) == "" }
