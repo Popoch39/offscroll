@@ -212,6 +212,15 @@ impl Fighter {
         self.input.push_age(-self.facing) < self.input.push_age(self.facing)
     }
 
+    /// A dash flicked now and let go waits for the end of this action. Never in the air: drift would turn into dashes.
+    fn keeps_flicked_dash(&self) -> bool {
+        let recovers = matches!(
+            self.action,
+            Action::Move | Action::Land | Action::SpotDodge | Action::RollForward | Action::RollBack
+        );
+        recovers && self.grounded()
+    }
+
     /// Faces the other way and keeps its speed.
     fn turn_around(&mut self) {
         self.facing = -self.facing;
@@ -225,6 +234,9 @@ pub fn update(f: &mut Fighter, ctx: &mut Ctx) {
     let def = &ctx.data.fighters[usize::from(f.def)];
     f.last_pos = f.pos;
     f.frozen = f.hitlag > 0;
+    if !f.keeps_flicked_dash() {
+        f.input.dash_age = u8::MAX;
+    }
     if f.action.is_absent() || f.action.is_respawning() {
         return;
     }
@@ -660,7 +672,7 @@ fn on_ground(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, allowed: Allowed)
         }
     }
     if allowed.shield && (f.input.holds(button::SHIELD) || f.input.wants(Command::Shield)) && f.shield > 0.0 {
-        f.input.consume(Command::Shield);
+        f.input.raise_shield();
         f.start(Action::Shield, 0);
         f.shield_tilt = Vec2::ZERO;
         f.blocked_hits = 0;
@@ -812,6 +824,10 @@ fn steer(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
         if f.action != Action::Crouch {
             f.start(Action::Crouch, 0);
         }
+        return true;
+    }
+    if let Some(side) = f.input.flicked_dash() {
+        begin_dash(f, ctx, def, side);
         return true;
     }
     if stick.x.abs() >= TILT_STICK && !f.input.springs_back() {
@@ -1435,6 +1451,7 @@ fn shielding(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
     if tilting {
         f.input.consume(Command::Special);
         f.input.consume(Command::Jump);
+        f.input.dodge_age = u8::MAX;
     } else if shield_dodge(f, ctx, def) {
         return;
     }
@@ -1451,13 +1468,13 @@ fn shielding(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) {
 
 /// Roll or spot dodge out of a shield.
 fn shield_dodge(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef) -> bool {
-    let stick = f.input.stick;
-    let action = if stick.x.abs() > stick.y.abs() && f.input.flicked(0) {
-        if stick.x * f.facing > 0.0 { Action::RollForward } else { Action::RollBack }
-    } else if stick.y < 0.0 && f.input.flicked(1) {
+    let Some(stick) = f.input.dodge_asked() else { return false };
+    let action = if stick.x.abs() <= stick.y.abs() {
         Action::SpotDodge
+    } else if stick.x * f.facing > 0.0 {
+        Action::RollForward
     } else {
-        return false;
+        Action::RollBack
     };
     dodge(f, ctx, def, action);
     true
@@ -1483,6 +1500,7 @@ fn dodge(f: &mut Fighter, ctx: &mut Ctx, def: &FighterDef, action: Action) {
     f.shield_tilt = Vec2::ZERO;
     f.shield_regen_delay = SHIELD_REGEN_DELAY;
     f.input.consume(Command::Dash);
+    f.input.dodge_age = u8::MAX;
     f.start(action, length);
     f.roll_direction = if action == Action::RollForward { f.facing } else { -f.facing };
     ctx.events.push(Event::Dodged { fighter: ctx.id(), at: f.pos });

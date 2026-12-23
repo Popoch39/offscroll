@@ -173,6 +173,12 @@ state! {
         /// Ticks since the stick was last pushed far enough to dash, to the left and to the right. Forgotten when a
         /// turn or a dash begins, but counted again from zero while the stick stays there.
         pub push_age: [u8; 2] = [NEVER; 2],
+        /// Side of the last dash flick, kept once the stick is let go, and ticks since. See `flicked_dash`.
+        pub dash_side: f32 = 0.0,
+        pub dash_age: u8 = NEVER,
+        /// Stick of the last dodge asked, shield and flick together, kept once both are let go, and ticks since.
+        pub dodge_stick: Vec2 = Vec2::ZERO,
+        pub dodge_age: u8 = NEVER,
     }
 }
 
@@ -229,6 +235,16 @@ impl InputBuffer {
             for age in &mut self.age {
                 *age = age.saturating_add(1);
             }
+            self.dash_age = self.dash_age.saturating_add(1);
+            self.dodge_age = self.dodge_age.saturating_add(1);
+        }
+        let shield_pressed = self.pressed & button::SHIELD != 0;
+        if shield_pressed {
+            self.dodge_age = NEVER;
+        }
+        let flicked_now = self.flick_age.contains(&0);
+        if input.holds(button::SHIELD) && (shield_pressed || flicked_now) && self.points_to_dodge(self.stick) {
+            (self.dodge_stick, self.dodge_age) = (self.stick, 0);
         }
 
         let old_y = old_stick.y;
@@ -300,6 +316,7 @@ impl InputBuffer {
             || (self.stick.x.abs() >= DASH_STICK && old_stick.x * self.stick.x < 0.0)
         {
             self.press(Command::Dash);
+            (self.dash_side, self.dash_age) = (self.stick.x.signum(), 0);
         } else if self.stick.x.abs() < DASH_STICK {
             self.age[Command::Dash as usize] = NEVER;
             self.fresh &= !(1 << Command::Dash as u8);
@@ -391,6 +408,41 @@ impl InputBuffer {
     pub fn consume(&mut self, command: Command) {
         self.age[command as usize] = NEVER;
         self.fresh &= !(1 << command as u8);
+        match command {
+            Command::Dash => self.dash_age = NEVER,
+            Command::Shield => self.dodge_age = NEVER,
+            _ => {}
+        }
+    }
+
+    /// The shield comes up. A dodge asked in time waits for the next tick, when the shield can answer it.
+    pub fn raise_shield(&mut self) {
+        let dodges = self.dodge_age <= BUFFER;
+        self.consume(Command::Shield);
+        if dodges {
+            self.dodge_age = 0;
+        }
+    }
+
+    /// Side of a dash flicked within the buffer window, even if the stick has been let go since. A stick now pushed to
+    /// the other side has changed its mind.
+    pub fn flicked_dash(&self) -> Option<f32> {
+        let kept = self.stick.x * self.dash_side > -TILT_STICK || self.springs_back();
+        (self.dash_age <= BUFFER && kept).then_some(self.dash_side)
+    }
+
+    /// Direction of the dodge asked from a shield, if any: a flick still held, or one let go within the buffer window.
+    pub fn dodge_asked(&self) -> Option<Vec2> {
+        if self.points_to_dodge(self.stick) {
+            Some(self.stick)
+        } else {
+            (self.dodge_age <= BUFFER).then_some(self.dodge_stick)
+        }
+    }
+
+    /// Flicked sideways for a roll, or down for a spot dodge.
+    fn points_to_dodge(&self, stick: Vec2) -> bool {
+        if stick.x.abs() > stick.y.abs() { self.flicked(0) } else { stick.y < 0.0 && self.flicked(1) }
     }
 
     /// Forgets everything except what is physically held.
@@ -398,6 +450,8 @@ impl InputBuffer {
         self.age = [NEVER; COMMANDS];
         self.fresh = 0;
         self.down_age = [NEVER; 3];
+        (self.dash_side, self.dash_age) = (0.0, NEVER);
+        (self.dodge_stick, self.dodge_age) = (Vec2::ZERO, NEVER);
         self.spend_pushes();
     }
 
@@ -422,7 +476,7 @@ impl InputBuffer {
     }
 
     /// Flicked within the buffer window and still held: a roll or a spot dodge from shield.
-    pub fn flicked(&self, axis: usize) -> bool {
+    fn flicked(&self, axis: usize) -> bool {
         self.flick_age[axis] <= BUFFER
     }
 

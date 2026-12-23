@@ -575,7 +575,7 @@ Sources: https://www.ssbwiki.com/Meteor_smash · https://twitter.com/Ruben_dal/s
 | Initial dash | sets speed to dash speed at once; capped at 3 units per frame |
 | Initial dash length | 7 to 15 frames by fighter, typically 10; +2 when reversing |
 | Dash dance | reverse freely on frames 1-5 (UFD; SmashWiki counts 6); later reversals wait for the end of the dash |
-| Buffered turn | a full push back during a dash or a run turnaround is kept until the fighter can turn, even if the stick is let go; a newer push replaces it (ours). A flick let go during landing lag or a move is not kept, or air drift would turn into dashes |
+| Buffered turn | a full push back during a dash or a run turnaround is kept until the fighter can turn, even if the stick is let go; a newer push replaces it (ours). A flick let go in the air is not kept, or air drift would turn into dashes |
 | Same-direction re-dash | from frame 15 |
 | During initial dash | no shield, no tilt. Allowed: jump, dash attack, dash grab, up smash. On frames 1-6, the flick window, a smash input gives the smash attack and stops the dash (ours) |
 | Run | after the initial dash if held; shield, jump, dash attack, dash grab, up smash at once |
@@ -783,6 +783,7 @@ Sources: https://www.ssbwiki.com/Blast_line · https://www.ssbwiki.com/Star_KO �
 |---|---|
 | Buffer | a press up to 9 frames before the fighter can act runs on the first actionable frame |
 | Held buffer | an input held into the 9-frame window also runs, however early it was pressed. A C-stick counts like a button |
+| Buffered flicks | a dash flicked on the ground during a move, landing lag or a dodge, and a roll or spot dodge (shield and flick together), are kept for the same 9 frames even if the stick is let go. A newer direction replaces the dash |
 | Not bufferable | full-hop aerial; neutral getup and drop from the ledge |
 | Buffer priority | special > shield > attack > jump > stick; on the ledge jump > attack > roll. Documented for the previous game's identical system **(unverified) [U18]** |
 | Jump and attack both buffered | a jump button pressed before the attack, or at most 2 frames after it, comes first; the aerial follows, however long the jump takes to leave the ground. Up flicked for an up smash still smashes when the attack came at most 3 frames after the jump, as it would unbuffered. In the air without a jump left, the attack comes out alone (ours) |

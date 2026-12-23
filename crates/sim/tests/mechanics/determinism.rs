@@ -402,11 +402,12 @@ fn mirrored(f: &Fighter) -> Fighter {
     m.drop_floor = floor(m.drop_floor);
     let input = &mut m.input;
     input.now = [flip(input.raw()).to_bits()];
-    for v in [&mut input.stick, &mut input.cstick].into_iter().chain(&mut input.press_stick) {
+    for v in [&mut input.stick, &mut input.cstick, &mut input.dodge_stick].into_iter().chain(&mut input.press_stick) {
         *v = v.faced(-1.0);
     }
     input.push_age.reverse();
     input.last_side = -input.last_side;
+    input.dash_side = -input.dash_side;
     m
 }
 
