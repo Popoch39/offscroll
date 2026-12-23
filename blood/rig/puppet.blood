@@ -9,6 +9,8 @@ pub struct Motion {
     pub facing: f32 = 0.0
     /// How far below the feet the ground is, 0 when standing. `.None` over the void.
     pub ground: Option<f32> = .None
+    /// False when nobody looks: only the springs that `Puppet.point` reads move, for the baking of hitboxes.
+    pub drawn: bool = true
 }
 
 /// One fighter on screen: the springs of its loose parts, and its painted parts.
@@ -41,7 +43,7 @@ pub fn Puppet.step(mut p: Puppet, r: Rig, pose: Pose, motion: Motion, dt: f32) {
     let joints = r.skeleton.joints(pose)
     let ground = motion.ground ?? FAR_BELOW
     let .Some(from) = before else {
-        p.springs.step(pose, joints, Air { h: SUBSTEP, floor: pose.floor(ground), first: true })
+        p.springs.step(pose, joints, Air { h: SUBSTEP, floor: pose.floor(ground), first: true, drawn: motion.drawn })
         p.rest = 0.0
         return
     }
@@ -67,7 +69,7 @@ pub fn Puppet.step(mut p: Puppet, r: Rig, pose: Pose, motion: Motion, dt: f32) {
             }
             current = r.skeleton.joints(between)
         }
-        let air = Air { h: SUBSTEP, velocity, floor: between.floor(ground), first: false, fresh: fresh && i == 0 }
+        let air = Air { h: SUBSTEP, velocity, floor: between.floor(ground), first: false, fresh: fresh && i == 0, drawn: motion.drawn }
         p.springs.step(between, current, air)
     }
 }

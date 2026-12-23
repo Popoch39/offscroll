@@ -31,6 +31,7 @@ priv fn run(
     let pages = render.AtlasImage.load(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
     let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    renderer.time_frames()
     let target = render.Target.new(renderer, render.texture_use.RENDER_ATTACHMENT)
     for stage in 0..data.stages.len() {
         let film = film_of(data, stage)
@@ -41,6 +42,8 @@ priv fn run(
                 let start = std.perf.now_ns()
                 renderer.render(film[i], target.view)
                 submit[i] = std.num.min(submit[i], std.perf.now_ns() - start)
+                // A GPU that waits between two frames lowers its clock, and then takes up to three times as long.
+                for _ in 0..3 { renderer.render(film[i], target.view) }
                 renderer.wait()
                 let .Some(time) = renderer.gpu_time() else { fail render.Error.Gpu("this GPU has no timestamp queries") }
                 gpu[i] = std.num.min(gpu[i], time)

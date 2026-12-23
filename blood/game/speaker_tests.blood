@@ -10,7 +10,8 @@ priv fn loudest(mut s: Speaker) -> f32 {
 
 test "a late device does not play what it missed" {
     provide { std.tasks.PoolTasks } {
-        let (control, speaker) = open_speaker()
+        let (control, speaker, ready) = open_speaker()
+        audio.deliver(move ready, audio.Bank.new(audio.playing_rate(SAMPLE_RATE)))
         for _ in 0..50u64 { control.play(.MenuConfirm) }
         for _ in 0..300u64 { speaker.idle(17_000_000) }
         assert loudest(mut speaker) < 0.001
@@ -30,7 +31,8 @@ test "a game that began without a device plays on the first that comes" {
     provide { std.sys.Host, std.tasks.PoolTasks, platform.Sdl, SoundThread } {
         assert platform.Sdl.set_hint(c"SDL_AUDIO_DRIVER", c"dummy")
         platform.start_audio()?
-        let (control, speaker) = open_speaker()
+        let (control, speaker, ready) = open_speaker()
+        audio.deliver(move ready, audio.Bank.new(audio.playing_rate(SAMPLE_RATE)))
         assert speaker.playing.is_empty()
         speaker.update(0)
         assert !speaker.playing.is_empty()

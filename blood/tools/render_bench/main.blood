@@ -33,6 +33,7 @@ priv fn run(frames: u64, assets: str) -> str needs { render.Gpu, std.sys.Env, st
     let instance = render.Instance.from_env()
     let (atlas, renderer) = tool_render_scene.open(instance, assets, SIZE)?
     let info = renderer.adapter()
+    renderer.time_frames()
     let target = render.Target.new(renderer, render.texture_use.RENDER_ATTACHMENT)
     let scene = tool_render_scene.Scene.new(atlas)
     let list = draw.DrawList.new()

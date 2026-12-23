@@ -13,6 +13,8 @@ struct Air {
     first: bool = false
     /// Another animation started, so directions may have jumped by whole turns.
     fresh: bool = false
+    /// False moves only the springs that `Springs.point` reads.
+    drawn: bool = true
 }
 
 @derive(Copy, Eq)

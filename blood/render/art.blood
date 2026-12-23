@@ -21,12 +21,28 @@ priv fn bindings_layout(device: u64) -> u64 needs { Gpu } {
     Gpu.layout(device, c"ink", VERTEX_FRAGMENT, slots)
 }
 
-pub fn Art.new(device: u64, queue: u64, layout: u64, globals: u64, image: AtlasImage) -> Art needs { Gpu, std.tasks.Tasks } {
+/// The noise and the grain of the sheet.
+struct Sheets { noise: u64, paper: u64 }
+
+pub fn Sheets.new(device: u64, queue: u64, noise: [u8], paper: [u8]) -> Sheets needs { Gpu } {
     let side = NOISE_SIZE.to_u32()
-    let atlas = texture(device, queue, c"atlas", image.size(), render.format.RGBA8_UNORM, image.mip_levels(), image.pages())
-    let noise = texture(device, queue, c"noise", [side, side], render.format.R8_UNORM, ilog2(side) + 1, [noise()])
-    let sheet = texture(device, queue, c"paper", [PAPER_SIZE[0].to_u32(), PAPER_SIZE[1].to_u32()], render.format.R8_UNORM, 1, [paper()])
-    let views: [u64; 3] = [Gpu.view(atlas, 0, VIEW_2D_ARRAY, 0, ALL, 0, ALL), whole_view(noise), whole_view(sheet)]
+    Sheets {
+        noise: texture(device, queue, c"noise", [side, side], ilog2(side) + 1, noise),
+        paper: texture(device, queue, c"paper", [PAPER_SIZE[0].to_u32(), PAPER_SIZE[1].to_u32()], 1, paper),
+    }
+}
+
+pub fn Sheets.destroy(move s: Sheets) needs { Gpu } {
+    Gpu.release_texture(s.noise)
+    Gpu.release_texture(s.paper)
+}
+
+pub fn Art.new(device: u64, queue: u64, layout: u64, globals: u64, image: AtlasImage, move sheets: Sheets) -> Art needs { Gpu } {
+    let usage = render.texture_use.TEXTURE_BINDING | render.texture_use.COPY_DST
+    let atlas = Gpu.texture(device, c"atlas", image.texels[0], image.texels[1], image.layers, image.levels, render.format.BC7_UNORM, usage)
+    // Without the memory for it wgpu reports a fault, which `check` sees.
+    let _ = Gpu.write_tiles(device, queue, atlas, TILE, image.places, image.blocks)
+    let views: [u64; 3] = [Gpu.view(atlas, 0, VIEW_2D_ARRAY, 0, ALL, 0, ALL), whole_view(sheets.noise), whole_view(sheets.paper)]
     // Turning bodies and bent ribbons squeeze parts along one axis, which plain mip levels would blur along both.
     let clamp = Gpu.sampler(device, c"atlas", CLAMP_TO_EDGE, LINEAR, LINEAR, 8)
     let tile = Gpu.sampler(device, c"tile", REPEAT, LINEAR, LINEAR, 1)
@@ -40,7 +56,7 @@ pub fn Art.new(device: u64, queue: u64, layout: u64, globals: u64, image: AtlasI
     ]
     Art {
         bindings: Gpu.bind_group(device, c"ink", layout, resources),
-        textures: [atlas, noise, sheet],
+        textures: [atlas, sheets.noise, sheets.paper],
         views,
         samplers: [clamp, tile],
     }
@@ -55,41 +71,35 @@ pub fn Art.destroy(move a: Art) needs { Gpu } {
     }
 }
 
-/// Uploads one image per layer and builds the smaller levels on the GPU.
-priv fn texture(device: u64, queue: u64, label: std.ffi.CStr, size: [u32; 2], kind: u32, levels: u32, layers: [Vec<u8>]) -> u64 needs { Gpu } {
-    let bytes_per_texel: u32 = if kind == render.format.R8_UNORM { 1 } else { 4 }
+/// Uploads one byte per texel and builds the smaller levels on the GPU.
+priv fn texture(device: u64, queue: u64, label: std.ffi.CStr, size: [u32; 2], levels: u32, texels: [u8]) -> u64 needs { Gpu } {
     let usage = render.texture_use.TEXTURE_BINDING | render.texture_use.COPY_DST | render.texture_use.RENDER_ATTACHMENT
-    let count = layers.len().to_u32()
-    let out = Gpu.texture(device, label, size[0], size[1], count, levels, kind, usage)
-    for i in 0..layers.len() {
-        Gpu.write_texture(queue, out, i.to_u32(), layers[i].view_of(), size[0] * bytes_per_texel, size[0], size[1])
-    }
-    if levels > 1 { shrink(device, queue, out, kind, levels, count) }
+    let out = Gpu.texture(device, label, size[0], size[1], 1, levels, render.format.R8_UNORM, usage)
+    Gpu.write_texture(queue, out, 0, texels, size[0], size[0], size[1])
+    if levels > 1 { shrink(device, queue, out, render.format.R8_UNORM, levels) }
     out
 }
 
 /// Draws every level of a texture from the one above it.
-priv fn shrink(device: u64, queue: u64, texture: u64, kind: u32, levels: u32, layers: u32) needs { Gpu } {
+priv fn shrink(device: u64, queue: u64, texture: u64, kind: u32, levels: u32) needs { Gpu } {
     let shader = Gpu.mips_shader(device)
     let label = c"mips"
     let pipeline = Gpu.pipeline(device, label, 0, shader, c"vertex", c"fragment", [], 0, kind, [])
     let layout = Gpu.pipeline_bindings(pipeline, 0)
     let encoder = Gpu.encoder(device, .None)
-    for layer in 0..layers {
-        for mip in 1..levels {
-            let larger = Gpu.view(texture, 0, VIEW_2D, mip - 1, 1, layer, 1)
-            let smaller = Gpu.view(texture, 0, VIEW_2D, mip, 1, layer, 1)
-            let bindings = Gpu.bind_group(device, label, layout, [Resource { binding: 0, view: larger }])
-            let pass = Gpu.begin_pass(encoder, label, smaller, 0.0, 0.0, 0.0, 0.0, 0, 0)
-            Gpu.set_pipeline(pass, pipeline)
-            Gpu.set_bind_group(pass, 0, bindings, 0, .None)
-            Gpu.draw(pass, 3, 1, 0, 0)
-            Gpu.end_pass(pass)
-            Gpu.release_pass(pass)
-            Gpu.release_bind_group(bindings)
-            Gpu.release_view(smaller)
-            Gpu.release_view(larger)
-        }
+    for mip in 1..levels {
+        let larger = Gpu.view(texture, 0, VIEW_2D, mip - 1, 1, 0, 1)
+        let smaller = Gpu.view(texture, 0, VIEW_2D, mip, 1, 0, 1)
+        let bindings = Gpu.bind_group(device, label, layout, [Resource { binding: 0, view: larger }])
+        let pass = Gpu.begin_pass(encoder, label, smaller, 0.0, 0.0, 0.0, 0.0, 0, 0)
+        Gpu.set_pipeline(pass, pipeline)
+        Gpu.set_bind_group(pass, 0, bindings, 0, .None)
+        Gpu.draw(pass, 3, 1, 0, 0)
+        Gpu.end_pass(pass)
+        Gpu.release_pass(pass)
+        Gpu.release_bind_group(bindings)
+        Gpu.release_view(smaller)
+        Gpu.release_view(larger)
     }
     let _ = Gpu.submit(queue, encoder)
     Gpu.release_layout(layout)
@@ -97,8 +107,28 @@ priv fn shrink(device: u64, queue: u64, texture: u64, kind: u32, levels: u32, la
     Gpu.release_shader(shader)
 }
 
+/// What each quad is drawn with. A shader that does everything would run on half as many pixels at once.
+@derive(Copy)
+struct Pipelines {
+    /// Indexed by `brush_of`.
+    ink: [u64; 3]
+    sheet: u64
+}
+
+pub fn Pipelines.destroy(p: Pipelines) needs { Gpu } {
+    for i in 0..3u64 { Gpu.release_pipeline(p.ink[i]) }
+    Gpu.release_pipeline(p.sheet)
+}
+
+/// Which pipeline paints a quad: the parts, the two effects with the longest code, or the rest.
+@inline
+fn brush_of(corner: draw.Vertex) -> u64 {
+    let mode = corner.tag[0].to_u64()
+    if mode == draw.Mode.Atlas.index() { 0 } else if mode == draw.Mode.Smoke.index() || mode == draw.Mode.Splat.index() { 1 } else { 2 }
+}
+
 /// The ink pipeline, then the sheet laid over the finished frame.
-priv fn pipelines(device: u64, layout: u64, kind: u32) -> (u64, u64) needs { Gpu } {
+priv fn pipelines(device: u64, layout: u64, kind: u32) -> Pipelines needs { Gpu } {
     let shader = Gpu.ink_shader(device)
     let shared = Gpu.pipeline_layout(device, c"ink", layout)
     // The fields of `draw.Vertex`.
@@ -113,11 +143,15 @@ priv fn pipelines(device: u64, layout: u64, kind: u32) -> (u64, u64) needs { Gpu
     let over = Blend { operation: BLEND_ADD, source: BLEND_ONE, target: BLEND_ONE_MINUS_SRC_ALPHA }
     let twice = Blend { operation: BLEND_ADD, source: BLEND_DST, target: BLEND_SRC }
     let keep = Blend { operation: BLEND_ADD, source: BLEND_ZERO, target: BLEND_ONE }
-    let ink = Gpu.pipeline(device, c"ink", shared, shader, c"vertex", c"fragment", attributes, std.mem.size_of<draw.Vertex>(), kind, [over, over])
+    let ink: [u64; 3] = [0; 3]
+    let entries = [c"fragment_part", c"fragment_cloud", c"fragment"]
+    for i in 0..3u64 {
+        ink[i] = Gpu.pipeline(device, c"ink", shared, shader, c"vertex", entries[i], attributes, std.mem.size_of<draw.Vertex>(), kind, [over, over])
+    }
     let sheet = Gpu.pipeline(device, c"sheet", shared, shader, c"sheet_vertex", c"sheet_fragment", [], 0, kind, [twice, keep])
     Gpu.release_pipeline_layout(shared)
     Gpu.release_shader(shader)
-    (ink, sheet)
+    Pipelines { ink, sheet }
 }
 
 /// Room for the corners of `quads` quads, and the order that makes two triangles of each four.

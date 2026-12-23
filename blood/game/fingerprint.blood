@@ -4,6 +4,13 @@
 /// pieces, so a replay recorded by either game can be played by the other. A field added to `sim` goes here too.
 namespace game
 
+/// A fingerprint that is known at once, for [[App.new]].
+fn print_now(data: sim.GameData) -> std.sync.Channel<u64> {
+    let out: std.sync.Channel<u64> = std.sync.Channel.new(1)
+    let _ = out.try_send(fingerprint(data))
+    out
+}
+
 priv struct DebugText { hash: sim.Digester = sim.Digester {} }
 
 pub fn fingerprint(data: sim.GameData) -> u64 {

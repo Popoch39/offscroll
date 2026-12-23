@@ -30,7 +30,7 @@ test "a timeline refuses to play backward" {
 priv fn hash_with(weight: f32) -> u64 {
     let fighter = sim.FighterDef {}
     fighter.attributes.weight = weight
-    hash(sim.GameData { fighters: [fighter], stages: [sim.StageDef {}] })
+    data_hash(sim.GameData { fighters: [fighter], stages: [sim.StageDef {}] })
 }
 
 test "one changed bit changes the hash" {

@@ -333,8 +333,40 @@ priv fn bell_speed(s: GhantaSprings) -> f32 {
     distance([s.wake[0][0], s.wake[0][1]], [s.wake[4][0], s.wake[4][1]]) * 60.0
 }
 
+/// The bell and the direction of its rope: all that the points of Ghanta read.
+priv fn GhantaSprings.step_bell(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: Air) {
+    let h = air.h
+    if air.first {
+        s.bell = [j.bell_angle, 0.0, j.bell_angle]
+        s.tilt = s.bell
+        s.clapper = s.bell
+    } else if air.fresh {
+        let turns = ((j.bell_angle - s.bell[0]) / 360.0).round() * 360.0
+        for i in [0u64, 2] {
+            s.bell[i] += turns
+            s.tilt[i] += turns
+            s.clapper[i] += turns
+        }
+    }
+    // A bell thrown on a long rope is pulled straight; on a short one it swings.
+    let pace = std.f32.TAU * (if q.get(.Rl) > 200.0 { 16.0 } else { 11.0 })
+    swing_to(mut s.bell, j.bell_angle, pace, 1.15, h)
+    if q.get(.Bp) > 0.95 {
+        s.bell[0] = j.bell_angle
+        s.bell[1] = 0.0
+    }
+    // The bell pivots on its crown: it trails behind a swing, then goes past the rope when the swing stops.
+    swing_to(mut s.tilt, s.bell[0], std.f32.TAU * 7.5, 0.42, h)
+    s.tilt[0] = s.tilt[0].clamp(s.bell[0] - 38.0, s.bell[0] + 38.0)
+}
+
 pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: Air) {
     let h = air.h
+    s.floor = air.floor - GHANTA_SOLE
+    if !air.drawn {
+        s.step_bell(q, j, air)
+        return
+    }
     if air.first {
         s.head = j.head
         s.wind = [0.0; 2]
@@ -344,7 +376,6 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
     if speed[0].abs() + speed[1].abs() < 90_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-h * 30.0)) }
     let wind = s.wind
     let rush = ghanta_rush(wind)
-    s.floor = air.floor - GHANTA_SOLE
     s.ringing *= num.expf(-h * 2.4)
     s.hum.advance(h * 54.0)
     s.sway.advance(h * 1.9)
@@ -408,28 +439,7 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
         ghanta_hang(mut s.knot[k], air, wind, flutter, cloth)
     }
 
-    if air.first {
-        s.bell = [j.bell_angle, 0.0, j.bell_angle]
-        s.tilt = s.bell
-        s.clapper = s.bell
-    } else if air.fresh {
-        let turns = ((j.bell_angle - s.bell[0]) / 360.0).round() * 360.0
-        for i in [0u64, 2] {
-            s.bell[i] += turns
-            s.tilt[i] += turns
-            s.clapper[i] += turns
-        }
-    }
-    // A bell thrown on a long rope is pulled straight; on a short one it swings.
-    let pace = std.f32.TAU * (if q.get(.Rl) > 200.0 { 16.0 } else { 11.0 })
-    swing_to(mut s.bell, j.bell_angle, pace, 1.15, h)
-    if q.get(.Bp) > 0.95 {
-        s.bell[0] = j.bell_angle
-        s.bell[1] = 0.0
-    }
-    // The bell pivots on its crown: it trails behind a swing, then goes past the rope when the swing stops.
-    swing_to(mut s.tilt, s.bell[0], std.f32.TAU * 7.5, 0.42, h)
-    s.tilt[0] = s.tilt[0].clamp(s.bell[0] - 38.0, s.bell[0] + 38.0)
+    s.step_bell(q, j, air)
     let (crown, angle) = swung_bell(s, q, j, 1.0)
     // Its tongue knocks from one side to the other.
     swing_to(mut s.clapper, angle, std.f32.TAU * 3.4, 0.16, h)

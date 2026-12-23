@@ -53,6 +53,7 @@ pub extern service Gpu {
     fn view(texture: u64, format: u32, dimension: u32, level: u32, levels: u32, layer: u32, layers: u32) -> u64 = "gpu_view"
     fn release_view(view: u64) = "wgpuTextureViewRelease"
     fn write_texture(queue: u64, texture: u64, layer: u32, texels: [u8], bytes_per_row: u32, width: u32, height: u32) = "gpu_write_texture"
+    fn write_tiles(device: u64, queue: u64, texture: u64, side: u32, places: [u64], blocks: [u8]) -> bool = "gpu_write_tiles"
     fn copy_texture(encoder: u64, texture: u64, buffer: u64, bytes_per_row: u32, width: u32, height: u32) = "gpu_copy_texture"
     fn sampler(device: u64, label: std.ffi.CStr, address: u32, filter: u32, mips: u32, anisotropy: u32) -> u64 = "gpu_sampler"
     fn release_sampler(sampler: u64) = "wgpuSamplerRelease"
@@ -137,10 +138,12 @@ pub struct Blend { pub operation: u32, pub source: u32, pub target: u32 }
 pub struct Counts { pub formats: u32 = 0, pub modes: u32 = 0 }
 
 /// Values of webgpu.h and wgpu.h.
+priv const VULKAN: u64 = 1
 priv const DEFAULT_FLAGS: u64 = 0x100_0000
 priv const FLAGS_WITH_ENV: u64 = 0x800_0000
 priv const HIGH_PERFORMANCE: u32 = 2
 priv const TIMESTAMP_QUERY: u32 = 9
+priv const TEXTURE_COMPRESSION_BC: u32 = 4
 priv const ALL: u32 = 0xffff_ffff
 priv const WHOLE: u64 = 0xffff_ffff_ffff_ffff
 
@@ -149,6 +152,7 @@ pub const render.format.RGBA8_UNORM: u32 = 0x16
 pub const render.format.RGBA8_UNORM_SRGB: u32 = 0x17
 pub const render.format.BGRA8_UNORM: u32 = 0x1b
 pub const render.format.BGRA8_UNORM_SRGB: u32 = 0x1c
+pub const render.format.BC7_UNORM: u32 = 0x3e
 
 priv const BUFFER_MAP_READ: u64 = 0x001
 priv const BUFFER_COPY_SRC: u64 = 0x004
@@ -195,6 +199,13 @@ pub fn Instance.from_env() -> Instance needs { Gpu, std.sys.Env } {
     Instance { handle: Gpu.instance(backends, DEFAULT_FLAGS | FLAGS_WITH_ENV) }
 }
 
+/// Vulkan alone, unless the player chose: the OpenGL driver that wgpu would load beside it takes 30 MB and four threads.
+/// `.None` where Vulkan is not what to try first.
+pub fn Instance.lean() -> Option<Instance> needs { Gpu, std.sys.Env } {
+    if std.os.macos() || std.sys.Env.var("WGPU_BACKEND").is_some() { return .None }
+    .Some(Instance { handle: Gpu.instance(VULKAN, DEFAULT_FLAGS | FLAGS_WITH_ENV) })
+}
+
 pub fn Instance.destroy(move i: Instance) needs { Gpu } { Gpu.release_instance(i.handle) }
 
 /// A comma-separated list, as wgpu reads it. 0 stands for every backend.
@@ -202,7 +213,7 @@ priv fn backends(names: str) -> u64 {
     let found: u64 = 0
     for name in names.split(",") {
         let known: u64 = match std.text.lower(name.trim()) {
-            "vulkan" | "vk" => 1,
+            "vulkan" | "vk" => VULKAN,
             "opengl" | "gles" | "gl" => 2,
             "metal" | "mtl" => 4,
             "dx12" | "d3d12" => 8,

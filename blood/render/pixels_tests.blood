@@ -224,6 +224,8 @@ test "resizing works at any size" {
 test "the GPU time is measured when supported" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        assert b.renderer.gpu_time().is_none()
+        b.renderer.time_frames()
         b.list.begin(seen(SIZE, ZOOM))
         for _ in 0..20u64 { let _ = b.renderer.capture(b.list)? }
         let time = b.renderer.gpu_time()
@@ -260,6 +262,7 @@ test "a refused command is reported once" {
 test "a frame allocates nothing on the heap" {
     provide { Gpu, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let b = setup(SIZE)?
+        b.renderer.time_frames()
         let target = Target.new(b.renderer, render.texture_use.RENDER_ATTACHMENT)
         let before: u64 = 0
         for i in 0..120u64 {

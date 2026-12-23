@@ -1,0 +1,44 @@
+/// The compressed atlas and its file. The pixels themselves are looked at in `pixels_tests.blood`.
+namespace render
+
+priv const SMALL: str = "(size: (256, 128), padding: 16, pages: [\"0\", \"1\"], parts: {})"
+
+/// One painted square on the second page.
+priv fn small_atlas(atlas: draw.Atlas) -> AtlasImage needs { std.tasks.Tasks } fails { Error } {
+    let blank = Image { size: [256, 128], rgba: Vec.filled(256 * 128 * 4, 0u8) }
+    let painted = blank.clone()
+    for y in 70..90u64 { for x in 130..150u64 { painted.rgba[(y * 256 + x) * 4 + 2] = 255 } }
+    AtlasImage.from_pages(atlas, [move blank, move painted])?
+}
+
+test "only painted tiles are kept, at every level" {
+    provide { std.tasks.PoolTasks } {
+        let atlas = draw.Atlas.parse(SMALL)?
+        let image = small_atlas(atlas)?
+        assert image.levels == 4
+        // Row 1 and column 2 of the second page, then half as far at each level.
+        assert image.places == [place(0, 1, 1, 2, 1), place(1, 1, 0, 1, 1), place(2, 1, 0, 0, 1), place(3, 1, 0, 0, 1)]
+        assert image.blocks.len() == image.places.len() * TILE_BYTES
+    }
+}
+
+test "a kept atlas comes back, unless the pages changed or the file is damaged" {
+    provide { std.tasks.PoolTasks } {
+        let atlas = draw.Atlas.parse(SMALL)?
+        let image = small_atlas(atlas)?
+        let file = pack(image, 7)
+        let .Some(back) = unpack(atlas, 7, file) else { return assert false }
+        assert back.places == image.places && back.blocks == image.blocks
+        assert unpack(atlas, 8, file).is_none()
+        assert unpack(atlas, 7, file.view_of()[..file.len() - 1]).is_none()
+        assert unpack(atlas, 7, []).is_none()
+    }
+}
+
+test "a block of zeros is the empty block" {
+    let out: [u8; 16] = [1; 16]
+    compress([[0.0; 3]; 16], mut out)
+    assert out[0] == EMPTY_BLOCK
+    // The ends of the unread alpha are the only other bits.
+    assert out[1] == 0
+}

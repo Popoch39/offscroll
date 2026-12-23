@@ -102,7 +102,7 @@ priv fn pool_stop(mut p: Pool) { for v in mut p.voices { v.active = false } }
 /// `stem` is one bus before its volume: left, right, and what goes to the hall.
 priv fn pool_render(mut p: Pool, bank: Bank, mut stem: [[f32; 128]; 3], frames: u64) {
     for lane in mut stem { for i in 0..frames { lane[i] = 0.0 } }
-    for v in mut p.voices { if v.active { voice_render(mut v, bank.clip(v.clip), mut stem, frames) } }
+    for v in mut p.voices { if v.active { voice_render(mut v, bank, bank.places[v.clip], mut stem, frames) } }
 }
 
 /// Starts fading out now, never slower than it already does.
@@ -113,15 +113,18 @@ priv fn voice_release(mut v: Voice, step: f32) {
 }
 
 /// Reads from the current position, and returns how many samples were left to read.
-priv fn voice_read(v: Voice, wave: [f32], mut out: [f32]) -> u64 {
+priv fn voice_read(v: Voice, wave: [u8], mut out: [f32]) -> u64 {
     let position = v.position
+    let len = wave.len() / 2
     for made in 0..out.len() {
         let at = position >> 32
-        if at + 4 > wave.len() { return made }
-        let a = wave[at]
-        let b = wave[at + 1]
-        let c = wave[at + 2]
-        let d = wave[at + 3]
+        if at + 4 > len { return made }
+        // Four samples at once.
+        let four = std.bytes.load_u64_le(wave, at * 2)
+        let a = from_sample((four & 0xffff).to_u16())
+        let b = from_sample((four >> 16 & 0xffff).to_u16())
+        let c = from_sample((four >> 32 & 0xffff).to_u16())
+        let d = from_sample((four >> 48).to_u16())
         // Cubic Hermite between b and c: keeps the treble that a straight line would lose.
         let x = (position & 0xffff_ffff).to_u32().to_f32() * (1.0 / 4_294_967_296.0)
         let slope = (c - a) * 0.5
@@ -133,15 +136,15 @@ priv fn voice_read(v: Voice, wave: [f32], mut out: [f32]) -> u64 {
     out.len()
 }
 
-priv fn voice_render(mut v: Voice, clip: Clip, mut stem: [[f32; 128]; 3], frames: u64) {
+priv fn voice_render(mut v: Voice, bank: Bank, place: Place, mut stem: [[f32; 128]; 3], frames: u64) {
     let skip = std.num.min(v.delay.to_u64(), frames)
     v.delay -= skip.to_u32()
     let middle: [f32; 128] = [0.0; 128]
     let side: [f32; 128] = [0.0; 128]
     let room = frames - skip
-    let made = voice_read(v, clip.wave, mut middle[0..room])
-    let wide = clip.side.len() > 0
-    if wide { let _ = voice_read(v, clip.side, mut side[0..made]) }
+    let made = voice_read(v, bank.wave(place), mut middle[0..room])
+    let wide = place.wide
+    if wide { let _ = voice_read(v, bank.side(place), mut side[0..made]) }
     v.position += v.step * made
     if made < room { v.active = false }
 
@@ -199,7 +202,9 @@ priv struct Player {
 /// SDL audio stream.
 pub linear struct Mixer {
     receiver: Receiver
+    /// Empty until the recordings are ready: the game does not wait for them.
     bank: Bank
+    ready: std.sync.Channel<Bank>
     rate: f32
     effects: Pool
     interface: Pool
@@ -215,14 +220,18 @@ pub linear struct Mixer {
     limiter: Limiter
 }
 
-pub fn Mixer.new(move receiver: Receiver, sample_rate: u32) -> Mixer needs { std.tasks.Tasks } {
-    // Below this the filters have no room to work; no real device goes there.
-    let rate = std.num.max(sample_rate, 8_000).to_f32()
+/// Below this the filters have no room to work; no real device goes there.
+pub fn playing_rate(sample_rate: u32) -> f32 { std.num.max(sample_rate, 8_000).to_f32() }
+
+/// Silent until `ready` gives the recordings.
+pub fn Mixer.new(move receiver: Receiver, move ready: std.sync.Channel<Bank>, sample_rate: u32) -> Mixer {
+    let rate = playing_rate(sample_rate)
     let styles: Vec<Style> = [Style.of(.Menu), Style.of(.Battle)]
     let band = Ensemble.new(styles[0], .Menu)
     Mixer {
         receiver: move receiver,
-        bank: Bank.new(rate),
+        bank: Bank.empty(),
+        ready: move ready,
         rate,
         effects: pool_new(EFFECT_VOICES, rate),
         interface: pool_new(INTERFACE_VOICES, rate),
@@ -247,8 +256,10 @@ pub fn Mixer.new(move receiver: Receiver, sample_rate: u32) -> Mixer needs { std
 
 /// Ends the audio thread's side. The recordings go with it.
 pub fn Mixer.release(move m: Mixer) {
-    let Mixer { receiver, .. } = move m
+    let Mixer { receiver, bank, ready, .. } = move m
     receiver.release()
+    bank.release()
+    std.sync.Channel.close_drain(move ready) { move late => late.release() }
 }
 
 /// Overwrites `stereo` with interleaved left and right samples.
@@ -264,7 +275,17 @@ pub fn Mixer.fill(mut m: Mixer, mut stereo: [f32]) {
     }
 }
 
+/// Takes the recordings, once they are there.
+fn Mixer.take_recordings(mut m: Mixer) {
+    if !m.bank.is_empty() { return }
+    if move m.ready.try_recv() is .Ok(bank) {
+        let none = std.mem.replace(mut m.bank, move bank)
+        none.release()
+    }
+}
+
 priv fn Mixer.receive(mut m: Mixer) {
+    m.take_recordings()
     let silences = m.receiver.silences()
     if silences != m.silences {
         m.silences = silences
@@ -278,6 +299,7 @@ priv fn Mixer.receive(mut m: Mixer) {
 }
 
 priv fn start_voice(mut m: Mixer, play: Play) {
+    if m.bank.is_empty() { return }
     m.duck.push(play.duck)
     if play.choke != 0 { pool_choke(mut m.effects, play.choke, 1.0 / (0.05 * m.rate)) }
     if play.gain <= 0.0 { return }
@@ -308,6 +330,8 @@ priv fn start_voice(mut m: Mixer, play: Play) {
 
 /// Advances the music and returns how many frames can be mixed before it has something new to play.
 priv fn Mixer.conduct(mut m: Mixer, frames: u64) -> u64 {
+    // The music begins with its recordings.
+    if m.bank.is_empty() { return frames }
     let wanted = m.receiver.track()
     if wanted != m.player.track {
         if m.player.fade > 0.0 && m.player.track.is_some() {

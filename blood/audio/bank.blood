@@ -1,8 +1,26 @@
-/// Every recording, made once at load time on all cores.
+/// Every recording, in one block of 16-bit samples: made once on all cores, then read back from a file.
 namespace audio
 
-pub struct Bank {
-    clips: Vec<Clip>
+/// "INKSOUND", and what changes when the layout of the file does.
+priv const MAGIC: u64 = 0x444e_554f_534b_4e49
+priv const LAYOUT: u64 = 1
+/// Bytes before the table, and bytes of each line of the table.
+priv const HEAD: u64 = 40
+priv const LINE: u64 = 16
+
+/// Where a recording is.
+@derive(Copy)
+struct Place {
+    /// First byte of what both ears hear. The side follows it, just as long.
+    at: u64 = 0
+    /// Samples, padding included.
+    len: u64 = 0
+    wide: bool = false
+}
+
+pub linear struct Bank {
+    data: std.ReadMap
+    places: Vec<Place>
     /// First clip of each sound.
     sounds: Vec<u64>
     /// First clip of each instrument.
@@ -16,7 +34,8 @@ priv enum Job {
     Music { instrument: Instrument, index: u64, rate: f32 },
 }
 
-pub fn Bank.new(rate: f32) -> Bank needs { std.tasks.Tasks } {
+/// What there is to record, and the first clip of each sound and of each instrument.
+priv fn jobs_at(rate: f32) -> (Vec<Job>, Vec<u64>, Vec<u64>) {
     let jobs: Vec<Job> = []
     let sounds: Vec<u64> = []
     let instruments: Vec<u64> = []
@@ -28,10 +47,97 @@ pub fn Bank.new(rate: f32) -> Bank needs { std.tasks.Tasks } {
         instruments.push(jobs.len())
         for index in 0..instrument.clips() { jobs.push(Job.Music { instrument, index, rate }) }
     }
-    // One clip at a time: some take a hundred times longer than others.
-    let clips = std.tasks.par_map_dynamic(jobs, 1, { job => record(job) })
-    Bank { clips: move clips, sounds: move sounds, instruments: move instruments }
+    (move jobs, move sounds, move instruments)
 }
+
+/// Nothing recorded yet.
+pub fn Bank.empty() -> Bank { Bank { data: std.ReadMap.empty(), places: [], sounds: [], instruments: [] } }
+
+pub fn Bank.is_empty(b: Bank) -> bool { b.places.is_empty() }
+
+/// Records everything.
+pub fn Bank.new(rate: f32) -> Bank needs { std.tasks.Tasks } {
+    Bank.read(std.ReadMap.from_bytes(record_all(rate, 0)), rate, 0) ?? Bank.empty()
+}
+
+/// Every recording, as the file holds them. `key` names the synthesis that made it.
+pub fn record_all(rate: f32, key: u64) -> std.bytes.Bytes needs { std.tasks.Tasks } {
+    let (jobs, _, _) = jobs_at(rate)
+    // One clip at a time: some take a hundred times longer than others.
+    let takes = std.tasks.par_map_dynamic(jobs, 1, { job => shorten(record(job)) })
+    let size = HEAD + LINE * takes.len()
+    for t in takes { size += t.samples.len() }
+    let out = std.bytes.Bytes.with_capacity(size)
+    for word in [MAGIC, LAYOUT, key, rate.to_bits().to_u64(), takes.len()] { out.push_u64_le(word) }
+    let at = HEAD + LINE * takes.len()
+    for t in takes {
+        out.push_u64_le(at)
+        out.push_u64_le(t.len << 1 | (if t.wide { 1 } else { 0 }))
+        at += t.samples.len()
+    }
+    for t in takes { out.push_bytes(t.samples) }
+    out
+}
+
+/// Opens what `record_all` made. `.None` when it is something else, or made by another synthesis.
+pub fn Bank.read(move data: std.ReadMap, rate: f32, key: u64) -> Option<Bank> {
+    let (jobs, sounds, instruments) = jobs_at(rate)
+    match move read_places(data.view_of(), rate, key, jobs.len()) {
+        .Some(places) => .Some(Bank { data: move data, places: move places, sounds: move sounds, instruments: move instruments }),
+        .None => {
+            close_map(move data)
+            .None
+        },
+    }
+}
+
+priv fn read_places(bytes: [u8], rate: f32, key: u64, count: u64) -> Option<Vec<Place>> {
+    if bytes.len() < HEAD + LINE * count { return .None }
+    let expected: [u64; 5] = [MAGIC, LAYOUT, key, rate.to_bits().to_u64(), count]
+    for i in 0..5u64 { if std.bytes.load_u64_le(bytes, i * 8) != expected[i] { return .None } }
+    let places: Vec<Place> = Vec.with_capacity(count)
+    let next = HEAD + LINE * count
+    for i in 0..count {
+        let at = std.bytes.load_u64_le(bytes, HEAD + i * LINE)
+        let word = std.bytes.load_u64_le(bytes, HEAD + i * LINE + 8)
+        let len = word >> 1
+        let wide = word & 1 == 1
+        // Each recording follows the one before, so a damaged table cannot point outside.
+        if at != next || len > bytes.len() { return .None }
+        next += len * (if wide { 4 } else { 2 })
+        if next > bytes.len() { return .None }
+        places.push(Place { at, len, wide })
+    }
+    if next != bytes.len() { return .None }
+    .Some(places)
+}
+
+priv fn close_map(move data: std.ReadMap) {
+    // Nothing is left to do for a mapping that cannot be closed.
+    data.close() catch { _ => () }
+}
+
+pub fn Bank.release(move b: Bank) {
+    let Bank { data, .. } = move b
+    close_map(move data)
+}
+
+/// A recording in 16 bits.
+priv struct Short { samples: Vec<u8>, len: u64, wide: bool }
+
+priv fn shorten(clip: Clip) -> Short {
+    let samples: Vec<u8> = Vec.with_capacity((clip.wave.len() + clip.side.len()) * 2)
+    for x in clip.wave { samples.push_u16_le(to_sample(x)) }
+    for x in clip.side { samples.push_u16_le(to_sample(x)) }
+    Short { samples: move samples, len: clip.wave.len(), wide: !clip.side.is_empty() }
+}
+
+/// Counted from the lowest value, so that silence is 32768.
+@inline
+priv fn to_sample(x: f32) -> u16 { ((x.clamp(-1.0, 1.0) * 32767.0).round().to_i32() + 32768).to_u16() }
+
+@inline
+fn from_sample(x: u16) -> f32 { (x.to_i32() - 32768).to_f32() * (1.0 / 32767.0) }
 
 priv fn record(job: Job) -> Clip {
     match job {
@@ -41,9 +147,18 @@ priv fn record(job: Job) -> Clip {
 }
 
 /// Number of recordings.
-pub fn Bank.count(b: Bank) -> u64 { b.clips.len() }
+pub fn Bank.count(b: Bank) -> u64 { b.places.len() }
 
-pub fn Bank.clip(b: Bank, index: u64) -> view Clip { b.clips[index] }
+/// What both ears hear, two bytes per sample.
+@inline
+fn Bank.wave(b: Bank, p: Place) -> [u8] from { b } { b.data.view_of()[p.at..p.at + p.len * 2] }
+
+/// What the left ear hears more of and the right ear less. Empty for a sound without width.
+@inline
+fn Bank.side(b: Bank, p: Place) -> [u8] from { b } {
+    let from = p.at + p.len * 2
+    b.data.view_of()[from..from + (if p.wide { p.len * 2 } else { 0 })]
+}
 
 pub fn Bank.sound(b: Bank, sound: Sound, take: u64) -> u64 { b.sounds[sound.index()] + take % sound.takes() }
 
