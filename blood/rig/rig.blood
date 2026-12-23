@@ -1,1 +1,237 @@
+/// Animation clips, poses, spring chains and fighter puppets.
+///
+/// A [[Rig]] turns a clip and a time into a [[Pose]], and a pose into hurtboxes and named points. A [[Puppet]] adds what
+/// trails behind (tail, cloth, bell) and paints the fighter. Positions are in paint space: Y down, X along the facing,
+/// feet at (0, 0).
 namespace rig
+
+/// Paint units in one simulation unit. It sets how large every fighter is in the world: the stages, the speeds and the
+/// jumps are Ultimate's, and at 48 the painted bodies are the size of its fighters.
+pub const PAINT_PER_UNIT: f32 = 48.0
+
+/// Seconds between two steps of the springs.
+priv const SUBSTEP: f32 = 1.0 / 240.0
+
+/// Height of the ground over the void.
+priv const FAR_BELOW: f32 = 1_000_000_000.0
+
+/// What is wrong with a clip file or a rig. Blood cannot fail with plain text, so this is where Rust has
+/// `Result<_, String>`.
+@derive(Eq)
+pub struct Bad { pub message: str }
+
+priv fn bad(message: str) -> Bad { Bad { message: message.clone() } }
+
+@derive(Copy, Eq, Hash)
+pub struct ClipId { pub index: u16 = 0 }
+
+/// A clip and its name, as `Rig.clips` lists them.
+pub struct NamedClip { pub name: str, pub id: ClipId }
+
+/// A fighter's skeleton with all its animations.
+pub struct Rig {
+    pub skeleton: Skeleton
+    priv base: Pose
+    /// Whether the skeleton has each value.
+    priv known: [bool; 69]
+    priv poses: Map<str, Vec<Setting>>
+    priv specs: Map<str, ClipSpec>
+    priv clips: Vec<Clip>
+    /// In alphabetical order.
+    priv names: Vec<NamedClip>
+}
+
+/// Reads the main clip file of a fighter, `data/clips/<fighter>.ron`. Errors name the clip and the key.
+pub fn Rig.parse(text: str) -> Rig fails { Bad } {
+    let file = read_clips(text)?
+    let .Some(values) = file.base else { fail bad("base: missing") }
+    let base = Pose {}
+    apply(values, mut base) catch { Bad { message } => fail bad("base: $message") }
+    let known: [bool; 69] = [false; 69]
+    for s in values {
+        if s.value is .Number(_) {
+            if P.parse(s.name) is .Some(p) { known[p.index()] = true }
+        }
+    }
+    let r = Rig { skeleton: file.skeleton, base, known, poses: Map.new(), specs: Map.new(), clips: [], names: [] }
+    add_clips(mut r, move file)?
+    r
+}
+
+/// Adds the clips of another file, such as `data/clips/<fighter>_extra.ron`.
+pub fn Rig.extend(mut r: Rig, text: str) fails { Bad } {
+    let file = read_clips(text)?
+    if file.skeleton != r.skeleton {
+        fail bad("skeleton: ${file.skeleton.name()} clips cannot play on ${r.skeleton.name()}")
+    }
+    if file.base.is_some() { fail bad("base: only the main file has one") }
+    add_clips(mut r, move file)?
+}
+
+priv fn add_clips(mut r: Rig, move file: ClipFile) fails { Bad } {
+    let ClipFile { poses, clips, aliases, .. } = move file
+    for p in move poses {
+        let NamedPose { name, values } = move p
+        r.poses.insert(move name, move values)
+    }
+    for c in move clips {
+        let NamedSpec { name, spec } = move c
+        let clip = Clip.compile(name, spec, r.base, r.poses, r.known, r.skeleton) catch {
+            Bad { message } => fail bad("clips.$name: $message"),
+        }
+        insert_clip(mut r, name, move clip)?
+        r.specs.insert(move name, move spec)
+    }
+    for a in aliases {
+        let .Some(original) = r.clip(a.alias.clip) else { fail no_clip(a.name, a.alias.clip) }
+        let .Some(spec) = r.specs.get_view(a.alias.clip) else { fail no_clip(a.name, a.alias.clip) }
+        let clip = r.clips[original.index.to_u64()].alias(a.name, a.alias, spec) catch {
+            Bad { message } => fail bad("aliases.${a.name}: $message"),
+        }
+        insert_clip(mut r, a.name, move clip)?
+    }
+}
+
+priv fn no_clip(alias: str, clip: str) -> Bad { bad("aliases.$alias: no clip named \"$clip\"") }
+
+/// Where a name is in the list, or where it would go.
+priv fn find_name(names: [NamedClip], name: str) -> (u64, bool) {
+    let lo: u64 = 0
+    let hi = names.len()
+    while lo < hi {
+        let middle = (lo + hi) / 2
+        match names[middle].name.cmp(name) {
+            .Less => lo = middle + 1,
+            .Equal => return (middle, true),
+            .Greater => hi = middle,
+        }
+    }
+    (lo, false)
+}
+
+priv fn insert_clip(mut r: Rig, name: str, move clip: Clip) fails { Bad } {
+    let (at, taken) = find_name(r.names, name)
+    if taken { fail bad("\"$name\" is defined twice") }
+    if r.clips.len() > 65535 { fail bad("too many clips") }
+    let id = ClipId { index: r.clips.len().to_u16() }
+    r.names.insert(at, NamedClip { name: name.clone(), id }) catch { std.NotFound { .. } => fail bad("too many clips") }
+    r.clips.push(move clip)
+}
+
+/// Looks a clip up by name. Do it once at load time and keep the id.
+pub fn Rig.clip(r: Rig, name: str) -> Option<ClipId> {
+    let (at, found) = find_name(r.names, name)
+    if found { .Some(r.names[at].id) } else { .None }
+}
+
+pub fn Rig.clip_info(r: Rig, clip: ClipId) -> view ClipInfo from { r } { r.clips[clip.index.to_u64()].info }
+
+/// Every clip, in alphabetical order.
+pub fn Rig.clips(r: Rig) -> [NamedClip] from { r } { r.names.view_of() }
+
+/// The pose at any time. Tick 0 is the first frame. Past its end a clip repeats, or holds its last frame.
+pub fn Rig.sample(r: Rig, clip: ClipId, tick: f32, mut out: Pose) {
+    let c = r.clips[clip.index.to_u64()]
+    let end = c.info.len.to_f32() - 1.0
+    out.clip = clip
+    c.sample(if c.info.looping { tick } else { tick.clamp(0.0, end) }, r.base, mut out)
+    if c.lift {
+        let squash = out.get(.Sy)
+        let low: f32 = 0.0
+        r.skeleton.joints(out).lowest { p, radius => low = low.max(p[1] * squash + radius) }
+        out.set(.My, out.get(.My) - low)
+    }
+}
+
+/// Raises a pose that sinks into the ground, `ground` being how far below the feet it is. For poses that no longer come
+/// straight from a clip.
+pub fn Rig.keep_above(r: Rig, mut pose: Pose, ground: f32) {
+    let low = std.f32.MIN
+    let floor = pose.floor(ground)
+    r.skeleton.joints(pose).lowest { p, radius => low = low.max(p[1] + radius) }
+    if low > floor {
+        let (scale, _) = pose.placement()
+        pose.raise((low - floor) * scale[1])
+    }
+}
+
+/// Direction of the trunk in degrees, clockwise on screen from the way the fighter faces: -90 when upright.
+pub fn Rig.lean(r: Rig, pose: Pose) -> f32 {
+    let nowhere: [f32; 2] = [0.0; 2]
+    angle_between(r.point(pose, "hip") ?? nowhere, r.point(pose, "chest") ?? nowhere)
+}
+
+/// Turns the whole body about its hips. A clip that rests on its lowest point still does.
+pub fn Rig.roll(r: Rig, mut pose: Pose, degrees: f32) {
+    let before = lowest_point(r, pose)
+    let (scale, _) = pose.placement()
+    pose.set(.Rot, pose.get(.Rot) + degrees * num.signum(scale[0]))
+    if r.is_lifted(pose.clip) { pose.raise(lowest_point(r, pose) - before) }
+}
+
+priv fn lowest_point(r: Rig, pose: Pose) -> f32 {
+    let squash = pose.get(.Sy)
+    let low = std.f32.MIN
+    r.skeleton.joints(pose).lowest { p, radius => low = low.max(p[1] * squash + radius) }
+    low
+}
+
+/// The body rests on the ground in this clip, instead of sinking a head or a horn through it.
+pub fn Rig.is_lifted(r: Rig, clip: ClipId) -> bool { r.clips[clip.index.to_u64()].lift }
+
+/// Two ends and a radius, in paint space.
+@derive(Copy, Eq)
+pub struct Hurtbox { pub a: [f32; 2], pub b: [f32; 2], pub r: f32 }
+
+/// Adds the body's capsules in paint space, facing right, feet at (0, 0).
+/// Every pose of a fighter gives the same number of them, in the same order.
+pub fn Rig.hurtboxes(r: Rig, pose: Pose, mut out: Vec<Hurtbox>) {
+    r.skeleton.joints(pose).hurtboxes { a, b, radius => out.push(Hurtbox { a: pose.place(a), b: pose.place(b), r: radius }) }
+}
+
+/// A named point of the pose in paint space, or `.None` for a name this skeleton does not have.
+///
+/// Every skeleton has: near, far (hands), elbow, farElbow, foot, farFoot, knee, farKnee, hip, body, chest,
+/// head, tail (the tip, or the weapon hand). What hangs or whips is where the pose wants it; for a
+/// hitbox, use `trace`, which includes its inertia.
+pub fn Rig.point(r: Rig, pose: Pose, name: str) -> Option<[f32; 2]> {
+    if r.skeleton.joints(pose).point(pose, name) is .Some(p) { .Some(pose.place(p)) } else { .None }
+}
+
+/// Where a point is on each frame of a clip, springs included, as the player sees it. For load time: it plays
+/// the whole clip and allocates. The result has `clip_info(clip).len` entries.
+pub fn Rig.trace(r: Rig, clip: ClipId, name: str) -> Option<Vec<[f32; 2]>> {
+    let info = r.clip_info(clip)
+    let ground: f32 = if info.air { FAR_BELOW } else { 0.0 }
+    let springs = r.skeleton.springs()
+    let pose = Pose {}
+    let out: Vec<[f32; 2]> = Vec.with_capacity(info.len.to_u64())
+    let per_tick = (1.0 / (60.0 * SUBSTEP)).round().to_u32()
+    for tick in 0..info.len {
+        for i in 0..per_tick {
+            let at = tick.to_f32() - (per_tick - 1 - i).to_f32() / per_tick.to_f32()
+            r.sample(clip, at.max(0.0), mut pose)
+            let joints = r.skeleton.joints(pose)
+            springs.step(pose, joints, Air { h: SUBSTEP, floor: pose.floor(ground), first: tick == 0 && i == 0 })
+        }
+        let joints = r.skeleton.joints(pose)
+        let .Some(p) = springs.point(pose, joints, name, 1.0) else { return .None }
+        out.push(pose.place(p))
+    }
+    .Some(out)
+}
+
+/// Fails when the atlas lacks a painted part of this fighter.
+pub fn Rig.check(r: Rig, atlas: draw.Atlas) fails { Bad } {
+    let missing = ""
+    for name in r.skeleton.part_names() {
+        if atlas.part(name).is_none() {
+            if !missing.is_empty() { missing.push(", ") }
+            missing.push(name)
+        }
+    }
+    if !missing.is_empty() { fail bad("missing parts: $missing") }
+}
+
+/// Whether a face drawing exists for this fighter.
+pub fn Rig.has_face(r: Rig, face: Face) -> bool { r.skeleton.has_face(face) }

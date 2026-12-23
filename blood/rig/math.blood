@@ -1,0 +1,155 @@
+/// Angles in degrees, clockwise on screen, on points with Y down.
+///
+/// Hitboxes are baked from these results when the game loads, so two machines playing online must get the same bits.
+/// Trigonometry differs between platforms and libraries: only `num`, an exact port of the one the Rust game uses, is
+/// allowed here.
+namespace rig
+
+priv fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+priv fn mix(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] { [lerp(a[0], b[0], t), lerp(a[1], b[1], t)] }
+
+priv fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] { [a[0] + b[0], a[1] + b[1]] }
+
+priv fn hypot(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
+
+priv fn distance(a: [f32; 2], b: [f32; 2]) -> f32 { hypot(b[0] - a[0], b[1] - a[1]) }
+
+/// Middle of two numbers, rounded once.
+priv fn midpoint(a: f32, b: f32) -> f32 { ((a.to_f64() + b.to_f64()) / 2.0).to_f32() }
+
+priv const RADIANS: f64 = std.f64.PI / 180.0
+priv const DEGREES: f64 = 180.0 / std.f64.PI
+
+/// Sine and cosine of an angle in degrees.
+priv fn sin_cos(degrees: f32) -> (f32, f32) {
+    let (s, c) = num.sincos(degrees.to_f64() * RADIANS)
+    (s.to_f32(), c.to_f32())
+}
+
+/// Sine of an angle in radians, for sways and flutters.
+priv fn wave(radians: f32) -> f32 { num.sinf(radians) }
+
+/// Direction of a vector in degrees, -180 to 180.
+priv fn direction(x: f32, y: f32) -> f32 { (num.atan2(y.to_f64(), x.to_f64()) * DEGREES).to_f32() }
+
+priv fn angle_between(a: [f32; 2], b: [f32; 2]) -> f32 { direction(b[0] - a[0], b[1] - a[1]) }
+
+priv fn polar(from: [f32; 2], degrees: f32, length: f32) -> [f32; 2] {
+    let (s, c) = sin_cos(degrees)
+    [from[0] + c * length, from[1] + s * length]
+}
+
+/// The same angle within half a turn of zero.
+priv fn near_zero(degrees: f32) -> f32 { degrees - (degrees / 360.0).round() * 360.0 }
+
+/// From 0 at `from` to 1 at `to`, flat at both ends.
+priv fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The generator of the design, so that what it scatters lands in the same place here.
+priv fn random(mut seed: u32) -> f32 {
+    seed = seed.wrapping_add(0x6D2B_79F5)
+    let t = (seed ^ (seed >> 15)).wrapping_mul(1 | seed)
+    t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t
+    ((t ^ (t >> 14)).to_f64() / 4_294_967_296.0).to_f32()
+}
+
+/// Local frame of a body part: X along its angle, Y on its right-hand side.
+@derive(Copy)
+struct Frame {
+    origin: [f32; 2]
+    sin: f32
+    cos: f32
+}
+
+pub fn Frame.new(origin: [f32; 2], degrees: f32) -> Frame { Frame.scaled(origin, degrees, 1.0) }
+
+pub fn Frame.scaled(origin: [f32; 2], degrees: f32, scale: f32) -> Frame {
+    let (s, c) = sin_cos(degrees)
+    Frame { origin, sin: s * scale, cos: c * scale }
+}
+
+pub fn Frame.at(f: Frame, x: f32, y: f32) -> [f32; 2] {
+    [f.origin[0] + x * f.cos - y * f.sin, f.origin[1] + x * f.sin + y * f.cos]
+}
+
+/// Turns a point about a pivot.
+priv fn turned(pivot: [f32; 2], p: [f32; 2], degrees: f32) -> [f32; 2] {
+    if degrees == 0.0 { p } else { Frame.new(pivot, degrees).at(p[0] - pivot[0], p[1] - pivot[1]) }
+}
+
+/// Where a straight piece of cloth ends: at `to`, or lying along `floor` at full length when `to` is below it. A piece
+/// that starts below the floor, as on a ledge, hangs freely.
+priv fn laid(from: [f32; 2], to: [f32; 2], floor: f32) -> [f32; 2] {
+    let lowest = floor.max(from[1] + 4.0 * (from[1] - floor).max(0.0))
+    let length = distance(from, to)
+    if to[1] <= lowest || length == 0.0 { return to }
+    let c = (to[0] - from[0]) / length
+    let s = (to[1] - from[1]) / length
+    let drop = (lowest - from[1]) / length
+    // Lying down takes some depth, so it never snaps to the ground.
+    let lying = ((s - drop) * 4.0).min(1.0)
+    let side = c / (c * c + 0.006).sqrt()
+    [from[0] + lerp(c, (1.0 - drop * drop).max(0.0).sqrt() * side, lying) * length, lowest]
+}
+
+/// Two-bone limb with a continuous bend (-1 to 1) and a little stretch past full reach, which reads as a smear.
+/// Returns the middle joint and the end.
+priv fn limb(from: [f32; 2], degrees: f32, reach: f32, l1: f32, l2: f32, bend: f32) -> ([f32; 2], [f32; 2]) {
+    let wanted = (l1 + l2) * reach
+    let end = polar(from, degrees, wanted)
+    let d = wanted.min((l1 + l2) * 0.999)
+    let cos = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d.max(1.0))).clamp(-1.0, 1.0)
+    let sin = (1.0 - cos * cos).sqrt()
+    let stretch: f32 = if wanted > d { wanted / d } else { 1.0 }
+    (Frame.new(from, degrees).at(cos * l1 * stretch, sin * l1 * bend), end)
+}
+
+priv fn limb_to(from: [f32; 2], to: [f32; 2], l1: f32, l2: f32, bend: f32) -> ([f32; 2], [f32; 2]) {
+    limb(from, angle_between(from, to), distance(from, to) / (l1 + l2), l1, l2, bend)
+}
+
+/// Rounded two-bone limb as a line of 13 points.
+priv fn bent(a: [f32; 2], joint: [f32; 2], b: [f32; 2], soft: f32) -> [[f32; 2]; 13] {
+    let p = mix(joint, a, soft)
+    let q = mix(joint, b, soft)
+    let out: [[f32; 2]; 13] = [a; 13]
+    out[1] = mix(a, p, 0.5)
+    for k in 0..9u64 {
+        let t = k.to_f32() / 8.0
+        out[k + 2] = mix(mix(p, joint, t), mix(joint, q, t), t)
+    }
+    out[11] = mix(q, b, 0.5)
+    out[12] = b
+    out
+}
+
+/// Smooth line through points, `per` steps for each span. Returns how many points it wrote.
+priv fn through(mut out: [[f32; 2]], points: [[f32; 2]], per: u64) -> u64 {
+    let n = points.len()
+    let count: u64 = 0
+    for s in 0..n - 1 {
+        let p0 = points[s.saturating_sub(1)]
+        let p1 = points[s]
+        let p2 = points[s + 1]
+        let p3 = points[std.num.min(s + 2, n - 1)]
+        for k in 0..per {
+            let t = k.to_f32() / per.to_f32()
+            let t2 = t * t
+            let t3 = t * t * t
+            for c in 0..2u64 {
+                out[count][c] = 0.5
+                    * (2.0 * p1[c]
+                        + (p2[c] - p0[c]) * t
+                        + (2.0 * p0[c] - 5.0 * p1[c] + 4.0 * p2[c] - p3[c]) * t2
+                        + (3.0 * p1[c] - p0[c] - 3.0 * p2[c] + p3[c]) * t3)
+            }
+            count += 1
+        }
+    }
+    out[count] = points[n - 1]
+    count + 1
+}

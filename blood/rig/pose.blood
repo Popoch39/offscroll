@@ -1,0 +1,145 @@
+/// What a skeleton looks like at one instant: a fixed set of numbers and three drawings.
+namespace rig
+
+/// Every number a clip can animate. The meaning of each one is written at the top of `data/clips/*.ron`.
+@derive(Copy, Eq, Ord, std.arena.Ordinal)
+@repr(u8)
+enum P {
+    Hx, Hy, A1, A2, A3, St, Hd,
+    NA, NR, NH, NB, FA, FR, FH, FB,
+    Lx, Ly, La, Lb, Rx, Ry, Ra, Rb,
+    TA, TB, TC, TD, Tk, Tl, Tw, Tf,
+    Px, Py, Body, Nx, Ny, HeadAng, Fg,
+    BA, Rl, Bx, By, Bp, Bo, Cape, Tail,
+    K1, K2, Jw, Ear, Br, Wd,
+    SA, Az, Aw, Sp, Gp, Fo, Pl, Plx, Sb, Gd,
+    Rot, Sx, Sy, Yaw, Vis, Mx, My,
+}
+
+/// The name of each value in the files, in the order of [[P]].
+priv const PARAMS: [str; 69] = [
+    "hx", "hy", "a1", "a2", "a3", "st", "hd",
+    "nA", "nR", "nH", "nB", "fA", "fR", "fH", "fB",
+    "lx", "ly", "la", "lb", "rx", "ry", "ra", "rb",
+    "tA", "tB", "tC", "tD", "tk", "tl", "tw", "tf",
+    "px", "py", "body", "nx", "ny", "headAng", "fg",
+    "bA", "rl", "bx", "by", "bp", "bo", "cape", "tail",
+    "k1", "k2", "jw", "ear", "br", "wd",
+    "sA", "az", "aw", "sp", "gp", "fo", "pl", "plx", "sb", "gd",
+    "rot", "sx", "sy", "yaw", "vis", "mx", "my",
+]
+
+pub fn P.parse(name: str) -> Option<P> {
+    for i in 0..PARAMS.len() {
+        if PARAMS[i] == name {
+            let p: P = std.arena.Ordinal.of(i)
+            return .Some(p)
+        }
+    }
+    .None
+}
+
+pub fn P.is_angle(p: P) -> bool {
+    match p {
+        .A1 | .A2 | .A3 | .Hd | .NA | .FA | .NH | .FH | .La | .Ra | .TA | .TB | .TC | .TD => true,
+        .Rot | .Body | .HeadAng | .BA | .Cape | .K1 | .K2 | .SA | .Az | .Aw => true,
+        _ => false,
+    }
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Face { Calm, Blink, Hurt, Fierce, Focus, Wide, Grit, Roar, Hard, Pain, Shut }
+
+/// The drawing of each face, in the order of [[Face]].
+priv const FACES: [str; 11] = [
+    "head", "headBlink", "headHurt", "headFierce", "headFocus", "headWide", "headGrit", "headRoar", "headHard", "headPain",
+    "headShut",
+]
+
+pub fn Face.parse(name: str) -> Option<Face> {
+    for i in 0..FACES.len() {
+        if FACES[i] == name {
+            let face: Face = std.arena.Ordinal.of(i)
+            return .Some(face)
+        }
+    }
+    .None
+}
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Hand { Fist, Claw, Open }
+
+pub fn Hand.parse(name: str) -> Option<Hand> {
+    match name {
+        "fist" => .Some(.Fist),
+        "claw" => .Some(.Claw),
+        "open" => .Some(.Open),
+        _ => .None,
+    }
+}
+
+/// A sampled pose. Cheap to copy; reuse one to sample into.
+@derive(Copy, Eq)
+pub struct Pose {
+    /// Indexed by [[P]].
+    pub values: [f32; 69] = [0.0; 69]
+    pub face: Face = Face.Calm
+    pub near_hand: Hand = Hand.Fist
+    pub far_hand: Hand = Hand.Fist
+    /// Where the pose comes from. The springs use it to notice a new animation.
+    pub clip: ClipId = ClipId {}
+    pub tick: f32 = 0.0
+}
+
+@inline
+pub fn Pose.get(q: Pose, p: P) -> f32 { q.values[p.index()] }
+
+@inline
+pub fn Pose.set(mut q: Pose, p: P, v: f32) { q.values[p.index()] = v }
+
+/// Eases out of another animation: at `t` 0 the body is posed as in `from`, at 1 this pose is unchanged. Angles
+/// take the shortest way. Root motion, drawings, clip and tick stay those of this pose.
+///
+/// For drawing only: hitboxes and hurtboxes come from unblended poses.
+pub fn Pose.blend(mut q: Pose, from: Pose, t: f32) {
+    let left = 1.0 - t
+    for i in 0..PARAMS.len() {
+        let p: P = std.arena.Ordinal.of(i)
+        if p == .Mx || p == .My { continue }
+        let gap = from.get(p) - q.get(p)
+        if p.is_angle() { gap = near_zero(gap) }
+        q.set(p, q.get(p) + gap * left)
+    }
+}
+
+/// Like `blend`, for a thrown body: its height eases too, as there is no footing to keep.
+pub fn Pose.blend_thrown(mut q: Pose, from: Pose, t: f32) {
+    q.blend(from, t)
+    q.set(.My, q.get(.My) + (from.get(.My) - q.get(.My)) * (1.0 - t))
+}
+
+pub fn Pose.raise(mut q: Pose, by: f32) { q.set(.My, q.get(.My) - by) }
+
+/// Turns the body around on the spot. After a change of facing, the pose shown before it looks the same on screen
+/// once turned, so `blend` starts from there without a jump.
+pub fn Pose.turn_around(mut q: Pose) {
+    q.set(.Yaw, -q.get(.Yaw))
+    q.set(.Mx, -q.get(.Mx))
+}
+
+/// False while the fighter is only a stroke, during a dash special.
+pub fn Pose.is_visible(q: Pose) -> bool { q.get(.Vis) >= 0.02 }
+
+/// Scale and shift that the pose applies to the whole body, about the feet.
+pub fn Pose.placement(q: Pose) -> ([f32; 2], [f32; 2]) {
+    ([q.get(.Sx) * q.get(.Yaw), q.get(.Sy)], [q.get(.Mx), q.get(.My)])
+}
+
+/// Height of the ground in the skeleton's own space, `ground` being how far below the feet it is.
+pub fn Pose.floor(q: Pose, ground: f32) -> f32 { (ground - q.get(.My)) / q.get(.Sy).max(0.1) }
+
+/// From the skeleton's own space to paint space around the fighter's feet.
+pub fn Pose.place(q: Pose, p: [f32; 2]) -> [f32; 2] {
+    let (scale, shift) = q.placement()
+    [p[0] * scale[0] + shift[0], p[1] * scale[1] + shift[1]]
+}

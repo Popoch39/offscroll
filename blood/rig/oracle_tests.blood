@@ -1,0 +1,127 @@
+/// The bits of every pose, against the Rust game. Hitboxes and hurtboxes are baked from them, so one bit of difference is
+/// a different game. The expected fingerprints come from the Rust crates, fed with the same clips in the same order.
+namespace rig
+
+/// FNV-1a on 32-bit words.
+@derive(Copy)
+struct Digest { h: u64 = 0xcbf2_9ce4_8422_2325 }
+
+pub fn Digest.word(mut d: Digest, w: u32) { d.h = (d.h ^ w.to_u64()).wrapping_mul(0x100_0000_01b3) }
+
+pub fn Digest.flag(mut d: Digest, b: bool) { d.word(if b { 1 } else { 0 }) }
+
+pub fn Digest.float(mut d: Digest, x: f32) { d.word(x.to_bits()) }
+
+pub fn Digest.pair(mut d: Digest, p: [f32; 2]) {
+    d.float(p[0])
+    d.float(p[1])
+}
+
+pub fn Digest.text(mut d: Digest, s: str) {
+    d.word(s.len().to_u32())
+    for i in 0..s.len() { d.word(s.byte(i).to_u32()) }
+}
+
+/// Every point of every skeleton, and two that no skeleton has.
+priv const DIGEST_POINTS: [str; 31] = [
+    "near", "far", "elbow", "farElbow", "foot", "farFoot", "knee", "farKnee", "hip", "body", "chest", "head", "tail",
+    "tailMid", "tailRoot", "bell", "bellLip", "bellCrown", "belly", "brow", "horn", "hornN", "tip", "blade", "mid", "guard",
+    "mouth", "antler", "antlerLow", "nothing", "Near",
+]
+
+priv const TRACED: [str; 8] = ["tail", "tailMid", "bell", "bellLip", "near", "tip", "foot", "head"]
+
+priv fn digest_info(mut d: Digest, i: ClipInfo) {
+    d.text(i.name)
+    d.word(i.len.to_u32())
+    d.flag(i.looping)
+    d.flag(i.air)
+    d.word(i.active.len().to_u32())
+    for (a, b) in i.active {
+        d.word(a.to_u32())
+        d.word(b.to_u32())
+    }
+    if i.charge is .Some((a, b)) {
+        d.word(a.to_u32())
+        d.word(b.to_u32())
+    }
+    d.word(i.boxes.len().to_u32())
+    for b in i.boxes {
+        d.text(b.point)
+        d.float(b.radius)
+    }
+    d.word(i.trails.len().to_u32())
+    for t in i.trails {
+        d.text(t.point)
+        d.float(t.from)
+        d.float(t.to)
+        d.float(t.width)
+        d.flag(t.ink)
+        d.float(t.dry)
+        d.float(t.rate)
+    }
+    d.word(i.cues.len().to_u32())
+    for c in i.cues {
+        d.float(c.tick)
+        d.text(c.name)
+        d.float(c.strength)
+    }
+}
+
+priv fn digest_body(mut d: Digest, r: Rig, pose: Pose, mut boxes: Vec<Hurtbox>) {
+    boxes.clear()
+    r.hurtboxes(pose, mut boxes)
+    for b in boxes {
+        d.pair(b.a)
+        d.pair(b.b)
+        d.float(b.r)
+    }
+    for name in DIGEST_POINTS {
+        if r.point(pose, name) is .Some(p) { d.pair(p) } else { d.word(7) }
+    }
+    let (scale, shift) = pose.placement()
+    d.pair(scale)
+    d.pair(shift)
+    d.float(r.lean(pose))
+    d.flag(pose.is_visible())
+    d.word(pose.face.index().to_u32())
+    d.word(pose.near_hand.index().to_u32())
+    d.word(pose.far_hand.index().to_u32())
+}
+
+/// Fingerprints of the clips' data, of every pose at every half tick, and of what the springs do on every tick.
+priv fn fingerprints(fighter: str) -> [u64; 3] needs { std.sys.Fs } fails { Bad } {
+    let r = load_fighter(fighter)?
+    let infos = Digest {}
+    let poses = Digest {}
+    let traces = Digest {}
+    for i in 0..FACES.len() {
+        let face: Face = std.arena.Ordinal.of(i)
+        infos.flag(r.has_face(face))
+    }
+    let boxes: Vec<Hurtbox> = []
+    let pose = Pose {}
+    for c in r.clips() {
+        digest_info(mut infos, r.clip_info(c.id))
+        for half in 0..(r.clip_info(c.id).len.to_u32() + 3) * 2 {
+            r.sample(c.id, half.to_f32() * 0.5, mut pose)
+            digest_body(mut poses, r, pose, mut boxes)
+        }
+        for name in TRACED {
+            if r.trace(c.id, name) is .Some(path) {
+                for p in path { traces.pair(p) }
+            }
+        }
+    }
+    [infos.h, poses.h, traces.h]
+}
+
+/// Long in a build that is not optimised.
+@timeout(ms: 300000)
+test "every clip of every fighter has the bits of the Rust game" {
+    provide { std.sys.Host } {
+        assert fingerprints("zibel")? == [0x5c03_2984_5c20_d437, 0x689b_313a_b5a1_db31, 0x8842_d514_4803_d53c]
+        assert fingerprints("ghanta")? == [0xad88_e31f_7c57_d8a0, 0x7143_2bbc_876e_493a, 0x1c9a_17f7_d770_71b3]
+        assert fingerprints("brame")? == [0x1a49_a454_5e94_2889, 0xfb75_623d_a0fa_f0d7, 0x6edb_8a2d_5352_0f35]
+    }
+}

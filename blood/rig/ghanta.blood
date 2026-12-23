@@ -1,0 +1,431 @@
+/// Ghanta: heavy joints, a bell on a real rope, and a raincape whose straws each swing on their own.
+namespace rig
+
+priv const GHANTA_PARTS: [str; 32] = [
+    "g.torso", "g.upperArm", "g.forearm", "g.thigh", "g.shin", "g.hoof", "g.fist", "g.open", "g.head", "g.headGrit",
+    "g.headRoar", "g.headHurt", "g.headBlink", "g.straw00", "g.straw01", "g.straw10", "g.straw11", "g.straw20", "g.straw21",
+    "g.straw30", "g.straw31", "g.rope", "g.collar", "g.sash", "g.cord", "g.skirt", "g.tail", "g.charm", "g.tally", "g.strand",
+    "g.bead", "g.bell",
+]
+
+priv const GHANTA_ARM: f32 = 215.0
+priv const GHANTA_THIGH: f32 = 185.0
+priv const GHANTA_SHIN: f32 = 175.0
+/// Crown to lip of the bell, half its mouth, and where its rim is widest.
+priv const BELL: [f32; 3] = [288.0, 142.0, 270.0]
+priv const GHANTA_SOLE: f32 = 14.0
+
+@derive(Copy)
+struct GhantaJoints {
+    body: Frame
+    body_angle: f32
+    turn: f32
+    near_arm: [[f32; 2]; 3]
+    far_arm: [[f32; 2]; 3]
+    fist: [f32; 2]
+    near_hand_angle: f32
+    far_hand_angle: f32
+    near_leg: [[f32; 2]; 3]
+    far_leg: [[f32; 2]; 3]
+    near_foot_angle: f32
+    far_foot_angle: f32
+    head: [f32; 2]
+    head_angle: f32
+    tail: [f32; 2]
+    bell_angle: f32
+}
+
+/// Crown of the bell, hanging from the fist or planted at a point.
+priv fn bell_at(q: Pose, j: GhantaJoints, angle: f32, floor: f32) -> [f32; 2] {
+    let hanging = polar(j.fist, angle, q.get(.Rl))
+    let at = mix(hanging, [q.get(.Bx), q.get(.By)], q.get(.Bp))
+    let (s, c) = sin_cos(angle)
+    let low = (at[1] + s * BELL[0]).max(at[1] + s * BELL[2] + c.abs() * BELL[1])
+    if low > floor + GHANTA_SOLE { at[1] -= low - floor - GHANTA_SOLE }
+    at
+}
+
+priv fn ghanta_named(q: Pose, j: GhantaJoints, bell_angle: f32, floor: f32, name: str) -> Option<[f32; 2]> {
+    let head = Frame.new(j.head, j.head_angle)
+    match name {
+        "bell" => .Some(polar(bell_at(q, j, bell_angle, floor), bell_angle, 150.0)),
+        "bellLip" => .Some(polar(bell_at(q, j, bell_angle, floor), bell_angle, 262.0)),
+        "bellCrown" => .Some(polar(bell_at(q, j, bell_angle, floor), bell_angle, 0.0)),
+        "near" | "tail" => .Some(j.fist),
+        "far" => .Some(j.far_arm[2]),
+        "elbow" => .Some(j.near_arm[1]),
+        "farElbow" => .Some(j.far_arm[1]),
+        "foot" => .Some(j.near_leg[2]),
+        "farFoot" => .Some(j.far_leg[2]),
+        "knee" => .Some(j.near_leg[1]),
+        "farKnee" => .Some(j.far_leg[1]),
+        "hip" => .Some(j.body.at(0.0, 0.0)),
+        "body" => .Some(j.body.at(150.0, 0.0)),
+        "chest" => .Some(j.body.at(262.0, 40.0)),
+        "belly" => .Some(j.body.at(120.0, 150.0)),
+        "head" => .Some(j.head),
+        "brow" => .Some(head.at(110.0, 10.0)),
+        "horn" => .Some(head.at(30.0, -400.0)),
+        "hornN" => .Some(head.at(-352.0, -262.0)),
+        _ => .None,
+    }
+}
+
+priv fn ghanta_delay(p: P) -> f32 {
+    match p {
+        .NH | .FH => 0.6,
+        .Cape => 1.0,
+        .Nx | .Ny => 1.2,
+        .HeadAng => 1.8,
+        _ => 0.0,
+    }
+}
+
+priv fn ghanta_has_face(face: Face) -> bool {
+    match face {
+        .Calm | .Blink | .Hurt | .Grit | .Roar => true,
+        _ => false,
+    }
+}
+
+priv fn ghanta_leg(q: Pose, turn: f32, pelvis: [f32; 2], from: [f32; 2], x: P, y: P, b: P) -> [[f32; 2]; 3] {
+    let foot = turned(pelvis, [q.get(x), q.get(y)], turn)
+    let (knee, ankle) = limb_to(from, foot, GHANTA_THIGH, GHANTA_SHIN, q.get(b))
+    [from, knee, ankle]
+}
+
+priv fn ghanta_joints(q: Pose) -> GhantaJoints {
+    let turn = q.get(.Rot)
+    let pelvis: [f32; 2] = [q.get(.Px), q.get(.Py)]
+    let body_angle = q.get(.Body) + turn
+    let body = Frame.new(pelvis, body_angle)
+
+    let shoulder = body.at(262.0, 26.0)
+    let (elbow, hand) = limb(shoulder, q.get(.NA) + turn, q.get(.NR), GHANTA_ARM, GHANTA_ARM, q.get(.NB))
+    let forearm = angle_between(mix(elbow, hand, 0.5), hand)
+    let near_hand_angle = forearm + q.get(.NH)
+    let fist = polar(polar(hand, forearm, 14.0), near_hand_angle, 52.0)
+
+    // The far hand can join the near fist on the rope.
+    let far_shoulder = body.at(276.0, 128.0)
+    let angle = q.get(.FA) + turn
+    let reach = q.get(.FR)
+    let joined = q.get(.Fg)
+    let (far_elbow, far_hand) = if joined > 0.0 {
+        // The design turns the arm toward the fist by the shortest way, which flips it when they are opposite.
+        let grip = polar(hand, forearm + 180.0, 8.0)
+        let free = polar(far_shoulder, angle, 2.0 * GHANTA_ARM * reach)
+        limb_to(far_shoulder, mix(free, grip, joined), GHANTA_ARM, GHANTA_ARM, q.get(.FB))
+    } else {
+        limb(far_shoulder, angle, reach, GHANTA_ARM, GHANTA_ARM, q.get(.FB))
+    }
+
+    GhantaJoints {
+        body,
+        body_angle,
+        turn,
+        near_arm: [shoulder, elbow, hand],
+        far_arm: [far_shoulder, far_elbow, far_hand],
+        fist,
+        near_hand_angle,
+        far_hand_angle: angle_between(mix(far_elbow, far_hand, 0.5), far_hand) + q.get(.FH),
+        near_leg: ghanta_leg(q, turn, pelvis, body.at(0.0, -46.0), .Lx, .Ly, .Lb),
+        far_leg: ghanta_leg(q, turn, pelvis, body.at(6.0, 82.0), .Rx, .Ry, .Rb),
+        near_foot_angle: q.get(.La) + turn,
+        far_foot_angle: q.get(.Ra) + turn,
+        head: add(body.at(340.0, 40.0), turned([0.0, 0.0], [q.get(.Nx), q.get(.Ny)], turn)),
+        head_angle: q.get(.HeadAng) + turn,
+        tail: body.at(-40.0, -130.0),
+        bell_angle: q.get(.BA) + turn,
+    }
+}
+
+priv fn ghanta_lowest(j: GhantaJoints, visit: ([f32; 2], f32) -> ()) {
+    let head = Frame.new(j.head, j.head_angle)
+    visit(j.body.at(120.0, -90.0), 90.0)
+    visit(head.at(-20.0, 0.0), 110.0)
+    visit(head.at(30.0, -400.0), 14.0)
+    visit(head.at(-352.0, -262.0), 14.0)
+    visit(j.near_leg[2], 40.0)
+    visit(j.far_leg[2], 40.0)
+    visit(j.fist, 60.0)
+    visit(j.far_arm[2], 60.0)
+    visit(j.near_leg[1], 60.0)
+}
+
+priv fn ghanta_hurtboxes(j: GhantaJoints, visit: ([f32; 2], [f32; 2], f32) -> ()) {
+    let head = Frame.new(j.head, j.head_angle)
+    visit(head.at(-10.0, 0.0), head.at(100.0, 20.0), 105.0)
+    visit(j.body.at(40.0, 8.0), j.body.at(250.0, 4.0), 168.0)
+    for leg in [j.near_leg, j.far_leg] {
+        visit(leg[0], leg[1], 84.0)
+        visit(leg[1], leg[2], 56.0)
+    }
+    for arm in [j.near_arm, j.far_arm] {
+        visit(arm[0], arm[1], 66.0)
+        visit(arm[1], arm[2], 58.0)
+    }
+}
+
+priv fn ghanta_point(q: Pose, j: GhantaJoints, name: str) -> Option<[f32; 2]> {
+    ghanta_named(q, j, j.bell_angle, std.f32.MAX, name)
+}
+
+// ---------------------------------------------------------------- springs
+
+/// One straw of the raincape: where it is sewn, how it hangs, and the swing of its two halves.
+@derive(Copy)
+struct Straw {
+    root: [f32; 2] = [0.0; 2]
+    rest: f32 = 0.0
+    swing: f32 = 0.0
+    length: f32 = 0.0
+    width: f32 = 0.0
+    /// Which of the eight painted straws.
+    look: u64 = 0
+    pace: f32 = 0.0
+    phase: f32 = 0.0
+    upper: [f32; 3] = [0.0; 3]
+    lower: [f32; 3] = [0.0; 3]
+}
+
+priv const STRAWS: u64 = 124
+/// Straws under the near arm. The others lie over it.
+priv const STRAWS_UNDER: u64 = 66
+
+/// How many straws a row has, how far up the back, how long and how wide, and the angle and height from the first to the
+/// last.
+@derive(Copy)
+struct StrawRow {
+    count: u64
+    up: f32
+    length: f32
+    width: f32
+    hang: [f32; 2]
+    across: [f32; 2]
+}
+
+priv const STRAW_ROWS: [StrawRow; 4] = [
+    StrawRow { count: 36, up: 296.0, length: 340.0, width: 1.05, hang: [8.0, -40.0], across: [-204.0, 118.0] },
+    StrawRow { count: 30, up: 330.0, length: 250.0, width: 1.0, hang: [14.0, -46.0], across: [-204.0, 118.0] },
+    StrawRow { count: 32, up: 338.0, length: 190.0, width: 0.95, hang: [20.0, -40.0], across: [-202.0, 122.0] },
+    StrawRow { count: 26, up: 366.0, length: 115.0, width: 0.85, hang: [26.0, -54.0], across: [-196.0, 110.0] },
+]
+
+priv fn sew() -> [Straw; 124] {
+    let straws: [Straw; 124] = [Straw {}; 124]
+    let seed: u32 = 31
+    let next: u64 = 0
+    for look in 0..STRAW_ROWS.len() {
+        let row = STRAW_ROWS[look]
+        for i in 0..row.count {
+            let t = (i.to_f32() + random(mut seed) * 0.9) / row.count.to_f32()
+            // The first straws are sewn lower, where the hump rounds off.
+            let drop = (1.0 - t * 6.0).max(0.0)
+            let rest = lerp(row.hang[0], row.hang[1], t) + (random(mut seed) - 0.5) * 12.0
+            let length = row.length * (0.78 + random(mut seed) * 0.4) * (1.0 - 0.25 * t)
+            let width = row.width * (0.85 + random(mut seed) * 0.3)
+            let pace = 3.2 + random(mut seed) * 1.6
+            let phase = random(mut seed) * 6.0
+            straws[next] = Straw {
+                root: [row.up + 26.0 * wave(t * std.f32.PI) - 70.0 * drop * drop, lerp(row.across[0], row.across[1], t)],
+                rest,
+                swing: 1.0 - t * 0.4,
+                length,
+                width,
+                look: look * 2 + next % 2,
+                pace,
+                phase,
+            }
+            next += 1
+        }
+    }
+    straws
+}
+
+/// Direction, speed, direction one substep earlier.
+priv fn swing_to(mut s: [f32; 3], goal: f32, pace: f32, damping: f32, h: f32) {
+    s[2] = s[0]
+    s[1] += (pace * pace * (goal - s[0]) - damping * pace * s[1]) * h
+    s[0] += s[1] * h
+}
+
+@derive(Copy)
+struct GhantaSprings {
+    straws: [Straw; 124]
+    tail: Chain
+    beard: [Chain; 6]
+    charms: [Chain; 2]
+    knot: [Chain; 2]
+    bell: [f32; 3] = [90.0, 0.0, 90.0]
+    hem: [f32; 3] = [0.0; 3]
+    /// How hard the bell still hums.
+    ringing: f32 = 0.0
+    hum: Clock = Clock {}
+    sway: Clock = Clock {}
+    cape: Clock = Clock {}
+    flutter: Clock = Clock {}
+    wind: [f32; 2] = [0.0; 2]
+    head: [f32; 2] = [0.0; 2]
+    floor: f32 = std.f32.MAX
+}
+
+pub fn GhantaSprings.new() -> GhantaSprings {
+    GhantaSprings {
+        straws: sew(),
+        tail: Chain.new(9, 330.0),
+        beard: [Chain.new(3, 110.0); 6],
+        charms: [Chain.new(4, 152.0); 2],
+        knot: [Chain.new(4, 120.0), Chain.new(4, 90.0)],
+    }
+}
+
+@derive(Copy)
+struct GhantaCloth {
+    rest: f32
+    stiffness: f32
+    drag: f32
+    weight: f32
+    spring: Spring
+    flutter: f32
+    phase: f32
+}
+
+/// Direction of something that rests at an angle, pulled by the wind and by its weight, close to `now`.
+priv fn ghanta_blown(wind: [f32; 2], rest: f32, stiffness: f32, drag: f32, weight: f32, now: f32) -> f32 {
+    let (s, c) = sin_cos(rest)
+    now + near_zero(direction(c * stiffness - wind[0] * drag, s * stiffness + weight - wind[1] * drag) - now)
+}
+
+priv fn ghanta_rush(wind: [f32; 2]) -> f32 { (hypot(wind[0], wind[1]) / 2400.0).min(1.0) }
+
+priv fn ghanta_hang(mut chain: Chain, air: Air, wind: [f32; 2], flutter: Clock, cloth: GhantaCloth) {
+    let rush = ghanta_rush(wind)
+    if air.first { chain.snap({ _ => cloth.rest }) }
+    chain.step(air.h, cloth.spring) { t, i, now =>
+        let hang = ghanta_blown(wind, cloth.rest, cloth.stiffness * (1.0 - t * 0.5), cloth.drag, cloth.weight * (0.4 + t), now)
+        hang + flutter.wave(cloth.phase - i.to_f32() * 0.9) * cloth.flutter * (0.3 + rush)
+    }
+    chain.relax(40.0)
+}
+
+/// Crown and angle of the bell.
+priv fn swung_bell(s: GhantaSprings, q: Pose, j: GhantaJoints, blend: f32) -> ([f32; 2], f32) {
+    let angle = lerp(lerp(s.bell[2], s.bell[0], blend), j.bell_angle, q.get(.Bp))
+    (bell_at(q, j, angle, s.floor), angle)
+}
+
+pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: Air) {
+    let h = air.h
+    if air.first {
+        s.head = j.head
+        s.wind = [0.0; 2]
+    }
+    let speed: [f32; 2] = [air.velocity[0] + (j.head[0] - s.head[0]) / h, air.velocity[1] + (j.head[1] - s.head[1]) / h]
+    s.head = j.head
+    if speed[0].abs() + speed[1].abs() < 90_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-h * 30.0)) }
+    let wind = s.wind
+    let rush = ghanta_rush(wind)
+    s.floor = air.floor - GHANTA_SOLE
+    s.ringing *= num.expf(-h * 2.4)
+    s.hum.advance(h * 54.0)
+    s.sway.advance(h * 1.9)
+    s.cape.advance(h * (2.1 + rush * 12.0))
+    s.flutter.advance(h * (3.5 + rush * 12.0))
+    let sway = s.sway
+    let flutter = s.flutter
+    let cape = s.cape
+
+    let lift = q.get(.Cape)
+    for straw in mut s.straws { step_straw(mut straw, air, wind, rush, cape, j.body_angle, lift) }
+
+    let rest = q.get(.Tail) + j.turn
+    if air.first {
+        let hung = q.get(.Tail)
+        s.tail.snap({ _ => hung })
+    }
+    s.tail.step(h, Spring { root: 3.4, tip: 2.1, damping: 0.42 }) { t, _, now =>
+        let curl: f32 = if t < 0.3 { 40.0 * (1.0 - t / 0.3) } else { -14.0 * t }
+        ghanta_blown(wind, rest + curl + sway.wave(-t * 3.0) * 8.0 * t, 1.0, 0.0004, 0.1, now)
+    }
+    s.tail.relax(40.0)
+
+    for i in 0..6u64 {
+        let phase = i.to_f32()
+        let cloth = GhantaCloth {
+            rest: j.head_angle + 84.0 + phase * 4.0,
+            stiffness: 0.5,
+            drag: 0.0005,
+            weight: 0.8,
+            spring: Spring { root: 5.0, tip: 3.4, damping: 0.32 },
+            flutter: 6.0,
+            phase,
+        }
+        ghanta_hang(mut s.beard[i], air, wind, flutter, cloth)
+    }
+    for k in 0..2u64 {
+        let i = k.to_f32()
+        let cloth = GhantaCloth {
+            rest: 92.0 + i * 6.0,
+            stiffness: 0.2,
+            drag: 0.0006,
+            weight: 1.0,
+            spring: Spring { root: 3.6, tip: 2.5, damping: 0.26 },
+            flutter: 12.0,
+            phase: i * 2.0,
+        }
+        ghanta_hang(mut s.charms[k], air, wind, flutter, cloth)
+    }
+    for k in 0..2u64 {
+        let phase = k.to_f32()
+        let cloth = GhantaCloth {
+            rest: 90.0 + phase * 10.0,
+            stiffness: 0.3,
+            drag: 0.0005,
+            weight: 1.0,
+            spring: Spring { root: 3.6, tip: 2.8, damping: 0.3 },
+            flutter: 5.0,
+            phase,
+        }
+        ghanta_hang(mut s.knot[k], air, wind, flutter, cloth)
+    }
+
+    if air.first {
+        s.bell = [j.bell_angle, 0.0, j.bell_angle]
+    } else if air.fresh {
+        let turns = ((j.bell_angle - s.bell[0]) / 360.0).round() * 360.0
+        s.bell[0] += turns
+        s.bell[2] += turns
+    }
+    // A bell thrown on a long rope is pulled straight; on a short one it swings.
+    let pace = std.f32.TAU * (if q.get(.Rl) > 200.0 { 16.0 } else { 11.0 })
+    swing_to(mut s.bell, j.bell_angle, pace, 1.15, h)
+    if q.get(.Bp) > 0.95 {
+        s.bell[0] = j.bell_angle
+        s.bell[1] = 0.0
+    }
+    swing_to(mut s.hem, (-wind[0] * 0.05).clamp(-110.0, 110.0), std.f32.TAU * 2.7, 0.5, h)
+}
+
+priv fn step_straw(mut s: Straw, air: Air, wind: [f32; 2], rush: f32, cape: Clock, body_angle: f32, lift: f32) {
+    let breeze = cape.wave(s.phase) * (1.6 + rush * 7.0)
+    let rest = body_angle + 180.0 + s.rest + lift * s.swing + breeze
+    if air.first {
+        s.upper = [rest, 0.0, rest]
+        s.lower = [rest, 0.0, rest]
+    }
+    let pace = std.f32.TAU * s.pace
+    let goal = ghanta_blown(wind, rest, 1.0, 0.00034, 0.16, s.upper[0])
+    swing_to(mut s.upper, goal, pace, 0.84, air.h)
+    let upper = s.upper[0]
+    goal = upper + near_zero(ghanta_blown(wind, upper + 5.0, 1.0, 0.0004, 0.34, s.lower[0]) - upper)
+    swing_to(mut s.lower, goal, pace * 0.74, 0.72, air.h)
+    s.lower[0] = s.lower[0].clamp(upper - 70.0, upper + 70.0)
+}
+
+pub fn GhantaSprings.point(s: GhantaSprings, q: Pose, j: GhantaJoints, name: str, blend: f32) -> Option<[f32; 2]> {
+    let (_, angle) = swung_bell(s, q, j, blend)
+    ghanta_named(q, j, angle, s.floor, name)
+}
+
+pub fn GhantaSprings.ring(mut s: GhantaSprings, strength: f32) { s.ringing = strength }

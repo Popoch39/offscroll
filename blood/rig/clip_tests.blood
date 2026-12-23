@@ -1,0 +1,136 @@
+/// Every clip of every fighter in data/clips, as the game plays it.
+namespace rig
+
+/// Long in a build that is not optimised.
+@timeout(ms: 300000)
+test "clips have no visible flaw" {
+    provide { std.sys.Host } {
+        let all = ""
+        for fighter in FIGHTERS {
+            let r = load_fighter(fighter)?
+            for c in r.clips() {
+                for flaw in r.flaws(c.id) { all.push("$fighter ${c.name}: $flaw\n") }
+            }
+        }
+        assert all == ""
+    }
+}
+
+test "every pose of a fighter has the same number of hurtboxes" {
+    provide { std.sys.Host } {
+        for fighter in FIGHTERS {
+            let r = load_fighter(fighter)?
+            let pose = Pose {}
+            let count: u64 = 0
+            let boxes: Vec<Hurtbox> = []
+            for c in r.clips() {
+                for tick in 0..r.clip_info(c.id).len {
+                    boxes.clear()
+                    r.sample(c.id, tick.to_f32(), mut pose)
+                    r.hurtboxes(pose, mut boxes)
+                    if count == 0 { count = boxes.len() }
+                    assert boxes.len() == count
+                    for b in boxes {
+                        assert b.a[0].is_finite() && b.a[1].is_finite() && b.b[0].is_finite() && b.b[1].is_finite() && b.r > 0.0
+                    }
+                }
+            }
+            assert count > 0
+        }
+    }
+}
+
+/// The simulation puts a fighter that attacks from the ledge on the stage at once, so the clip has to start where the
+/// body hung: `ledge_hang` of data/fighters away from the corner, itself 3 units behind the feet.
+test "an attack from the ledge starts where the fighter hung" {
+    provide { std.sys.Host } {
+        let hangs: [[f32; 2]; 3] = [[2.25, 10.88], [3.0, 14.25], [2.63, 12.75]]
+        let points: [str; 4] = ["near", "far", "hip", "head"]
+        for i in 0..3u64 {
+            let r = load_fighter(FIGHTERS[i])?
+            let hanging = Pose {}
+            let attacking = Pose {}
+            r.sample(clip_named(r, "ledge_hang")?, 0.0, mut hanging)
+            r.sample(clip_named(r, "ledge_attack")?, 0.0, mut attacking)
+            for name in points {
+                let from = point_named(r, hanging, name)?
+                let to = point_named(r, attacking, name)?
+                // The first frame already climbs.
+                assert (to[0] + (3.0 + hangs[i][0]) * PAINT_PER_UNIT - from[0]).abs() < 120.0
+                assert (to[1] - hangs[i][1] * PAINT_PER_UNIT - from[1]).abs() < 120.0
+            }
+        }
+    }
+}
+
+/// The clips and the springs move like the design's own runtime. The bake writes the reference values.
+test "poses and springs match the design" {
+    provide { std.sys.Host } {
+        let tree = ron.parse(read_test_file("crates/rig/tests/design.ron")?)?
+        let rows = tree.as_list()?
+        assert rows.len() > 900
+        let wrong = ""
+        for fighter in FIGHTERS {
+            let r = load_main(fighter)?
+            let played = ""
+            let path: Vec<[f32; 2]> = []
+            for item in rows {
+                let row = item.as_list()?
+                if row[0].as_str()? != fighter { continue }
+                let clip = row[1].as_str()?
+                let tick = row[2].as_f32()?
+                let point = row[3].as_str()?
+                let id = clip_named(r, clip)?
+                let at: [f32; 2] = [0.0; 2]
+                if (fighter == "zibel" && point == "tail") || (fighter == "ghanta" && point == "bell") {
+                    if played != clip {
+                        played = clip.to_owned()
+                        path = r.trace(id, point) ?? []
+                    }
+                    at = path[tick.to_u64()]
+                } else {
+                    let pose = Pose {}
+                    r.sample(id, tick, mut pose)
+                    at = point_named(r, pose, point)?
+                }
+                if (at[0] - row[4].as_f32()?).abs().max((at[1] - row[5].as_f32()?).abs()) > 0.5 {
+                    wrong.push("$fighter $clip $tick $point\n")
+                }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+/// Height of the lowest joint, Y down: positive is under the feet.
+priv fn lowest_joint(r: Rig, pose: Pose) -> f32 fails { Bad } {
+    let names: [str; 10] = ["near", "far", "elbow", "farElbow", "foot", "farFoot", "knee", "farKnee", "hip", "head"]
+    let low = std.f32.MIN
+    for name in names { low = low.max(point_named(r, pose, name)?[1]) }
+    low
+}
+
+/// What the view does to a thrown body, on the real clips.
+test "limbs that whip down never push the body into the floor" {
+    provide { std.sys.Host } {
+        for fighter in FIGHTERS {
+            let r = load_fighter(fighter)?
+            let clip = clip_named(r, "launched")?
+            let deepest = std.f32.MIN
+            for frame in 0..72u32 {
+                // Falls fast in this direction, then stops dead.
+                let limp = Limp.new()
+                let pose = Pose {}
+                for step in 0..60u32 {
+                    r.sample(clip, frame.to_f32(), mut pose)
+                    limp.step(mut pose, [0.0, if step < 30 { 9000.0 } else { 0.0 }], 1.0, 1.0 / 144.0)
+                    deepest = deepest.max(lowest_joint(r, pose)?)
+                    r.keep_above(mut pose, 0.0)
+                    assert lowest_joint(r, pose)? < 0.0
+                }
+            }
+            // Otherwise the body stays above the floor on its own, and this proves nothing.
+            assert deepest > 0.0
+        }
+    }
+}

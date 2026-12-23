@@ -1,0 +1,117 @@
+/// The inertia of a body that no longer holds itself: limbs, spine and head hang on springs and keep going when the hips
+/// stop. For drawing only, like `Pose.blend`: hurtboxes come from the clips.
+namespace rig
+
+/// How a value of the pose gives way.
+@derive(Copy)
+enum Joint {
+    /// A direction, in degrees. The part is this long, in paint units: the shorter, the wilder it whips.
+    Swing(f32)
+    /// The position of a foot along X or Y, in paint units.
+    Drag(u64)
+}
+
+@derive(Copy)
+struct Limb {
+    param: P
+    joint: Joint
+    /// Oscillations per second.
+    pace: f32
+    damping: f32
+    /// Farthest from the pose.
+    reach: f32
+    /// How far it flutters at full speed.
+    flutter: f32
+}
+
+/// A skeleton ignores the values it does not have.
+priv const LIMBS: [Limb; 12] = [
+    Limb { param: P.A2, joint: Joint.Swing(900.0), pace: 5.0, damping: 0.34, reach: 16.0, flutter: 1.5 },
+    Limb { param: P.A3, joint: Joint.Swing(700.0), pace: 4.6, damping: 0.34, reach: 24.0, flutter: 2.5 },
+    Limb { param: P.Hd, joint: Joint.Swing(520.0), pace: 4.2, damping: 0.34, reach: 34.0, flutter: 4.0 },
+    Limb { param: P.Body, joint: Joint.Swing(1100.0), pace: 5.0, damping: 0.34, reach: 14.0, flutter: 1.5 },
+    Limb { param: P.HeadAng, joint: Joint.Swing(620.0), pace: 4.0, damping: 0.34, reach: 26.0, flutter: 3.5 },
+    Limb { param: P.NA, joint: Joint.Swing(330.0), pace: 3.1, damping: 0.34, reach: 78.0, flutter: 11.0 },
+    Limb { param: P.FA, joint: Joint.Swing(330.0), pace: 2.7, damping: 0.34, reach: 78.0, flutter: 12.0 },
+    Limb { param: P.Lx, joint: Joint.Drag(0), pace: 3.4, damping: 0.42, reach: 130.0, flutter: 14.0 },
+    Limb { param: P.Ly, joint: Joint.Drag(1), pace: 3.4, damping: 0.42, reach: 130.0, flutter: 20.0 },
+    Limb { param: P.Rx, joint: Joint.Drag(0), pace: 3.0, damping: 0.42, reach: 130.0, flutter: 14.0 },
+    Limb { param: P.Ry, joint: Joint.Drag(1), pace: 3.0, damping: 0.42, reach: 130.0, flutter: 22.0 },
+    Limb { param: P.Cape, joint: Joint.Swing(420.0), pace: 3.4, damping: 0.34, reach: 40.0, flutter: 8.0 },
+]
+
+/// Largest change of speed the limbs feel at once, in paint units per second.
+priv const HARDEST: f32 = 7000.0
+/// Speed at which the limbs flutter most.
+priv const RUSH: f32 = 7000.0
+
+@derive(Copy)
+pub struct Limp {
+    /// Distance from the pose, and its speed, for each limb.
+    priv limbs: [[f32; 2]; 12] = [[0.0; 2]; 12]
+    priv velocity: [f32; 2] = [0.0; 2]
+    priv time: f32 = 0.0
+    priv rest: f32 = 0.0
+    priv live: bool = false
+}
+
+pub fn Limp.new() -> Limp { Limp {} }
+
+/// The body holds itself again.
+pub fn Limp.stiffen(mut limp: Limp) { limp = Limp {} }
+
+/// Moves the limbs of `pose` to where inertia takes them. `velocity` is the speed of the body in paint units per
+/// second, X along the facing. `slack` goes from 0, a body that holds its pose, to 1.
+pub fn Limp.step(mut limp: Limp, mut pose: Pose, velocity: [f32; 2], slack: f32, dt: f32) {
+    if !limp.live { limp = Limp { velocity, live: true } }
+    if dt > 0.0 {
+        // What the limbs keep of the speed the body just lost.
+        let x = limp.velocity[0] - velocity[0]
+        let y = limp.velocity[1] - velocity[1]
+        let soften = slack * (HARDEST / hypot(x, y).max(HARDEST))
+        kick(mut limp, pose, [x * soften, y * soften])
+        limp.velocity = velocity
+        limp.rest += dt.min(0.1)
+        while limp.rest >= SUBSTEP {
+            limp.rest -= SUBSTEP
+            advance_limbs(mut limp, slack)
+        }
+    }
+    for i in 0..LIMBS.len() { pose.set(LIMBS[i].param, pose.get(LIMBS[i].param) + limp.limbs[i][0]) }
+}
+
+priv fn kick(mut limp: Limp, pose: Pose, by: [f32; 2]) {
+    for i in 0..LIMBS.len() {
+        let limb = LIMBS[i]
+        limp.limbs[i][1] += match limb.joint {
+            .Swing(length) => {
+                let (s, c) = sin_cos(pose.get(limb.param))
+                num.to_degrees((c * by[1] - s * by[0]) / length)
+            },
+            .Drag(axis) => by[axis] * 0.42,
+        }
+    }
+}
+
+priv fn advance_limbs(mut limp: Limp, slack: f32) {
+    limp.time += SUBSTEP
+    let rush = (hypot(limp.velocity[0], limp.velocity[1]) / RUSH).min(1.0) * slack
+    for k in 0..LIMBS.len() {
+        let limb = LIMBS[k]
+        let i = k.to_f32()
+        let gap = limp.limbs[k][0]
+        let speed = limp.limbs[k][1]
+        let phase = i * 1.9
+        let goal = wave(limp.time * (13.0 + i * 0.7) + phase) * limb.flutter * rush
+        // A body that takes hold of itself again gets there without swinging.
+        let pace = std.f32.TAU * limb.pace * (1.0 + (1.0 - slack))
+        let damping = limb.damping + (1.0 - limb.damping) * (1.0 - slack)
+        speed += (pace * pace * (goal - gap) - 2.0 * damping * pace * speed) * SUBSTEP
+        gap += speed * SUBSTEP
+        if gap.abs() > limb.reach {
+            gap = gap.clamp(-limb.reach, limb.reach)
+            speed *= -0.2
+        }
+        limp.limbs[k] = [gap, speed]
+    }
+}

@@ -1,0 +1,24 @@
+/// Draws the parts that exist. `Rig.check` reports the missing ones when the game loads.
+namespace rig
+
+priv fn sprite(mut list: draw.DrawList, atlas: draw.Atlas, part: Option<draw.PartId>, at: [f32; 2], angle: f32, scale: f32) {
+    stretched(mut list, atlas, part, at, angle, [scale, scale])
+}
+
+priv fn stretched(mut list: draw.DrawList, atlas: draw.Atlas, part: Option<draw.PartId>, at: [f32; 2], angle: f32, scale: [f32; 2]) {
+    if part is .Some(id) { list.sprite(atlas, id, at, angle, scale) }
+}
+
+/// Lays the stretch `u` of a part along a line.
+priv fn ribbon(mut list: draw.DrawList, atlas: draw.Atlas, part: Option<draw.PartId>, line: [[f32; 2]], u: [f32; 2], width: f32 -> f32) {
+    if part is .Some(id) { list.ribbon(atlas, id, line, u, width) }
+}
+
+/// The same, without what the part has beyond `u`.
+priv fn rope(mut list: draw.DrawList, atlas: draw.Atlas, part: Option<draw.PartId>, line: [[f32; 2]], u: [f32; 2], width: f32) {
+    if part is .Some(id) { list.ribbon_cut(atlas, id, line, u, { _ => width }) }
+}
+
+priv fn patch(mut list: draw.DrawList, atlas: draw.Atlas, part: Option<draw.PartId>, grid: [u64; 2], area: [f32; 4], shape: (f32, f32) -> [f32; 2]) {
+    if part is .Some(id) { list.patch(atlas, id, grid, area, shape) }
+}

@@ -1,0 +1,129 @@
+/// Springs for everything that trails: tail, scarf, hair, rope, straw.
+namespace rig
+
+/// Links whose directions are springs chasing a target direction. It stores no position, so it can never tangle or
+/// explode. The longest one has 16 links; a shorter one leaves the rest of the arrays alone.
+@derive(Copy)
+struct Chain {
+    n: u64
+    link: f32
+    /// Direction of each link, in degrees, and its value one substep earlier.
+    angle: [f32; 16] = [90.0; 16]
+    before: [f32; 16] = [90.0; 16]
+    speed: [f32; 16] = [0.0; 16]
+}
+
+/// Spring frequency at the root and at the tip, and damping (1 has no overshoot).
+@derive(Copy)
+struct Spring {
+    root: f32
+    tip: f32
+    damping: f32
+}
+
+pub fn Chain.new(n: u64, length: f32) -> Chain { Chain { n, link: length / n.to_f32() } }
+
+/// Position of a link along the chain, 0 at the root and 1 at the tip.
+@inline
+priv fn along(c: Chain, i: u64) -> f32 { i.to_f32() / (c.n - 1).to_f32() }
+
+pub fn Chain.snap(mut c: Chain, target: f32 -> f32) {
+    for i in 0..c.n {
+        c.angle[i] = target(along(c, i))
+        c.before[i] = c.angle[i]
+        c.speed[i] = 0.0
+    }
+}
+
+/// Adds whole turns, so that a new target close on screen is close in value too.
+pub fn Chain.unwind(mut c: Chain, degrees: f32) {
+    for i in 0..c.n {
+        c.angle[i] += degrees
+        c.before[i] += degrees
+    }
+}
+
+/// `target` receives the position along the chain, the link and its current direction.
+pub fn Chain.step(mut c: Chain, h: f32, spring: Spring, target: (f32, u64, f32) -> f32) {
+    for i in 0..c.n {
+        let goal = target(along(c, i), i, c.angle[i])
+        pull(mut c, i, h, spring, goal)
+    }
+}
+
+/// Like `step`, but a link also inherits the share `follow` of how far the one before it still is from its own
+/// target. A swing then starts at the root and runs down to the tip, where independent links would turn as one
+/// stiff rod. `target` receives the position along the chain.
+pub fn Chain.whip(mut c: Chain, h: f32, spring: Spring, follow: f32, target: f32 -> f32) {
+    let behind: f32 = 0.0
+    for i in 0..c.n {
+        let goal = target(along(c, i))
+        pull(mut c, i, h, spring, goal + follow * behind)
+        behind = c.angle[i] - goal
+    }
+}
+
+priv fn pull(mut c: Chain, i: u64, h: f32, spring: Spring, goal: f32) {
+    let w = std.f32.TAU * lerp(spring.root, spring.tip, along(c, i))
+    c.before[i] = c.angle[i]
+    c.speed[i] += (w * w * (goal - c.angle[i]) - 2.0 * spring.damping * w * c.speed[i]) * h
+    c.angle[i] += c.speed[i] * h
+}
+
+/// Keeps neighbouring links within a maximum fold, so cloth curls instead of creasing.
+pub fn Chain.relax(mut c: Chain, max: f32) {
+    for i in 1..c.n {
+        let fold = c.angle[i] - c.angle[i - 1]
+        let near = near_zero(fold)
+        let kept = near.clamp(-max, max)
+        let shift = c.angle[i - 1] + kept - c.angle[i]
+        if shift != 0.0 {
+            c.before[i] += ((near - fold) / 360.0).round() * 360.0
+            c.angle[i] += shift
+            if kept != near { c.speed[i] *= 0.9 }
+        }
+    }
+}
+
+/// Writes n + 1 points from an anchor, blended between the last two substeps. No point sinks below `floor`: links
+/// pushed into it lie down along it at full length, on the side the whole chain leans to, and those after them
+/// bend away from there. A chain hung from below the floor, as on a ledge, hangs freely.
+pub fn Chain.build(c: Chain, mut out: [[f32; 2]], anchor: [f32; 2], blend: f32, scale: f32, floor: f32) {
+    let length = c.link * scale
+    let lowest = floor.max(anchor[1] + 4.0 * (anchor[1] - floor).max(0.0))
+    let wanted: [[f32; 2]; 16] = [[0.0; 2]; 16]
+    let sum: f32 = 0.0
+    for i in 0..c.n {
+        let (s, x) = sin_cos(lerp(c.before[i], c.angle[i], blend))
+        wanted[i] = [x, s]
+        sum += x
+    }
+    let lean = sum / c.n.to_f32()
+    let side = lean / (lean * lean + 0.006).sqrt()
+    let at = anchor
+    let last: [f32; 2] = [0.0; 2]
+    let touch: f32 = 0.0
+    out[0] = anchor
+    for i in 0..c.n {
+        let pull = 1.2 * touch
+        let v: [f32; 2] = [wanted[i][0] + pull * last[0], wanted[i][1] + pull * last[1]]
+        let size = (v[0] * v[0] + v[1] * v[1] + 0.02 * touch).sqrt()
+        let x = v[0] / size
+        let s = v[1] / size
+        let drop = s.min((lowest - at[1]) / length)
+        // Lying down takes some depth, so a link never snaps to the ground.
+        let lying = ((s - drop) * 4.0).min(1.0)
+        last = [lerp(x, (1.0 - drop * drop).max(0.0).sqrt() * side, lying), drop]
+        touch = touch.max(lying)
+        at = [at[0] + last[0] * length, at[1] + last[1] * length]
+        out[i + 1] = at
+    }
+}
+
+/// Phase of a sway whose pace may change. Adding it up keeps it smooth, where `time * pace` would jump.
+@derive(Copy)
+struct Clock { phase: f32 = 0.0 }
+
+pub fn Clock.advance(mut c: Clock, radians: f32) { c.phase = (c.phase + radians) % std.f32.TAU }
+
+pub fn Clock.wave(c: Clock, offset: f32) -> f32 { num.sinf(c.phase + offset) }

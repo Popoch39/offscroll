@@ -1,0 +1,128 @@
+/// Springs at any frame rate, what a clip author reads after a mistake, and no allocation in a frame.
+namespace rig
+
+/// Plays a clip while the fighter runs, then returns where its loose part is.
+priv fn play(r: Rig, atlas: draw.Atlas, name: str, point: str, frames_per_second: f32) -> [f32; 2] fails { Bad } {
+    let clip = clip_named(r, name)?
+    let puppet = Puppet.new(r, atlas)
+    let pose = Pose {}
+    for frame in 0..=(0.4 * frames_per_second).to_u32() {
+        let seconds = frame.to_f32() / frames_per_second
+        r.sample(clip, seconds * 60.0, mut pose)
+        let motion = Motion { position: [seconds * 1500.0, -900.0], facing: 1.0, ground: .None }
+        puppet.step(r, pose, motion, 1.0 / frames_per_second)
+    }
+    if puppet.point(r, pose, point) is .Some(p) { p } else { fail bad("no point named $point") }
+}
+
+test "springs swing the same at any frame rate" {
+    provide { std.sys.Host } {
+        let atlas = load_atlas()?
+        let cases: [(str, str, str); 2] = [("zibel", "dair", "tail"), ("ghanta", "fsmash", "bell")]
+        let rates: [f32; 3] = [60.0, 120.0, 480.0]
+        for (fighter, clip, point) in cases {
+            let r = load_main(fighter)?
+            let expected = play(r, atlas, clip, point, 240.0)?
+            for rate in rates {
+                let at = play(r, atlas, clip, point, rate)?
+                assert (at[0] - expected[0]).abs().max((at[1] - expected[1]).abs()) < 20.0
+            }
+        }
+    }
+}
+
+test "a long pause does not break the springs" {
+    provide { std.sys.Host } {
+        let atlas = load_atlas()?
+        let r = load_main("zibel")?
+        let puppet = Puppet.new(r, atlas)
+        let pose = Pose {}
+        r.sample(clip_named(r, "idle")?, 0.0, mut pose)
+        let pauses: [f32; 6] = [0.0, 30.0, std.f32.NAN, std.f32.INFINITY, -1.0, 1.0 / 144.0]
+        let places: [f32; 2] = [0.0, 1e6]
+        for dt in pauses {
+            for x in places {
+                puppet.step(r, pose, Motion { position: [x, 0.0], facing: -1.0, ground: .Some(0.0) }, dt)
+                let .Some(tail) = puppet.point(r, pose, "tail") else { fail bad("no tail") }
+                assert tail[0].abs() < 1200.0 && tail[1].abs() < 1200.0
+            }
+        }
+    }
+}
+
+priv fn mistake(main: str, extra: str) -> str fails { Bad } {
+    let r = Rig.parse(main)?
+    try {
+        r.extend(extra)?
+        "accepted"
+    } catch { Bad { message } => message }
+}
+
+test "mistakes in a clip file say where they are" {
+    provide { std.sys.Host } {
+        let main = read_test_file("data/clips/zibel.ron")?
+        let cases: [(str, [str; 3]); 7] = [
+            ("clips: {\"poke\": (len: 9, keys: [(4, (elbow: 3))])}", ["poke", "4", "elbow"]),
+            ("clips: {\"poke\": (len: 9, keys: [(12, (nA: 3))])}", ["poke", "12", ""]),
+            ("clips: {\"poke\": (len: 9, keys: [(4, (face: \"headRoar\"))])}", ["poke", "4", "headRoar"]),
+            ("clips: {\"poke\": (len: 9, keys: [(4, (like: \"nowhere\"))])}", ["poke", "4", "nowhere"]),
+            ("clips: {\"idle\": (len: 9, keys: [])}", ["idle", "twice", ""]),
+            ("aliases: {\"poke\": (clip: \"nothing\")}", ["poke", "nothing", ""]),
+            ("clips: {\"poke\": (len: 9, keys: [(4, (nA: 3), bounce)])}", ["line 1", "bounce", ""]),
+        ]
+        for (clips, expected) in cases {
+            let message = mistake(main, "(skeleton: zibel, $clips)")?
+            for e in expected { assert message.contains(e) }
+        }
+        assert mistake(main, "(skeleton: ghanta)")?.contains("skeleton")
+    }
+}
+
+test "a missing painted part is named" {
+    provide { std.sys.Host } {
+        let r = load_main("ghanta")?
+        r.check(load_atlas()?)?
+        let empty = draw.Atlas.parse("(size: (64, 64), padding: 1, em: 100.0, pages: [\"a.png\"], parts: {})")?
+        let message = try {
+            r.check(empty)?
+            "accepted"
+        } catch { Bad { message } => message }
+        assert message.contains("missing parts: g.torso, g.upperArm")
+    }
+}
+
+/// Long in a build that is not optimised.
+@timeout(ms: 300000)
+test "a frame never allocates" {
+    provide { std.sys.Host } {
+        let atlas = load_atlas()?
+        let list = draw.DrawList.new()
+        for fighter in FIGHTERS {
+            let r = load_main(fighter)?
+            let puppet = Puppet.new(r, atlas)
+            let pose = Pose {}
+            let last = Pose {}
+            let boxes: Vec<Hurtbox> = Vec.with_capacity(64)
+            // The first pass lets the draw list grow to its working size, as the loading screen does.
+            for pass in 0..2u64 {
+                let before = std.perf.heap_allocs()
+                for c in r.clips() {
+                    for k in 0..200u32 {
+                        let frame = k.to_f32()
+                        list.begin(draw.View { center: [0.0; 2], zoom: 1.0, size: [2560.0, 1440.0], time: 0.0 })
+                        boxes.clear()
+                        r.sample(c.id, frame * 0.4, mut pose)
+                        r.hurtboxes(pose, mut boxes)
+                        pose.blend(last, 0.5)
+                        last = pose
+                        let motion = Motion { position: [frame * 9.0, 0.0], facing: 1.0, ground: .Some(0.0) }
+                        puppet.step(r, pose, motion, 1.0 / 144.0)
+                        puppet.draw(r, atlas, pose, mut list)
+                    }
+                }
+                assert pass == 0 || std.perf.heap_allocs() == before
+            }
+        }
+        assert std.perf.heap_allocs() > 0
+    }
+}

@@ -1,0 +1,105 @@
+namespace rig
+
+/// How the fighter moves through the world, for the springs.
+@derive(Copy, Eq)
+pub struct Motion {
+    /// Feet in paint space.
+    pub position: [f32; 2] = [0.0; 2]
+    /// 1 facing right, -1 facing left.
+    pub facing: f32 = 0.0
+    /// How far below the feet the ground is, 0 when standing. `.None` over the void.
+    pub ground: Option<f32> = .None
+}
+
+/// One fighter on screen: the springs of its loose parts, and its painted parts.
+pub struct Puppet {
+    priv springs: Springs
+    priv parts: Parts
+    priv last: Option<Last>
+    /// Time not yet simulated, less than a substep.
+    priv rest: f32
+}
+
+@derive(Copy)
+struct Last {
+    pose: Pose
+    motion: Motion
+}
+
+/// The longest pause the springs catch up with. After more than that they simply go on.
+priv const LONGEST: f32 = 0.1
+
+pub fn Puppet.new(r: Rig, atlas: draw.Atlas) -> Puppet {
+    Puppet { springs: r.skeleton.springs(), parts: r.skeleton.parts(atlas), last: .None, rest: 0.0 }
+}
+
+/// Advances the springs by `dt` seconds, whatever the frame rate, toward the pose about to be drawn.
+/// Skip the call to freeze them with the body during hitlag.
+pub fn Puppet.step(mut p: Puppet, r: Rig, pose: Pose, motion: Motion, dt: f32) {
+    let before = p.last
+    p.last = .Some(Last { pose, motion })
+    let joints = r.skeleton.joints(pose)
+    let ground = motion.ground ?? FAR_BELOW
+    let .Some(from) = before else {
+        p.springs.step(pose, joints, Air { h: SUBSTEP, floor: pose.floor(ground), first: true })
+        p.rest = 0.0
+        return
+    }
+    let fresh = from.pose.clip != pose.clip || pose.tick < from.pose.tick
+    let time: f32 = if dt.is_finite() { dt.clamp(0.0, LONGEST) } else { 0.0 }
+    p.rest += time
+    let steps = (p.rest / SUBSTEP).to_u32()
+    p.rest -= steps.to_f32() * SUBSTEP
+    if time == 0.0 { return }
+    let velocity: [f32; 2] = [
+        (motion.position[0] - from.motion.position[0]) / time * motion.facing,
+        (motion.position[1] - from.motion.position[1]) / time,
+    ]
+    let between = pose
+    for i in 0..steps {
+        // Substeps follow the pose instead of pulling on it once per frame, so the springs feel the same at any frame
+        // rate.
+        let t = (i + 1).to_f32() / steps.to_f32()
+        let current = joints
+        if !fresh {
+            for k in 0..between.values.len() {
+                between.values[k] = from.pose.values[k] + (pose.values[k] - from.pose.values[k]) * t
+            }
+            current = r.skeleton.joints(between)
+        }
+        let air = Air { h: SUBSTEP, velocity, floor: between.floor(ground), first: false, fresh: fresh && i == 0 }
+        p.springs.step(between, current, air)
+    }
+}
+
+/// Forgets the past after a teleport: the next step places the springs at rest.
+pub fn Puppet.snap(mut p: Puppet) { p.last = .None }
+
+/// Makes the metal of the fighter hum, from 0 to 1.
+pub fn Puppet.ring(mut p: Puppet, strength: f32) { p.springs.ring(strength) }
+
+/// Like `Rig.point`, with loose parts where they really are on screen.
+pub fn Puppet.point(p: Puppet, r: Rig, pose: Pose, name: str) -> Option<[f32; 2]> {
+    let joints = r.skeleton.joints(pose)
+    if p.springs.point(pose, joints, name, p.rest / SUBSTEP) is .Some(at) { .Some(pose.place(at)) } else { .None }
+}
+
+/// Paints the fighter at the origin of `list.transform`, facing right. The transform places it, and mirrors it to face
+/// left. Opacity, pigment and dissolve come from the state of the list.
+pub fn Puppet.draw(p: Puppet, r: Rig, atlas: draw.Atlas, pose: Pose, mut list: draw.DrawList) {
+    if !pose.is_visible() { return }
+    let outside = list.transform
+    let far = list.far
+    let (scale, shift) = pose.placement()
+    list.transform = outside.then_inner(draw.Transform { m: [scale[0], 0.0, 0.0, scale[1], shift[0], shift[1]] })
+    list.far = 0.0
+    let joints = r.skeleton.joints(pose)
+    p.parts.draw(p.springs, atlas, pose, joints, p.rest / SUBSTEP, mut list)
+    list.transform = outside
+    list.far = far
+}
+
+/// The clip last seen, for debugging overlays.
+pub fn Puppet.clip(p: Puppet) -> Option<ClipId> {
+    if p.last is .Some(l) { .Some(l.pose.clip) } else { .None }
+}

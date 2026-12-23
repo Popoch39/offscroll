@@ -1,0 +1,348 @@
+/// The clip files, as written in `data/clips/*.ron`.
+namespace rig
+
+/// What a pose gives to a value: a number, or the name of a drawing.
+@derive(Eq)
+enum Given {
+    Number(f32)
+    Word(str)
+}
+
+/// One field of `(hx: -20, face: "head")`.
+@derive(Eq)
+struct Setting {
+    name: str
+    value: Given
+}
+
+struct NamedPose {
+    name: str
+    values: Vec<Setting>
+}
+
+struct NamedSpec {
+    name: str
+    spec: ClipSpec
+}
+
+struct NamedAlias {
+    name: str
+    alias: Alias
+}
+
+struct ClipFile {
+    skeleton: Skeleton
+    /// Value of everything a clip does not mention. Only in the first file of a fighter.
+    base: Option<Vec<Setting>>
+    /// Named poses, used in keys with `like: "name"`.
+    poses: Vec<NamedPose>
+    /// In the order of their names, like the poses and the aliases.
+    clips: Vec<NamedSpec>
+    /// Other names for clips, or for a stretch of one.
+    aliases: Vec<NamedAlias>
+}
+
+struct Alias {
+    clip: str
+    /// First and last tick to keep.
+    range: Option<(f32, f32)>
+    /// Drops the root motion, because the simulation moves the fighter.
+    still: bool
+}
+
+struct ClipSpec {
+    len: f32
+    looping: bool = false
+    /// The body rests on the ground instead of sinking a head or a horn through it.
+    lift: bool = false
+    air: bool = false
+    active: Vec<(u16, u16)> = []
+    charge: Option<(u16, u16)> = .None
+    boxes: Vec<HitPoint> = []
+    echo: Option<Echo> = .None
+    keys: Vec<Key> = []
+    trail: Vec<TrailSpec> = []
+    fx: Vec<Cue> = []
+}
+
+/// The other leg does the same thing, some ticks later.
+struct Echo {
+    shift: f32
+    map: Vec<(str, str)>
+}
+
+struct TrailSpec {
+    pt: str
+    from: f32
+    to: f32
+    w: f32
+    ink: bool = false
+    dry: f32 = 0.05
+    rate: f32 = 1.9
+}
+
+/// `(tick, (pose))` or `(tick, (pose), ease)`.
+struct Key {
+    t: f32
+    values: Vec<Setting>
+    ease: Option<Ease>
+}
+
+priv fn read_clips(text: str) -> ClipFile fails { Bad } {
+    let tree = ron.parse(text) catch { ron.Bad { line, message } => fail bad("line $line: $message") }
+    clip_file(tree) catch { ron.Bad { line, message } => fail bad("line $line: $message") }
+}
+
+/// Puts the line of a field in a failure that has none.
+priv fn on_line(e: ron.Bad, line: u64) -> ron.Bad {
+    if e.line == 0 { ron.Bad { line, message: e.message.clone() } } else { e.clone() }
+}
+
+priv fn unknown_field(f: ron.Field, expected: str) -> ron.Bad {
+    ron.Bad { line: f.line, message: "Unexpected field named `${f.name}`, expected one of $expected" }
+}
+
+priv fn clip_file(v: ron.Value) -> ClipFile fails { ron.Bad } {
+    let skeleton: Option<Skeleton> = .None
+    let base: Option<Vec<Setting>> = .None
+    let poses: Vec<NamedPose> = []
+    let clips: Vec<NamedSpec> = []
+    let aliases: Vec<NamedAlias> = []
+    for f in v.as_fields()? {
+        match f.name {
+            "skeleton" => skeleton = .Some(read_skeleton(f.value) catch { e => fail on_line(e, f.line) }),
+            "base" => {
+                if f.value.as_option() is .Some(x) { base = .Some(read_values(x) catch { e => fail on_line(e, f.line) }) }
+            },
+            "poses" => {
+                for i in in_order(f.value.as_map() catch { e => fail on_line(e, f.line) })? {
+                    let e = f.value.as_map()?[i]
+                    poses.push(NamedPose {
+                        name: e.key.as_str()?.to_owned(),
+                        values: read_values(e.value) catch { bad => fail on_line(bad, e.line) },
+                    })
+                }
+            },
+            "clips" => {
+                for i in in_order(f.value.as_map() catch { e => fail on_line(e, f.line) })? {
+                    let e = f.value.as_map()?[i]
+                    clips.push(NamedSpec {
+                        name: e.key.as_str()?.to_owned(),
+                        spec: read_spec(e.value) catch { bad => fail on_line(bad, e.line) },
+                    })
+                }
+            },
+            "aliases" => {
+                for i in in_order(f.value.as_map() catch { e => fail on_line(e, f.line) })? {
+                    let e = f.value.as_map()?[i]
+                    aliases.push(NamedAlias {
+                        name: e.key.as_str()?.to_owned(),
+                        alias: read_alias(e.value) catch { bad => fail on_line(bad, e.line) },
+                    })
+                }
+            },
+            _ => fail unknown_field(f, "`skeleton`, `base`, `poses`, `clips`, `aliases`"),
+        }
+    }
+    let .Some(kind) = skeleton else { fail ron.Bad { line: 1, message: "Unexpected missing field named `skeleton`" } }
+    ClipFile { skeleton: kind, base: move base, poses: move poses, clips: move clips, aliases: move aliases }
+}
+
+/// Where the entries of a map are, sorted by key. Of two entries with the same key, only the last counts.
+priv fn in_order(entries: [ron.Entry]) -> Vec<u64> fails { ron.Bad } {
+    let order: Vec<u64> = Vec.with_capacity(entries.len())
+    for i in 0..entries.len() {
+        let _ = entries[i].key.as_str() catch { e => fail on_line(e, entries[i].line) }
+        order.push(i)
+    }
+    order.sort_by { a, b => key_of(entries[a]).cmp(key_of(entries[b])) }
+    let kept: Vec<u64> = Vec.with_capacity(order.len())
+    for k in 0..order.len() {
+        if k + 1 < order.len() && key_of(entries[order[k]]) == key_of(entries[order[k + 1]]) { continue }
+        kept.push(order[k])
+    }
+    kept
+}
+
+/// The text of a key, once it is known to be one.
+priv fn key_of(e: ron.Entry) -> view str from { e } {
+    match e.key {
+        .Text(t) => t,
+        _ => "",
+    }
+}
+
+priv fn read_skeleton(v: ron.Value) -> Skeleton fails { ron.Bad } {
+    let name = v.as_name()?
+    match name {
+        "zibel" => .Zibel,
+        "ghanta" => .Ghanta,
+        "brame" => .Brame,
+        _ => fail ron.Bad {
+            line: 0,
+            message: "Unexpected variant named `$name`, expected one of `zibel`, `ghanta`, `brame`",
+        },
+    }
+}
+
+priv fn read_values(v: ron.Value) -> Vec<Setting> fails { ron.Bad } {
+    let out: Vec<Setting> = []
+    if v is .Unit { return out }
+    for f in v.as_fields()? {
+        let value: Given = match f.value {
+            .Number(t) => {
+                // Through f64, as the Rust reader does when it is not told what to expect.
+                let x: f64 = std.num.parse_f64(t) catch { _ => (f.value.as_f32() catch { e => fail on_line(e, f.line) }).to_f64() }
+                Given.Number(x.to_f32())
+            },
+            .Text(t) => Given.Word(t.clone()),
+            _ => fail ron.Bad { line: f.line, message: "${f.name}: expected a number or a word" },
+        }
+        out.push(Setting { name: f.name.clone(), value: move value })
+    }
+    out
+}
+
+priv fn read_pair(v: ron.Value) -> (f32, f32) fails { ron.Bad } {
+    let items = v.as_list()?
+    if items.len() != 2 { fail ron.Bad { line: 0, message: "Expected a tuple of 2, found ${items.len()}" } }
+    (items[0].as_f32()?, items[1].as_f32()?)
+}
+
+priv fn read_u16(v: ron.Value) -> u16 fails { ron.Bad } {
+    let n = v.as_u64()?
+    if n > 65535 { fail ron.Bad { line: 0, message: "Integer is out of bounds" } }
+    n.to_u16()
+}
+
+priv fn read_frames(v: ron.Value) -> (u16, u16) fails { ron.Bad } {
+    let items = v.as_list()?
+    if items.len() != 2 { fail ron.Bad { line: 0, message: "Expected a tuple of 2, found ${items.len()}" } }
+    (read_u16(items[0])?, read_u16(items[1])?)
+}
+
+priv fn read_alias(v: ron.Value) -> Alias fails { ron.Bad } {
+    let clip = ""
+    let range: Option<(f32, f32)> = .None
+    let still = false
+    let _ = v.need("clip")?
+    for f in v.as_fields()? {
+        match f.name {
+            "clip" => clip = (f.value.as_str() catch { e => fail on_line(e, f.line) }).to_owned(),
+            "range" => {
+                if f.value.as_option() is .Some(x) { range = .Some(read_pair(x) catch { e => fail on_line(e, f.line) }) }
+            },
+            "still" => still = f.value.as_bool() catch { e => fail on_line(e, f.line) },
+            _ => fail unknown_field(f, "`clip`, `range`, `still`"),
+        }
+    }
+    Alias { clip: move clip, range, still }
+}
+
+priv fn read_spec(v: ron.Value) -> ClipSpec fails { ron.Bad } {
+    let spec = ClipSpec { len: 0.0 }
+    let _ = v.need("len")?
+    let _ = v.need("keys")?
+    for f in v.as_fields()? {
+        read_spec_field(mut spec, f) catch { e => fail on_line(e, f.line) }
+    }
+    spec
+}
+
+priv fn read_spec_field(mut spec: ClipSpec, f: ron.Field) fails { ron.Bad } {
+    match f.name {
+        "len" => spec.len = f.value.as_f32()?,
+        "loop" => spec.looping = f.value.as_bool()?,
+        "lift" => spec.lift = f.value.as_bool()?,
+        "air" => spec.air = f.value.as_bool()?,
+        "active" => {
+            for x in f.value.as_list()? { spec.active.push(read_frames(x)?) }
+        },
+        "charge" => {
+            if f.value.as_option() is .Some(x) { spec.charge = .Some(read_frames(x)?) }
+        },
+        "boxes" => {
+            for x in f.value.as_list()? {
+                let items = x.as_list()?
+                if items.len() != 2 { fail ron.Bad { line: 0, message: "Expected a point and a radius" } }
+                spec.boxes.push(HitPoint { point: items[0].as_str()?.to_owned(), radius: items[1].as_f32()? })
+            }
+        },
+        "echo" => {
+            if f.value.as_option() is .Some(x) { spec.echo = .Some(read_echo(x)?) }
+        },
+        "keys" => {
+            for x in f.value.as_list()? { spec.keys.push(read_key(x)?) }
+        },
+        "trail" => {
+            for x in f.value.as_list()? { spec.trail.push(read_trail(x)?) }
+        },
+        "fx" => {
+            for x in f.value.as_list()? {
+                let items = x.as_list()?
+                if items.len() != 3 { fail ron.Bad { line: 0, message: "Expected a tick, a name and a strength" } }
+                spec.fx.push(Cue { tick: items[0].as_f32()?, name: items[1].as_str()?.to_owned(), strength: items[2].as_f32()? })
+            }
+        },
+        _ => fail unknown_field(
+            f,
+            "`len`, `loop`, `lift`, `air`, `active`, `charge`, `boxes`, `echo`, `keys`, `trail`, `fx`",
+        ),
+    }
+}
+
+priv fn read_echo(v: ron.Value) -> Echo fails { ron.Bad } {
+    for f in v.as_fields()? {
+        if f.name != "shift" && f.name != "map" { fail unknown_field(f, "`shift`, `map`") }
+    }
+    let map: Vec<(str, str)> = []
+    for e in v.need("map")?.as_map()? { map.push((e.key.as_str()?.to_owned(), e.value.as_str()?.to_owned())) }
+    Echo { shift: v.need("shift")?.as_f32()?, map: move map }
+}
+
+priv fn read_trail(v: ron.Value) -> TrailSpec fails { ron.Bad } {
+    let (from, to) = read_pair(v.need("t")?)?
+    let out = TrailSpec { pt: v.need("pt")?.as_str()?.to_owned(), from, to, w: v.need("w")?.as_f32()? }
+    for f in v.as_fields()? {
+        match f.name {
+            "pt" | "t" | "w" => {},
+            "ink" => out.ink = f.value.as_bool()?,
+            "dry" => out.dry = f.value.as_f32()?,
+            "rate" => out.rate = f.value.as_f32()?,
+            _ => fail unknown_field(f, "`pt`, `t`, `w`, `ink`, `dry`, `rate`"),
+        }
+    }
+    out
+}
+
+priv fn read_key(v: ron.Value) -> Key fails { ron.Bad } {
+    let items = v.as_list()?
+    if items.len() < 2 || items.len() > 3 {
+        fail ron.Bad { line: 0, message: "Expected a key such as (12, (hx: -20), out)" }
+    }
+    let ease: Option<Ease> = .None
+    if items.len() == 3 && items[2].as_option() is .Some(x) { ease = .Some(read_ease(x)?) }
+    Key { t: items[0].as_f32()?, values: read_values(items[1])?, ease }
+}
+
+priv fn read_ease(v: ron.Value) -> Ease fails { ron.Bad } {
+    let name = v.as_name()?
+    match name {
+        "lin" => .Lin,
+        "in" => .In,
+        "in2" => .In2,
+        "out" => .Out,
+        "out2" => .Out2,
+        "snap" => .Snap,
+        "io" => .Io,
+        "back" => .Back,
+        "hold" => .Hold,
+        _ => {
+            let line: u64 = if v is .Named { line, .. } { line } else { 0 }
+            fail ron.Bad {
+                line,
+                message: "Unexpected variant named `$name`, expected one of `lin`, `in`, `in2`, `out`, `out2`, `snap`, `io`, `back`, `hold`",
+            }
+        },
+    }
+}
