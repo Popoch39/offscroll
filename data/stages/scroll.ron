@@ -29,4 +29,9 @@
         (part: "w.plat", at: (2020.8, -1156.8), scale: (5.03, 3.47)),
         (part: "w.plat", at: (0, -2265.6), scale: (5.03, 3.47)),
     ],
+    forms: (
+        behind: [(part: "w.slab", at: (62.67, 0), scale: (5.19, 4))],
+        low: [(part: "w.plat", at: (0, 0), scale: (5.03, 3.47))],
+        high: [(part: "w.plat", at: (0, 0), scale: (5.03, 3.47))],
+    ),
 )

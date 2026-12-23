@@ -169,6 +169,16 @@ const GORGE_PARTS = (() => {
     for (let i = 0; i < 8; i++) { const x = -w + 34 + i * 39.8; P.stroke([[x, 22], [x, 34]], 3.6, { erase: .6, dry: .15 }); }
     plank(P, -w, w, 11, 11, 6); P.stroke([[-w + 6, 21], [0, 22], [w - 6, 21]], [.8, 1.6, .8], { erase: .8, dry: .15 }); for (let i = 1; i < 6; i++) { const x = -w + i * w / 3; P.stroke([[x, 4], [x, 18]], .8, { erase: .55, dry: .2 }); }
   };
+  // The same boards without the scaffolding, for a platform that hangs.
+  const perch = P => {
+    const w = 173;
+    P.wash([[-w + 12, 20, 1], [w - 12, 20, 1], [w - 34, 34], [-w + 34, 34]], { tone: 1.1, knock: 1, halo: 2, rough: 1, mott: .4 });
+    plank(P, -w, w, 11, 11, 9); P.stroke([[-w + 6, 21], [0, 22], [w - 6, 21]], [.8, 1.6, .8], { erase: .8, dry: .15 }); for (let i = 1; i < 6; i++) { const x = -w + i * w / 3; P.stroke([[x, 4], [x, 18]], .8, { erase: .55, dry: .2 }); }
+    // Where the ropes are tied.
+    for (const s of [-1, 1]) { P.stroke([[s * 155 - 7, 8], [s * 155 + 7, 14]], 3, { ch: 'V', tone: 1.1, halo: 1 }); P.stroke([[s * 155 + 7, 8], [s * 155 - 7, 14]], 3, { ch: 'V', tone: 1.1, halo: 1 }); }
+  };
+  // One stretch of rope, drawn many times as tall. Pale: it only passes behind the fight.
+  const rope = P => P.stroke([[0, -100], [0, 0]], [1.1, 1.1], { tone: .55, dry: .1, bristle: 3, fx: 1, butt: true });
   // What carries the stage: stilts that go down into the mist.
   const stilts = P => {
     for (const [x, foot, w] of [[-250, -330, 13], [-120, -150, 11], [120, 150, 11], [250, 330, 13]]) { P.stroke([[x, 60], [lerp(x, foot, .4), 330], [foot, 860]], [w, w * .95, w * .9], { tone: [.62, .42, .2, 0], dry: [.04, .12, .25, .5], bristle: 5, rough: .06, fx: 1 }); }
@@ -181,6 +191,6 @@ const GORGE_PARTS = (() => {
     at('k.far', -1700, -760, 1700, 660, .56, far), at('k.cliff', -1700, -860, 1700, 860, .66, cliff),
     at('k.townLeft', -1450, -720, -760, 480, 1.15, townLeft), at('k.townRight', 800, -790, 1420, 450, 1.15, townRight),
     at('k.great', -330, -4, 330, 1020, 1.1, great), at('k.small', -40, -6, 40, 106, 2.4, small), at('k.tall', -32, -6, 32, 114, 2.4, tall), at('k.wish', -28, -40, 28, 36, 1.6, wish),
-    at('k.deck', -830, -14, 830, 170, 2.44, deck), at('k.balcony', -190, -8, 190, 246, 2.4, balcony), at('k.stilts', -380, 40, 380, 880, 1, stilts),
+    at('k.deck', -830, -14, 830, 170, 2.44, deck), at('k.balcony', -190, -8, 190, 246, 2.4, balcony), at('k.perch', -190, -8, 190, 46, 2.4, perch), at('k.rope', -4, -100, 4, 0, 1, rope), at('k.stilts', -380, 40, 380, 880, 1, stilts),
   ];
 })();

@@ -16,6 +16,14 @@ _Avoid_: Combo counter, score
 The finishing hit on the last stock of the last opponent. Offline, it plays in slow motion.
 _Avoid_: Final hit, match point
 
+**Form**:
+The layout a stage is played in: its original one, or one of the three competitive forms (flat, 2 platforms, 3 platforms), whose ground is the same on every stage.
+_Avoid_: Variant, version, omega
+
+**Hour**:
+A moment of the match that a stage has its own colours for. The scenery blends from one to the next as the timer runs.
+_Avoid_: Phase, time of day
+
 ## Ghanta
 
 **Bell hit**:

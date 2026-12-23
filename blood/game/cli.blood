@@ -5,8 +5,9 @@ pub const HELP: str = "Usage: game [OPTIONS]
 
   --windowed                 Start in a window, whatever the settings say
   --match <options>          Start in a match. Comma separated, for example:
-                             zibel,ghanta:cpu7,stage=raft,stocks=3,time=420,seed=1
-                             (<fighter>[:cpu1..cpu9][:<palette>])
+                             zibel,ghanta:cpu7,stage=raft,form=two,stocks=3,time=420,seed=1
+                             (<fighter>[:cpu1..cpu9][:<palette>], and form=flat, two or three for the
+                             competitive forms of a stage)
   --replay <file>            Play a recorded match and check it against its hashes
   --bench <seconds>          4 CPU fighters at 2560x1440 with every effect, then report frame times
   --bench-offscreen          Same without a window (20 seconds unless --bench gives a length)
@@ -41,6 +42,7 @@ pub struct MatchOptions {
     pub fighters: Vec<FighterOptions> = []
     /// Name or number.
     pub stage: Option<str> = .None
+    pub form: content.Form = content.Form.Original
     pub stocks: Option<u8> = .None
     pub time: Option<u16> = .None
     pub seed: u64 = 1
@@ -168,6 +170,8 @@ priv fn match_options(text: str) -> MatchOptions fails { CliError } {
         let v: str = item[at + 1..].clone()
         if key == "stage" {
             m.stage = .Some(v.clone())
+        } else if key == "form" {
+            m.form = form_named(v)?
         } else if key == "stocks" {
             m.stocks = .Some(number("stocks", v, 1, 99)?.to_u8())
         } else if key == "time" {
@@ -182,6 +186,12 @@ priv fn match_options(text: str) -> MatchOptions fails { CliError } {
         fail CliError { why: "a match takes 1 to ${sim.MAX_FIGHTERS} fighters" }
     }
     m
+}
+
+priv fn form_named(name: str) -> content.Form fails { CliError } {
+    let names: [str; 4] = ["original", "flat", "two", "three"]
+    for i in 0..names.len { if name == names[i] { return content.Form.of(i) } }
+    fail CliError { why: "form is original, flat, two or three, not ${std.text.fmt_quoted(name)}" }
 }
 
 priv fn fighter_options(item: str) -> FighterOptions fails { CliError } {

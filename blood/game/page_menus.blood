@@ -137,15 +137,19 @@ pub fn RulesPage.draw(p: RulesPage, shared: Shared, mut list: draw.DrawList, can
 
 pub struct StagesPage {
     pub list: List
-    /// The start of a match on each stage, with the chosen fighters.
+    pub forms: List
+    /// The start of a match on each stage, with the chosen fighters. Indexed like `Content.stages`.
     pub views: Vec<view.View>
 }
 
 pub fn StagesPage.new(shared: Shared) -> StagesPage {
     // One more line than there are stages, for a random one.
-    let list = List.across(shared.content.stages.len() + 1)
+    let list = List.across(shared.content.worlds() + 1)
     list.cursor = std.num.min(shared.stage.to_u64(), list.len() - 1)
     list.settle()
+    let forms = List.new(content.Form.COUNT)
+    forms.cursor = shared.form.index()
+    forms.settle()
     let views: Vec<view.View> = []
     for stage in 0..shared.content.stages.len() {
         let plan = lobby_plan(shared, stage.to_u8(), 0) ?? Plan.empty()
@@ -158,25 +162,29 @@ pub fn StagesPage.new(shared: Shared) -> StagesPage {
         ]
         views.push(view.View.new(shared.content, state, looks))
     }
-    StagesPage { list, views }
+    StagesPage { list, forms, views }
 }
 
 pub fn StagesPage.update(mut p: StagesPage, mut shared: Shared, time: Time) -> Go {
     let menu = shared.devices.menu()
     let moved = p.list.update(menu, time.dt)
+    if p.forms.update(menu, time.dt) { moved = true }
     click(mut shared, menu, moved)
     if menu.has(.Cancel) { return .Reselect }
     if !(menu.has(.Confirm) || menu.has(.Start)) { return .Stay }
     shared.stage = p.list.cursor.to_u8()
-    let stage = shared.stage_for(shared.stage)
+    shared.form = content.Form.of(p.forms.cursor)
+    let stage = shared.stage_for(shared.stage, shared.form)
     let seed = shared.next_seed()
     if lobby_plan(shared, stage, seed) is .Some(plan) { .Fight(plan) } else { .Menu }
 }
 
 pub fn StagesPage.draw(mut p: StagesPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
-    let on_stage = p.list.cursor < p.views.len()
+    let worlds = shared.content.worlds()
+    let on_stage = p.list.cursor < worlds
     if on_stage {
-        p.views[p.list.cursor].frame(shared.content, 1.0, canvas.dt, canvas.size, view.Overlay { no_hud: true }, mut list)
+        let shown = shared.content.stage_in(p.list.cursor, content.Form.of(p.forms.cursor))
+        p.views[shown].frame(shared.content, 1.0, canvas.dt, canvas.size, view.Overlay { no_hud: true }, mut list)
     }
     let ui = if on_stage { overlay_sheet(shared, mut list, canvas) } else { sheet(shared, mut list, canvas) }
     if !on_stage { ui.backdrop(mut list, 1.0) }
@@ -184,11 +192,21 @@ pub fn StagesPage.draw(mut p: StagesPage, shared: Shared, mut list: draw.DrawLis
     let count = p.list.len()
     let step = 2280.0 / count.to_f32()
     for i in 0..count {
-        let title: view str = if i < shared.content.stages.len() { shared.content.stages[i].title } else { "Random" }
+        let title: view str = if i < worlds { shared.content.stages[i].title } else { "Random" }
         let left = -1090.0 + step * i.to_f32()
         let size = 92.0 * ((step - 150.0) / ui.width(title, 92.0).max(1.0)).min(1.0)
         let rows = Rows { left, right: left + step - 120.0, top: 550.0, step: 0.0, size, list: p.list }
         ui.row(mut list, rows, i, title, .None, true)
+    }
+    // The forms, one under the other: up and down change them while left and right change the stage. On strips of ink, to
+    // be read over any stage.
+    for i in 0..content.Form.COUNT {
+        let y = -440.0 + 88.0 * i.to_f32()
+        let focus = p.forms.focus_of(i)
+        let right = -800.0 + 40.0 * focus
+        stroke(mut list, [-1140.0, y - 16.0], [right, y - 16.0], 36.0, 1.0, 5.0 + i.to_f32(), .Ink, [0.0, 0.15])
+        stroke(mut list, [-1140.0, y - 16.0], [right, y - 16.0], 38.0, focus, 5.0 + i.to_f32(), .Pigment(ACCENT), [0.0, 0.15])
+        let _ = ui.text(mut list, content.Form.of(i).title(), [-1090.0 + 18.0 * focus, y], 50.0, .Left, .Paper)
     }
     let r = shared.store.settings.rules
     let training = if shared.lobby is .Some(lobby) { lobby.training } else { false }

@@ -114,8 +114,33 @@ test "the fingerprint only changes with the data" {
         let first = shipped()?
         let second = shipped()?
         assert first.hash == second.hash
-        assert first.hash == 0x800a_942b_a711_a82e
+        assert first.hash == 0xf85f_e5b3_e74a_3b77
     }
+}
+
+test "the competitive forms are the same on every stage" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        assert content.stages.len() == content.worlds() * Form.COUNT
+        for form in [Form.Flat, Form.Two, Form.Three] {
+            let first = content.game.stages[content.stage_in(0, form)].clone()
+            for world in 0..content.worlds() {
+                let i = content.stage_in(world, form)
+                assert content.stages[i].form == form && content.stages[i].title == content.stages[world].title
+                assert same_ground(content.game.stages[i], first)
+            }
+            // Platforms, on top of the main floor.
+            assert first.floors.len() == [1u64, 1, 3, 4][form.index()]
+        }
+        // The first two stages are the references of docs/mechanics.md.
+        assert same_ground(content.game.stages[0], content.game.stages[content.stage_in(0, .Three)])
+        assert same_ground(content.game.stages[1], content.game.stages[content.stage_in(0, .Flat)])
+    }
+}
+
+priv fn same_ground(a: sim.StageDef, b: sim.StageDef) -> bool {
+    a.floors == b.floors && a.solids == b.solids && a.ledges == b.ledges && a.blast == b.blast && a.camera == b.camera
+        && a.spawns == b.spawns && a.respawns == b.respawns
 }
 
 // ---------------------------------------------------------------- broken files

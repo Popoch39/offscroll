@@ -45,7 +45,9 @@ pub linear struct Shared {
     /// Identifies the frame data, for replays and online play.
     pub fingerprint: u64
     pub lobby: Option<Lobby> = .None
+    /// The last choice on the stage page, for [[Shared.stage_for]].
     pub stage: u8 = 0
+    pub form: content.Form = content.Form.Original
     pub replay_dir: Option<str>
     /// Where online matches are hosted.
     pub port: u16 = net.DEFAULT_PORT
@@ -80,12 +82,13 @@ pub fn Shared.controls(s: Shared, source: Source, profile: u64) -> sim.Controls 
     s.devices.controls(source, s.store.settings.profiles[profile])
 }
 
-/// The stage behind a choice. The one after the last means a random one.
-pub fn Shared.stage_for(mut s: Shared, choice: u8) -> u8 {
-    let count = s.content.stages.len()
-    if choice.to_u64() < count { return choice }
+/// The stage behind a choice: a stage of the roster, in one of its forms. The one after the last means a random one.
+pub fn Shared.stage_for(mut s: Shared, choice: u8, form: content.Form) -> u8 {
+    let count = s.content.worlds()
+    if choice.to_u64() < count { return s.content.stage_in(choice.to_u64(), form) }
     // The low bits of the seed barely change from one match to the next.
-    ((s.next_seed() >> 33) % std.num.max(count, 1)).to_u8()
+    let world = (s.next_seed() >> 33) % std.num.max(count, 1)
+    s.content.stage_in(world, form)
 }
 
 /// A failure loses nothing: the settings stay in memory, and the next save tries again.

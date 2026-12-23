@@ -21,4 +21,9 @@
         (part: "w.water", at: (0, 560), scale: (1, 1), depth: (0.1, 0.24), mist: (0.55, (0.7, 0.05, 1.2, 2.2))),
         (part: "w.slab", at: (62.67, 0), scale: (5.19, 4)),
     ],
+    forms: (
+        behind: [(part: "w.slab", at: (62.67, 0), scale: (5.19, 4))],
+        low: [(part: "w.plat", at: (0, 0), scale: (5.03, 3.47))],
+        high: [(part: "w.plat", at: (0, 0), scale: (5.03, 3.47))],
+    ),
 )

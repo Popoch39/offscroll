@@ -47,4 +47,23 @@
         (part: "k.balcony", at: (2208, -1200), scale: (5, 5)),
         (part: "k.deck", at: (0, 0), scale: (5, 5)),
     ],
+    // The deck is a little shorter here, and the high platform hangs from ropes: no stilt crosses the middle of the fight.
+    forms: (
+        behind: [
+            (part: "k.stilts", at: (0, 0), scale: (4.76, 5)),
+            (part: "k.small", at: (-3515, 180), scale: (3, 3), ink: Light, swing: (4, 3.4), glow: ("k.glow", (0, 126), 4.2, 0.55)),
+            (part: "k.small", at: (3515, 180), scale: (3, 3), ink: Light, swing: (4, 3.1), glow: ("k.glow", (0, 126), 4.2, 0.55)),
+            (part: "k.tall", at: (-2715, 480), scale: (2.6, 2.6), ink: Light, swing: (4, 3.7), glow: ("k.glow", (0, 130), 3.8, 0.55)),
+            (part: "k.tall", at: (2715, 480), scale: (2.6, 2.6), ink: Light, swing: (4, 3.9), glow: ("k.glow", (0, 130), 3.8, 0.55)),
+        ],
+        low: [(part: "k.balcony", at: (0, 0), scale: (4.8, 4.82))],
+        high: [
+            (part: "k.rope", at: (-745, 60), scale: (5, 52)),
+            (part: "k.rope", at: (745, 60), scale: (5, 52)),
+            (part: "k.small", at: (-520, 120), scale: (1.7, 1.7), ink: Light, swing: (4, 2.9), glow: ("k.glow", (0, 71), 2.4, 0.5)),
+            (part: "k.small", at: (520, 120), scale: (1.7, 1.7), ink: Light, swing: (4, 3.3), glow: ("k.glow", (0, 71), 2.4, 0.5)),
+            (part: "k.perch", at: (0, 0), scale: (4.8, 5)),
+        ],
+        front: [(part: "k.deck", at: (0, 0), scale: (4.76, 5))],
+    ),
 )

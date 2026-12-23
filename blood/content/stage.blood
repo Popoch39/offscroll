@@ -1,8 +1,32 @@
 /// Stages: geometry for the simulation, and the painted parts around it.
 namespace content
 
+/// The layout of a stage. The original is its own, the three others are the same on every stage, for competition.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Form {
+    Original
+    Flat
+    Two
+    Three
+}
+
+pub const Form.COUNT: u64 = 4
+
+pub fn Form.of(index: u64) -> Form { std.arena.Ordinal.of(index % Form.COUNT) }
+
+pub fn Form.title(f: Form) -> view str {
+    match f {
+        .Original => "Original",
+        .Flat => "Flat",
+        .Two => "2 platforms",
+        .Three => "3 platforms",
+    }
+}
+
 pub struct StageLook {
+    /// The same in every form.
     pub title: str
+    pub form: Form
     /// Back to front.
     pub sprites: Vec<Sprite>
     /// The colours of this stage alone, as the match goes on. Empty for a stage that only uses the scenery's pigment.
@@ -110,72 +134,149 @@ pub struct Mist {
     pub shape: [f32; 4]
 }
 
-priv fn build_stage(move file: StageFile, atlas: draw.Atlas, report: Report) -> (sim.StageDef, StageLook) fails { Error } {
-    check(report, !file.floors.is_empty(), "floors", "a stage needs a floor")?
-    for i in 0..file.floors.len() {
-        check(report, file.floors[i].x0 < file.floors[i].x1, "floors[$i]", "x0 must be left of x1")?
+priv fn build_stage(file: StageFile, atlas: draw.Atlas, report: Report) -> (sim.StageDef, StageLook) fails { Error } {
+    let def = sim.StageDef {
+        name: file.name.clone(),
+        floors: file.floors.clone(),
+        solids: file.solids.clone(),
+        ledges: file.ledges.clone(),
+        blast: file.blast,
+        camera: file.camera,
+        spawns: file.spawns.clone(),
+        respawns: file.respawns.clone(),
     }
-    for i in 0..file.ledges.len() {
-        let l = file.ledges[i]
+    check_ground(def, report)?
+    let sprites = build_sprites(file.sprites, "sprites", atlas, report)?
+    (def, StageLook { title: file.name.clone(), form: .Original, sprites, hours: build_hours(file, report)? })
+}
+
+/// A stage on the shared ground of a competitive form, in front of its own distance.
+priv fn build_form(
+    file: StageFile,
+    shared: FormsFile,
+    form: Form,
+    atlas: draw.Atlas,
+    report: Report,
+    shared_report: Report,
+) -> (sim.StageDef, StageLook) fails { Error } {
+    let own: view FormFile = match form {
+        .Two => shared.two,
+        .Three => shared.three,
+        _ => shared.flat,
+    }
+    let floors: Vec<sim.Floor> = [shared.floor]
+    for p in own.platforms { floors.push(p) }
+    let def = sim.StageDef {
+        name: "${file.name}, ${form.title()}",
+        floors,
+        solids: shared.solids.clone(),
+        ledges: shared.ledges.clone(),
+        blast: own.blast,
+        camera: own.camera,
+        spawns: shared.spawns.clone(),
+        respawns: own.respawns.clone(),
+    }
+    check_ground(def, shared_report)?
+
+    let sprites = build_sprites(file.sprites, "sprites", atlas, report)?
+    sprites.retain { s => s.depth.is_some() }
+    for s in build_sprites(file.forms.behind, "forms.behind", atlas, report)? { sprites.push(s) }
+    let low = build_sprites(file.forms.low, "forms.low", atlas, report)?
+    let high = build_sprites(file.forms.high, "forms.high", atlas, report)?
+    let lowest = std.f32.MAX
+    for p in own.platforms { lowest = lowest.min(p.y) }
+    for p in own.platforms {
+        let by = [(p.x0 + p.x1) * 0.5 * rig.PAINT_PER_UNIT, -p.y * rig.PAINT_PER_UNIT]
+        if p.y > lowest {
+            for s in high { sprites.push(s.moved(by)) }
+        } else {
+            for s in low { sprites.push(s.moved(by)) }
+        }
+    }
+    for s in build_sprites(file.forms.front, "forms.front", atlas, report)? { sprites.push(s) }
+    (def, StageLook { title: file.name.clone(), form, sprites, hours: build_hours(file, report)? })
+}
+
+priv fn Sprite.moved(s: Sprite, by: [f32; 2]) -> Sprite {
+    let motion = match s.motion {
+        .Garland { end, sag, count } => Motion.Garland { end: [end[0] + by[0], end[1] + by[1]], sag, count },
+        other => other,
+    }
+    Sprite { at: [s.at[0] + by[0], s.at[1] + by[1]], motion, ..s }
+}
+
+priv fn check_ground(d: sim.StageDef, report: Report) fails { Error } {
+    check(report, !d.floors.is_empty(), "floors", "a stage needs a floor")?
+    for i in 0..d.floors.len() {
+        check(report, d.floors[i].x0 < d.floors[i].x1, "floors[$i]", "x0 must be left of x1")?
+    }
+    for i in 0..d.ledges.len() {
+        let l = d.ledges[i]
         check(report, l.inward.abs() == 1.0, "ledges[$i].inward", "must be 1 or -1")?
-        check(report, l.floor.to_u64() < file.floors.len(), "ledges[$i].floor", "no such floor")?
-        let floor = file.floors[l.floor.to_u64()]
+        check(report, l.floor.to_u64() < d.floors.len(), "ledges[$i].floor", "no such floor")?
+        let floor = d.floors[l.floor.to_u64()]
         let end = if l.inward > 0.0 { floor.x0 } else { floor.x1 }
         check(report, l.corner == sim.vec2(end, floor.y), "ledges[$i].corner", "must be the end of its floor")?
     }
-    for i in 0..file.solids.len() {
-        let ok: bool = file.solids[i].len() >= 3 && turns_left(file.solids[i])
+    for i in 0..d.solids.len() {
+        let ok: bool = d.solids[i].len() >= 3 && turns_left(d.solids[i])
         check(report, ok, "solids[$i]", "must be convex and counter-clockwise")?
     }
-    let blast = file.blast
-    let camera = file.camera
+    let blast = d.blast
+    let camera = d.camera
     check(report, blast.left < blast.right && blast.bottom < blast.top, "blast", "bounds are inside out")?
     check(report, camera.left < camera.right && camera.bottom < camera.top, "camera", "bounds are inside out")?
     let inside = blast.left < camera.left && blast.right > camera.right && blast.top > camera.top && blast.bottom < camera.bottom
     check(report, inside, "camera", "must be inside the blast lines")?
 
-    check_points(file.spawns, "spawns", camera, report)?
-    for i in 0..file.spawns.len() {
-        let p = file.spawns[i]
-        let on_floor = file.floors.any { f => f.y == p.y && p.x > f.x0 && p.x < f.x1 }
+    check_points(d.spawns, "spawns", camera, report)?
+    for i in 0..d.spawns.len() {
+        let p = d.spawns[i]
+        let on_floor = d.floors.any { f => f.y == p.y && p.x > f.x0 && p.x < f.x1 }
         check(report, on_floor, "spawns[$i]", "is not on a floor")?
     }
-    check_points(file.respawns, "respawns", camera, report)?
+    check_points(d.respawns, "respawns", camera, report)?
+}
 
-    let sprites: Vec<Sprite> = Vec.with_capacity(file.sprites.len())
-    for i in 0..file.sprites.len() {
-        let s = file.sprites[i]
-        let .Some(part) = atlas.part(s.part) else {
-            fail error(report, "sprites[$i].part", "no part ${quoted(s.part)} in the atlas")
+/// `field` is where the list is in the file, for the errors.
+priv fn build_sprites(files: [SpriteFile], field: str, atlas: draw.Atlas, report: Report) -> Vec<Sprite> fails { Error } {
+    let sprites: Vec<Sprite> = Vec.with_capacity(files.len())
+    for i in 0..files.len() {
+        let place = "${field}[$i]"
+        let .Some(part) = atlas.part(files[i].part) else {
+            fail error(report, "$place.part", "no part ${quoted(files[i].part)} in the atlas")
         }
         let depth: Option<Depth> = .None
-        if s.depth is .Some(d) { depth = .Some(Depth { follow: d.0, zoom: d.1 }) }
+        if files[i].depth is .Some(d) { depth = .Some(Depth { follow: d.0, zoom: d.1 }) }
         let mist: Option<Mist> = .None
-        if s.mist is .Some(m) {
+        if files[i].mist is .Some(m) {
             let (a, b, c, d) = m.1
             mist = .Some(Mist { alpha: m.0, shape: [a, b, c, d] })
         }
         let glow: Option<Glow> = .None
-        if s.glow is .Some(g) {
+        if files[i].glow is .Some(g) {
             let .Some(halo) = atlas.part(g.0) else {
-                fail error(report, "sprites[$i].glow", "no part ${quoted(g.0)} in the atlas")
+                fail error(report, "$place.glow", "no part ${quoted(g.0)} in the atlas")
             }
             glow = .Some(Glow { part: halo, at: [g.1.0, g.1.1], scale: g.2, alpha: g.3 })
         }
-        let motion = motion_of(s, report, i)?
+        let motion = motion_of(files[i], report, place)?
         sprites.push(Sprite {
             part,
-            at: [s.at.0, s.at.1],
-            angle: s.angle,
-            scale: [s.scale.0, s.scale.1],
+            at: [files[i].at.0, files[i].at.1],
+            angle: files[i].angle,
+            scale: [files[i].scale.0, files[i].scale.1],
             depth,
             mist,
-            ink: s.ink,
+            ink: files[i].ink,
             glow,
             motion,
         })
     }
+    sprites
+}
 
+priv fn build_hours(file: StageFile, report: Report) -> Vec<Hour> fails { Error } {
     let hours: Vec<Hour> = Vec.with_capacity(file.hours.len())
     for i in 0..file.hours.len() {
         let h = file.hours[i]
@@ -189,32 +290,29 @@ priv fn build_stage(move file: StageFile, atlas: draw.Atlas, report: Report) -> 
             risen: h.risen,
         })
     }
-    let StageFile { name, floors, solids, ledges, spawns, respawns, .. } = move file
-    let title = name.clone()
-    let look = StageLook { title, sprites, hours }
-    (sim.StageDef { name, floors, solids, ledges, blast, camera, spawns, respawns }, look)
+    hours
 }
 
 /// A part moves in one way at most.
-priv fn motion_of(s: SpriteFile, report: Report, i: u64) -> Motion fails { Error } {
+priv fn motion_of(s: SpriteFile, report: Report, place: str) -> Motion fails { Error } {
     let ways: u64 = 0
     let motion = Motion.Still
     if s.swing is .Some(w) {
-        check(report, w.1 > 0.0, "sprites[$i].swing", "a swing takes some time")?
+        check(report, w.1 > 0.0, "$place.swing", "a swing takes some time")?
         motion = .Swing { degrees: w.0, seconds: w.1 }
         ways += 1
     }
     if s.garland is .Some(g) {
-        check(report, g.2 > 0, "sprites[$i].garland", "nothing hangs from it")?
+        check(report, g.2 > 0, "$place.garland", "nothing hangs from it")?
         motion = .Garland { end: [g.0.0, g.0.1], sag: g.1, count: g.2 }
         ways += 1
     }
     if s.rise is .Some(r) {
-        check(report, r.3 > 0.0, "sprites[$i].rise", "a rise takes some time")?
+        check(report, r.3 > 0.0, "$place.rise", "a rise takes some time")?
         motion = .Rise { count: r.0, size: [r.1, r.2], seconds: r.3 }
         ways += 1
     }
-    check(report, ways <= 1, "sprites[$i]", "moves in more than one way")?
+    check(report, ways <= 1, place, "moves in more than one way")?
     motion
 }
 
