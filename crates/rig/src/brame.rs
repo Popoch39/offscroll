@@ -123,7 +123,7 @@ fn around(pitch: f32, across: f32, near: f32) -> (f32, f32) {
 
 /// The blade is on the far side of the body.
 fn is_beyond(q: &Pose) -> bool {
-    sin_cos(q.get(P::Az)).0 < -0.1
+    sin_cos(q.get(P::Az) + q.get(P::Aw)).0 < -0.1
 }
 
 impl Joints {
@@ -175,15 +175,19 @@ impl crate::skeleton::Body for Body {
 
         // The near arm carries the hilt. Planted, the ground does, and both arms follow.
         let (mut arm, mut reach, mut pitch, mut seen) = (q.get(P::NA), q.get(P::NR), q.get(P::SA), 1.0);
-        let turned_by = q.get(P::Az);
-        if turned_by != 0.0 {
+        let (arm_turn, wrist_turn) = (q.get(P::Az), q.get(P::Aw));
+        if arm_turn != 0.0 || wrist_turn != 0.0 {
             // The turn is measured in the picture, whichever way the body faces meanwhile.
-            let (near, along) = sin_cos(turned_by);
             let yaw = q.get(P::Yaw);
-            let across = along * yaw / (yaw * yaw).max(0.09);
+            let flat = |turn: f32| {
+                let (near, along) = sin_cos(turn);
+                (along * yaw / (yaw * yaw).max(0.09), near)
+            };
+            let (across, near) = flat(arm_turn);
             let share;
             (arm, share) = around(arm, across.clamp(-1.0, 1.0), near);
             reach *= share;
+            let (across, near) = flat(arm_turn + wrist_turn);
             (pitch, seen) = around(pitch, across, near);
         }
         let sword_angle = pitch + turn;

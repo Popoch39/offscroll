@@ -60,8 +60,8 @@ class BrameRig {
     // sword and hands. The near arm carries the hilt; planted, the ground does and both arms follow.
     // Turned around him (az), blade and arm lose the length that points at us, and the near side of the turn looks lower.
     let nA = q.nA, nR = q.nR, sA = q.sA, seen = 1, stuck = 0;
-    if (q.az) { const n = Math.sin(q.az * D2R), x = Math.cos(q.az * D2R) * q.yaw / Math.max(.09, q.yaw * q.yaw), turn = (p, x) => { const c = Math.cos(p * D2R), v = [c * x, Math.sin(p * D2R) + c * n * .24]; return [Math.atan2(v[1], v[0]) / D2R, Math.hypot(v[0], v[1])]; }; let k; [nA, k] = turn(nA, clamp(x, -1, 1)); nR *= k; [sA, seen] = turn(sA, x); }
-    J.beyond = Math.sin(q.az * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
+    if (q.az || q.aw) { const turn = (p, az, most) => { const n = Math.sin(az * D2R), x = clamp(Math.cos(az * D2R) * q.yaw / Math.max(.09, q.yaw * q.yaw), -most, most), c = Math.cos(p * D2R), v = [c * x, Math.sin(p * D2R) + c * n * .24]; return [Math.atan2(v[1], v[0]) / D2R, Math.hypot(v[0], v[1])]; }; let k; [nA, k] = turn(nA, q.az, 1); nR *= k; [sA, seen] = turn(sA, q.az + q.aw, 1e9); }
+    J.beyond = Math.sin((q.az + q.aw) * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
     // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.
     if (q.pl > 0) { const h = polar([q.plx, 0], q.sA + 180, L.planted - slide), k = clamp((Math.sin(q.sA * D2R) - .3) / .5); stuck = q.pl * k * k * (3 - 2 * k); H0 = mix(H0, h, stuck); }
     // shoulder blades glide towards what the hands reach for
