@@ -81,3 +81,17 @@ out/game --bench 20                         # only to measure frame times
 - Determinism test: the same inputs replayed, and replayed through save and restore, give identical state hashes.
 - Any change to the tick or the renderer needs a benchmark run, with 1% lows before and after.
 - Training mode shows hitboxes, hurtboxes, frame advance, and startup, active and recovery frames. Build it early: tuning depends on it.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles, recorded on each ticket's `Status:` line: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

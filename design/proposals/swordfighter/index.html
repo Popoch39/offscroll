@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">
+<title>Offscroll: three swordfighters</title>
+<style>
+:root { --paper: #f0e8d6; --ink: #1a1719; --wash: #665f57; font: 500 17px/1.5 "Alegreya Sans", "Adwaita Sans", system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+@font-face { font-family: "Offscroll Brush"; src: url(../../brand/fonts/OffscrollBrush.woff); }
+@font-face { font-family: "Alegreya Sans"; src: url(../../brand/fonts/AlegreyaSans-Regular.ttf); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; src: url(../../brand/fonts/AlegreyaSans-Bold.ttf); }
+* { box-sizing: border-box; } body { margin: 0 auto; max-width: 2000px; padding: 32px 40px 64px; }
+h1, h2 { font-family: "Offscroll Brush", serif; font-weight: 400; line-height: 1; margin: 0; } h1 { font-size: 44px; } h2 { font-size: 76px; }
+main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px; margin-top: 28px; } article { border-top: 3px solid var(--ink); padding-top: 18px; }
+img { display: block; width: 100%; height: auto; } .hero { aspect-ratio: 13 / 15; object-fit: contain; } .hero:not([src]) { visibility: hidden; }
+p { margin: 10px 0; max-width: 60ch; } small { color: var(--wash); font-size: 15px; }
+.role { font-size: 24px; font-weight: 700; margin: 6px 0 0; } article > p:not(.role) { min-height: 4.5em; } figure { margin: 22px 0 0; } figcaption { color: var(--wash); padding-top: 6px; }
+dl { display: grid; grid-template-columns: 92px 1fr; gap: 8px 18px; margin: 26px 0 0; } dt { font-weight: 700; } dd { margin: 0; }
+.line-up { display: flex; justify-content: center; gap: 24px; } .line-up img { width: 210px; }
+@media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } body { padding: 20px; } }
+</style>
+</head>
+<body>
+<h1>Three swordfighters</h1>
+<div class="line-up"><img data-src="guara-silhouette.png" alt="Silhouette of guara"><img data-src="brame-silhouette.png" alt="Silhouette of brame"><img data-src="lacuna-silhouette.png" alt="Silhouette of lacuna"></div>
+<main>
+<article id="guara">
+<h2>GUARA</h2><p class="role">The wanderer</p><p>A maned wolf who sold his name to pay for his sword. He walks where the wind goes, and the wind has started to follow.</p>
+<img class="hero" data-src="guara.png" alt="GUARA, full figure">
+<figure><img data-src="guara-face.png" alt=""><figcaption>Notched ear and ring, reed between the teeth, tired half-smile</figcaption></figure>
+<figure><img data-src="guara-blade.png" alt=""><figcaption>Ink spine, blank body, indigo only on the edge that cuts</figcaption></figure>
+<figure><img data-src="guara-cloth.png" alt=""><figcaption>One arm out of the robe, the other resting inside it</figcaption></figure>
+<dl><dt>Plays like</dt><dd>A mobile duelist: long, fast, precise cuts</dd><dt>Signature</dt><dd>Tailwind. Moving without stopping fills his mane with wind. When it is full, his next side special sends a gust that carries the cut further</dd><dt>KO move</dt><dd>Forward smash, only when the tip of the blade connects</dd><dt>Recovery</dt><dd>Rides his own gust, long and sideways</dd><dt>Weakness</dt><dd>Weak up close, and standing still costs him his wind</dd></dl>
+</article>
+<article id="brame">
+<h2>BRAME</h2><p class="role">The fallen king</p><p>A stag who broke his crown of antlers and his sword defending a forest that burned anyway. He mended everything with gold, except what he lost that day.</p>
+<img class="hero" data-src="brame.png" alt="BRAME, full figure">
+<figure><img data-src="brame-face.png" alt=""><figcaption>Dark tear line, one snapped antler, the other rejoined</figcaption></figure>
+<figure><img data-src="brame-blade.png" alt=""><figcaption>Greatsword in three pieces, held by gold; the guard is grown antler</figcaption></figure>
+<figure><img data-src="brame-cloth.png" alt=""><figcaption>Leaf pauldron, scale cuirass, chain of office half lost in the ruff</figcaption></figure>
+<dl><dt>Plays like</dt><dd>A heavy sword: slow, huge arcs, real armour</dd><dt>Signature</dt><dd>Mended. Taking hits cracks him open and gold shows through. At full cracks, one smash releases it all, then he is brittle</dd><dt>KO move</dt><dd>Up smash, antlers first, blade second</dd><dt>Recovery</dt><dd>A rising leap with armour, short sideways</dd><dt>Weakness</dt><dd>A big target, easy to combo, beaten off stage</dd></dl>
+</article>
+<article id="lacuna">
+<h2>LACUNA</h2><p class="role">The erased duelist</p><p>A caracal whose portrait was scraped off the scroll by someone who left before finishing. Lacuna climbed back out, holding the scraper.</p>
+<img class="hero" data-src="lacuna.png" alt="LACUNA, full figure">
+<figure><img data-src="lacuna-face.png" alt=""><figcaption>Ear tufts like wet brushes, and tear lines that never dried</figcaption></figure>
+<figure><img data-src="lacuna-blade.png" alt=""><figcaption>A blade of bare paper: only its edges were ever painted</figcaption></figure>
+<figure><img data-src="lacuna-cloth.png" alt=""><figcaption>Wet hair, plum lining, and scrape marks that show the drawing underneath</figcaption></figure>
+<dl><dt>Plays like</dt><dd>The classic all-round swordfighter, closest to the genre’s standard</dd><dt>Signature</dt><dd>Erase. A well-timed counter scrapes a gap in the air, and Lacuna can step through it once to come out behind the attacker</dd><dt>KO move</dt><dd>Counter, or forward smash at the tip</dd><dt>Recovery</dt><dd>A clean rising cut, fast and vertical</dd><dt>Weakness</dt><dd>No projectile, average weight, relies on good timing</dd></dl>
+</article>
+</main>
+<script>
+// Live preview: each picture is fetched again every two seconds and swapped once it has loaded.
+const refresh = () => { for (const el of document.querySelectorAll('img[data-src]')) { const next = new Image(); next.onload = () => { el.src = next.src; }; next.src = el.dataset.src + '?t=' + Date.now(); } };
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

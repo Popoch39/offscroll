@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Swordfighter painter</title><style>html,body{margin:0;background:#f0e8d6;overflow:hidden}canvas{display:block}</style><body>
+<script src="../../ink-wash/src/engine.js"></script><script src="../../ink-wash/src/fx.js"></script><script src="../../../living-ink/src/bake/part.js"></script>
+<script src="kit.js"></script><script src="guara.js"></script><script src="brame.js"></script><script src="lacuna.js"></script>
+<script>
+// Painted backdrops, each one a hint of how the fighter moves.
+const BACK = {
+  guara(P) { for (const [p, w, t, s] of [[[[-560, -640], [-250, -700], [120, -900], [520, -960]], 74, .3, 3], [[[-560, -300], [-200, -390], [160, -560], [520, -600]], 46, .2, 8], [[[-480, -120], [-100, -150], [260, -260], [540, -250]], 22, .24, 11]]) sweep(P, p, w, { ch: 'V', tone: t, dry: [.7, .35, .4, .8], seed: s, cover: 0, rim: .3 }); groundStroke(P, -430, 420, 8, 15); },
+  brame(P) { P.wash(limb([[60, -980], [61, -980]], 300), { ch: 'V', tone: .3, rough: 9, halo: 0, mott: .8, edge: .25, edgeR: 14, dry: (x, y) => .5 * sstep(-900, -700, y), dryF: .06 }); groundStroke(P, -560, 420, 8, 17); },
+  lacuna(P) { P.wash(blob([[-330, -900], [-120, -1090], [180, -1060], [400, -900], [380, -640], [440, -430], [200, -330], [-60, -420], [-300, -380], [-400, -620]]), { ch: 'V', tone: .26, rough: 34, halo: 0, mott: .9, edge: .4, edgeR: 16 }); for (const [y, s] of [[-960, 2], [-700, 6], [-520, 9]]) P.stroke([[-460, y + 60], [0, y], [480, y - 90]], [26, 40, 24], { erase: .9, dry: [.5, .25, .4, .8], bristle: 16, butt: true, seed: s }); groundStroke(P, -430, 420, 6, 15); },
+};
+// ?who=guara&w=1400&h=1700&z=1.4&x=0&y=-480 : a window z pixels per unit, centred on x, y. &sil=1 for the silhouette, &bg=1 for the backdrop.
+const q = new URLSearchParams(location.search), n = (k, d) => +(q.get(k) ?? d), W = n('w', 1400), H = n('h', 1700), z = n('z', 1.4), F = FIGHTERS[q.get('who')];
+const P = new Ink(W, H, { sil: q.has('sil'), grain: Math.max(1, z) }); P.set(z, W / 2 - n('x', 0) * z, H / 2 - n('y', -480) * z);
+if (q.has('bg')) BACK[q.get('who')](P);
+F.paint(P); document.body.append(finishInk(P, F.pigment, true));
+</script></body></html>
