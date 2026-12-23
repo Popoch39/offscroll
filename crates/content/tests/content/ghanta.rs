@@ -27,18 +27,69 @@ fn check_frames(content: &Content, rows: &[Row]) {
 
 #[test]
 fn ground_attacks_keep_their_frame_data() {
-    const ROWS: [Row; 5] = [
+    const ROWS: [Row; 8] = [
         (Slot::Jab, &[(5, 6)], 23),
         (Slot::DashAttack, &[(11, 14), (15, 20)], 40),
         (Slot::TiltForward, &[(10, 12)], 36),
         (Slot::TiltUp, &[(7, 11)], 30),
         (Slot::TiltDown, &[(7, 9), (8, 9)], 25),
+        (Slot::SmashForward, &[(20, 23), (20, 23)], 61),
+        (Slot::SmashUp, &[(10, 14), (10, 14)], 47),
+        (Slot::SmashDown, &[(11, 13), (12, 14)], 49),
     ];
     let content = load();
     check_frames(&content, &ROWS);
     let throw = &content.game.fighters[ghanta(&content)].moves[Slot::ThrowDown as usize];
     let acts = throw.events.iter().filter(|e| matches!(e.kind, EventKind::Blow(_) | EventKind::Release));
     assert_eq!((acts.map(|e| e.frame).collect::<Vec<_>>(), throw.total), (vec![20, 36, 38], 52), "{}", throw.name);
+}
+
+/// Nobody is safe behind her: the bell lands in front, the floor shakes behind, and both send away from her.
+#[test]
+fn down_smash_hits_on_both_sides() {
+    let content = load();
+    let me = ghanta(&content);
+    for victim in 0..content.game.fighters.len() {
+        for gap in [-12.0, -10.0, -8.0, 8.0, 10.0, 12.0, 14.0] {
+            let mut sim = Sim::new(&content, arena(&content, me, victim, 0.0, gap));
+            sim.start(0, Slot::SmashDown as u8);
+            let hit = (0..20).any(|_| {
+                sim.tick(IDLE, IDLE);
+                sim.hit()
+            });
+            assert!(hit, "victim {victim} at {gap} is missed");
+            (0..40).for_each(|_| sim.tick(IDLE, IDLE));
+            let sent = sim.state.fighters[1].pos.x - gap;
+            assert!(sent * gap > 0.0, "victim {victim} at {gap} is sent by {sent}");
+        }
+    }
+}
+
+/// Held, a smash waits before its blow for as long as the button is, then hits harder.
+#[test]
+fn smashes_charge_before_they_hit() {
+    let content = load();
+    let me = ghanta(&content);
+    for (slot, gap) in [(Slot::SmashForward, 12.0), (Slot::SmashUp, 4.0), (Slot::SmashDown, 10.0)] {
+        let blow = |held: u32| {
+            let mut sim = Sim::new(&content, arena(&content, me, 0, 0.0, gap));
+            sim.start(0, slot as u8);
+            let hold = Input::new(vec2(0.0, 0.0), button::ATTACK);
+            let mut charged = 0;
+            for tick in 1..120 {
+                sim.tick(if charged < held { hold } else { IDLE }, IDLE);
+                charged += u32::from(sim.state.fighters[0].charging);
+                if sim.hit() {
+                    return (tick, sim.state.fighters[1].percent);
+                }
+            }
+            panic!("{} held for {held} frames never hits", slot.name());
+        };
+        let ((soon, light), (late, heavy)) = (blow(0), blow(40));
+        println!("{}: {light}% on tick {soon}, {heavy}% on tick {late}", slot.name());
+        assert!((soon + 39..=soon + 41).contains(&late), "{}: tick {late} after {soon}", slot.name());
+        assert!(heavy > light * 1.2, "{}: {heavy}% after {light}%", slot.name());
+    }
 }
 
 /// Blocked, her two quick tilts leave her open for less time than the 12 and 16 frames they used to.

@@ -8,10 +8,10 @@ Frames and percents are starting points from the spec (`../spec.md`); the criter
 
 **Status:** ready-for-agent
 
-- [ ] Startup, active and total frames of every changed move are asserted to the exact frame
-- [ ] Up smash KOs a middleweight near 80%; forward smash and down smash KO no later than today's 59% and 74% at the ledge
-- [ ] Every smash stays within the KO ranges the balance tests allow
-- [ ] Down smash hits a fighter standing on either side
-- [ ] Charging still works and holds a readable pose
-- [ ] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision
+- [x] Startup, active and total frames of every changed move are asserted to the exact frame
+- [x] Up smash KOs a middleweight near 80%; forward smash and down smash KO no later than today's 59% and 74% at the ledge
+- [x] Every smash stays within the KO ranges the balance tests allow
+- [x] Down smash hits a fighter standing on either side
+- [x] Charging still works and holds a readable pose
+- [x] Every changed move is looked at in motion: the drawing covers its hitbox on every active frame, and the wind-up still reads
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets` pass; an existing test changes only where the spec changes a decision

@@ -86,24 +86,26 @@
         ),
         // ---------------------------------------------------------------- smashes
         (
-            id: "SmashForward", name: "Temple Gate", clip: "smash_forward", total: 65, charge: 14,
+            id: "SmashForward", name: "Temple Gate", clip: "smash_forward", total: 61, charge: 11,
             hits: [
-                (frames: (24, 27), point: "bell", radius: 4.05, hit: (damage: 22, angle: 361, growth: 84, base: 36, effect: Toll, direction: Forward)),
-                (frames: (24, 27), point: "near", to: "body", radius: 2.7, hit: (damage: 15, angle: 361, growth: 80, base: 32, direction: Forward)),
+                (frames: (20, 23), point: "bell", radius: 4.05, hit: (damage: 22, angle: 361, growth: 84, base: 36, effect: Toll, direction: Forward)),
+                (frames: (20, 23), point: "near", to: "body", radius: 2.7, hit: (damage: 15, angle: 361, growth: 80, base: 32, direction: Forward)),
             ],
         ),
         (
-            id: "SmashUp", name: "Moonrise", clip: "smash_up", total: 51, charge: 8,
+            // Where her combos end: fast, and it KOs straight up.
+            id: "SmashUp", name: "Moonrise", clip: "smash_up", total: 47, charge: 6,
             hits: [
-                (frames: (14, 18), point: "horn", to: "head", radius: 3.3, hit: (damage: 17, angle: 88, growth: 86, base: 40)),
-                (frames: (14, 18), point: "hornN", radius: 2.7, hit: (damage: 17, angle: 88, growth: 86, base: 40)),
+                (frames: (10, 14), point: "horn", to: "head", radius: 3.3, hit: (damage: 17, angle: 88, growth: 98, base: 46)),
+                (frames: (10, 14), point: "hornN", radius: 2.7, hit: (damage: 17, angle: 88, growth: 98, base: 46)),
             ],
         ),
         (
-            id: "SmashDown", name: "Undertow", clip: "smash_down", total: 53, charge: 9,
+            // The bell in front, and behind her the floor shakes as far as her back foot stamps.
+            id: "SmashDown", name: "Undertow", clip: "smash_down", total: 49, charge: 6,
             hits: [
-                (frames: (15, 17), point: "bell", radius: 4.05, hit: (damage: 18, angle: 34, growth: 80, base: 42, effect: Toll)),
-                (frames: (16, 18), point: "bell", offset: (0, -1.5), reach: (-15, 0), radius: 2.25, hit: (damage: 13, angle: 40, growth: 76, base: 40, target: Grounded)),
+                (frames: (11, 13), point: "bell", radius: 4.05, hit: (damage: 18, angle: 34, growth: 80, base: 42, effect: Toll)),
+                (frames: (12, 14), point: "bell", offset: (0, -1.5), reach: (-17.5, 0), radius: 2.25, hit: (damage: 13, angle: 40, growth: 76, base: 40, target: Grounded)),
             ],
         ),
         // ---------------------------------------------------------------- aerials
