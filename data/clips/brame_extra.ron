@@ -3,30 +3,31 @@
 (
     skeleton: brame,
     poses: {
-        "stand": (px: -34, py: -366, a1: -92, a2: -86, a3: -75, k1: -58, k2: -47, hd: 17, jw: 0, ear: 0, tw: 0, br: 1, wd: 0, nA: 66, nR: 0.86, nB: 1, fA: 60, fR: 0.8, fB: 1, fH: 0, fg: 1, sA: 90, sp: 0, gp: 1, fo: 25, pl: 1, plx: 178, sb: 0, lx: 40, ly: 0, la: 0, rx: -92, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, mx: 0, my: 0, face: "head", fh: "open"),
-        "ready": (px: -22, py: -348, a1: -86, a2: -78, a3: -68, k1: -54, k2: -44, hd: 17, jw: 0, ear: 0, tw: -0.2, nA: 88, nR: 0.84, nB: 1, fA: 58, fR: 0.76, fB: 1, fH: 0, fg: 0, sA: 148, sp: 0, gp: 0, fo: 0, pl: 0, lx: 52, ly: 0, la: 0, rx: -104, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "low": (px: -28, py: -264, a1: -74, a2: -54, a3: -40, k1: -42, k2: -34, hd: 26, jw: 0, ear: 0.3, tw: -0.2, nA: 74, nR: 0.7, nB: 1, fA: 64, fR: 0.68, fB: 1, fH: 0, fg: 0, sA: 154, sp: 0, gp: 0, fo: 0, pl: 0, lx: 62, ly: 0, la: 0, rx: -108, ry: 0, ra: 4, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "bow": (px: -30, py: -262, a1: -70, a2: -50, a3: -36, k1: -30, k2: -22, hd: 14, jw: 0, ear: 0, tw: 0, nA: 40, nR: 0.6, nB: 1, fA: 60, fR: 0.6, fB: 1, fH: 0, fg: 0, sA: 40, sp: 0, gp: 0, fo: 0, pl: 0, lx: 80, ly: 0, la: 0, rx: -110, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "apex": (px: -20, py: -386, a1: -86, a2: -78, a3: -68, k1: -56, k2: -46, hd: 14, jw: 0, ear: 0, tw: 0.1, nA: 98, nR: 0.86, nB: 1, fA: 12, fR: 0.8, fB: 1, fH: 0, fg: 0, sA: 142, sp: 0, gp: 0, fo: 0, pl: 0, lx: 60, ly: -150, la: 26, rx: -52, ry: -104, ra: 46, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, my: 0, face: "headHard", fh: "open"),
-        "drop": (px: -20, py: -386, a1: -84, a2: -72, a3: -62, k1: -50, k2: -40, hd: 22, jw: 0, ear: 0.3, tw: 0, nA: 58, nR: 0.88, nB: 1, fA: -26, fR: 0.88, fB: 1, fH: 0, fg: 0, sA: 108, sp: 0, gp: 0, fo: 0, pl: 0, lx: 54, ly: -44, la: 10, rx: -80, ry: -30, ra: 22, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, my: 0, face: "headHard", fh: "open"),
+        "stand": (px: -30, py: -354, a1: -90, a2: -84, a3: -74, k1: -59, k2: -49, hd: 15, jw: 0, ear: 0, tw: 0.1, br: 1, wd: 0, nA: 46, nR: 0.94, nB: 1, fA: 60, fR: 0.8, fB: 1, fH: 0, fg: 1, sA: -50, sp: 0, gp: 0, fo: -46, pl: 0, plx: 178, sb: 0, lx: 58, ly: 0, la: 0, rx: -104, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, mx: 0, my: 0, face: "head", fh: "open", az: 0),
+        "planted": (px: -34, py: -366, a1: -92, a2: -86, a3: -75, k1: -58, k2: -47, hd: 17, jw: 0, ear: 0, tw: 0, br: 1, wd: 0, nA: 66, nR: 0.86, nB: 1, fA: 60, fR: 0.8, fB: 1, fH: 0, fg: 1, sA: 90, sp: 0, gp: 1, fo: 25, pl: 1, plx: 178, sb: 0, lx: 40, ly: 0, la: 0, rx: -92, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, az: 0, mx: 0, my: 0, face: "head", fh: "open"),
+        "ready": (px: -22, py: -348, a1: -86, a2: -78, a3: -68, k1: -54, k2: -44, hd: 17, jw: 0, ear: 0, tw: -0.2, nA: 50, nR: 0.9, nB: 1, fA: 58, fR: 0.76, fB: 1, fH: 0, fg: 1, sA: -40, sp: 0, gp: 0, fo: -46, pl: 0, lx: 52, ly: 0, la: 0, rx: -104, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open", az: 0),
+        "low": (px: -28, py: -264, a1: -74, a2: -54, a3: -40, k1: -42, k2: -34, hd: 26, jw: 0, ear: 0.3, tw: -0.2, nA: 126, nR: 0.82, nB: 1, fA: 64, fR: 0.68, fB: 1, fH: 0, fg: 0, sA: -166, sp: 0, gp: 0, fo: 0, pl: 0, lx: 62, ly: 0, la: 0, rx: -108, ry: 0, ra: 4, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
+        "bow": (px: -30, py: -262, a1: -70, a2: -50, a3: -36, k1: -30, k2: -22, hd: 14, jw: 0, ear: 0, tw: 0, nA: 50, nR: 0.82, nB: 1, fA: 60, fR: 0.6, fB: 1, fH: 0, fg: 1, sA: -28, sp: 0, gp: 0, fo: -46, pl: 0, lx: 80, ly: 0, la: 0, rx: -110, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
+        "apex": (px: -20, py: -386, a1: -86, a2: -78, a3: -68, k1: -56, k2: -46, hd: 14, jw: 0, ear: 0, tw: 0.1, nA: 64, nR: 0.84, nB: 1, fA: 12, fR: 0.8, fB: 1, fH: 0, fg: 0, sA: -34, sp: 0, gp: 0, fo: 0, pl: 0, lx: 60, ly: -150, la: 26, rx: -52, ry: -104, ra: 46, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, my: 0, face: "headHard", fh: "open"),
+        "drop": (px: -20, py: -386, a1: -84, a2: -72, a3: -62, k1: -50, k2: -40, hd: 22, jw: 0, ear: 0.3, tw: 0, nA: 42, nR: 0.86, nB: 1, fA: -26, fR: 0.88, fB: 1, fH: 0, fg: 0, sA: -56, sp: 0, gp: 0, fo: 0, pl: 0, lx: 54, ly: -44, la: 10, rx: -80, ry: -30, ra: 22, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, my: 0, face: "headHard", fh: "open"),
         "limp": (px: -20, py: -386, a1: -94, a2: -84, a3: -64, k1: -40, k2: -10, hd: 48, jw: 0.1, ear: 0.8, tw: 0.2, nA: -64, nR: 0.86, nB: 1, fA: -46, fR: 0.84, fB: 1, fH: 20, fg: 0, sA: -84, sp: 0, gp: 0, fo: 0, pl: 0, lx: 34, ly: -40, la: 44, rx: -66, ry: -18, ra: 54, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, my: 0, face: "headShut", fh: "open"),
         "flung": (px: -20, py: -380, a1: -104, a2: -116, a3: -126, k1: -140, k2: -156, hd: -64, jw: 0.8, ear: 1, tw: 0.6, nA: -34, nR: 0.94, nB: 1, fA: 8, fR: 0.95, fB: 1, fH: 0, fg: 0, sA: -48, sp: 0, gp: 0, fo: 0, pl: 0, lx: 150, ly: -150, la: -34, rx: 110, ry: -84, ra: -20, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headPain", fh: "open"),
         "supine": (px: -10, py: -84, a1: -166, a2: -180, a3: -186, k1: -190, k2: -172, hd: -86, jw: 0.2, ear: 1, tw: 0.3, nA: -152, nR: 0.9, nB: 1, fA: -208, fR: 0.9, fB: 1, fH: 0, fg: 0, sA: -172, sp: 0, gp: 0, fo: 0, pl: 0, lx: 164, ly: -4, la: 0, rx: 96, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headPain", fh: "open"),
         "kneel": (px: -46, py: -176, a1: -80, a2: -60, a3: -50, k1: -40, k2: -24, hd: 32, jw: 0, ear: 0, tw: 0, nA: 20, nR: 0.8, nB: 1, fA: 20, fR: 0.8, fB: 1, fH: 0, fg: 1, sA: 94, sp: 0, gp: 0.8, fo: 0, pl: 1, plx: 190, lx: 88, ly: 0, la: 0, rx: -168, ry: 0, ra: 50, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
         "hang": (px: -40, py: -150, a1: -86, a2: -78, a3: -72, k1: -66, k2: -70, hd: -16, jw: 0, ear: 0.2, tw: -0.3, nA: 104, nR: 0.92, nB: 1, fA: -69.3, fR: 1.07, fB: 1, fH: 70, fg: 0, sA: 108, sp: 0, gp: 0, fo: 0, pl: 0, lx: 6, ly: 216, la: 40, rx: -56, ry: 196, ra: 52, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "grip": (px: 10, py: -340, a1: -80, a2: -70, a3: -62, k1: -50, k2: -40, hd: 16, jw: 0, ear: 0.3, tw: -0.6, nA: 128, nR: 0.84, nB: 1, fA: 0, fR: 1, fB: 1, fH: 0, fg: 0, sA: 164, sp: 0, gp: 0, fo: 0, pl: 0, lx: 110, ly: 0, la: 0, rx: -120, ry: 0, ra: 8, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "brace": (px: -44, py: -300, a1: -80, a2: -62, a3: -50, k1: -46, k2: -30, hd: 34, jw: 0, ear: 0.8, tw: -0.4, nA: 30, nR: 0.62, nB: 1, fA: 20, fR: 0.6, fB: 1, fH: 0, fg: 1, sA: 92, sp: 0, gp: 0.5, fo: -10, pl: 1, plx: 150, lx: 84, ly: 0, la: 0, rx: -138, ry: 0, ra: 14, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "brake": (px: -92, py: -292, a1: -104, a2: -104, a3: -96, k1: -78, k2: -60, hd: 6, jw: 0, ear: 0.4, tw: 0.5, nA: 60, nR: 0.86, nB: 1, fA: -20, fR: 0.86, fB: 1, fH: 0, fg: 0, sA: 150, sp: 0, gp: 0, fo: 0, pl: 0, lx: 80, ly: 0, la: -14, rx: -36, ry: 0, ra: 6, wd: 0, rot: 0, sx: 0.93, sy: 0.9, yaw: 1, face: "headHard", fh: "open"),
-        "bound": (px: 4, py: -372, a1: -62, a2: -52, a3: -44, k1: -34, k2: -24, hd: 14, jw: 0, ear: 0.8, tw: -0.6, nA: 150, nR: 0.92, nB: 1, fA: 24, fR: 0.84, fB: 1, fH: 0, fg: 0, sA: 168, sp: 0, gp: 0, fo: 0, pl: 0, lx: 140, ly: -150, la: -12, rx: -190, ry: -140, ra: 78, rot: 0, sx: 0.95, sy: 0.91, yaw: 1, face: "headHard", fh: "open"),
-        "gallop": (px: 4, py: -326, a1: -60, a2: -50, a3: -42, k1: -28, k2: -18, hd: 13, jw: 0, ear: 0.9, wd: 0.3, tw: -1, nA: 148, nR: 0.93, nB: 1, fA: 28, fR: 0.66, fB: 1, fH: -20, fg: 0, sA: 165, sp: 0, gp: 0, fo: 0, pl: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "rack": (px: -20, py: -296, a1: -62, a2: -40, a3: -24, k1: -6, k2: 16, hd: 70, jw: 0, ear: 1, tw: -0.6, nA: 152, nR: 0.92, nB: 1, fA: 120, fR: 0.8, fB: 1, fH: 0, fg: 0, sA: 172, sp: 0, gp: 0, fo: 0, pl: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
+        "grip": (px: 10, py: -340, a1: -80, a2: -70, a3: -62, k1: -50, k2: -40, hd: 16, jw: 0, ear: 0.3, tw: -0.6, nA: 128, nR: 0.84, nB: 1, fA: 0, fR: 1, fB: 1, fH: 0, fg: 0, sA: -162, sp: 0, gp: 0, fo: 0, pl: 0, lx: 110, ly: 0, la: 0, rx: -120, ry: 0, ra: 8, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
+        "brace": (px: -44, py: -300, a1: -80, a2: -62, a3: -50, k1: -46, k2: -30, hd: 34, jw: 0, ear: 0.8, tw: -0.4, nA: 36, nR: 1, nB: 1, fA: 20, fR: 0.6, fB: 1, fH: 0, fg: 1, sA: -50, sp: 0, gp: 0, fo: -46, pl: 0, plx: 150, lx: 84, ly: 0, la: 0, rx: -138, ry: 0, ra: 14, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
+        "brake": (px: -92, py: -292, a1: -104, a2: -104, a3: -96, k1: -78, k2: -60, hd: 6, jw: 0, ear: 0.4, tw: 0.5, nA: 44, nR: 0.86, nB: 1, fA: -20, fR: 0.86, fB: 1, fH: 0, fg: 0, sA: -66, sp: 0, gp: 0, fo: 0, pl: 0, lx: 80, ly: 0, la: -14, rx: -36, ry: 0, ra: 6, wd: 0, rot: 0, sx: 0.93, sy: 0.9, yaw: 1, face: "headHard", fh: "open"),
+        "bound": (px: 4, py: -372, a1: -62, a2: -52, a3: -44, k1: -34, k2: -24, hd: 14, jw: 0, ear: 0.8, tw: -0.6, nA: 150, nR: 0.92, nB: 1, fA: 24, fR: 0.84, fB: 1, fH: 0, fg: 0, sA: -160, sp: 0, gp: 0, fo: 0, pl: 0, lx: 140, ly: -150, la: -12, rx: -190, ry: -140, ra: 78, rot: 0, sx: 0.95, sy: 0.91, yaw: 1, face: "headHard", fh: "open"),
+        "gallop": (px: 4, py: -326, a1: -60, a2: -50, a3: -42, k1: -28, k2: -18, hd: 13, jw: 0, ear: 0.9, wd: 0.3, tw: -1, nA: 148, nR: 0.93, nB: 1, fA: 28, fR: 0.66, fB: 1, fH: -20, fg: 0, sA: -162, sp: 0, gp: 0, fo: 0, pl: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
+        "rack": (px: -20, py: -296, a1: -62, a2: -40, a3: -24, k1: -6, k2: 16, hd: 70, jw: 0, ear: 1, tw: -0.6, nA: 152, nR: 0.92, nB: 1, fA: 120, fR: 0.8, fB: 1, fH: 0, fg: 0, sA: -158, sp: 0, gp: 0, fo: 0, pl: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
     },
     clips: {
         // ------------------------------------------------------------ on the ground
         "dash": (
             len: 11, fx: [(1, "dust", 1.3)],
             keys: [
-                (2, (px: -10, py: -286, a1: -62, a2: -46, a3: -34, k1: -26, k2: -14, hd: 16, tw: -0.9, pl: 0, gp: 0, fg: 0, nA: 142, nR: 0.9, sA: 168, fA: 40, fR: 0.7, lx: 120, ly: -60, la: -10, rx: -190, ry: -20, ra: 60, wd: 0.2, ear: 0.9, sx: 0.98, sy: 0.89, face: "headHard"), out),
+                (2, (px: -10, py: -286, a1: -62, a2: -46, a3: -34, k1: -26, k2: -14, hd: 16, tw: -0.9, pl: 0, gp: 0, fg: 0, nA: 142, nR: 0.9, sA: -162, fA: 40, fR: 0.7, lx: 120, ly: -60, la: -10, rx: -190, ry: -20, ra: 60, wd: 0.2, ear: 0.9, sx: 0.98, sy: 0.89, face: "headHard"), out),
                 (6, (px: 0, py: -352, lx: 60, ly: -10, la: 0, rx: -60, ry: -120, ra: 70, tw: 0, sx: 0.94, sy: 0.93)),
                 (11, (like: "gallop", lx: -150, ly: -30, la: 50, rx: 190, ry: -40, ra: -10)),
             ],
@@ -46,10 +47,10 @@
             keys: [
                 (0, (yaw: -1)),
                 (3, (like: "brake", yaw: -1), out),
-                (8, (px: -70, py: -262, a1: -84, a2: -70, a3: -58, hd: 24, nA: 100, sA: 158, yaw: -0.94)),
+                (8, (px: -70, py: -262, a1: -84, a2: -70, a3: -58, hd: 24, nA: 100, sA: -170, yaw: -0.94)),
                 (9, (yaw: -0.6), lin),
                 (10, (yaw: 0.6), lin),
-                (11.5, (px: -20, py: -290, a1: -64, a2: -48, a3: -36, k1: -28, k2: -16, hd: 16, tw: -0.8, nA: 140, nR: 0.9, sA: 166, fA: 60, lx: 130, ly: -70, la: 0, rx: -180, ry: -6, ra: 50, yaw: 1, sx: 0.97), out2),
+                (11.5, (px: -20, py: -290, a1: -64, a2: -48, a3: -36, k1: -28, k2: -16, hd: 16, tw: -0.8, nA: 140, nR: 0.9, sA: -162, fA: 60, lx: 130, ly: -70, la: 0, rx: -180, ry: -6, ra: 50, yaw: 1, sx: 0.97), out2),
                 (22, (like: "gallop", lx: -150, ly: -30, la: 50, rx: 190, ry: -40, ra: -10)),
             ],
         ),
@@ -59,7 +60,7 @@
                 (0, (like: "stand", yaw: -1)),
                 (1, (like: "ready", py: -340, yaw: -0.6), lin),
                 (2, (yaw: 0.6), lin),
-                (4, (py: -326, tw: 0.6, nA: 96, k1: -46, yaw: 1), out),
+                (4, (py: -326, tw: 0.6, nA: 56, k1: -46, yaw: 1), out),
                 (11, (like: "stand")),
             ],
         ),
@@ -80,15 +81,15 @@
             len: 3,
             keys: [
                 (1, (like: "low", py: -300, a3: -52), out),
-                (3, (like: "low", py: -252, nA: 104, nR: 0.84, sA: 160, fA: 104, fR: 0.8, sy: 0.87, sx: 0.97), out),
+                (3, (like: "low", py: -252, nA: 104, nR: 0.84, sA: -160, fA: 104, fR: 0.8, sy: 0.87, sx: 0.97), out),
             ],
         ),
         // ------------------------------------------------------------ in the air
         "rise": (
             len: 16, air: true,
             keys: [
-                (1, (like: "apex", py: -424, a1: -88, a2: -88, a3: -84, k1: -74, k2: -70, hd: -12, nA: 104, nR: 0.94, sA: 122, fA: -34, fR: 0.92, lx: -10, ly: 4, la: 58, rx: -70, ry: 0, ra: 64, ear: 0.8, sy: 0.99, sx: 0.9)),
-                (8, (py: -402, a3: -76, k1: -64, k2: -58, hd: 2, nA: 100, sA: 134, fA: -10, lx: 30, ly: -84, la: 40, rx: -66, ry: -50, ra: 58, ear: 0.3, sy: 0.95, sx: 0.92)),
+                (1, (like: "apex", py: -424, a1: -88, a2: -88, a3: -84, k1: -74, k2: -70, hd: -12, nA: 88, nR: 0.9, sA: 4, fA: -34, fR: 0.92, lx: -10, ly: 4, la: 58, rx: -70, ry: 0, ra: 64, ear: 0.8, sy: 0.99, sx: 0.9)),
+                (8, (py: -402, a3: -76, k1: -64, k2: -58, hd: 2, nA: 74, sA: -18, fA: -10, lx: 30, ly: -84, la: 40, rx: -66, ry: -50, ra: 58, ear: 0.3, sy: 0.95, sx: 0.92)),
                 (16, (like: "apex")),
             ],
         ),
@@ -103,9 +104,9 @@
             len: 28, air: true, fx: [(1, "puddle", 1)],
             keys: [
                 // A leap over an invisible fence: hind legs drive, front legs fold.
-                (1, (like: "apex", py: -346, a1: -72, a2: -54, a3: -40, k1: -40, k2: -34, hd: 22, nA: 60, nR: 0.8, sA: 120, fA: 80, fR: 0.76, lx: 60, ly: -130, la: 20, rx: -70, ry: -120, ra: 40, sy: 0.86, sx: 0.98), out),
-                (4.5, (py: -426, a1: -90, a2: -92, a3: -90, k1: -80, k2: -76, hd: -18, nA: 120, nR: 0.96, sA: 140, fA: -50, fR: 0.95, lx: -10, ly: 8, la: 60, rx: -80, ry: 6, ra: 66, ear: 1, sy: 1, sx: 0.89), out),
-                (12, (py: -400, a3: -74, k1: -62, k2: -54, hd: 4, sA: 146, fA: -4, lx: 80, ly: -170, la: 20, rx: -100, ry: -90, ra: 66, sy: 0.94, sx: 0.93)),
+                (1, (like: "apex", py: -346, a1: -72, a2: -54, a3: -40, k1: -40, k2: -34, hd: 22, nA: 44, nR: 0.8, sA: -66, fA: 80, fR: 0.76, lx: 60, ly: -130, la: 20, rx: -70, ry: -120, ra: 40, sy: 0.86, sx: 0.98), out),
+                (4.5, (py: -426, a1: -90, a2: -92, a3: -90, k1: -80, k2: -76, hd: -18, nA: 96, nR: 0.94, sA: 10, fA: -50, fR: 0.95, lx: -10, ly: 8, la: 60, rx: -80, ry: 6, ra: 66, ear: 1, sy: 1, sx: 0.89), out),
+                (12, (py: -400, a3: -74, k1: -62, k2: -54, hd: 4, nA: 74, sA: -18, fA: -4, lx: 80, ly: -170, la: 20, rx: -100, ry: -90, ra: 66, sy: 0.94, sx: 0.93)),
                 (28, (like: "apex")),
             ],
         ),
@@ -132,7 +133,7 @@
             len: 26,
             keys: [
                 // He leans away and the mantle takes the blow.
-                (3, (like: "ready", px: -96, py: -318, a1: -104, a2: -110, a3: -106, k1: -90, k2: -74, hd: 2, tw: 0.8, nA: 120, sA: 160, fA: 150, fR: 0.8, lx: 40, rx: -140, yaw: 0.7, sy: 0.91), out),
+                (3, (like: "ready", px: -96, py: -318, a1: -104, a2: -110, a3: -106, k1: -90, k2: -74, hd: 2, tw: 0.8, nA: 40, nR: 0.6, sA: -96, fA: 150, fR: 0.8, lx: 40, rx: -140, yaw: 0.7, sy: 0.91), out),
                 (9, (px: -108, py: -308, a3: -112, hd: 8, yaw: 0.6, wd: 0.3)),
                 (15, (px: -98, py: -316, a3: -104, yaw: 0.72, wd: 0)),
                 (20, (like: "ready", py: -334), io),
@@ -143,11 +144,11 @@
             len: 30, fx: [(3, "dust", 1), (16, "dust", 1.1)],
             keys: [
                 // One bound, as over a hedge. He lands already facing where he came from.
-                (2.5, (like: "low", px: -40, a1: -66, a2: -46, a3: -32, nA: 130, nR: 0.86, sA: 166, sy: 0.88), out),
+                (2.5, (like: "low", px: -40, a1: -66, a2: -46, a3: -32, nA: 130, nR: 0.86, sA: -164, sy: 0.88), out),
                 (6, (like: "bound", py: -350, lx: 130, ly: -90, rx: -200, ry: -60)),
                 (10, (like: "bound")),
                 (14, (like: "bound", py: -356, lx: 170, ly: -60, la: -8, rx: -120, ry: -170, ra: 60)),
-                (17, (like: "low", px: 0, lx: 110, rx: -60, ry: -30, nA: 120, sA: 160), in2),
+                (17, (like: "low", px: 0, lx: 110, rx: -60, ry: -30, nA: 120, sA: -165), in2),
                 (18.4, (yaw: 0.5), lin),
                 (19.4, (yaw: -0.5, lx: 80, rx: -90, ry: 0), lin),
                 (21, (like: "low", yaw: -1, wd: 0.2), out),
@@ -159,7 +160,7 @@
             len: 34, fx: [(3, "dust", 1), (17, "dust", 1.2)],
             keys: [
                 (3, (like: "low", px: -20, py: -258, sy: 0.88, sx: 0.96), out),
-                (7, (like: "apex", px: -40, py: -366, a1: -96, a2: -94, a3: -84, k1: -66, k2: -52, hd: 12, nA: 60, sA: 116, fA: -20, lx: 110, ly: -110, la: -14, rx: -20, ry: -80, ra: 10)),
+                (7, (like: "apex", px: -40, py: -366, a1: -96, a2: -94, a3: -84, k1: -66, k2: -52, hd: 12, nA: 50, sA: -60, fA: -20, lx: 110, ly: -110, la: -14, rx: -20, ry: -80, ra: 10)),
                 (11, (py: -380, lx: 100, ly: -150, rx: -50, ry: -120)),
                 (17, (like: "brake", px: -64, sy: 0.86, sx: 0.98), in2),
                 (21, (px: -70, py: -286, sy: 0.91, sx: 0.94)),
@@ -171,7 +172,7 @@
             len: 46, air: true,
             keys: [
                 // Folded under his own mantle.
-                (3, (like: "apex", py: -372, a1: -72, a2: -52, a3: -34, k1: -20, k2: 0, hd: 50, tw: 0.8, nA: 90, nR: 0.6, sA: 100, fA: 70, fR: 0.5, lx: 70, ly: -190, la: 20, rx: -30, ry: -170, ra: 50, yaw: 0.8, rot: -10, ear: 1, wd: -0.4, sx: 0.92, sy: 0.9), out),
+                (3, (like: "apex", py: -372, a1: -72, a2: -52, a3: -34, k1: -20, k2: 0, hd: 50, tw: 0.8, nA: 112, nR: 0.7, sA: -168, fA: 70, fR: 0.5, lx: 70, ly: -190, la: 20, rx: -30, ry: -170, ra: 50, yaw: 0.8, rot: -10, ear: 1, wd: -0.4, sx: 0.92, sy: 0.9), out),
                 (12, (rot: -18, yaw: 0.7, wd: -0.6)),
                 (22, (rot: -8, yaw: 0.84, wd: -0.2)),
                 (30, (like: "apex", wd: 0), io),
@@ -245,7 +246,7 @@
             len: 30, lift: true, fx: [(8, "dust", 1.3)],
             keys: [
                 (3, (like: "flung", px: -50, py: -300, a1: -112, a2: -118, a3: -116, k1: -106, k2: -90, hd: -20, lx: 170, ly: -80, la: -30, rx: 100, ry: -30, ra: -20), out),
-                (8, (like: "supine", px: -60, py: -96, a1: -124, a2: -112, a3: -100, k1: -84, k2: -62, hd: 6, nA: 140, nR: 0.84, sA: 170, fA: 136, fR: 0.8, lx: 170, rx: 110, sy: 0.84), in2),
+                (8, (like: "supine", px: -60, py: -96, a1: -124, a2: -112, a3: -100, k1: -84, k2: -62, hd: 6, nA: 140, nR: 0.84, sA: -190, fA: 136, fR: 0.8, lx: 170, rx: 110, sy: 0.84), in2),
                 (13, (py: -100, a3: -96, hd: 16, sy: 0.93, face: "headShut", ear: 0.6)),
                 (22, (like: "low", px: -40, py: -230)),
                 (30, (like: "stand")),
@@ -267,11 +268,11 @@
             len: 35, lift: true, fx: [(8, "dust", 1), (22, "dust", 1.1)],
             keys: [
                 (0, (like: "supine")),
-                (5, (px: -30, py: -120, a1: -112, a2: -88, a3: -68, k1: -52, k2: -32, hd: 16, nA: 130, nR: 0.84, sA: 168, fA: 60, fR: 0.8, lx: 130, ly: 0, rx: -40, ry: 0, ra: 20, face: "headHard")),
-                (8, (like: "low", py: -230, a1: -64, a2: -44, a3: -30, nA: 136, nR: 0.86, sA: 168)),
+                (5, (px: -30, py: -120, a1: -112, a2: -88, a3: -68, k1: -52, k2: -32, hd: 16, nA: 130, nR: 0.84, sA: -186, fA: 60, fR: 0.8, lx: 130, ly: 0, rx: -40, ry: 0, ra: 20, face: "headHard")),
+                (8, (like: "low", py: -230, a1: -64, a2: -44, a3: -30, nA: 136, nR: 0.86, sA: -176)),
                 (13, (like: "bound")),
                 (18, (like: "bound", py: -356, lx: 170, ly: -60, la: -8, rx: -120, ry: -170, ra: 60)),
-                (22, (like: "low", px: 0, lx: 110, rx: -60, ry: -30, nA: 120, sA: 160), in2),
+                (22, (like: "low", px: 0, lx: 110, rx: -60, ry: -30, nA: 120, sA: -165), in2),
                 (29, (like: "ready", py: -334)),
                 (35, (like: "stand")),
             ],
@@ -280,9 +281,9 @@
             len: 35, lift: true, fx: [(7, "dust", 1), (19, "dust", 1.2)],
             keys: [
                 (0, (like: "supine")),
-                (5, (px: -30, py: -120, a1: -112, a2: -88, a3: -68, k1: -52, k2: -32, hd: 16, nA: 110, nR: 0.84, sA: 160, fA: 60, fR: 0.8, lx: 130, ly: 0, rx: -40, ry: 0, ra: 20, face: "headHard")),
+                (5, (px: -30, py: -120, a1: -112, a2: -88, a3: -68, k1: -52, k2: -32, hd: 16, nA: 110, nR: 0.84, sA: -190, fA: 60, fR: 0.8, lx: 130, ly: 0, rx: -40, ry: 0, ra: 20, face: "headHard")),
                 (7.5, (like: "low", py: -240)),
-                (12, (like: "apex", px: -40, py: -372, a1: -96, a2: -94, a3: -84, nA: 60, sA: 116, fA: -20, lx: 100, ly: -140, la: -14, rx: -40, ry: -110, ra: 10)),
+                (12, (like: "apex", px: -40, py: -372, a1: -96, a2: -94, a3: -84, nA: 50, sA: -60, fA: -20, lx: 100, ly: -140, la: -14, rx: -40, ry: -110, ra: 10)),
                 (19, (like: "brake", px: -64, sy: 0.86, sx: 0.98), in2),
                 (24, (px: -70, sy: 0.91, sx: 0.94)),
                 (30, (like: "ready", py: -338)),
@@ -301,11 +302,11 @@
         "tech_roll": (
             len: 40, fx: [(1, "dust", 1.4), (24, "dust", 1.1)],
             keys: [
-                (0, (like: "low", py: -190, a1: -60, a2: -36, a3: -20, hd: 40, nA: 136, nR: 0.84, sA: 172, sy: 0.84, sx: 0.98)),
-                (6, (like: "low", px: -30, a1: -64, a2: -44, a3: -30, nA: 138, nR: 0.88, sA: 168)),
+                (0, (like: "low", py: -190, a1: -60, a2: -36, a3: -20, hd: 40, nA: 136, nR: 0.84, sA: -170, sy: 0.84, sx: 0.98)),
+                (6, (like: "low", px: -30, a1: -64, a2: -44, a3: -30, nA: 138, nR: 0.88, sA: -166)),
                 (12, (like: "bound")),
                 (19, (like: "bound", py: -356, lx: 170, ly: -60, la: -8, rx: -120, ry: -170, ra: 60)),
-                (24, (like: "low", px: 0, lx: 110, rx: -60, ry: -30, nA: 120, sA: 160), in2),
+                (24, (like: "low", px: 0, lx: 110, rx: -60, ry: -30, nA: 120, sA: -165), in2),
                 (33, (like: "ready", py: -334)),
                 (40, (like: "stand")),
             ],
@@ -315,7 +316,7 @@
             keys: [
                 (0, (like: "low", py: -190, a1: -72, a2: -46, a3: -28, hd: 40, sy: 0.84, sx: 0.98)),
                 (6, (like: "low")),
-                (13, (like: "apex", px: -40, py: -372, a1: -96, a2: -94, a3: -84, nA: 60, sA: 116, fA: -20, lx: 100, ly: -140, la: -14, rx: -40, ry: -110, ra: 10)),
+                (13, (like: "apex", px: -40, py: -372, a1: -96, a2: -94, a3: -84, nA: 50, sA: -60, fA: -20, lx: 100, ly: -140, la: -14, rx: -40, ry: -110, ra: 10)),
                 (21, (like: "brake", px: -64, sy: 0.86, sx: 0.98), in2),
                 (27, (px: -70, sy: 0.91, sx: 0.94)),
                 (34, (like: "ready", py: -338)),
@@ -325,7 +326,7 @@
         "tech_wall": (
             len: 6, air: true, fx: [(1, "dust", 1.2)],
             keys: [
-                (0, (like: "apex", px: -60, py: -376, a1: -78, a2: -62, a3: -50, hd: 24, nA: 60, sA: 110, fA: 168, fR: 0.84, lx: -110, ly: -120, la: 80, rx: -120, ry: -210, ra: 84, sx: 0.82, sy: 0.98)),
+                (0, (like: "apex", px: -60, py: -376, a1: -78, a2: -62, a3: -50, hd: 24, nA: 50, sA: -60, fA: 168, fR: 0.84, lx: -110, ly: -120, la: 80, rx: -120, ry: -210, ra: 84, sx: 0.82, sy: 0.98)),
                 (6, (px: -46, sx: 0.93, sy: 0.93)),
             ],
         ),
@@ -333,7 +334,7 @@
             len: 110, loop: true,
             keys: [
                 // Only the sword keeps him up.
-                (0, (like: "stand", px: -70, py: -346, a1: -96, a2: -96, a3: -90, k1: -70, k2: -50, hd: 4, ear: 0.5, face: "headShut")),
+                (0, (like: "planted", px: -70, py: -346, a1: -96, a2: -96, a3: -90, k1: -70, k2: -50, hd: 4, ear: 0.5, face: "headShut")),
                 (28, (px: -40, py: -332, a1: -88, a2: -76, a3: -62, k1: -34, k2: -6, hd: 40)),
                 (55, (px: -6, py: -344, a1: -84, a2: -72, a3: -60, k1: -46, k2: -24, hd: 26, face: "headPain", jw: 0.3)),
                 (70, (face: "headShut", jw: 0)),
@@ -399,8 +400,8 @@
                 (18, (a1: -70, a2: -52, a3: -40, k1: -40, k2: -32, hd: 24, ra: 20, nA: 130, nR: 0.8, sA: 160, px: 50.76, py: -240, lx: 36.76, ly: 0, rx: 50.76, ry: -60)),
                 (22, (ra: 0, la: 34, nA: 90, sA: 156, px: 19.26, py: -262, lx: -76.74, ly: 0, rx: 32.26, ry: 0)),
                 (26, (la: 20, px: -18.9, py: -300, lx: -14.9, ly: -50)),
-                (29, (like: "ready", py: -326)),
-                (34, (like: "stand")),
+                (29, (like: "ready", py: -326, sA: 316)),
+                (34, (like: "stand", sA: 306)),
             ],
         ),
         "ledge_roll": (
@@ -413,12 +414,12 @@
                 (12, (a1: -62, a2: -44, a3: -30, k1: -26, k2: -16, hd: 18, la: 0, nA: 156, sA: 170, px: 95.48, py: -376.47, lx: 159.48, ly: -316.47, rx: 35.48, ry: -76.47, fA: 123.8, fR: 0.95)),
                 (15, (fA: 60, fR: 0.7, fH: 0, ra: 50, la: 20, px: 157.96, py: -382.19, lx: 173.96, ly: -182.19, rx: 87.96, ry: -162.19)),
                 (18, (la: 60, ra: 20, a2: -46, px: 194.14, py: -378.63, lx: 88.14, ly: -88.63, rx: 174.14, ry: -198.63)),
-                (22, (like: "bound")),
-                (27, (like: "bound", py: -392, k1: -44, lx: 160, rx: -150, ry: -190)),
-                (32, (like: "low", lx: 120, rx: -70, ry: -20, wd: 0.2)),
-                (36, (like: "low", py: -268, px: -10, wd: 0)),
-                (41, (like: "ready")),
-                (45, (like: "stand")),
+                (22, (like: "bound", sA: 200)),
+                (27, (like: "bound", sA: 200, py: -392, k1: -44, lx: 160, rx: -150, ry: -190)),
+                (32, (like: "low", sA: 194, lx: 120, rx: -70, ry: -20, wd: 0.2)),
+                (36, (like: "low", sA: 200, py: -268, px: -10, wd: 0)),
+                (41, (like: "ready", sA: 316)),
+                (45, (like: "stand", sA: 306)),
             ],
         ),
         "ledge_jump": (
@@ -429,7 +430,7 @@
                 (5, (a1: -84, a2: -72, a3: -60, k1: -60, k2: -60, hd: -10, nA: 120, sA: 130, px: -14.58, py: 93.84, lx: 25.42, ly: 323.84, rx: -44.58, ry: 413.84, fA: -65.3, fR: 0.45)),
                 (8, (a1: -80, a2: -68, a3: -58, k1: -54, k2: -50, hd: -6, la: 40, ra: 50, nA: 110, sA: 126, ear: 0.8, px: -15.39, py: 35.67, lx: 4.61, ly: 295.67, rx: -71.39, ry: 415.67, fA: 92.5, fR: 0.63)),
                 (11, (fA: 70, fR: 0.9, fH: 0, la: 60, ra: 66, sy: 0.97, px: -44.4, py: -250, lx: -34.4, ly: 40, rx: -104.4, ry: 120)),
-                (14, (like: "apex", py: -420, lx: 4, ly: 6, la: 58, rx: -60, ry: 0, ra: 64, k1: -70, k2: -64, hd: -8, fA: -30, sA: 122, sy: 0.98, ear: 0.8)),
+                (14, (like: "apex", py: -420, lx: 4, ly: 6, la: 58, rx: -60, ry: 0, ra: 64, k1: -70, k2: -64, hd: -8, fA: -30, nA: 88, sA: 30, sy: 0.98, ear: 0.8)),
             ],
         ),
         "ledge_attack": (
@@ -467,7 +468,7 @@
             len: 110, fx: [(34, "dust", 0.8)],
             keys: [
                 // He calls across the valley, and waits for the answer.
-                (12, (px: -40, py: -356, a1: -90, a2: -80, a3: -62, k1: -40, k2: -16, hd: 46, br: 0.985, ear: 0.4, face: "headShut")),
+                (12, (like: "planted", px: -40, py: -356, a1: -90, a2: -80, a3: -62, k1: -40, k2: -16, hd: 46, br: 0.985, ear: 0.4, face: "headShut")),
                 (26, (px: -60, py: -384, a1: -98, a2: -104, a3: -102, k1: -96, k2: -88, hd: -8, br: 1.06)),
                 (31, (rx: -92)),
                 (35, (px: -20, py: -360, a1: -86, a2: -78, a3: -70, k1: -72, k2: -78, hd: -50, br: 1.03, jw: 1, ear: 1, wd: 0.4, face: "headHard"), in2),
@@ -490,7 +491,7 @@
                 (46, (sp: 1.1, sA: -88)),
                 (52, (sp: 0, jw: 0, fg: 0.8, fA: -80, nR: 0.9)),
                 (57.5, (like: "kneel", py: -300, a1: -84, a2: -70, a3: -60, rx: -120, ra: 0, sy: 0.89), in),
-                (66, (like: "stand", face: "headHard", sy: 0.93)),
+                (66, (like: "planted", face: "headHard", sy: 0.93)),
                 (90, (k1: -62, k2: -52, hd: 8, br: 1.03, face: "head")),
                 (120, (br: 1)),
                 (130, (ear: 1)),
@@ -503,7 +504,7 @@
         "defeat": (
             len: 200, fx: [(36, "dust", 0.8)],
             keys: [
-                (16, (like: "stand", py: -340, a1: -88, a2: -76, a3: -62, k1: -34, k2: -8, hd: 44, face: "headShut"), io),
+                (16, (like: "planted", py: -340, a1: -88, a2: -76, a3: -62, k1: -34, k2: -8, hd: 44, face: "headShut"), io),
                 (36, (like: "kneel", k1: -16, k2: 14, hd: 62, a3: -40, face: "headShut", ear: 0.5), in2),
                 (90, (br: 1.03, a3: -37, hd: 65)),
                 (140, (br: 1, a3: -40, hd: 62)),
@@ -512,24 +513,26 @@
         ),
         // ------------------------------------------------------------ moves
         "jab1": (
-            len: 22, active: [(5, 6)], trail: [(pt: "blade", t: (3.2, 7.4), w: 74, rate: 4)],
+            len: 22, active: [(5, 6)], trail: [(pt: "blade", t: (3, 8), w: 70, rate: 4)],
             keys: [
+                // A flat cut from his right, across them, that leaves the blade ready to come back.
                 (0, (gd: 1)),
-                (2.6, (px: -54, py: -342, a1: -92, a2: -82, a3: -66, k1: -52, hd: 14, tw: -1, pl: 0, gp: 0, fg: 0, nA: 74, nR: 0.7, sA: 128, fA: 40, fR: 0.7, face: "headHard", ear: 0.6), out),
-                (4.6, (px: 4, py: -346, a1: -84, a2: -76, a3: -62, k1: -50, k2: -40, hd: 10, tw: 0.5, nA: 16, nR: 0.98, sA: 22, fA: 110, fR: 0.84, lx: 96), in2),
-                (7, (px: 12, a3: -72, tw: 1, nA: -34, nR: 0.98, sA: -48), out),
-                (12, (nA: -44, nR: 0.9, sA: -66)),
+                (2.6, (px: -58, py: -342, a1: -92, a2: -84, a3: -70, k1: -54, hd: 14, tw: -1, fg: 0, nA: 28, nR: 0.84, sA: 2, az: 128, fA: 30, fR: 0.72, face: "headHard", ear: 0.6), out),
+                (4.7, (px: 10, py: -342, a1: -82, a2: -72, a3: -58, k1: -48, k2: -38, hd: 10, tw: 0.3, nA: 28, nR: 0.98, sA: 12, az: 26, fA: 110, fR: 0.84, lx: 104), in2),
+                (7.4, (px: 18, a3: -66, tw: 1, az: -46), out),
+                (12, (nR: 0.92, az: -58)),
                 (22, (like: "ready")),
             ],
         ),
         "jab2": (
-            len: 24, active: [(5, 7)], fx: [(5, "dust", 0.5)], trail: [(pt: "blade", t: (3, 8.4), w: 84, rate: 3)],
+            len: 24, active: [(5, 7)], fx: [(5, "dust", 0.5)], trail: [(pt: "blade", t: (3, 9), w: 84, rate: 3)],
             keys: [
-                (0, (like: "ready", gd: 1, px: 4, a1: -90, a2: -88, a3: -80, k1: -62, k2: -50, hd: 12, nA: -54, nR: 0.9, sA: -80, tw: 0.9, fA: 110, lx: 96)),
-                (2, (px: -4, nA: -72, nR: 0.86, sA: -112, tw: 0.8)),
-                (4.6, (px: 44, py: -326, a1: -76, a2: -62, a3: -48, k1: -40, k2: -32, hd: 14, nA: -8, nR: 1, sA: -2, tw: -0.4, rx: -70, lx: 130), in2),
-                (7.6, (py: -318, nA: 38, nR: 0.94, sA: 50, tw: -1), out),
-                (13, (nA: 50, nR: 0.88, sA: 66)),
+                // The same road back, a step further.
+                (0, (like: "ready", gd: 1, px: 14, a1: -86, a2: -78, a3: -68, k1: -54, k2: -44, hd: 12, fg: 0, nA: 28, nR: 0.9, sA: 8, az: -60, tw: 1, fA: 110, lx: 104)),
+                (2.4, (px: 0, a3: -74, nR: 0.82, az: -92, tw: 1.1)),
+                (4.7, (px: 48, py: -326, a1: -76, a2: -62, a3: -48, k1: -40, k2: -32, hd: 14, nA: 24, nR: 1, sA: 12, az: -28, tw: 0.2, rx: -74, lx: 136), in2),
+                (8, (py: -318, nA: 28, nR: 0.98, az: 66, tw: -1, fA: 60), out),
+                (13, (nR: 0.88, az: 84)),
                 (24, (like: "ready")),
             ],
         ),
@@ -550,12 +553,12 @@
             len: 38, active: [(9, 12)], fx: [(2, "dust", 1), (9, "dust", 1.2)], trail: [(pt: "blade", t: (6.4, 13.4), w: 100, rate: 2.4)],
             keys: [
                 // The blade he was dragging comes up under them.
-                (0, (like: "gallop", gd: 1, lx: 60, ly: -10, rx: -120, ry: -60, ra: 60)),
+                (0, (like: "gallop", gd: 1, sA: 198, lx: 60, ly: -10, rx: -120, ry: -60, ra: 60)),
                 (5.5, (px: -30, py: -290, a1: -70, a2: -54, a3: -40, k1: -34, k2: -22, hd: 14, tw: -1.3, nA: 140, nR: 0.92, sA: 180, fA: 10, fR: 0.8, lx: 150, ly: -40, la: -14, rx: -120, ry: 0, ra: 30), out),
                 (8.4, (px: 50, py: -292, a1: -64, a2: -50, a3: -38, k1: -30, k2: -20, hd: 12, tw: 0.2, nA: 40, nR: 1.02, sA: 40, fA: 120, lx: 210, ly: 0, la: 0, rx: -130, ra: 40), in2),
                 (12, (px: 60, py: -320, a2: -62, a3: -56, k1: -46, tw: 1.1, nA: -36, nR: 1.02, sA: -54, fA: 156, fR: 0.92), lin),
                 (17, (px: 54, a3: -64, nA: -66, nR: 0.95, sA: -100), out),
-                (27, (like: "ready", px: 0, nA: 20, sA: 40)),
+                (27, (like: "ready", px: 0, nA: 40, sA: -56)),
                 (38, (like: "stand")),
             ],
         ),
@@ -563,10 +566,10 @@
             len: 40, air: true, active: [(7, 11)], trail: [(pt: "blade", t: (5.8, 12.6), w: 104, rate: 2.2)],
             keys: [
                 // He turns on them, blade rising. The move turns him for good while he is edge-on, on frame 5.
-                (0, (like: "apex", nA: 70, sA: 110, ear: 0.5)),
-                (2.6, (px: -20, a1: -92, a2: -88, a3: -80, k1: -80, k2: -80, tw: -1, nA: 110, nR: 0.8, sA: 150, fA: 30, yaw: 1), out),
-                (4, (yaw: 0.2, nA: 104, nR: 0.9, sA: 130), lin),
-                (5, (yaw: 0.2, k1: -58, k2: -48, tw: -0.6), lin),
+                (0, (like: "apex", nA: 60, sA: 326, ear: 0.5)),
+                (2.6, (px: -20, a1: -92, a2: -88, a3: -80, k1: -80, k2: -80, tw: -1, nA: 118, nR: 0.8, sA: 196, fA: 30, yaw: 1), out),
+                (4, (yaw: 0.4, nA: 104, nR: 0.9, sA: 160), lin),
+                (5, (yaw: 0.4, k1: -58, k2: -48, tw: -0.6), lin),
                 (6.4, (yaw: 1, px: 8, a1: -80, a2: -70, a3: -58, k1: -46, k2: -38, hd: 10, tw: 0.2, nA: 40, nR: 1, sA: 40, fA: 120), lin),
                 (8, (px: 14, a1: -78, a2: -66, a3: -54, k1: -42, k2: -34, tw: 0.6, nA: 4, nR: 1.02, sA: 0, fA: 150, fR: 0.92, ly: -110, ry: -80), lin),
                 (11, (px: 16, a3: -66, tw: 1.2, nA: -44, sA: -56), lin),
@@ -588,7 +591,7 @@
                 (25, (py: -300, lx: -190, ly: -20, la: 64, rx: 180, ry: -70, ra: -8)),
                 (29, (py: -276, lx: -10, ly: -120, la: 50, rx: 0, ry: 0, ra: 10)),
                 (33, (py: -298, lx: 180, ly: -60, la: -8, rx: -190, ry: -20, ra: 64)),
-                (39, (like: "brake", py: -286, nA: 120, sA: 160, wd: 0), out2),
+                (39, (like: "brake", py: -286, wd: 0), out2),
                 (49, (like: "ready", py: -334)),
                 (60, (like: "ready")),
             ],
@@ -610,7 +613,7 @@
             len: 50, air: true, active: [(8, 13), (19, 23)], fx: [(7, "dust", 1.3)], trail: [(pt: "blade", t: (6.6, 14), w: 104), (pt: "blade", t: (17, 23.5), w: 84)],
             keys: [
                 // He tears the sword out of the ground, and it takes him with it.
-                (0, (like: "ready", ear: 0.6)),
+                (0, (like: "ready", sA: 316, ear: 0.6)),
                 (5.6, (px: -40, py: -268, a1: -78, a2: -54, a3: -38, k1: -34, k2: -24, hd: 10, nA: 118, nR: 0.84, sA: 160, fA: 60, tw: -1, sy: 0.89, ear: 1, lx: 50, ly: 0, rx: -100, ry: 0), out),
                 (8.4, (px: 0, py: -400, a1: -84, a2: -80, a3: -76, k1: -70, k2: -64, hd: -14, nA: 6, nR: 1, sA: 8, tw: 0.4, fA: 130, lx: 40, ly: -10, la: 50, rx: -70, ry: 0, ra: 60, sy: 0.98, sp: 0.6, jw: 0.8), in2),
                 (13, (nA: -70, nR: 1, sA: -72, a2: -92, a3: -96, k1: -92, k2: -90, hd: -34, lx: 30, ly: -90, la: 50, rx: -50, ry: -30, ra: 74, tw: 1, sp: 0.3), lin),
@@ -649,7 +652,7 @@
             len: 50, active: [(17, 21)], fx: [(17, "dust", 2), (17, "crack", 1.3)],
             keys: [
                 // He plants the sword as one plants a tree.
-                (5, (like: "low", gp: 0.3, fg: 1, fo: -40, nA: 60, nR: 0.6, sA: 132), out),
+                (5, (like: "low", gp: 0.3, fg: 1, fo: -40, nA: 40, nR: 0.66, sA: 30), out),
                 (12, (px: -40, py: -396, a1: -96, a2: -100, a3: -96, k1: -76, k2: -56, hd: 20, gp: 0.8, fo: -26, nA: -44, nR: 0.84, sA: 88, la: 26, ra: 30, sy: 0.98), io),
                 (14.4, (py: -400, nA: -48)),
                 (16.4, (px: -4, py: -300, a1: -76, a2: -56, a3: -40, k1: -26, k2: -8, hd: 42, nA: 34, nR: 0.9, sA: 88, plx: 210, la: 0, ra: 20, lx: 90, rx: -120, sy: 0.89, jw: 0.8), in2),
@@ -662,8 +665,8 @@
         "grab": (
             len: 38, active: [(7, 8)], fx: [(6, "dust", 0.5)], trail: [(pt: "far", t: (4.4, 8), w: 26, ink: true, rate: 5)],
             keys: [
-                (3.6, (like: "ready", px: -50, py: -334, a1: -90, a2: -82, a3: -70, tw: 0.6, nA: 118, sA: 160, fA: 150, fR: 0.6), out),
-                (6.4, (px: 60, py: -312, a1: -68, a2: -52, a3: -40, k1: -34, k2: -26, hd: 10, tw: -1.1, nA: 140, nR: 0.88, sA: 168, fA: 4, fR: 1.04, lx: 180, rx: -120, ra: 26, ear: 0.7), in2),
+                (3.6, (like: "ready", px: -50, py: -334, a1: -90, a2: -82, a3: -70, tw: 0.6, nA: 122, fg: 0, sA: -166, fA: 150, fR: 0.6), out),
+                (6.4, (px: 60, py: -312, a1: -68, a2: -52, a3: -40, k1: -34, k2: -26, hd: 10, tw: -1.1, nA: 140, nR: 0.88, sA: -160, fA: 4, fR: 1.04, lx: 180, rx: -120, ra: 26, ear: 0.7), in2),
                 (11, (px: 58, fA: 10, fR: 0.94)),
                 (20, (px: 10, py: -330, a1: -80, a2: -70, a3: -60, fA: 40, fR: 0.7, tw: -0.4, lx: 110)),
                 (29, (like: "ready")),
@@ -689,7 +692,7 @@
                 (3, (like: "brake", yaw: -1), out),
                 (5, (yaw: -0.5, fA: 120, fR: 0.7), lin),
                 (6.2, (yaw: 0.6), lin),
-                (8.4, (px: 70, py: -306, a1: -66, a2: -50, a3: -38, k1: -32, k2: -24, hd: 10, tw: -1.1, nA: 140, nR: 0.88, sA: 168, fA: 2, fR: 1.05, lx: 190, la: 0, rx: -120, ra: 30, yaw: 1), in2),
+                (8.4, (px: 70, py: -306, a1: -66, a2: -50, a3: -38, k1: -32, k2: -24, hd: 10, tw: -1.1, nA: 140, nR: 0.88, sA: -160, fA: 2, fR: 1.05, lx: 190, la: 0, rx: -120, ra: 30, yaw: 1), in2),
                 (13, (fA: 12, fR: 0.94)),
                 (22, (px: 10, py: -330, a1: -80, a2: -70, a3: -60, fA: 40, fR: 0.7, tw: -0.4, lx: 110, ra: 0)),
                 (31, (like: "ready")),
@@ -766,7 +769,7 @@
             len: 45, lift: true, active: [(17, 24)], fx: [(16, "dust", 1), (22, "dust", 0.8)], trail: [(pt: "blade", t: (14.6, 25), w: 96, rate: 2.4)],
             keys: [
                 // One cut in front, and on round to the one behind.
-                (0, (like: "supine")),
+                (0, (like: "supine", sA: 188)),
                 (5, (px: -30, py: -120, a1: -112, a2: -88, a3: -68, k1: -52, k2: -32, hd: 16, nA: 110, nR: 0.84, sA: 160, fA: 60, fR: 0.8, lx: 130, ly: 0, rx: -40, ry: 0, ra: 20, face: "headHard")),
                 (11, (like: "low", py: -240, gd: 1, tw: -1.2, nA: 140, nR: 0.88, sA: 178)),
                 (14, (nA: 146, sA: 184)),
@@ -777,8 +780,8 @@
                 (21.4, (yaw: -1), lin),
                 (23, (tw: 0.9, nA: 6, sA: -6), lin),
                 (27, (nA: -20, sA: -40, nR: 0.92), out),
-                (31, (yaw: -0.4, nA: 60, sA: 120), lin),
-                (33, (yaw: 0.5), lin),
+                (31, (yaw: -0.6, nA: 50, sA: -60), lin),
+                (32, (yaw: 0.6), lin),
                 (35, (like: "ready", py: -326)),
                 (45, (like: "stand")),
             ],
@@ -789,7 +792,7 @@
                 // The blade opens as it was on the day it broke.
                 (5, (like: "low", gd: 1, fg: 1, fo: -46, nA: 60, nR: 0.6, sA: 60, face: "headShut", ear: 1), out),
                 (14, (like: "ready", py: -398, a1: -92, a2: -94, a3: -94, k1: -84, k2: -84, hd: -30, fg: 1, fo: -46, nA: -80, nR: 0.96, sA: -90, sp: 1.3, jw: 1, sy: 0.98), io),
-                (20, (px: -40, py: -330, a1: -88, a2: -78, a3: -64, k1: -50, k2: -40, hd: 12, fg: 0, fA: 20, nA: 130, nR: 0.92, sA: 172, tw: -1.2, sp: 0.6, jw: 0.4, sy: 0.92), io),
+                (20, (px: -40, py: -330, a1: -88, a2: -78, a3: -64, k1: -50, k2: -40, hd: 12, fg: 0, fA: 20, nA: 130, nR: 0.92, sA: -188, tw: -1.2, sp: 0.6, jw: 0.4, sy: 0.92), io),
                 (24, (px: 30, py: -310, a1: -70, a2: -56, a3: -42, tw: 0.4, nA: 20, nR: 1.02, sA: 20, fA: 140, fR: 0.9, sp: 1, lx: 150, rx: -120, ra: 26), in2),
                 (28, (tw: 1.1, nA: -40, sA: -56), lin),
                 (31, (nA: -60, sA: -100)),
@@ -802,7 +805,7 @@
                 (57, (px: 84, py: -304, a1: -64, a2: -46, a3: -32, k1: -24, k2: -12, hd: 16, nA: -6, nR: 1.02, sA: -10, tw: -0.4, sp: 1.6, lx: 236, ly: 0, la: 0, ra: 34, sy: 0.93), in),
                 (60, (px: 92, py: -290, nA: 40, sA: 44, sp: 1.2, tw: -1.2), lin),
                 (68, (nA: 46, sA: 54, sp: 0, jw: 0), out),
-                (78, (like: "ready", px: 20, lx: 110, nA: 60, sA: 120)),
+                (78, (like: "ready", px: 20, lx: 110, nA: 50, sA: -30)),
                 (90, (like: "ready")),
             ],
         ),

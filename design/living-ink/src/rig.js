@@ -37,7 +37,7 @@ function samplePose(clip, t, out, delay) {
   return out;
 }
 
-const ANGLE = /^(a[123]|hd|nA|fA|nH|fH|la|ra|t[ABCD]|rot|body|headAng|bA|cape|nT|fT|sA|k[12])$/;
+const ANGLE = /^(a[123]|hd|nA|fA|nH|fH|la|ra|t[ABCD]|rot|body|headAng|bA|cape|nT|fT|sA|az|k[12])$/;
 const near360 = d => d - Math.round(d / 360) * 360;
 
 // A chain of n links whose directions are springs chasing a target direction. Position-free, so it can never tangle or explode.

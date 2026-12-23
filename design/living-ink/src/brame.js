@@ -58,7 +58,10 @@ class BrameRig {
     J.s1 = polar(P, a1, L.s1); J.s2 = polar(J.s1, a2, L.s2); J.s3 = polar(J.s2, a3, L.s3); J.n1 = polar(J.s3, q.k1 + r, L.n1); J.n2 = polar(J.n1, q.k2 + r, L.n2); J.k1 = q.k1 + r; J.k2 = q.k2 + r; J.hd = q.hd + r; J.head = polar(J.n2, J.hd - 20, 22);
     const C = frame(J.s3, a3), B = frame(P, a1); J.C = C; J.B = B;
     // sword and hands. The near arm carries the hilt; planted, the ground does and both arms follow.
-    J.sA = q.sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, q.nA + r, q.nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
+    // Turned around him (az), blade and arm lose the length that points at us, and the near side of the turn looks lower.
+    let nA = q.nA, nR = q.nR, sA = q.sA, seen = 1;
+    if (q.az) { const n = Math.sin(q.az * D2R), x = Math.cos(q.az * D2R) * q.yaw / Math.max(.09, q.yaw * q.yaw), turn = (p, x) => { const c = Math.cos(p * D2R), v = [c * x, Math.sin(p * D2R) + c * n * .24]; return [Math.atan2(v[1], v[0]) / D2R, Math.hypot(v[0], v[1])]; }; let k; [nA, k] = turn(nA, clamp(x, -1, 1)); nR *= k; [sA, seen] = turn(sA, x); }
+    J.beyond = Math.sin(q.az * D2R) < -.1; J.sA = sA + r; let sN = C(-30, -34 - q.tw * 26), sF = C(-22, 30 + q.tw * 30), H0 = polar(sN, nA + r, nR * (L.arm + L.fore)); const slide = -q.gp * 84 * BK;
     // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.
     if (q.pl > 0) { const h = polar([q.plx, 0], q.sA + 180, L.blade - slide), k = clamp((Math.sin(q.sA * D2R) - .3) / .5); H0 = mix(H0, h, q.pl * k * k * (3 - 2 * k)); }
     // shoulder blades glide towards what the hands reach for
@@ -71,7 +74,7 @@ class BrameRig {
     const leg = (hip, x, y, a, bend) => { const s = R([x, y]), A = a + r, ft = polar(s, A - 90, 42 * BK), D = L.femur + L.tibia + L.cannon - 8, c = clamp(1 - len(hip, ft) / D), ca = -99 - 78 * c + a * .62 + r, hk = polar(ft, ca, L.cannon), [kn, h2] = footIK(hip, hk, L.femur, L.tibia, bend); return [kn, h2, ft, A]; };
     [J.kN, J.kkN, J.fN, J.aN] = leg(J.hipN, q.lx, q.ly, q.la, q.lb); [J.kF, J.kkF, J.fF, J.aF] = leg(J.hipF, q.rx, q.ry, q.ra, q.rb);
     // how much of the blade's length we see
-    const dip = Math.sin(J.sA * D2R) * (446 + q.sp * 118), room = -14 - J.grip[1]; J.fs = q.gd > .5 && dip > room ? clamp(room / dip, .3, 1) : 1;
+    const dip = Math.sin(J.sA * D2R) * (446 + q.sp * 118) * seen, room = -14 - J.grip[1]; J.fs = (q.gd > .5 && dip > room ? clamp(room / dip, .3, 1) : 1) * Math.max(.12, seen);
     return J;
   }
   points(J) { const h = frame(J.head, J.hd, BK), S = J.grip, sp = J.q.sp * 118, at = d => polar(S, J.sA, d * J.fs); return { tip: at(446 + sp), blade: at(330 + sp * .7), mid: at(200 + sp * .4), tail: at(446 + sp), near: J.hN, far: J.hF, bell: h(170, 26), mouth: h(170, 26), antler: h(-40, -400), antlerLow: h(90, -230), body: J.s2, head: J.head, foot: J.fN, farFoot: J.fF, knee: J.kN, farKnee: J.kF, hip: J.P }; }
@@ -111,7 +114,7 @@ class BrameRig {
     // ---- far side
     far(.8); at('b.antlerBroken', frame(J.head, J.hd, BK)(26, -44), J.hd - 84, BK * .86);
     leg(J.hipF, J.kF, J.kkF, J.fF, J.aF); far(0);
-    if (q.sb) sword();
+    if (q.sb || J.beyond) sword();
     far(.8); arm(J.sF, J.eF, J.hF); if (J.fOpen) at('b.' + q.fh, J.hF, J.fAng); far(0);
     // ---- body
     leg(J.hipN, J.kN, J.kkN, J.fN, J.aN);
@@ -128,7 +131,7 @@ class BrameRig {
     at('b.jaw', hf(6, 34), J.hd + q.jw * 27); far(.4); at('b.ear', hf(-34, -34), J.hd + 184 + e[1], BK * .9); far(0);
     at('b.' + q.face, J.head, J.hd); at('b.ear', hf(-46, -26), J.hd + 168 + e[0], BK * 1.02); at('b.antler', hf(-14, -52), J.hd - 104, BK * 1.02);
     // ---- near side
-    if (!q.sb) sword(); if (!J.fOpen) { far(.35); at('b.fist', J.hF, J.fAng); far(0); }
+    if (!q.sb && !J.beyond) sword(); if (!J.fOpen) { far(.35); at('b.fist', J.hF, J.fAng); far(0); }
     arm(J.sN, J.eN, J.hN); at('b.fist', J.hN, J.nAng);
     for (let i = 3; i >= 0; i--) { const p = this.plates[i], o = polar(J.sN, J.a3 + 180, i * 3), a = lerp(p.o, p.a, k), q2 = polar(o, angOf(J.sN, J.eN), i * 23); at('b.plate' + i, q2, a, BK * 1.02); }
   }

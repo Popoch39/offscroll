@@ -67,6 +67,9 @@ const CANNON: f32 = 95.0;
 const BLADE: f32 = 446.0;
 const OPENING: f32 = 118.0;
 
+/// How much lower the near side of a turn around him looks than its far side: the eye is a little above him.
+const LEAN: f32 = 0.24;
+
 /// Hip, knee, hock and fetlock, then the pitch of the hoof.
 #[derive(Clone, Copy, Debug)]
 struct Leg {
@@ -104,6 +107,19 @@ fn glide(shoulder: Vec2, hand: Vec2) -> Vec2 {
     } else {
         shoulder
     }
+}
+
+/// Where something that points at `pitch` appears once turned around him, and how much of its length we see.
+/// `across` is its share along the picture, `near` its share towards us.
+fn around(pitch: f32, across: f32, near: f32) -> (f32, f32) {
+    let (s, c) = sin_cos(pitch);
+    let seen = [c * across, s + c * near * LEAN];
+    (direction(seen[0], seen[1]), hypot(seen[0], seen[1]))
+}
+
+/// The blade is on the far side of the body.
+fn is_beyond(q: &Pose) -> bool {
+    sin_cos(q.get(P::Az)).0 < -0.1
 }
 
 impl Joints {
@@ -154,12 +170,24 @@ impl crate::skeleton::Body for Body {
         let (chest, hips) = (Frame::new(spine[3], a3), Frame::new(pelvis, a1));
 
         // The near arm carries the hilt. Planted, the ground does, and both arms follow.
-        let sword_angle = q.get(P::SA) + turn;
+        let (mut arm, mut reach, mut pitch, mut seen) = (q.get(P::NA), q.get(P::NR), q.get(P::SA), 1.0);
+        let turned_by = q.get(P::Az);
+        if turned_by != 0.0 {
+            // The turn is measured in the picture, whichever way the body faces meanwhile.
+            let (near, along) = sin_cos(turned_by);
+            let yaw = q.get(P::Yaw);
+            let across = along * yaw / (yaw * yaw).max(0.09);
+            let share;
+            (arm, share) = around(arm, across.clamp(-1.0, 1.0), near);
+            reach *= share;
+            (pitch, seen) = around(pitch, across, near);
+        }
+        let sword_angle = pitch + turn;
         let twist = q.get(P::Tw);
         let near = chest.at(-30.0, -34.0 - twist * 26.0);
         let far = chest.at(-22.0, 30.0 + twist * 30.0);
         let slide = -q.get(P::Gp) * 84.0 * SCALE;
-        let carried = polar(near, q.get(P::NA) + turn, q.get(P::NR) * ARM);
+        let carried = polar(near, arm + turn, reach * ARM);
         let planted = polar([q.get(P::Plx), 0.0], q.get(P::SA) + 180.0, 448.0 - slide);
         // The ground can only hold a blade that points at it. Otherwise the hand would follow the hilt underground.
         let hold = smoothstep(0.3, 0.8, sin_cos(q.get(P::SA)).0);
@@ -191,9 +219,10 @@ impl crate::skeleton::Body for Body {
         let far_leg = leg(hips.at(8.0, 26.0), [P::Rx, P::Ry, P::Ra, P::Rb]);
 
         let opening = q.get(P::Sp);
-        let dip = sin_cos(sword_angle).0 * (BLADE + opening * OPENING);
+        let dip = sin_cos(sword_angle).0 * (BLADE + opening * OPENING) * seen;
         let room = -14.0 - grip[1];
         let shown = if q.get(P::Gd) > 0.5 && dip > room { (room / dip).clamp(0.3, 1.0) } else { 1.0 };
+        let shown = shown * seen.max(0.12);
         Joints {
             spine,
             pelvis_angle: a1,
@@ -905,7 +934,7 @@ impl Look<Body, Springs> for Parts {
         let mut b = Brush::new(list, atlas);
         let mut line = [[0.0; 2]; 24];
         let skull = j.skull();
-        let behind = q.get(P::Sb) > 0.5;
+        let behind = q.get(P::Sb) > 0.5 || is_beyond(q);
         let open_hand = q.get(P::Fg) < 0.5;
         self.mantle(&mut b, &s.mantle, j, k);
 

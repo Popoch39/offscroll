@@ -1,6 +1,8 @@
 //! Pictures of a fighter's clips, frame by frame on one sheet, with the springs running as in the game.
 //!
-//!     cargo run -p view --example clip_sheet -- <folder> <fighter> [clip,clip,...]
+//!     cargo run -p view --example clip_sheet -- <folder> <fighter> [clip,clip,...] [first frame]
+//!
+//! Without a first frame the pictures are spread over the whole clip. With one, they follow each other from there.
 
 use std::error::Error;
 use std::path::Path;
@@ -20,6 +22,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = args.next().ok_or("where to write the pictures?")?;
     let fighter = args.next().ok_or("which fighter?")?;
     let only: Vec<String> = args.next().map(|list| list.split(',').map(str::to_owned).collect()).unwrap_or_default();
+    let first: Option<u32> = args.next().map(|frame| frame.parse()).transpose()?;
     std::fs::create_dir_all(&folder)?;
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let content = content::load(root)?;
@@ -33,7 +36,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (name, clip) in look.rig.clips().filter(|(name, _)| only.is_empty() || only.iter().any(|o| o == name)) {
         let info = look.rig.clip_info(clip);
         let last = f32::from(info.len) - if info.looping { 0.0 } else { 1.0 };
-        let shown = (COLUMNS * ROWS).min(u32::from(info.len));
+        let skipped = first.map_or(0, |f| f.saturating_sub(1)).min(u32::from(info.len) - 1);
+        let shown = (COLUMNS * ROWS).min(u32::from(info.len) - skipped);
         let mut puppet = Puppet::new(&look.rig, &content.atlas);
         let mut pose = Pose::default();
         let size = size.map(|v| v as f32);
@@ -48,7 +52,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         };
         let mut played = 0;
         for i in 0..shown {
-            let tick = last * i as f32 / shown.max(2).saturating_sub(1) as f32;
+            let tick = match first {
+                Some(_) => (skipped + i) as f32,
+                None => last * i as f32 / shown.max(2).saturating_sub(1) as f32,
+            };
             while played as f32 / 4.0 < tick {
                 show(played as f32 / 4.0, &mut puppet);
                 played += 1;

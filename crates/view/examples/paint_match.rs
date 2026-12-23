@@ -423,6 +423,7 @@ fn scenes() -> Vec<Scene> {
         king("brame_verdict", close, R, ATTACK),
         king("brame_crown", close, U, ATTACK),
         king("brame_banks", close, D, ATTACK),
+        Scene { shots: (6..=30).collect(), ..king("brame_rings", above, N, ATTACK) },
         king("brame_canopy", above, R, ATTACK),
         king("brame_scythe", above, D, ATTACK),
         Scene {
