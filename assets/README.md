@@ -11,7 +11,7 @@ Everything here is generated. Do not edit it by hand: change the source, then ru
 
     node tools/bake/bake.mjs          everything
     node tools/bake/bake.mjs atlas    this folder
-    node tools/bake/bake.mjs clips    data/clips/zibel.ron, data/clips/ghanta.ron and the reference poses of crates/rig
+    node tools/bake/bake.mjs clips    data/clips/zibel.ron, data/clips/ghanta.ron and the reference poses of blood/rig
 
 It needs Node and Chromium, and no package. `CHROME=/path/to/browser` picks another browser. It takes about 20 seconds,
 and the same sources give the same bytes on the same browser. It never touches `data/clips/*_extra.ron`, which are

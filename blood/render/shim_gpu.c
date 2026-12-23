@@ -5,12 +5,11 @@
 #include <string.h>
 #include <webgpu/wgpu.h>
 
-// The shaders of the Rust renderer, as they are.
 static const char ink_wgsl[] = {
-#embed "../../crates/render/src/ink.wgsl"
+#embed "ink.wgsl"
 };
 static const char mips_wgsl[] = {
-#embed "../../crates/render/src/mips.wgsl"
+#embed "mips.wgsl"
 };
 
 static WGPUStringView text(const char *data) { return (WGPUStringView){data, WGPU_STRLEN}; }

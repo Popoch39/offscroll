@@ -66,7 +66,7 @@ test "an attack from the ledge starts where the fighter hung" {
 /// The clips and the springs move like the design's own runtime. The bake writes the reference values.
 test "poses and springs match the design" {
     provide { std.sys.Host } {
-        let tree = ron.parse(read_test_file("crates/rig/tests/design.ron")?)?
+        let tree = ron.parse(read_test_file("blood/rig/design.ron")?)?
         let rows = tree.as_list()?
         assert rows.len() > 900
         let wrong = ""

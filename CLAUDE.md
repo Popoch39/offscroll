@@ -4,28 +4,26 @@ An original platform fighter that plays like Super Smash Bros. Ultimate. Ultimat
 
 **Art direction: Living ink**, 2D, brush-painted. Sources and mock-ups are in `design/`. The game is called **Offscroll**: logo, font, colours and marketing art are in `design/brand/`.
 
-**Engine: our own, in Rust**, with wgpu for rendering, SDL3 for the window, audio device and gamepads, and GGRS for rollback. It targets PC first. A browser build stays possible because only `crates/game` touches SDL3. `docs/architecture.md` describes the crates and their boundaries: read it before adding a file or a dependency between crates.
+**Engine: our own, in [Blood](https://github.com/anomalyco/blood) 0.0.19**, with wgpu-native for rendering, SDL3 for the window, audio device and gamepads, and our own port of GGRS for rollback. It targets PC first, Linux x86-64 for now. Only `platform` touches SDL3, and only `render` touches the GPU. `docs/architecture.md` describes the packages and their boundaries: read it before adding a file or a dependency between packages. `blood/CONVENTIONS.md` has the traps of the language: read it before writing Blood.
 
 ```
-cargo run -p game                           # default: run the game, check a change
-cargo test --workspace                      # tests
-cargo clippy --workspace --all-targets
-cargo run --release -p game -- --bench 20   # only to measure frame times
+cd blood                                    # every command runs from here
+blood build game.main -o out/game           # then out/game: run the game, check a change
+blood check && blood lint
+blood test sim --release --timeout 400      # tests of one package; without a name, all of them
+out/game --bench 20                         # only to measure frame times
 ```
 
-**Build with `dev` (no flag) by default, not `--release`.** After a change in `sim`, `dev` and `play` rebuild in a few seconds, `--release` in about 20 s (thin LTO, one codegen unit, not incremental).
-
-- **`dev`, no flag**: everything that measures nothing, such as builds, tests, clippy, screenshots, replays and running the game to check a change. Dependencies are already fully optimised in it.
-- **`--profile play`**: when the game must run at full speed, to judge feel or for the user to play. Optimised like release, but incremental.
-- **`--release`**: only for performance measurements (`--bench`, the bench examples, 1% lows) and published builds. Never report frame times from `dev` or `play`.
-- Do not run `cargo clean` or change `RUSTFLAGS` to fix a build: both force a full rebuild.
+- **`blood build` optimises by default** and rebuilds in about two seconds, so there is one build for playing, checking and measuring. `--dev` does not optimise: never report frame times from it.
+- **Test with `--release`**: in a dev build, the tests that play whole matches exceed the 30 s limit of `blood test`.
+- Once per clone: `tools/fetch_wgpu.sh` and `blood pkg fetch`.
 
 ## Commits and releases
 
-- **Conventional Commits**: `type(scope): what changes`, imperative, lower case, no final full stop. The title becomes a changelog line, so write what a player notices. The scope is optional: a crate or a fighter (`sim`, `net`, `zibel`).
+- **Conventional Commits**: `type(scope): what changes`, imperative, lower case, no final full stop. The title becomes a changelog line, so write what a player notices. The scope is optional: a package or a fighter (`sim`, `net`, `zibel`).
 - In the changelog: `feat`, `fix`, `balance` (tuning of existing moves), `art`, `perf`. Left out: `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`. Mark a breaking change with `!`.
 - `.githooks/commit-msg` enforces it. Enable it once per clone: `git config core.hooksPath .githooks`.
-- **There is no CI**: run clippy and the tests before committing. `tools/release.sh` runs them again.
+- **There is no CI**: run `blood check`, `blood lint` and the tests before committing. `tools/release.sh` runs them again.
 - `tools/release.sh` makes a release: version, `CHANGELOG.md`, commit and tag. `--dry-run` previews it. It pushes nothing: publishing is the user's call.
 
 ## Performance: 144 fps is the floor

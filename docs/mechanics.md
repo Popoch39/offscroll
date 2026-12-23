@@ -855,7 +855,7 @@ Sources: Params (fighter_param 13.0.1) · UFD
 
 ## Engine choices
 
-No source gives these values. They are ours: tune them by feel, here first, then in `crates/sim/src/consts.rs`.
+No source gives these values. They are ours: tune them by feel, here first, then in `blood/sim/consts.blood`.
 
 | Value | Choice |
 |---|---|

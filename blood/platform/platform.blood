@@ -1,5 +1,4 @@
-/// The window, the events, the controllers and the sound device, from SDL3. What `crates/game` does through the `sdl3`
-/// crate goes through here, so no other package knows SDL.
+/// The window, the events, the controllers and the sound device, from SDL3. No other package knows SDL.
 ///
 /// Every call needs [[Sdl]], from the main thread. An entry provides it, with the renderer's service:
 /// `provide { platform.Sdl, render.Gpu } { .. }`.

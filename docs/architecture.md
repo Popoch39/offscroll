@@ -1,26 +1,29 @@
 # Architecture
 
-Rust workspace. The simulation knows nothing about the rest. The renderer knows nothing about the game.
+A Blood workspace, in `blood/`. The simulation knows nothing about the rest. The renderer knows nothing about the game.
 
 ```
 sim ──────────┬─> input, ai, net, audio
 draw ─> rig ──┴─> content ─> view ─┐
-draw ─> render ────────────────────┴─> game
+draw ─> render ─> platform ────────┴─> game
 ```
 
-| Crate | Owns | Must not contain |
+| Package | Owns | Must not contain |
 |---|---|---|
-| `sim` | Match rules, physics, combat. `step(&GameData, &mut MatchState, &[Input; 4], &mut Events)` | I/O, clocks, allocation in `step`, std trigonometry |
+| `sim` | Match rules, physics, combat. `step(data, mut state, inputs, mut events)` | I/O, clocks, allocation in `step`, std trigonometry |
 | `draw` | Atlas metadata, `DrawList` of quads in painter's order, brush state, text layout | GPU calls, game rules |
 | `rig` | Clips, pose sampling, spring chains, each fighter's puppet (joints and paint order) | Match state |
-| `content` | Reads `data/` and `assets/`, validates, bakes capsules per tick into `sim::GameData` | Rendering |
-| `input` | Bindings, dead zones, device state to `sim::Input`, menu navigation | SDL |
+| `content` | Reads `data/` and `assets/`, validates, bakes capsules per tick into `sim.GameData` | Rendering |
+| `input` | Bindings, dead zones, device state to `sim.Input`, menu navigation | SDL |
 | `ai` | CPU players that read the state and return an `Input` | Cheating: it sees the state with a reaction delay |
-| `net` | GGRS session, save, load, advance | Rendering, SDL |
+| `net` | Lobby, rollback (a port of GGRS), save, load, advance | Rendering, SDL |
 | `audio` | Synthesised sounds and music, one sound set per fighter, mixer, event to sound mapping | SDL |
-| `render` | wgpu device, pipelines, post effects, offscreen capture | Game rules, SDL |
+| `render` | wgpu-native device, pipelines, post effects, offscreen capture | Game rules, SDL |
 | `view` | Interpolation, camera, particles, trails, HUD, debug overlays | GPU calls, writes to the match state |
-| `game` | SDL3 window, audio device, gamepads, main loop, menus, training mode, benchmark | Rules |
+| `platform` | SDL3: window, events, gamepads, sound device | Game rules, decisions |
+| `num` | Bit-exact maths | |
+| `ron` | RON reader and writer | |
+| `game` | Main loop, menus, training mode, benchmark | Rules |
 
 `data/` holds text written by hand or generated (RON). `assets/` holds baked binaries. `tools/bake` turns
 `design/living-ink/src` into both and can be run again at any time. Nothing at runtime reads `design/`.
@@ -29,111 +32,156 @@ draw ─> render ────────────────────┴
 
 - **Simulation space**: Ultimate units, Y up, origin at the centre of the main floor. Angles in degrees, counter-clockwise.
 - **Paint space**: the art's units, Y down, X along the facing, feet at (0, 0). Degrees, clockwise on screen.
-  `rig::PAINT_PER_UNIT = 48.0`: `sim = (x / 48, -y / 48)`. The view draws everything, stage included, in paint space.
+  `rig.PAINT_PER_UNIT = 48.0`: `sim = (x / 48, -y / 48)`. The view draws everything, stage included, in paint space.
 - **Frames**: the first tick of an action is frame 1. A clip is sampled at `frame - 1` ticks from its start.
-- `sim::pose::pose(fighter, def)` is the only link from a state to an animation, for hurtboxes and for drawing.
+- `sim.pose(fighter, def)` is the only link from a state to an animation, for hurtboxes and for drawing.
   Hitboxes come from the same clips, so the picture and the hitbox cannot drift apart.
-- **Throws**: `MoveDef::carry` holds the victim's place, grip and turn for each frame until the release, built from the
+- **Throws**: `MoveDef.carry` holds the victim's place, grip and turn for each frame until the release, built from the
   `holds` of the data file. The `carried` clip has one pose per direction: its frame is the turn, 5 degrees a frame.
 - **Ink**: atlas texels store R = alpha * ink transmittance, G = alpha * pigment transmittance, B = alpha. Colour is
   resolved in the shader, so palettes cost nothing.
 
 - **Effects**: `tools/fx/film.sh` films each effect on a staged scene, and `tools/fx/index.html` (served by
   `tools/clips/serve.mjs`) plays the videos and reloads them. What a hit throws hangs while its fighters are frozen, then
-  flies off with the victim: `view::particles::Beat`.
-- **HUD**: `cargo run -p view --example hud_sheet -- <folder>` draws the damage plates and the timer at every stage of a match.
+  flies off with the victim: `view.Beat`.
+- **HUD**: `blood run tool_hud_sheet.main --release -- <folder>`, from `blood/`, draws the damage plates and the timer at every stage of a match.
 
-## Contracts between crates
+## Contracts between packages
 
-```rust
+The main functions of each package, all public. `blood map --sig 'view.*'` lists the rest.
+
+```blood
+// sim
+fn new_match(data: GameData, setup: MatchSetup) -> MatchState
+fn step(data: GameData, mut state: MatchState, inputs: [Input; 4], mut events: Events)   // one tick, no allocation
+
 // draw
-pub struct Atlas;                         // parsed from assets/atlas.ron
-impl Atlas { fn parse(&str) -> Result<Atlas, String>; fn part(&self, name: &str) -> Option<PartId>; fn get(&self, PartId) -> &Part; }
-pub struct DrawList;                      // reused every frame, keeps its capacity
-impl DrawList {
-    fn begin(&mut self, view: View);      // View { center: [f32; 2], zoom, size: [f32; 2] (pixels), time }
-    // public brush state: transform, alpha, to_pigment, far, dissolve, pigment (0..8), negative, pigments
-    fn sprite(&mut self, &Atlas, PartId, at: [f32; 2], angle, scale: [f32; 2]);
-    fn ribbon(&mut self, &Atlas, PartId, points: &[[f32; 2]], u: [f32; 2], width: impl Fn(f32) -> f32);
-    fn patch(&mut self, &Atlas, PartId, grid: [usize; 2], area: [f32; 4], f: impl Fn(f32, f32) -> [f32; 2]);
-    fn stroke(&mut self, rows: &[StrokeRow], seed, tone);
-    fn shape(&mut self, Mode, at, half: [f32; 2], angle, extra: [f32; 3]);   // drop, bloom, glint, smoke, splat, shock
-    fn ribbon_cut(...);                   // same as ribbon, for ropes cut to length
-    fn screen(&mut self, Mode, height: [f32; 2], repeat, seed);   // paper, mist
-    fn fill(&mut self, color: [f32; 3]);
-    fn circle / capsule / line            // debug shapes
-    fn text(&mut self, &Atlas, &str, at, size, Align) -> f32;                // glyph parts are named "t.<char>"
-    fn vertices(&self) -> &[Vertex];      // 4 per quad, bytemuck Pod
-}
+fn DrawList.begin(mut list: DrawList, seen: View)   // reused every frame, keeps its capacity. View { center, zoom, size (pixels), time }
+fn DrawList.vertices(list: DrawList) -> [Vertex] from { list }   // 4 per quad, @repr(C), sent to the GPU as they are
+fn DrawList.sprite(mut list: DrawList, atlas: Atlas, part: PartId, at: [f32; 2], angle: f32, scale: [f32; 2])
+fn DrawList.ribbon(mut list: DrawList, atlas: Atlas, part: PartId, points: [[f32; 2]], u: [f32; 2], width: f32 -> f32)
+fn DrawList.ribbon_cut(mut list: DrawList, atlas: Atlas, part: PartId, points: [[f32; 2]], u: [f32; 2], width: f32 -> f32)   // same as ribbon, for ropes cut to length
+fn DrawList.patch(mut list: DrawList, atlas: Atlas, part: PartId, grid: [u64; 2], area: [f32; 4], f: (f32, f32) -> [f32; 2])
+fn DrawList.stroke(mut list: DrawList, rows: [StrokeRow], seed: f32, tone: f32)
+fn DrawList.shape(mut list: DrawList, mode: Mode, at: [f32; 2], half: [f32; 2], angle: f32, extra: [f32; 3])   // drop, bloom, glint, smoke, splat, shock
+fn DrawList.screen(mut list: DrawList, mode: Mode, height: [f32; 2], repeat: f32, seed: f32)   // paper, mist
+fn DrawList.fill(mut list: DrawList, color: [f32; 3])
+fn DrawList.circle(mut list: DrawList, at: [f32; 2], radius: f32, color: [f32; 4])
+fn DrawList.capsule(mut list: DrawList, a: [f32; 2], b: [f32; 2], radius: f32, color: [f32; 4])
+fn DrawList.line(mut list: DrawList, a: [f32; 2], b: [f32; 2], width: f32, color: [f32; 4])
+fn DrawList.text(mut list: DrawList, atlas: Atlas, text: str, at: [f32; 2], size: f32, align: Align) -> f32   // glyph parts are named "t.<char>"
+fn Atlas.parse(text: str) -> Atlas fails { Bad }   // from assets/atlas.ron
+fn Atlas.part(a: Atlas, name: str) -> Option<PartId>
+fn Atlas.get(a: Atlas, id: PartId) -> view Part from { a }
+fn Atlas.glyph(a: Atlas, c: u32) -> Option<PartId>
 
 // rig
-pub const PAINT_PER_UNIT: f32 = 48.0;
-pub struct Rig;                           // a fighter's clips and base pose
-impl Rig { fn parse(ron: &str) -> Result<Rig, String>; fn clip(&self, name: &str) -> Option<ClipId>;
-           fn clip_info(&self, ClipId) -> &ClipInfo;              // len, looping, trails, active frames
-           fn sample(&self, ClipId, tick: f32, out: &mut Pose);
-           fn hurtboxes(&self, &Pose, out: &mut Vec<([f32; 2], [f32; 2], f32)>);   // paint space, constant count
-           fn point(&self, &Pose, name: &str) -> Option<[f32; 2]>; }               // "near", "far", "tail", "foot", "body", "head"...
-pub struct Puppet;                        // springs of one fighter on screen
-impl Rig { fn extend(&mut self, ron: &str) -> Result<(), String>;   // hand-written clips on top of the generated ones
-           fn trace(&self, ClipId, name) -> Option<Vec<[f32; 2]>>;  // a swinging point on each frame, springs included
-           fn check(&self, &Atlas) -> ..;  fn flaws(&self, ..) -> ..;     // missing parts, broken poses
-           fn keep_above(&self, &mut Pose, ground: f32); }        // drawing only: no part of a thrown body sinks into the floor
-pub struct Limp;                          // drawing only: limbs that lag behind a thrown body. The hurtboxes follow the clip
-impl Limp { fn step(&mut self, &mut Pose, velocity, slack, dt); fn stiffen(&mut self); }
-impl Puppet { fn new(&Rig, &Atlas) -> Puppet; fn step(&mut self, &Rig, &Pose, &Motion, dt); fn snap(&mut self);
-              fn draw(&self, &Rig, &Atlas, &Pose, &mut DrawList); }   // opacity and position come from the draw list
-// Pose::blend, Pose::blend_thrown and Pose::turn_around are for drawing only. Whatever feeds the baked capsules uses libm, never std
-// trigonometry, so that every machine gets the same bits.
+fn Limp.new() -> Limp
+fn Limp.stiffen(mut limp: Limp)
+fn Limp.step(mut limp: Limp, mut pose: Pose, velocity: [f32; 2], slack: f32, dt: f32)   // drawing only: limbs that lag behind a thrown body. The hurtboxes follow the clip
+fn Rig.flaws(r: Rig, clip: ClipId) -> Vec<str>
+fn Rig.parse(text: str) -> Rig fails { Bad }
+fn Rig.extend(mut r: Rig, text: str) fails { Bad }   // hand-written clips on top of the generated ones
+fn Rig.clip(r: Rig, name: str) -> Option<ClipId>
+fn Rig.clip_info(r: Rig, clip: ClipId) -> view ClipInfo from { r }
+fn Rig.clips(r: Rig) -> [NamedClip] from { r }
+fn Rig.sample(r: Rig, clip: ClipId, tick: f32, mut out: Pose)
+fn Rig.keep_above(r: Rig, mut pose: Pose, ground: f32)   // drawing only: no part of a thrown body sinks into the floor
+fn Rig.hurtboxes(r: Rig, pose: Pose, mut out: Vec<Hurtbox>)   // paint space, constant count
+fn Rig.point(r: Rig, pose: Pose, name: str) -> Option<[f32; 2]>   // "near", "far", "tail", "foot", "body", "head"...
+fn Rig.trace(r: Rig, clip: ClipId, name: str) -> Option<Vec<[f32; 2]>>   // a swinging point on each frame, springs included
+fn Rig.check(r: Rig, atlas: draw.Atlas) fails { Bad }
+fn Puppet.new(r: Rig, atlas: draw.Atlas) -> Puppet
+fn Puppet.step(mut p: Puppet, r: Rig, pose: Pose, motion: Motion, dt: f32)
+fn Puppet.snap(mut p: Puppet)
+fn Puppet.draw(p: Puppet, r: Rig, atlas: draw.Atlas, pose: Pose, mut list: draw.DrawList)   // opacity and position come from the draw list
 
 // content
-pub struct Content { pub game: sim::GameData, pub atlas: draw::Atlas, pub fighters: Vec<FighterLook>, pub stages: Vec<StageLook> }
-pub struct FighterLook { pub rig: rig::Rig, pub clips: Vec<rig::ClipId>, /* indexed like FighterDef::animations */
-                         pub palettes: Vec<Palette>, pub title: String, pub cues: Vec<String> }
-impl FighterLook { fn sample(&self, sim::state::Pose, &mut rig::Pose); }   // the picture the hitboxes were baked from. Also: timelines, portrait
-pub enum ProjectileLook;  pub struct StageLook;                          // how to draw projectiles and stages
-impl Content { fn hash(&self) -> u64; }   // bits of the whole GameData, pinned by a test: update the value on purpose after a data change
-// The order of fighters and stages comes from data/roster.ron.
-pub fn load(root: &Path) -> Result<Content, Error>;   // Error names the file and the field
+fn FighterLook.sample(l: FighterLook, pose: sim.Pose, mut out: rig.Pose)   // the picture the hitboxes were baked from
+fn load(root: str) -> Content needs { std.sys.Fs } fails { Error }   // the error names the file and the field
 
 // input
-pub struct Bindings;  pub struct PadState;  pub struct KeyState;
-impl Bindings { fn read(&self, &PadState, &KeyState) -> sim::Input; }
+fn Bindings.read(b: Bindings, pad: PadState, keys: KeyState) -> sim.Input
 
 // ai
-impl Cpu { fn new(level: u8 /* 1..=9 */, seed: u64) -> Cpu; fn think(&mut self, &GameData, &MatchState, me: u8) -> Input; }
+fn Cpu.new(level: u8, seed: u64) -> Cpu   // level 1 to 9
+fn Cpu.copy_from(mut c: Cpu, other: Cpu)
+fn Cpu.think(mut c: Cpu, data: sim.GameData, state: sim.MatchState, me: u8) -> sim.Input
 
 // audio
-pub fn mixer(sample_rate: u32) -> (Control, Mixer);   // Control: main thread. Mixer: audio thread, no lock, no allocation
-impl Control { fn cues(&mut self, def, names: &[String]);         // names behind Event::Cue
-               fn events(&mut self, &GameData, &MatchState, &[Event]);   // after every tick, even with no events
-               fn silence(&mut self);                             // when leaving a match
-               fn pick(&mut self, fighter: &str);                 // fighter confirmed on the select screen
-               fn cheer(&mut self, fighter: &str);                // winner's animation starts on the results screen
-               fn play(&mut self, Sound); fn music(&mut self, Option<Track>); fn volumes(..); }
-impl Mixer { fn fill(&mut self, stereo: &mut [f32]); }
+fn Mixer.release(move m: Mixer)
+fn Mixer.fill(mut m: Mixer, mut stereo: [f32])
+fn mixer(sample_rate: u32) -> (Control, Mixer) needs { std.tasks.Tasks }   // Control: main thread. Mixer: audio thread, no lock, no allocation
+fn Control.release(move c: Control)
+fn Control.cues(mut c: Control, def: u64, names: [str])   // names behind Event.Cue
+fn Control.events(mut c: Control, data: sim.GameData, state: sim.MatchState, events: [sim.Event])   // after every tick, even with no events
+fn Control.play(mut c: Control, sound: Sound)
+fn Control.pick(mut c: Control, fighter: str)   // fighter confirmed on the select screen
+fn Control.cheer(mut c: Control, fighter: str)   // winner's animation starts on the results screen
+fn Control.music(mut c: Control, track: Option<Track>)
+fn Control.volumes(mut c: Control, volumes: Volumes)
+fn Control.silence(mut c: Control)   // when leaving a match
 
 // render
-impl Renderer { async fn new(&wgpu::Instance, Option<&wgpu::Surface>, size, &AtlasImage) -> Result<Renderer, Error>;
-                fn resize(..); fn render(&mut self, &DrawList, target: &wgpu::TextureView); async fn capture(&mut self, &DrawList) -> Image; }
-pub struct Screen;                        // the window surface. Order of a frame: acquire (may block), read inputs, tick, draw, present
-impl Screen { fn acquire(&mut self, &mut Renderer) -> Result<Acquired, Error>;   // may say to skip this frame
-              fn present(&mut self, &mut Renderer, &DrawList); fn set_present_mode(..) -> PresentMode; /* the one really used */ }
+fn Screen.destroy(move s: Screen) needs { Gpu }
+fn Screen.set_present_mode(mut s: Screen, renderer: Renderer, mode: PresentMode) -> PresentMode needs { Gpu }   // returns the one really used
+fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs { Gpu } fails { Error }   // may block, may say to skip this frame. Then: read inputs, tick, draw, present
+fn Screen.present(mut s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu }
+fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error }
+fn Renderer.destroy(move r: Renderer) needs { Gpu }
+fn Renderer.resize(mut r: Renderer, size: [u32; 2])
+fn Renderer.render(mut r: Renderer, list: draw.DrawList, target: u64) needs { Gpu }
+fn Renderer.capture(mut r: Renderer, list: draw.DrawList) -> Image needs { Gpu } fails { Error }
 
 // view
-pub struct PlayerLook { palette, tag }    pub struct Options { shake, flash }    // set from the options menu
-impl View { fn new(&Content, &MatchState, &[PlayerLook; 4]) -> View;
-            fn reset(&mut self, &MatchState);  fn meter(&self) -> &Meter;    // replay seek or training reset; frame data
-            fn tick(&mut self, &Content, &MatchState, &[Event]);              // after each simulation tick
-            fn frame(&mut self, &Content, alpha: f32, dt: f32, size: [f32; 2], &Overlay, &mut DrawList); }
+fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerLook; 4]) -> View
+fn View.tick(mut v: View, content: content.Content, state: sim.MatchState, events: [sim.Event])   // after each simulation tick
+fn View.reset(mut v: View, state: sim.MatchState)   // replay seek or training reset
+fn View.meter(v: View) -> view Meter from { v }   // frame data
+fn View.frame(mut v: View, content: content.Content, alpha: f32, dt: f32, size: [f32; 2], overlay: Overlay, mut list: draw.DrawList)
 
 // net
-impl Identity { fn new(build: &str, &GameData) -> Identity; }     // build = version + hash of the sources that decide a match: same data, other code must not connect
-impl Lobby { fn host(port, Identity, Player); fn join(..); fn poll(&mut self, &GameData) -> Result<Option<Session>, Error>; }
-impl Session { fn advance(&mut self, &GameData, local: Input, on_tick: impl FnMut(&MatchState, &Events)) -> Result<Status, Error>;
-               fn setup(&self) -> MatchSetup;
-               fn settled(&mut self, each: impl FnMut(u32, &[Input; MAX_FIGHTERS]));   // final inputs of each tick, once, for replays
-               fn finished(&self) -> bool; }                                           // safe to leave: everyone saw the end
+fn Session.setup(s: Session) -> sim.MatchSetup
+fn Session.settled(mut s: Session, each: (u32, [sim.Input; 4]) -> ())   // final inputs of each tick, once, for replays
+fn Session.finished(s: Session) -> bool   // safe to leave: everyone saw the end
+fn Session.leave(move s: Session) needs { std.sys.Net }
+fn Session.advance(mut s: Session, data, local: sim.Input, ..)
+fn Lobby.host(port: u16, identity: Identity, me: Player) -> Lobby needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error }
+fn Lobby.join(address: str, identity: Identity, me: Player) -> Lobby needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error }
+fn Lobby.poll(mut l: Lobby, data: sim.GameData) -> Option<Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error }
+fn Lobby.close(move l: Lobby) needs { std.sys.Net, Names }
+fn Identity.new(build: str, content: u64, data: sim.GameData) -> Identity   // same data but other code must not connect
+
+// platform
+fn start_video() needs { Sdl } fails { Failed }
+fn start_audio() needs { Sdl } fails { Failed }
+fn start_gamepads() needs { Sdl } fails { Failed }
+fn quit() needs { Sdl }
+fn show_error(title: str, text: str) needs { Sdl } fails { Failed }
+fn Window.open(title: str, size: [u32; 2], fullscreen: bool) -> Window needs { Sdl } fails { Failed }
+fn Window.close(move w: Window) needs { Sdl }
+fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Failed }
+fn Window.show(w: Window) needs { Sdl }
+fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl }
+fn Window.is_fullscreen(w: Window) -> bool needs { Sdl }
+fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed }
+fn Window.start_text(w: Window) needs { Sdl }
+fn Window.stop_text(w: Window) needs { Sdl }
+fn Window.surface(w: Window, instance: render.Instance) -> render.Surface needs { Sdl, render.Gpu } fails { render.Error }
+fn Gamepad.open(id: u32) -> Gamepad needs { Sdl } fails { Failed }
+fn Gamepad.close(move g: Gamepad) needs { Sdl }
+fn Gamepad.name(g: Gamepad) -> str needs { Sdl }
+fn Gamepad.style(g: Gamepad) -> input.PadStyle needs { Sdl }
+fn Gamepad.rumble(g: Gamepad, motor: u16, milliseconds: u32) needs { Sdl }
+fn Playing.open(device: Option<u32>, rate: u32, fill: std.ffi.CFn<fn(u64, mut [f32]) -> ()>, user: u64) -> Playing needs { Sdl } fails { Failed }
+fn Playing.stop(move p: Playing) needs { Sdl }
+fn playback_devices() -> Vec<u32> needs { Sdl }
+fn poll() -> Option<Event> needs { Sdl }
+fn layout() -> input.Layout needs { Sdl }
 ```
 
-Signatures may gain parameters. A change that breaks another crate is announced to its owner.
+`Pose.blend`, `Pose.blend_thrown` and `Pose.turn_around` are for drawing only. Whatever feeds the baked capsules uses `num`,
+never `std` trigonometry, so that every machine gets the same bits. `Content.game` is hashed by a test: update the pinned value
+on purpose after a data change.
+
+Signatures may gain parameters. A change that breaks another package is announced to its owner.

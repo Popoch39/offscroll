@@ -7,9 +7,9 @@
 
 ### Stay on the page.
 
-A platform fighter painted in living ink, on an engine written from scratch in Rust.
+A platform fighter painted in living ink, on an engine written from scratch in [Blood](https://github.com/anomalyco/blood).
 
-![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-CC2A13)
+![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-CC2A13)
 ![Rendering: wgpu](https://img.shields.io/badge/rendering-wgpu-141214)
 ![Netcode: rollback](https://img.shields.io/badge/netcode-rollback-1C7A64)
 
@@ -93,21 +93,24 @@ the smashes.
 
 ## Play
 
-There is no download yet: build it from source. You need [Rust](https://rustup.rs) 1.95 or later, the
-[SDL3](https://github.com/libsdl-org/SDL) library, and a GPU with up-to-date drivers.
+There is no download yet: build it from source. You need [Blood](https://github.com/anomalyco/blood) 0.0.19,
+Clang 16 or later, the [SDL3](https://github.com/libsdl-org/SDL) library, and a GPU with up-to-date Vulkan drivers.
 
 ```sh
 git clone https://github.com/Popoch39/offscroll.git
-cd offscroll
-cargo run --release -p game
+cd offscroll/blood
+tools/fetch_wgpu.sh                 # once per clone: the graphics library
+blood pkg fetch                     # once per clone: the PNG reader
+blood build game.main -o out/game
+out/game
 ```
 
-On Arch Linux, `sudo pacman -S sdl3` installs SDL3. The game is developed on Linux; Windows and macOS are untested.
+On Arch Linux, `sudo pacman -S sdl3` installs SDL3. The game only runs on Linux x86-64 for now.
 
 Skip the menus and watch two CPUs fight:
 
 ```sh
-cargo run --release -p game -- --match zibel:cpu9,ghanta:cpu9,stage=raft
+out/game --match zibel:cpu9,ghanta:cpu9,stage=raft
 ```
 
 `--help` lists everything else: replays, screenshots and benchmarks.
@@ -151,20 +154,19 @@ flowchart LR
 
 | Read | For |
 |---|---|
-| [`docs/architecture.md`](docs/architecture.md) | The crates, their boundaries and their contracts |
+| [`docs/architecture.md`](docs/architecture.md) | The packages, their boundaries and their contracts |
 | [`docs/mechanics.md`](docs/mechanics.md) | Every formula, constant and frame window |
+| [`docs/benchmarks/rust-vs-blood.md`](docs/benchmarks/rust-vs-blood.md) | How this version compares with the former Rust one |
 | [`assets/README.md`](assets/README.md) | How the art is baked into the game |
 | [`design/living-ink`](design/living-ink) | The art direction and its sources |
 
 ```sh
-cargo test --workspace                        # mechanics to the exact frame, determinism, rendering
-cargo clippy --workspace --all-targets
-cargo run --profile play -p game              # fast rebuilds while you change the code
-cargo run --release -p game -- --bench 20     # frame times, with 1% lows
+cd blood
+blood check && blood lint
+blood test --release --timeout 400            # mechanics to the exact frame, determinism, rendering
+blood build game.main -o out/game             # optimised, and rebuilt in about two seconds
+out/game --bench 20                           # frame times, with 1% lows
 ```
-
-`--release` gives the fastest game but rebuilds slowly, so keep it for playing and measuring. The `play` profile is
-optimised too, and rebuilds in seconds.
 
 ## Art
 

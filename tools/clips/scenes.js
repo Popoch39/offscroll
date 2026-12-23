@@ -19,7 +19,7 @@ function path(m, air) {
   for (let f = 1; f <= m.total; f++) { for (const [at, e] of m.events || []) if (at === f) { const v = e.value; if (e.tag === 'Velocity') { if (v.x !== undefined) vx = v.x; if (v.y !== undefined) { vy = v.y; g = .1; air = true; } } if (e.tag === 'Aim') { vx = v.speed * Math.cos(v.angle * D2R); vy = v.speed * Math.sin(v.angle * D2R); g = .1; air = true; } if (e.tag === 'Traction') drag = Array.isArray(v) ? v[0] : v; } x += vx; y = air ? y + vy : 0; if (air) vy -= g; else vx -= Math.sign(vx) * Math.min(Math.abs(vx), drag); P.push([f, x * SCALE, -y * SCALE, 'lin']); }
   return P;
 }
-// The victim of a throw, from the hold on frame 1 to the launch, as `build_carry` in crates/content does.
+// The victim of a throw, from the hold on frame 1 to the launch, as `build_carry` in blood/content does.
 function held(s, t, { other, w, at, def, clip }) {
   const rig = def.create(), GRIPS = { Upright: 'grabbed', Carried: 'carried', Crushed: 'bounce' }, mid = other === 'g' ? 351 : 252, x0 = -200, segs = [{ t: 0, clip: 'grabbed', x: x0 + t.holds[0][1].offset[0] * SCALE, y: 0, face: -1 }]; rig.floor = 1e9;
   const place = (f, h) => { const p = h.by ? rig.points(rig.joints(samplePose(clip, f, {}, def.delay)), 1)[h.by.value[0]] : [0, 0]; return [p[0] + h.offset[0] * SCALE, p[1] - h.offset[1] * SCALE + (h.grip === 'Carried' ? mid : 0)]; };
