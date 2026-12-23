@@ -10,6 +10,9 @@ pub struct Parts {
     /// Heavy glyphs, in the order of `NUMERALS`.
     numerals: [Option<draw.PartId>; 13] = [.None; 13]
     pub platform: Option<draw.PartId> = .None
+    /// A quill away from its crest, and the tassel at its eye.
+    pub needle: Option<draw.PartId> = .None
+    pub tassel: Option<draw.PartId> = .None
 }
 
 /// Characters painted in the heavy lettering.
@@ -26,7 +29,12 @@ pub fn Parts.numeral(p: Parts, c: u32) -> Option<draw.PartId> {
 }
 
 pub fn Parts.find(atlas: draw.Atlas) -> Parts {
-    let parts = Parts { card: atlas.part("w.card"), platform: atlas.part("w.plat") }
+    let parts = Parts {
+        card: atlas.part("w.card"),
+        platform: atlas.part("w.plat"),
+        needle: atlas.part("i.needle"),
+        tassel: atlas.part("i.tassel"),
+    }
     for i in 0u64..4 {
         parts.spikes[i] = atlas.part("f.spike$i")
         parts.blots[i] = atlas.part("f.blot$i")

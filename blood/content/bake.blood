@@ -125,8 +125,6 @@ priv fn move_timeline(m: MoveFile, info: rig.ClipInfo, report: Report) -> Timeli
 
 /// First active frame, 0 without a hit.
 priv fn first_hit(m: MoveFile) -> u16 {
-    if m.hits.is_empty() { return 0 }
-    let first = m.hits[0].frames.0
-    for h in m.hits { first = std.num.min(first, h.frames.0) }
-    first
+    let ours = windows(m)
+    if ours.is_empty() { 0 } else { ours[0].0 }
 }

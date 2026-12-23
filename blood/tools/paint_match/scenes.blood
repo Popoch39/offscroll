@@ -151,6 +151,39 @@ fn scenes() -> Vec<Scene> {
         throw("brame_back", [2, 0], L),
         throw("brame_up", [2, 1], U),
         throw("brame_down", [2, 0], D),
+        // Two quills over their head, held for one and quick for the other, then both home through them.
+        Scene {
+            shots: every(10, 200, 5),
+            ..versus("istra_trap", [3, 0], facing(-34.0, 12.0), [
+                Hold { player: 0, from: 5, to: 60, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 95, to: 96, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 150, to: 151, stick: D, buttons: sim.button.SPECIAL },
+            ])
+        },
+        // Two in the body with House Call, a third thrown back at it, then the burst.
+        Scene {
+            shots: every(4, 190, 4),
+            ..versus("istra_burst", [3, 0], Setup { percents: [0.0, 60.0], ..facing(-14.0, 4.0) }, [
+                Hold { player: 0, from: 5, to: 6, stick: R, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 60, to: 78, stick: L },
+                Hold { player: 0, from: 82, to: 85, stick: R },
+                Hold { player: 0, from: 92, to: 93, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 142, to: 143, stick: D, buttons: sim.button.SPECIAL },
+            ])
+        },
+        Scene {
+            shots: every(4, 80, 2),
+            ..versus("istra_lifeline", [3, 0], Setup { heights: [18.0, 0.0], ..facing(-20.0, 30.0) }, [
+                Hold { player: 0, from: 4, to: 30, stick: U, buttons: sim.button.SPECIAL },
+            ])
+        },
+        Scene {
+            rules: sim.Rules { final_smash: true },
+            shots: every(4, 220, 4),
+            ..versus("istra_final", [3, 0], Setup { fight: true, ready: true, percents: [0.0, 60.0], ..facing(-14.0, 4.0) }, [
+                Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
+            ])
+        },
         Scene {
             name: "trio",
             seed: 11,

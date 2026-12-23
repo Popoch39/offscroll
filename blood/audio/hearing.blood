@@ -122,6 +122,21 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
             }
             if ended is .Some(sound) { emit(mut c, sound, Shape { pan: side_of(data, state, at) }) }
         }
+        .Planted { owner, host, at } => {
+            if kit_of(data, state, owner).quills is .Some(q) {
+                emit(mut c, if host == sim.NONE { q.planted } else { q.lodged }, Shape { pan: side_of(data, state, at) })
+            }
+        }
+        .Pulled { fighter, .. } => {
+            if kit_of(data, state, fighter).quills is .Some(q) {
+                emit(mut c, q.pulled, Shape { pan: side_of_fighter(data, state, fighter) })
+            }
+        }
+        .Caught { fighter, at } => {
+            if kit_of(data, state, fighter).quills is .Some(q) {
+                emit(mut c, q.caught, Shape { pan: side_of(data, state, at) })
+            }
+        }
         .Knockout { fighter, at, kind, .. } => {
             let sound: Sound = match kind {
                 .Side => .KoSide,

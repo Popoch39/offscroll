@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Vellum: portrait</title><style>html,body{margin:0;background:#f0e8d6;overflow:hidden}canvas{display:block}</style><body>
+<script src="../../../ink-wash/src/engine.js"></script>
+<script src="../../../ink-wash/src/fx.js"></script>
+<script src="../../../ink-wash/src/ghanta.js"></script>
+<script src="../../../../living-ink/src/bake/part.js"></script>
+<script src="../../../../living-ink/src/bake/zibel.js"></script>
+<script src="../../../../living-ink/src/bake/ghanta.js"></script>
+<script src="../../../../living-ink/src/bake/world.js"></script>
+<script src="../../../../living-ink/src/gl.js"></script>
+<script src="../../../../living-ink/src/rig.js"></script>
+<script src="../../../../living-ink/src/clips/zibel.js"></script>
+<script src="../../../../living-ink/src/clips/ghanta.js"></script>
+<script src="../../../../living-ink/src/zibel.js"></script>
+<script src="../../../../living-ink/src/ghanta.js"></script>
+<script src="../../../../living-ink/src/fx.js"></script>
+<script src="../../../../living-ink/src/scene.js"></script>
+<script src="bake.js"></script>
+<script src="rig.js"></script>
+<script src="clips.js"></script>
+<script src="scenes.js"></script>
+<script>
+// The portrait and the silhouette, drawn by the game rig. ?w=1300&h=1500&z=2&x=0&y=-300&sil=1
+const q = new URLSearchParams(location.search), n = (k, d) => +(q.get(k) ?? d), cv = document.createElement('canvas'), R = new Renderer(cv), sil = q.has('sil'); if (sil) Object.defineProperty(R, 'far', { get: () => 0, set() {} });
+const parts = sil ? VELLUM_PARTS.filter(p => p.name.startsWith('v.')) : VELLUM_PARTS;
+for (const p of parts) { p.s *= n('s', 1.4); p.img = bakePart(p); if (sil) { const g = p.img.getContext('2d'), im = g.getImageData(0, 0, p.img.width, p.img.height); for (let i = 0; i < im.data.length; i += 4) im.data[i] = im.data[i + 1] = 0; g.putImageData(im, 0, 0); } }
+R.pack(parts); crispAtlas(R); R.setPigments(['cinnabar', 'malachite', 'cinnabar', 'plum']);
+VELLUM_CLIPS.portrait = { len: 100, keys: [[0, { ...VELLUM_CLIPS.idle.keys[0][1], nA: 26, nR: 1.02, nH: -30, nh: 'open', fA: -58, fR: 1.1, fH: -70, fh: 'open', tA: n('ta', 232), tB: n('tb', 262), tC: n('tc', 285), hd: -4, face: 'headGrin' }]] };
+const actors = { v: [{ t: 0, clip: 'portrait', x: 0, y: 0, face: 1 }] }; if (!sil) actors.m = [{ t: 0, clip: 'shell', x: n('mx', -235), y: 0, face: -1 }];
+const S = new GeckoScene({ id: 'x', len: 200, actors: sil ? actors : { m: actors.m, v: actors.v }, cam: { x: n('x', -90), y: n('y', -300), zoom: n('z', 2) } }); S.seek(60); R.size(n('w', 1300), n('h', 1500));
+const back = S.fx.drawBack.bind(S.fx); S.fx.drawBack = (r, k) => { back(r, k); if (sil) return; r.pig = 3; r.toPig = 1; r.box(n('x', -90), -330, 620, 620, 0, MODE.BLOOM, n('seed', 3.3), .8, .2); r.reset(); const b = new Float64Array(200), m = 30; for (const [y, w, d, s] of [[4, 9, .28, 4], [14, 5, .5, 9]]) { for (let i = 0; i < m; i++) { const u = i / (m - 1), j = i * 5; b[j] = lerp(-620, 400, u); b[j + 1] = y + Math.sin(u * 5 + s) * 2; b[j + 2] = w * Math.sin(Math.PI * clamp(u * .94 + .05)) ** .4; b[j + 3] = d + .4 * u * u; b[j + 4] = u * 940; } r.stroke(b, m, s); } r.reset(); };
+S.draw(R, 1, { plain: true, calm: true }); const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height; out.getContext('2d').drawImage(cv, 0, 0); document.body.append(out); console.log('atlas ' + R.atlasSize);
+</script></body></html>

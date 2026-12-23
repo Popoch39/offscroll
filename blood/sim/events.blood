@@ -123,6 +123,22 @@ pub enum Event {
         look: u8,
         at: Vec2,
     },
+    /// A quill has stuck: in `host`, or in the stage when it is `NONE`.
+    Planted {
+        owner: u8,
+        host: u8,
+        at: Vec2,
+    },
+    /// This many quills are on their way back.
+    Pulled {
+        fighter: u8,
+        count: u8,
+    },
+    /// A quill is back in the hand of its owner.
+    Caught {
+        fighter: u8,
+        at: Vec2,
+    },
     Knockout {
         fighter: u8,
         by: u8,

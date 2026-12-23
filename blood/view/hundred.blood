@@ -1,0 +1,98 @@
+/// The Hundred Points: every quill of the crest in one body, and one pull to take them all back. Only a picture: the
+/// hitboxes of the move do the harm.
+namespace view
+
+const HUNDRED: u64 = 32
+/// When the first one leaves, how far apart they follow, and how long each flies, in frames of the move.
+const HUNDRED_FROM: f32 = 34.0
+const HUNDRED_STEP: f32 = 1.3
+const HUNDRED_FLIGHT: f32 = 7.0
+/// When the threads go taut, and when she pulls.
+const HUNDRED_TAUT: f32 = 84.0
+const HUNDRED_PULL: f32 = 96.0
+const HUNDRED_HOME: f32 = 6.0
+
+/// The second half of a Final Smash that throws quills, if this fighter is in it: how far, in frames.
+fn View.hundred_frame(v: View, content: content.Content, i: u64, alpha: f32) -> Option<f32> {
+    let f = v.now.fighters[i]
+    if f.action != sim.Action.Move || sim.threads_of(content.game, f.def).is_none() { return .None }
+    let opener: view sim.MoveDef = content.game.fighters[f.def.to_u64()].moves[sim.Slot.FinalSmash.index()]
+    let .Some(then) = opener.follow_up else { return .None }
+    if then.next != f.mv { return .None }
+    .Some(f.frame.to_f32() + (if f.hitlag > 0 { 0.0 } else { alpha - 1.0 }))
+}
+
+/// The heart of whoever is closest, or a place in front of her when nobody is left.
+fn View.hundred_target(v: View, i: u64) -> [f32; 2] {
+    let own = v.actors[i]
+    let best = add(own.at, [430.0 * own.facing, -270.0])
+    let nearest: f32 = 1500.0
+    for k in 0..sim.MAX_FIGHTERS {
+        let other = v.actors[k]
+        if k == i || !other.visible { continue }
+        let far = length(sub(other.at, own.at))
+        if far < nearest {
+            nearest = far
+            best = add(other.at, [0.0, -other.height * 0.45])
+        }
+    }
+    best
+}
+
+fn View.draw_hundred(mut v: View, content: content.Content, alpha: f32, mut list: draw.DrawList) {
+    let .Some(part) = v.parts.needle else { return }
+    for i in 0..sim.MAX_FIGHTERS {
+        let .Some(frame) = v.hundred_frame(content, i, alpha) else { continue }
+        if frame < HUNDRED_FROM || frame > HUNDRED_PULL + HUNDRED_HOME { continue }
+        let look = content.fighters[v.now.fighters[i].def.to_u64()]
+        let back = v.actors[i].point(look, "body").unwrap_or(v.actors[i].at)
+        let hand = v.actors[i].point(look, "near").unwrap_or(back)
+        let target = v.hundred_target(i)
+        list.pigment = i.to_u8()
+        for k in 0..HUNDRED {
+            let start = HUNDRED_FROM + k.to_f32() * HUNDRED_STEP
+            if frame < start { continue }
+            // From shoulder to hip, spread by the golden ratio so that no two of them meet.
+            let share = (k.to_f32() * 0.618034).fract()
+            // All driven in from her side, like rain in a gale: steep at the shoulder, flatter at the hip.
+            let slant = 58.0 - 34.0 * share + 16.0 * ((k.to_f32() * 0.569840).fract() - 0.5)
+            let lean = if v.actors[i].facing < 0.0 { -slant } else { slant - 180.0 }
+            // None of them goes in as far as the next.
+            let deep = 90.0 * ((k.to_f32() * 0.754878).fract() - 0.5)
+            let point = add(target, [deep * v.actors[i].facing, -120.0 + 230.0 * share])
+            let eye = add(point, polar(lean, QUILL_LONG))
+            let u = ((frame - start) / HUNDRED_FLIGHT).min(1.0)
+            let (tail, tip) = if frame >= HUNDRED_PULL {
+                let home = ((frame - HUNDRED_PULL) / HUNDRED_HOME).min(1.0)
+                let reach = home * home
+                (mix(eye, hand, (reach * 1.4).min(1.0)), mix(point, hand, reach))
+            } else {
+                // Up out of the crest, over, and down into them.
+                let over = add(mix(back, eye, 0.45), [0.0, -520.0 - 160.0 * share])
+                let lead = (u + 0.16).min(1.0)
+                (arc(back, over, eye, u), arc(add(back, [0.0, -90.0]), over, point, lead))
+            }
+            let along = sub(tip, tail)
+            if length(along) < 6.0 { continue }
+            let way = angle_of(along)
+            if frame >= HUNDRED_TAUT && k % 3 == 0 {
+                list.to_pigment = 1.0
+                let taut = smoothstep(HUNDRED_TAUT, HUNDRED_PULL - 2.0, frame)
+                let hum = 9.0 * taut * (v.time * 170.0 + k.to_f32()).sin()
+                v.brush.clear()
+                for n in 0..=10u64 {
+                    let t = n.to_f32() / 10.0
+                    let belly = 4.0 * t * (1.0 - t)
+                    v.brush.row(add(mix(hand, tail, t), [0.0, belly * ((1.0 - taut) * 120.0 + hum)]), 4.2, 0.08)
+                }
+                v.brush.paint(mut list, k.to_f32(), 1.0)
+                list.to_pigment = 0.0
+            }
+            list.sprite(content.atlas, part, sub(tip, polar(way, QUILL_LONG)), way, [QUILL_SCALE, QUILL_THICK])
+        }
+        list.reset()
+    }
+}
+
+/// A point of the bend from `a` to `c` that leans toward `b`.
+priv fn arc(a: [f32; 2], b: [f32; 2], c: [f32; 2], u: f32) -> [f32; 2] { mix(mix(a, b, u), mix(b, c, u), u) }

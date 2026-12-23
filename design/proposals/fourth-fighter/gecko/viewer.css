@@ -1,0 +1,11 @@
+@font-face { font-family: "Offscroll Brush"; src: url(../../../brand/fonts/OffscrollBrush.woff); }
+@font-face { font-family: "Alegreya Sans"; src: url(../../../brand/fonts/AlegreyaSans-Regular.ttf); }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; src: url(../../../brand/fonts/AlegreyaSans-Bold.ttf); }
+:root { --act: #7c2f63; --pig: #7c2f63; font: 500 16px/1.4 "Alegreya Sans", system-ui, sans-serif; }
+#who h1 { font: 400 46px/1 "Offscroll Brush", serif; color: var(--ink); margin: 0 0 8px; }
+#who { font-size: 16px; }
+#moves small { font-size: 14px; }
+#all { color: var(--ink); text-underline-offset: 3px; padding-right: 18px; margin-top: auto; }
+#about { position: absolute; bottom: 14px; left: 18px; max-width: min(112ch, calc(100% - 36px)); padding: 12px 16px; background: var(--paper); max-height: 26%; overflow: auto; }
+#about h2 { font: 400 28px/1 "Offscroll Brush", serif; margin: 0 0 6px; }
+#about p { margin: 6px 0 0; }

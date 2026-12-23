@@ -194,7 +194,7 @@ priv fn air_move(slot: sim.Slot, reach: f32, d: f32, lag: f32) -> sim.MoveDef {
             aerial(ticks(44, lag), 16, (4, 36), h)
         },
         .SpecialNeutral => {
-            special(ticks(48, lag), 0, [event(16, .Projectile { id: 0, offset: sim.vec2(8.0, 8.0), angle: -20.0 })])
+            special(ticks(48, lag), 0, [event(16, .Projectile { id: 0, offset: sim.vec2(8.0, 8.0), angle: -20.0, spread: 0.0 })])
         },
         .SpecialSide => {
             let events: Vec<sim.MoveEvent> = [

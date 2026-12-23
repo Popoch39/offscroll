@@ -78,7 +78,7 @@ priv fn gather(mut f: sim.Fighter, place: u64, i: u64) {
 }
 
 /// Puts a fighter where another player's shot is.
-priv fn meet_shot(mut f: sim.Fighter, shots: [sim.Projectile; 16], i: u64) {
+priv fn meet_shot(mut f: sim.Fighter, shots: [sim.Projectile; 24], i: u64) {
     if f.action.is_absent() || f.action.is_respawning() || f.partner != sim.NONE || f.grounded() { return }
     for shot in shots {
         if shot.active && shot.owner.to_u64() != i {

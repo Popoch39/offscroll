@@ -1,0 +1,187 @@
+/// What bends and hangs on Istra: the crest, her skirt, her hair, her rattle and the roll of cloth at her belt.
+namespace rig
+
+/// A stretch of the crest: its direction, and how much the quills there bend behind their own movement. The second value
+/// of each pair is the one of the last substep.
+@derive(Copy)
+struct Rib {
+    angle: [f32; 2] = [200.0; 2]
+    speed: f32 = 0.0
+    bend: [f32; 2] = [0.0; 2]
+}
+
+priv const RIBS: u64 = 7
+/// Quills lie this far above the ground.
+priv const CREST_CLEARANCE: f32 = 8.0
+/// Where the five threaded quills grow.
+priv const ISTRA_SLOTS: [f32; 5] = [0.13, 0.29, 0.45, 0.61, 0.77]
+
+@derive(Copy)
+struct IstraSprings {
+    ribs: [Rib; 7] = [Rib {}; 7]
+    /// Far and near.
+    skirt: [Chain; 2]
+    hair: [Chain; 5]
+    tail: Chain
+    roll: Chain
+    ear: Chain
+    breath: Clock = Clock {}
+    flutter: Clock = Clock {}
+    wind: [f32; 2] = [0.0; 2]
+    chest: [f32; 2] = [0.0; 2]
+    floor: f32 = std.f32.MAX
+    /// Threaded quills she still carries, and how far each one has grown.
+    quills: u8 = 5
+    grown: [f32; 5] = [1.0; 5]
+}
+
+pub fn IstraSprings.new() -> IstraSprings {
+    let hair: [Chain; 5] = [Chain.new(5, 150.0); 5]
+    for i in 0..5u64 { hair[i] = Chain.new(5, 150.0 - i.to_f32() * 6.0) }
+    IstraSprings {
+        skirt: [Chain.new(5, 158.0); 2],
+        hair,
+        tail: Chain.new(3, 70.0),
+        roll: Chain.new(2, 60.0),
+        ear: Chain.new(2, 10.0),
+    }
+}
+
+@derive(Copy)
+struct IstraCloth {
+    rest: f32
+    weight: f32
+    drag: f32
+    spring: Spring
+    flutter: f32
+    phase: f32
+}
+
+priv fn istra_hang(mut chain: Chain, air: Air, wind: [f32; 2], rush: f32, flutter: Clock, cloth: IstraCloth) {
+    let (s, c) = sin_cos(cloth.rest)
+    if air.first { chain.snap({ _ => cloth.rest }) }
+    chain.step(air.h, cloth.spring) { t, i, now =>
+        let x = c * (1.0 - t * 0.5) - wind[0] * cloth.drag
+        let y = s * (1.0 - t * 0.5) + cloth.weight * (0.3 + t) - wind[1] * cloth.drag
+        let shake = flutter.wave(cloth.phase - i.to_f32() * 0.95) * cloth.flutter * (0.3 + rush) * (0.3 + t)
+        now + near_zero(direction(x, y) + shake - now)
+    }
+    chain.relax(34.0)
+}
+
+/// `spring` is its root, its tip and its damping.
+priv fn istra_cloth(rest: f32, weight: f32, drag: f32, spring: [f32; 3], flutter: f32, phase: f32) -> IstraCloth {
+    IstraCloth { rest, weight, drag, spring: Spring { root: spring[0], tip: spring[1], damping: spring[2] }, flutter, phase }
+}
+
+/// Seven springs along the back, softer toward the tail, so a snap of the crest runs down it like a wave.
+priv fn step_crest(mut s: IstraSprings, q: Pose, j: IstraJoints, air: Air) {
+    let hold = q.get(.Qk)
+    let loose = 1.0 - hold * 0.8
+    for i in 0..RIBS {
+        let t = i.to_f32() / (RIBS - 1).to_f32()
+        let pace = std.f32.TAU * lerp(lerp(5.4, 3.7, t), lerp(17.0, 12.0, t), hold)
+        let damping = lerp(0.34, 0.62, hold)
+        let goal = crest_goal(q, j, t) + s.breath.wave(i.to_f32() * -0.8) * 2.2 * (1.0 - hold)
+        let (sin, cos) = sin_cos(goal)
+        goal += near_zero(direction(cos - s.wind[0] * 0.00016 * loose, sin - s.wind[1] * 0.00016 * loose) - goal)
+        let rib = s.ribs[i]
+        if air.first {
+            s.ribs[i] = Rib { angle: [goal; 2] }
+            continue
+        }
+        if air.fresh { rib.angle[0] += ((goal - rib.angle[0]) / 360.0).round() * 360.0 }
+        rib.angle[1] = rib.angle[0]
+        rib.bend[1] = rib.bend[0]
+        rib.speed += (pace * pace * (goal - rib.angle[0]) - 2.0 * damping * pace * rib.speed) * air.h
+        rib.angle[0] += rib.speed * air.h
+        // The points trail behind the roots.
+        let lag = (rib.speed * -0.014).clamp(-26.0, 26.0)
+        rib.bend[0] += (lag - rib.bend[0]) * (1.0 - num.expf(-air.h * 40.0))
+        s.ribs[i] = rib
+    }
+}
+
+pub fn IstraSprings.step(mut s: IstraSprings, q: Pose, j: IstraJoints, air: Air) {
+    let chest = j.spine[2]
+    if air.first {
+        s.chest = chest
+        s.wind = [0.0; 2]
+        s.grown = s.wanted(j)
+    }
+    let speed: [f32; 2] = [
+        air.velocity[0] + (chest[0] - s.chest[0]) / air.h,
+        air.velocity[1] + (chest[1] - s.chest[1]) / air.h,
+    ]
+    s.chest = chest
+    // Anything faster is a teleport.
+    if speed[0].abs() + speed[1].abs() < 60_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-air.h * 34.0)) }
+    let wind = s.wind
+    let rush = (hypot(wind[0], wind[1]) / 2400.0).min(1.0)
+    s.floor = if j.spine[0][1] > air.floor { std.f32.MAX } else { air.floor - CREST_CLEARANCE }
+    s.breath.advance(air.h * 2.1)
+    s.flutter.advance(air.h * (4.0 + rush * 16.0))
+    step_crest(mut s, q, j, air)
+
+    // A quill goes out at once, and grows back with a push.
+    let wanted = s.wanted(j)
+    for i in 0..5u64 {
+        let pace: f32 = if wanted[i] < s.grown[i] { 60.0 } else { 9.0 }
+        s.grown[i] += (wanted[i] - s.grown[i]) * (1.0 - num.expf(-air.h * pace))
+    }
+
+    let flutter = s.flutter
+    let half = near_zero(j.turn) * 0.55
+    let stride = ((j.near_leg[2][0] - j.far_leg[2][0]) / 240.0).clamp(-1.0, 1.0)
+    let behind = istra_cloth(112.0 + half + (-stride).max(0.0) * 16.0, 0.9, 0.00052, [5.0, 3.2, 0.42], 7.0, 0.0)
+    istra_hang(mut s.skirt[0], air, wind, rush, flutter, behind)
+    let front = istra_cloth(76.0 + half - stride.abs() * 14.0, 0.9, 0.00052, [5.2, 3.4, 0.42], 7.0, 1.4)
+    istra_hang(mut s.skirt[1], air, wind, rush, flutter, front)
+    for k in 0..5u64 {
+        let i = k.to_f32()
+        let rest = j.head_angle - 128.0 - i * 14.0 - (1.0 - q.get(.Qu)) * 26.0
+        istra_hang(mut s.hair[k], air, wind, rush, flutter, istra_cloth(rest, 0.12, 0.0005, [7.5, 4.4, 0.36], 5.0, i * 0.7))
+    }
+    // It rattles when the crest is held tight.
+    let tail = 158.0 + j.lean * 0.4 + near_zero(j.turn) * 0.6
+    let rattle = 6.0 + q.get(.Qk) * 26.0
+    istra_hang(mut s.tail, air, wind, rush, flutter, istra_cloth(tail, 0.35, 0.0005, [7.0, 5.0, 0.24], rattle, 2.0))
+    istra_hang(mut s.roll, air, wind, rush, flutter, istra_cloth(92.0, 1.0, 0.0005, [3.4, 3.0, 0.24], 3.0, 0.0))
+    let ear = j.head_angle - 118.0
+    istra_hang(mut s.ear, air, wind, rush, flutter, istra_cloth(ear, 0.0, 0.0002, [9.0, 8.0, 0.3], 0.0, 0.0))
+}
+
+/// How grown each threaded quill should be. The one in her hand comes out of the crest too.
+priv fn IstraSprings.wanted(s: IstraSprings, j: IstraJoints) -> [f32; 5] {
+    let out: [f32; 5] = [0.0; 5]
+    let left = s.quills.to_f32() - j.held
+    // The last to grow is the first to go.
+    for i in 0..5u64 { out[4 - i] = (left - i.to_f32()).clamp(0.0, 1.0) }
+    out
+}
+
+/// Direction of the quill at `t`, and its bend.
+pub fn IstraSprings.quill(s: IstraSprings, t: f32, k: f32) -> (f32, f32) {
+    let x = t.clamp(0.0, 1.0) * (RIBS - 1).to_f32()
+    let i = std.num.min(x.to_u64(), RIBS - 2)
+    let u = x - i.to_f32()
+    let a = s.ribs[i]
+    let b = s.ribs[i + 1]
+    (
+        lerp(lerp(a.angle[1], a.angle[0], k), lerp(b.angle[1], b.angle[0], k), u),
+        lerp(lerp(a.bend[1], a.bend[0], k), lerp(b.bend[1], b.bend[0], k), u),
+    )
+}
+
+pub fn IstraSprings.point(s: IstraSprings, q: Pose, j: IstraJoints, name: str, blend: f32) -> Option<[f32; 2]> {
+    if crest_place(name) is .Some(t) {
+        let (angle, bend) = s.quill(t, blend)
+        return .Some(j.quill_tip(t, angle + bend * 0.6))
+    }
+    if name == "tail" {
+        let line: [[f32; 2]; 4] = [[0.0; 2]; 4]
+        s.tail.build(mut line, j.tail, blend, 1.0, s.floor)
+        return .Some(line[3])
+    }
+    istra_point(q, j, name)
+}

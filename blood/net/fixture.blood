@@ -32,7 +32,7 @@ priv fn move_of(i: u64, slot: sim.Slot) -> sim.MoveDef {
     }
     let events: Vec<sim.MoveEvent> = []
     if slot is .SpecialNeutral {
-        events.push(sim.MoveEvent { frame: 10, kind: .Projectile { id: 0, offset: sim.vec2(8.0, 8.0), angle: 10.0 } })
+        events.push(sim.MoveEvent { frame: 10, kind: .Projectile { id: 0, offset: sim.vec2(8.0, 8.0), angle: 10.0, spread: 0.0 } })
     } else if slot is .SpecialUp {
         events.push(sim.MoveEvent { frame: 3, kind: .Aim { speed: 3.0, angle: 75.0, spread: 15.0 } })
     } else if kind == .Throw {

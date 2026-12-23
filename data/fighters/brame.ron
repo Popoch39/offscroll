@@ -176,7 +176,11 @@
         (
             // Antlers first. Catching someone tosses them up for an aerial. Blocked or missed, he has to stop himself.
             id: "SpecialSide", name: "Rut", clip: "special_side", total: 46, landing: Continue, once_per_air: true, ledge_from: 13,
-            hits: [(frames: (12, 27), point: "antlerLow", to: "chest", radius: 3, hit: (damage: 5, angle: 20, set: 22, hitlag: 1.5, sdi: 0.4, direction: Forward))],
+            hits: [
+                (frames: (12, 27), point: "antlerLow", to: "chest", radius: 3, hit: (damage: 5, angle: 20, set: 22, hitlag: 1.5, sdi: 0.4, direction: Forward)),
+                // The antlers rise as he runs: whoever is short meets his chest.
+                (frames: (12, 27), point: "chest", to: "hip", radius: 3, hit: (damage: 5, angle: 20, set: 22, hitlag: 1.5, sdi: 0.4, direction: Forward)),
+            ],
             follow_up: (next: "SpecialSideHit", window: (12, 29), trigger: Hit),
             events: [
                 (1, Air(gravity: 0.3, drift: 0.1)),

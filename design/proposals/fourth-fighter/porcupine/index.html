@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Istra in motion</title>
+<link rel="stylesheet" href="../../../living-ink/viewer.css">
+<style>
+:root { --pig: #7c2f63; --act: #7c2f63; }
+#name canvas { height: 60px; display: block; } #name { margin: 0; }
+#moves button { min-height: 36px; }
+main { display: flex; flex-direction: column; min-height: 0; } #stage { position: static; flex: 1 1 0; min-height: 0; height: auto; width: 100%; }
+#note { flex: none; display: flex; gap: 28px; padding: 12px 20px; background: var(--paper); font-size: 14px; line-height: 1.4; max-height: 34vh; overflow: auto; } #note p { flex: 1; margin: 0; max-width: 62ch; } #note:empty { display: none; } #note b { font-weight: 650; }
+@media (max-width: 900px) { #note { flex-direction: column; gap: 8px; } }
+#who a { display: inline-block; margin-top: 6px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1 id="name" aria-label="Istra"></h1>
+  <div id="who"><strong>Crested porcupine, the needle doctor</strong>She threads the stage with her quills, then pulls them all home. <a href="../index.html#porcupine">All three proposals</a></div>
+  <ul id="moves" aria-label="Moves"></ul>
+  <fieldset id="palettes"><legend>Palette</legend><div class="row" role="group" aria-label="Palette"></div></fieldset>
+</aside>
+<main>
+  <canvas id="stage" aria-label="Animation stage"></canvas>
+  <div id="note"></div>
+  <div id="load" role="status"><canvas id="loadInk" width="900" height="120"></canvas><span>Grinding ink</span></div>
+</main>
+<footer>
+  <div class="keys"><button id="play" title="Space">Pause</button><button id="back" aria-label="Previous frame" title="Left arrow">&minus;1</button><button id="fwd" aria-label="Next frame" title="Right arrow">+1</button></div>
+  <div id="line"><div id="track"></div><input id="seek" type="range" min="0" max="100" step="0.25" value="0" aria-label="Frame"><div id="info"><span id="frame"></span><span id="data"></span></div></div>
+  <div id="speed" role="radiogroup" aria-label="Speed"></div>
+  <div class="keys"><button id="boxes" aria-pressed="false" title="H">Hitboxes</button><button id="notes" aria-pressed="true" title="N">Notes</button><button id="sound" aria-pressed="false" title="M">Sound</button><button id="flash" aria-pressed="true" title="Screen shake and KO negative">Flashes</button></div>
+</footer>
+<script src="../../ink-wash/src/engine.js"></script><script src="../../ink-wash/src/fx.js"></script><script src="../../ink-wash/src/ghanta.js"></script>
+<script src="../../../living-ink/src/bake/part.js"></script><script src="../../../living-ink/src/bake/zibel.js"></script><script src="../../../living-ink/src/bake/ghanta.js"></script><script src="../../../living-ink/src/bake/world.js"></script><script src="src/bake.js"></script>
+<script src="../../../living-ink/src/gl.js"></script><script src="../../../living-ink/src/rig.js"></script><script src="../../../living-ink/src/clips/zibel.js"></script><script src="../../../living-ink/src/clips/ghanta.js"></script><script src="../../../living-ink/src/zibel.js"></script><script src="../../../living-ink/src/ghanta.js"></script><script src="../../../living-ink/src/fx.js"></script><script src="../../../living-ink/src/scene.js"></script><script src="../../../living-ink/src/scenes.js"></script>
+<script src="src/clips.js"></script><script src="src/rig.js"></script><script src="src/scene.js"></script><script src="src/scenes.js"></script>
+<script src="../../../living-ink/src/boot.js"></script><script src="../../../living-ink/src/audio.js"></script>
+<script>const KITS = {};</script><script src="kit.js"></script><script src="src/viewer.js"></script>
+</body>
+</html>

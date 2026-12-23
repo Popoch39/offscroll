@@ -47,7 +47,7 @@ priv fn incoherent(def: sim.FighterDef, i: u64, mut bad: str) {
                 acts = true
                 if shot.to_u64() >= def.projectiles.len() { bad.push("$name: projectile\n") }
             },
-            .Counter { .. } | .Reflect { .. } => acts = true,
+            .Counter { .. } | .Reflect { .. } | .Pull => acts = true,
             _ => (),
         }
     }
@@ -55,9 +55,10 @@ priv fn incoherent(def: sim.FighterDef, i: u64, mut bad: str) {
 }
 
 /// Everything a clip can swing. A fighter has only some of them.
-priv const POINTS: [str; 22] = [
+priv const POINTS: [str; 28] = [
     "near", "far", "elbow", "farElbow", "foot", "farFoot", "knee", "farKnee", "hip", "body", "chest", "head", "tail",
     "tailMid", "tailRoot", "bell", "bellLip", "bellCrown", "horn", "hornN", "brow", "belly",
+    "crest", "fan", "back", "low", "tip", "mid",
 ]
 
 /// The move here comes out of an idle, so a tail or a bell does not hang exactly as in the baked shapes.
@@ -114,7 +115,7 @@ test "the fingerprint only changes with the data" {
         let first = shipped()?
         let second = shipped()?
         assert first.hash == second.hash
-        assert first.hash == 0x13af_42c0_3f7f_ecf1
+        assert first.hash == 0x10ad_da71_975d_e80b
     }
 }
 

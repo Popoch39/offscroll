@@ -125,7 +125,7 @@ fn hit_color(kind: sim.HitKind) -> [f32; 4] {
 
 pub fn draw_projectile_boxes(mut list: draw.DrawList, data: sim.GameData, state: sim.MatchState) {
     for shot in state.projectiles {
-        if !shot.active { continue }
+        if !shot.strikes() { continue }
         let .Some(def) = sim.definition(data, shot) else {
             continue
         }

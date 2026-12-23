@@ -234,6 +234,25 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
                 )
             }
         }
+        sim.Event.Planted { owner, host, at } => {
+            // Dust from the ground, a few drops from a body.
+            let by = slot(owner, 0)
+            if host == sim.NONE {
+                v.effects.dust(paint(at), 0.35, 0.0)
+            } else {
+                v.actors[host.to_u64()].squash(-0.03)
+            }
+            v.effects.spray(
+                paint(at),
+                -90.0,
+                Spray { count: 5, speed: 620.0, spread: 70.0, radius: 5.0, tint: .None, slot: by },
+            )
+        }
+        sim.Event.Pulled { fighter, count } => {
+            v.actors[fighter.to_u64()].squash(-0.02 * count.to_f32())
+            v.camera.shake(90.0, 260.0 * count.to_f32())
+        }
+        sim.Event.Caught { fighter, at } => v.effects.glint(paint(at), fighter),
         sim.Event.Knockout { fighter, at, kind, .. } => v.knock_out(fighter, paint(at), kind),
         sim.Event.Respawned { fighter, at } => {
             v.effects.arrive(paint(at), fighter)

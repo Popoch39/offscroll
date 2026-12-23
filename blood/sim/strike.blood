@@ -22,7 +22,7 @@ priv fn apply(
         }
         .Wind => blow_away(mut state.fighters[hit.victim.to_u64()], hit),
     }
-    if hit.source is .Projectile(p) { after_hit(data, mut state, p.to_u64(), mut events) }
+    if hit.source is .Projectile(p) { after_hit(data, mut state, p.to_u64(), hit, mut events) }
 }
 
 priv fn blow_away(mut v: Fighter, hit: Hit) {
@@ -89,6 +89,8 @@ priv fn credit(mut state: MatchState, hit: Hit, on_shield: bool) {
             // Each shot counts once, even when it hits several fighters on the same tick.
             if state.projectiles[p.to_u64()].counted { return }
             state.projectiles[p.to_u64()].counted = true
+            // One pull is one use of the move, however many quills come back.
+            if state.projectiles[p.to_u64()].thread is .Recalled { count_pull(mut state, hit.owner) }
         }
         .Fighter(_) => {
             // In a trade, the attack may be over already.
@@ -96,6 +98,12 @@ priv fn credit(mut state: MatchState, hit: Hit, on_shield: bool) {
         }
     }
     push_stale(mut state.fighters[o], hit.mv, on_shield)
+}
+
+priv fn count_pull(mut state: MatchState, owner: u8) {
+    for i in 0..MAX_PROJECTILES {
+        if state.projectiles[i].owner == owner && state.projectiles[i].thread is .Recalled { state.projectiles[i].counted = true }
+    }
 }
 
 priv fn block(
@@ -227,6 +235,7 @@ priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut event
         locked_down(mut state.fighters[v], hit, damage, force, lag, mut events) {
         freeze_source(mut state, hit.source, lag)
         echo(data, mut state, hit)
+        sew(data, mut state, hit, damage, mut events)
         return
     }
 
@@ -246,6 +255,13 @@ priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut event
     events.push(hit_event(hit, damage, force, angle_of(launch), lag, lethal))
     freeze_source(mut state, hit.source, lag)
     echo(data, mut state, hit)
+    sew(data, mut state, hit, damage, mut events)
+}
+
+/// What a hit does to the quills: those it leaves in the victim, and those it shakes out when the victim owns them.
+priv fn sew(data: GameData, mut state: MatchState, hit: Hit, damage: f32, mut events: Events) {
+    stitch(data, mut state, hit, mut events)
+    shake(data, mut state, hit.victim, damage)
 }
 
 /// Armor, a hold or a hit without knockback: the victim takes the damage and stays where it is.
@@ -440,7 +456,7 @@ priv fn echo(data: GameData, mut state: MatchState, hit: Hit) {
     if hit.def.effect != .Toll || !(hit.source is .Fighter(_)) { return }
     let def = state.fighters[hit.owner.to_u64()].def.to_u64()
     if data.fighters[def].mechanic is .Echo { projectile } {
-        spawn(data, mut state, hit.owner, projectile, hit.at, 0.0, .Some(hit))
+        let _ = spawn(data, mut state, hit.owner, projectile, hit.at, 0.0, .Some(hit))
     }
 }
 

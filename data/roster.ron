@@ -1,5 +1,5 @@
 (
     // Order matters: it is the index used by matches, replays and the network.
-    fighters: ["zibel", "ghanta", "brame"],
+    fighters: ["zibel", "ghanta", "brame", "istra"],
     stages: ["scroll", "raft", "gorge"],
 )

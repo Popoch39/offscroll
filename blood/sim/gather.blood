@@ -198,11 +198,16 @@ priv fn gather_projectile_hits(
     mut events: Events,
 ) {
     for p in 0..MAX_PROJECTILES {
-        if !state.projectiles[p].active { continue }
+        if !state.projectiles[p].strikes() { continue }
         let .Some(def) = definition(data, state.projectiles[p]) else { continue }
         if state.projectiles[p].age <= def.delay { continue }
         gather_shot_hits(data, stage, def, mut state, p, clashes.projectiles[p], mut hits, mut events)
     }
+}
+
+/// The last hit of a pull on one victim.
+priv fn burst_of(data: GameData, shot: Projectile, rules: ThreadsDef) -> Option<HitDef> {
+    if data.fighters[shot.source.to_u64()].projectiles.get_view(rules.burst.to_u64()) is .Some(d) { .Some(d.hit) } else { .None }
 }
 
 priv fn gather_shot_hits(
@@ -222,12 +227,22 @@ priv fn gather_shot_hits(
     for v in nearest_first(data, state, shot.last_pos) {
         let spared = ((shot.hit_mask | clashed) & mask_of(v)) != 0
         if v == o || spared || !state.fighters[v].is_present() { continue }
-        let .Some(found) = outcome(data, state.fighters[v], def.hit, body, swept) else { continue }
+        let blow = def.hit
+        if shot.thread is .Recalled {
+            let .Some(rules) = threads_of(data, shot.source) else { continue }
+            let through = state.fighters[o].pulled[v]
+            // The burst has the last word.
+            if through >= rules.burst_at { continue }
+            if through + 1 == rules.burst_at { blow = burst_of(data, shot, rules) ?? blow }
+            // The one before it still holds them in hitlag. Only a launch that KOs is left alone.
+            if will_die(stage, state.fighters[v], data.fighters[state.fighters[v].def.to_u64()]) { continue }
+        }
+        let .Some(found) = outcome(data, state.fighters[v], blow, body, swept) else { continue }
         // Being drawn in must not save anyone from a launch that KOs.
-        if def.hit.direction == .Toward &&
+        if shot.thread is .Loose && blow.direction == .Toward &&
             leaves(stage, state.fighters[v], data.fighters[state.fighters[v].def.to_u64()]) { continue }
         let stale = stale_of(state.fighters[o], shot.mv)
-        let reflectable = def.reflectable && def.hit.damage * shot.power * stale <= REFLECT_MAX_DAMAGE
+        let reflectable = def.reflectable && blow.damage * shot.power * stale <= REFLECT_MAX_DAMAGE
         if state.fighters[v].reflect_left > 0 && found.0 != .Shield && reflectable {
             reflect(data, mut state, p, v, mut events)
             return
@@ -235,11 +250,11 @@ priv fn gather_shot_hits(
         let along = sign(shot.vel.x)
         let away = sign(state.fighters[v].pos.x - shot.pos.x)
         let toward = sign(state.fighters[o].pos.x - state.fighters[v].pos.x)
-        let direction = if def.hit.direction == .Toward {
+        let direction = if blow.direction == .Toward {
             if toward != 0.0 { toward } else { -state.fighters[o].facing }
-        } else if def.hit.direction == .Away && away != 0.0 {
+        } else if blow.direction == .Away && away != 0.0 {
             away
-        } else if def.hit.direction == .Backward {
+        } else if blow.direction == .Backward {
             -shot.facing
         } else if along != 0.0 {
             along
@@ -250,13 +265,13 @@ priv fn gather_shot_hits(
             source: .Projectile(p.to_u8()),
             owner: shot.owner,
             victim: v.to_u8(),
-            def: def.hit,
+            def: blow,
             at: found.1,
             mv: shot.mv,
             attack: shot.attack,
             class: .Projectile,
             heavy: true,
-            base_damage: def.hit.damage * shot.power,
+            base_damage: blow.damage * shot.power,
             stale,
             owner_percent: state.fighters[o].percent,
             first: !shot.counted,
@@ -267,7 +282,10 @@ priv fn gather_shot_hits(
             outcome: found.0,
             holder: held_by(state.fighters[v]),
         }
-        if hits.push(hit) { state.projectiles[p].hit_mask = state.projectiles[p].hit_mask | mask_of(v) }
+        if hits.push(hit) {
+            state.projectiles[p].hit_mask = state.projectiles[p].hit_mask | mask_of(v)
+            if shot.thread is .Recalled && found.0 is .Strike { state.fighters[o].pulled[v] += 1 }
+        }
         if !def.pierces { return }
     }
 }

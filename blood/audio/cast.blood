@@ -52,9 +52,21 @@ pub struct Kit {
     pub beat_count: u64 = 0
     /// A stroke of a `Mechanic.Signature`, and the last one.
     pub strokes: Option<(Sound, Sound)> = .None
+    /// The life of a quill, see `Mechanic.Threads`.
+    pub quills: Option<Quills> = .None
     /// For menus: chosen, and victorious.
     pub pick: Sound = Sound.MenuConfirm
     pub cheer: Sound = Sound.MenuStart
+}
+
+@derive(Copy)
+pub struct Quills {
+    /// In the ground, and in a body.
+    pub planted: Sound
+    pub lodged: Sound
+    /// The threads go tight, then each quill comes back to the hand.
+    pub pulled: Sound
+    pub caught: Sound
 }
 
 /// The voice of a fighter.
@@ -122,6 +134,7 @@ pub fn kit(fighter: str) -> Kit {
         "Zibel" => SCRIBE,
         "Ghanta" => FERRY,
         "Brame" => KING,
+        "Istra" => DOCTOR,
         _ => Kit {},
     }
 }
@@ -132,6 +145,7 @@ pub fn own_cue(fighter: str, cue: str) -> Option<Sound> {
         "Zibel" => scribe_cue(cue),
         "Ghanta" => ferry_cue(cue),
         "Brame" => king_cue(cue),
+        "Istra" => doctor_cue(cue),
         _ => .None,
     }
 }
@@ -256,6 +270,62 @@ const KING: Kit = Kit {
     beat_count: 1,
     pick: Sound.KingPick,
     cheer: Sound.KingCheer,
+}
+
+const DOCTOR: Kit = Kit {
+    tailored: true,
+    voice: .Some(Cries {
+        effort: Sound.NeedleEffort,
+        shout: Sound.NeedleShout,
+        hurt: Sound.NeedleHurt,
+        cry: Sound.NeedleCry,
+        fall: Sound.NeedleFall,
+        taunt: Sound.NeedleTaunt,
+        daze: Sound.NeedleDaze,
+    }),
+    rustle: .None,
+    step: .Some(Steps { sound: Sound.NeedleStep, walk: 2.25, run: 3.0 }),
+    jump: Sound.NeedleJump,
+    air_jump: Sound.NeedleAirJump,
+    land: Sound.NeedleLand,
+    land_hard: Sound.NeedleLandHard,
+    dash: Sound.NeedleDash,
+    skid: Sound.NeedleSkid,
+    dodge: Sound.NeedleDodge,
+    limbs: [(Sound.NeedleHeave, 1.15), (Sound.NeedleHeave, 1.0), (Sound.NeedleHeave, 0.86)],
+    weapon: [(Sound.NeedleSwingLight, 1.0), (Sound.NeedleSwing, 1.0), (Sound.NeedleSwingHeavy, 1.0)],
+    blow: Sound.NeedleBlow,
+    edge: Sound.NeedleEdge,
+    cleave: .Some(Sound.NeedleCleave),
+    clang: Sound.NeedleBlow,
+    knell: false,
+    charge: Sound.NeedleCharge,
+    release: Sound.NeedleRelease,
+    // Her cues and the life of a quill say everything.
+    shots: NO_SHOTS,
+    shot_count: 2,
+    quills: .Some(Quills {
+        planted: Sound.NeedlePlanted,
+        lodged: Sound.NeedleLodged,
+        pulled: Sound.NeedlePulled,
+        caught: Sound.NeedleCaught,
+    }),
+    pick: Sound.NeedlePick,
+    cheer: Sound.NeedleCheer,
+}
+
+priv fn doctor_cue(cue: str) -> Option<Sound> {
+    match cue {
+        "rattle" => .Some(.NeedleRattle),
+        "lunge" => .Some(.NeedleLunge),
+        "pluck" => .Some(.NeedlePluck),
+        "flick" => .Some(.NeedleFlick),
+        "taut" => .Some(.NeedleTaut),
+        "tug" => .Some(.NeedleTug),
+        "slam" => .Some(.NeedleSlam),
+        "final" => .Some(.NeedleHundred),
+        _ => .None,
+    }
 }
 
 priv fn scribe_cue(cue: str) -> Option<Sound> {

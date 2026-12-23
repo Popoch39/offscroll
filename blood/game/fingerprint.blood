@@ -463,6 +463,8 @@ priv fn DebugText.hit_def(mut t: DebugText, x: sim.HitDef) {
     t.flag(x.weight_independent)
     t.next("indirect")
     t.flag(x.indirect)
+    t.next("stitches")
+    t.whole(x.stitches.to_u64())
     t.put(" }")
 }
 
@@ -475,6 +477,8 @@ priv fn DebugText.projectile_def(mut t: DebugText, x: sim.ProjectileDef) {
     t.float(x.length)
     t.next("speed")
     t.float(x.speed)
+    t.next("charged")
+    t.float(x.charged)
     t.next("gravity")
     t.float(x.gravity)
     t.next("friction")
@@ -731,14 +735,30 @@ priv fn DebugText.event_kind(mut t: DebugText, x: sim.EventKind) {
             t.whole(next.to_u64())
             t.put(" }")
         },
-        .Projectile { id, offset, angle } => {
+        .Projectile { id, offset, angle, spread } => {
             t.begin("Projectile", "id")
             t.whole(id.to_u64())
             t.next("offset")
             t.vec2(offset)
             t.next("angle")
             t.float(angle)
+            t.next("spread")
+            t.float(spread)
             t.put(" }")
+        },
+        .Pull => t.put("Pull"),
+        .Haul { frames, reach } => {
+            t.begin("Haul", "frames")
+            t.whole(frames.to_u64())
+            t.next("reach")
+            t.float(reach)
+            t.put(" }")
+        },
+        .Shed(v) => {
+            t.put("Shed")
+            t.put("(")
+            t.whole(v.to_u64())
+            t.put(")")
         },
         .Flip => t.put("Flip"),
         .Release => t.put("Release"),
@@ -826,6 +846,7 @@ priv fn on_ground_name(x: sim.OnGround) -> str {
         .Slide => "Slide",
         .Bounce => "Bounce",
         .Pass => "Pass",
+        .Plant => "Plant",
     }
 }
 
@@ -844,6 +865,31 @@ priv fn DebugText.mechanic(mut t: DebugText, x: sim.Mechanic) {
         .Echo { projectile } => {
             t.begin("Echo", "projectile")
             t.whole(projectile.to_u64())
+            t.put(" }")
+        },
+        .Threads(r) => {
+            t.begin("Threads", "quills")
+            t.whole(r.quills.to_u64())
+            t.next("recall")
+            t.whole(r.recall.to_u64())
+            t.next("burst")
+            t.whole(r.burst.to_u64())
+            t.next("burst_at")
+            t.whole(r.burst_at.to_u64())
+            t.next("per_body")
+            t.whole(r.per_body.to_u64())
+            t.next("arm")
+            t.whole(r.arm.to_u64())
+            t.next("ground_life")
+            t.whole(r.ground_life.to_u64())
+            t.next("body_life")
+            t.whole(r.body_life.to_u64())
+            t.next("regrow")
+            t.whole(r.regrow.to_u64())
+            t.next("lost")
+            t.whole(r.lost.to_u64())
+            t.next("shaken")
+            t.float(r.shaken)
             t.put(" }")
         },
     }

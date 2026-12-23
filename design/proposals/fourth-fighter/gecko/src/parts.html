@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#cdd0cc">
+<script src="../../../ink-wash/src/engine.js"></script><script src="../../../ink-wash/src/fx.js"></script><script src="../../../../living-ink/src/bake/part.js"></script><script src="bake.js"></script>
+<script>
+// Contact sheet of the painted parts. ?only=v.head
+const only = new URLSearchParams(location.search).get('only') || '';
+for (const p of VELLUM_PARTS.filter(p => p.name.startsWith(only))) { const c = previewPart(bakePart(p), 'V'); c.title = p.name; c.style.margin = '6px'; document.body.append(c); }
+document.title = 'ready';
+</script></body>

@@ -1,0 +1,151 @@
+/// Quills on threads: the needle in the ground or in a body, and the thread that says it is still held.
+namespace view
+
+/// A quill as drawn, against the one of the atlas.
+const QUILL_SCALE: f32 = 0.92
+/// Thicker than in the crest, to be found from across the stage.
+const QUILL_THICK: f32 = 1.5
+/// From its eye to its point, as painted.
+const QUILL_LONG: f32 = 324.0 * QUILL_SCALE
+/// How deep its point goes into what it is planted in.
+const QUILL_DEPTH: f32 = 34.0
+/// Cross-sections of a thread.
+const THREAD_ROWS: u64 = 30
+const THREAD_BEND: f32 = 60.0
+/// Ticks before the end of a planted quill during which it warns that it goes.
+const QUILL_FADES: u16 = 90
+/// Longest smear behind a quill that comes home.
+const QUILL_SMEAR: f32 = 460.0
+
+/// Where one quill is on screen.
+@derive(Copy)
+struct QuillPlace {
+    eye: [f32; 2]
+    point: [f32; 2]
+    /// Degrees, from the eye to the point.
+    way: f32
+}
+
+fn View.quill_place(v: View, content: content.Content, i: u64, alpha: f32) -> QuillPlace {
+    let now = v.now.projectiles[i]
+    let before = v.before.projectiles[i]
+    let known = before.active && before.serial == now.serial
+    let was = if known { before } else { now }
+    if now.host != sim.NONE {
+        // It moves with the body as painted, not with the point that stands for it in the simulation.
+        let host = now.host.to_u64()
+        let f = v.now.fighters[host]
+        let actor = v.actors[host]
+        let look = content.fighters[f.def.to_u64()]
+        let heading = paint(now.heading.faced(f.facing))
+        let way = angle_of(heading)
+        let heart = actor.point(look, "body").unwrap_or(add(actor.at, [0.0, -actor.height * 0.45]))
+        let point = add(add(heart, paint(now.anchor.faced(f.facing))), polar(way, QUILL_DEPTH * 0.6))
+        return QuillPlace { eye: sub(point, polar(way, QUILL_LONG)), point, way }
+    }
+    let at = mix(paint(was.pos), paint(now.pos), alpha)
+    let from = if was.host == sim.NONE { was.heading } else { now.heading }
+    let way = angle_of(mix(paint(from), paint(now.heading), alpha))
+    // One that comes in flat still stands up from the ground, or nobody would see it.
+    if now.thread is .Planted && now.resting { way = lerp(way, 90.0, 0.55 * ease_out((now.age.to_f32() / 6.0).min(1.0))) }
+    let deep = if now.thread is .Planted { QUILL_DEPTH } else { 46.0 }
+    let point = add(at, polar(way, deep))
+    QuillPlace { eye: sub(point, polar(way, QUILL_LONG)), point, way }
+}
+
+/// 0 for a thread that hangs loose, 1 for one about to cut.
+fn View.tension(v: View, content: content.Content, shot: sim.Projectile, alpha: f32) -> f32 {
+    if shot.thread is .Recalled { return 1.0 }
+    let f = v.now.fighters[shot.owner.to_u64()]
+    if f.action != sim.Action.Move { return 0.0 }
+    let frame = f.frame.to_f32() + alpha - 1.0
+    if f.mv == sim.Slot.SpecialDown.index().to_u8() { return smoothstep(2.0, 9.0, frame) * (1.0 - smoothstep(14.0, 24.0, frame)) }
+    let hauls = f.mv == sim.Slot.SpecialUp.index().to_u8() && shot.attack == f.attack
+    if hauls { smoothstep(9.0, 15.0, frame) } else { 0.0 }
+}
+
+/// Every thread, behind the fighters: from the eye of the quill to the hand that holds it.
+fn View.draw_threads(mut v: View, content: content.Content, alpha: f32, mut list: draw.DrawList) {
+    // Never thinner than a line that can be followed across the whole stage.
+    let thinnest = 1.6 / list.view().scale().max(0.05)
+    for i in 0..v.now.projectiles.len {
+        let now = v.now.projectiles[i]
+        if !now.is_visible() || now.thread is .Loose || now.thread is .Falling { continue }
+        let slot = std.num.min(now.owner, 3)
+        let owner = v.actors[slot.to_u64()]
+        if !owner.visible { continue }
+        let look = content.fighters[v.now.fighters[slot.to_u64()].def.to_u64()]
+        let hand = owner.point(look, "far").unwrap_or(owner.at)
+        let eye = v.quill_place(content, i, alpha).eye
+        let pull = v.tension(content, now, alpha)
+        let floors = content.game.stages[v.now.stage.to_u64()].floors.view_of()
+        let far = length(sub(eye, hand))
+        let slack = (1.0 - pull) * (30.0 + far * 0.16).min(230.0)
+        let across = polar(angle_of(sub(eye, hand)) + 90.0, 1.0)
+        // A taut thread hums, a thrown one still unrolls in waves.
+        let hum = pull * 5.0 * (v.time * 190.0 + i.to_f32()).sin()
+        let unrolls: f32 = if now.thread is .Flying { 26.0 } else { 0.0 }
+        v.brush.clear()
+        for k in 0..=THREAD_ROWS {
+            let u = k.to_f32() / THREAD_ROWS.to_f32()
+            let belly = 4.0 * u * (1.0 - u)
+            let straight = mix(hand, eye, u)
+            let wave = hum * (u * 28.0).sin() * belly + unrolls * belly * (u * 15.0 - v.time * 40.0).sin()
+            let breath = (1.0 - pull) * 7.0 * belly * (v.time * 1.7 + u * 5.0 + i.to_f32()).sin()
+            let drop = slack * belly + breath
+            // It lies on the ground instead of going through it.
+            if ground_below(floors, straight) is .Some(depth) { drop = laid(drop, (depth - 5.0).max(0.0)) }
+            let at = add([straight[0], straight[1] + drop], [across[0] * wave, across[1] * wave])
+            let width = (3.4 + 2.2 * pull).max(thinnest) * (0.8 + 0.2 * (u * 13.0 + i.to_f32()).sin())
+            v.brush.row(at, width, 0.06 + 0.16 * (1.0 - pull) * belly)
+        }
+        list.pigment = slot
+        list.to_pigment = 1.0
+        list.alpha = v.quill_left(now)
+        v.brush.paint(mut list, now.serial.to_f32(), 1.0)
+        list.reset()
+    }
+}
+
+/// The lower of the two, rounded where they meet: a thread bends onto the floor.
+priv fn laid(drop: f32, floor: f32) -> f32 {
+    let h = (0.5 + 0.5 * (floor - drop) / THREAD_BEND).clamp(0.0, 1.0)
+    (lerp(floor, drop, h) - THREAD_BEND * h * (1.0 - h)).max(0.0)
+}
+
+/// How much of a quill is left: it flickers before it breaks.
+fn View.quill_left(v: View, shot: sim.Projectile) -> f32 {
+    if !(shot.thread is .Planted) { return 1.0 }
+    let left = num.sat_sub_u16(shot.life, shot.age)
+    if left >= QUILL_FADES { return 1.0 }
+    0.55 + 0.45 * (v.time * 26.0).sin()
+}
+
+/// One quill, over the body it may be stuck in.
+fn View.draw_quill(mut v: View, content: content.Content, i: u64, radius: f32, alpha: f32, mut list: draw.DrawList) {
+    let now = v.now.projectiles[i]
+    let QuillPlace { eye, point, way } = v.quill_place(content, i, alpha)
+    let pull = v.tension(content, now, alpha)
+    let comes = now.thread is .Recalled && now.wait == 0 && now.age > 0
+    if comes {
+        // The stroke covers the way it has just cut, as wide as what it touches.
+        let gone = (now.age.to_f32() + alpha - 1.0).max(0.0) * length(paint(now.vel))
+        let tail = sub(point, polar(way, gone.min(QUILL_SMEAR)))
+        list.to_pigment = 1.0
+        v.brush.line(mut list, tail, point, Load { half_width: radius * 0.62, dryness: 0.34, done: 1.0, seed: now.serial.to_f32() })
+        list.to_pigment = 0.0
+        v.brush.line(mut list, mix(tail, point, 0.35), point, Load { half_width: radius * 0.26, dryness: 0.2, done: 1.0, seed: 3.0 })
+    }
+    list.alpha = v.quill_left(now)
+    // Freshly planted, it quivers; under a taut thread, it shakes.
+    let struck = if now.thread is .Planted { (-(now.age.to_f32() + alpha) * 0.16).exp() * 9.0 } else { 0.0 }
+    let turn = struck * (v.time * 95.0).sin() + (if comes { 0.0 } else { pull * 2.4 * (v.time * 150.0).sin() })
+    let eye = sub(point, polar(way + turn, QUILL_LONG))
+    if v.parts.needle is .Some(part) { list.sprite(content.atlas, part, eye, way + turn, [QUILL_SCALE, QUILL_THICK]) }
+    if v.parts.tassel is .Some(part) {
+        // The tassel hangs, and trails behind a quill that flies.
+        let hang = if now.thread is .Planted { 90.0 + 9.0 * (v.time * 2.3 + i.to_f32()).sin() } else { way + 180.0 + 14.0 * (v.time * 30.0).sin() }
+        list.sprite(content.atlas, part, add(eye, polar(way + turn, 10.0)), hang, [0.8; 2])
+    }
+    list.alpha = 1.0
+}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kawara, the pangolin: every animation</title>
+<link rel="stylesheet" href="../../../living-ink/viewer.css">
+<style>
+aside { padding-right: 0; } #tabs canvas { height: 46px; } #who { font-size: 15px; } #who strong, #who span { display: block; } #who a { display: inline-block; margin-top: 6px; }
+main { position: relative; }
+#note { position: absolute; left: 20px; bottom: 18px; max-width: min(620px, calc(100% - 40px)); max-height: 46%; overflow: auto; padding: 12px 16px; background: var(--paper); border-top: 3px solid var(--ink); }
+#note[hidden] { display: none; } #note strong { font-weight: 650; } #note p { margin: 4px 0 0; } #note .why { color: var(--wash); }
+</style>
+</head>
+<body>
+<aside>
+  <div id="tabs"></div>
+  <div id="who"></div>
+  <ul id="moves" aria-label="Moves"></ul>
+  <fieldset id="palettes"><legend>Palette</legend></fieldset>
+</aside>
+<main>
+  <canvas id="stage" aria-label="Animation stage"></canvas>
+  <section id="note" aria-live="polite" hidden></section>
+  <div id="load" role="status"><span>Grinding ink</span></div>
+</main>
+<footer>
+  <div class="keys"><button id="play" title="Space">Pause</button><button id="back" aria-label="Previous frame" title="Left arrow">&minus;1</button><button id="fwd" aria-label="Next frame" title="Right arrow">+1</button></div>
+  <div id="line"><div id="track"></div><input id="seek" type="range" min="0" max="100" step="0.25" value="0" aria-label="Frame"><div id="info"><span id="frame"></span><span id="data"></span></div></div>
+  <div id="speed" role="radiogroup" aria-label="Speed"></div>
+  <div class="keys"><button id="boxes" aria-pressed="false" title="H">Hitboxes</button><button id="sound" aria-pressed="false" title="M">Sound</button><button id="notes" aria-pressed="true" title="N">Notes</button></div>
+</footer>
+<script>const KITS = {};</script><script src="kit.js"></script>
+<script src="../../ink-wash/src/engine.js"></script>
+<script src="../../ink-wash/src/fx.js"></script>
+<script src="../../ink-wash/src/ghanta.js"></script>
+<script src="../../../living-ink/src/bake/part.js"></script>
+<script src="../../../living-ink/src/bake/zibel.js"></script>
+<script src="../../../living-ink/src/bake/ghanta.js"></script>
+<script src="../../../living-ink/src/bake/world.js"></script>
+<script src="../../../living-ink/src/gl.js"></script>
+<script src="../../../living-ink/src/rig.js"></script>
+<script src="../../../living-ink/src/clips/zibel.js"></script>
+<script src="../../../living-ink/src/clips/ghanta.js"></script>
+<script src="../../../living-ink/src/zibel.js"></script>
+<script src="../../../living-ink/src/ghanta.js"></script>
+<script src="../../../living-ink/src/fx.js"></script>
+<script src="../../../living-ink/src/scene.js"></script>
+<script src="src/parts.js"></script>
+<script src="src/rig.js"></script>
+<script src="src/clips.js"></script>
+<script src="src/scenes.js"></script>
+<script src="src/load.js"></script>
+<script src="../../../living-ink/src/boot.js"></script><script src="../../../living-ink/src/audio.js"></script><script src="src/viewer.js"></script>
+</body>
+</html>

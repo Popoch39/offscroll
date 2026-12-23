@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Istra: painted parts</title><style>html,body{margin:0;background:#cdd0cc}canvas{display:block}</style><body>
+<script src="../../../ink-wash/src/engine.js"></script><script src="../../../ink-wash/src/fx.js"></script><script src="../../../../living-ink/src/bake/part.js"></script><script src="bake.js"></script>
+<script>
+// Contact sheet of the painted parts.
+const W = 2000, sheet = document.createElement('canvas'); let x = 8, y = 8, row = 0;
+const put = ISTRA_PARTS.map(p => { const c = previewPart(bakePart(p), 'V'); if (x + c.width > W) { x = 8; y += row + 8; row = 0; } const r = [c, x, y]; x += c.width + 8; row = Math.max(row, c.height); return r; });
+sheet.width = W; sheet.height = y + row + 8; const g = sheet.getContext('2d'); g.fillStyle = '#cdd0cc'; g.fillRect(0, 0, W, sheet.height); for (const r of put) g.drawImage(...r); document.body.append(sheet); document.title = 'done';
+</script>

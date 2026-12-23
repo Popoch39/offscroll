@@ -366,6 +366,11 @@ priv fn try_strike(
             return .None
         }
     }
+    let plant: Option<Script> = if threat.is_none() { sow(hunt) } else { .None }
+    if plant is .Some(script) {
+        c.mood.reload = between(mut c, 25, 90)
+        return .Some(start(mut c, script))
+    }
     // Slow players do not look at every opening.
     c.mood.wait = between(mut c, 0, c.skill.pace[0].to_u16() / 3)
     .None

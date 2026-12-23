@@ -148,7 +148,10 @@ priv fn habit(world: World, f: sim.Fighter, ticks: u64) -> sim.Input {
         .Walk => if ticks < STEADY { sideways(f.facing * 0.6) } else { sim.Input {} },
         .Shield | .ShieldStun => sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD),
         .Crouch => sim.Input.new(sim.vec2(0.0, -1.0), 0),
-        .Move => if f.charging { sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK) } else { sim.Input {} },
+        .Move => {
+            let held = if sim.charges_special(f, def_of(world, f)) { sim.button.SPECIAL } else { sim.button.ATTACK }
+            if f.charging { sim.Input.new(sim.Vec2.ZERO, held) } else { sim.Input {} }
+        },
         .Air | .AirJump | .Helpless | .Tumble => {
             if is_offstage(world.stage, f) {
                 sideways(-sim.sign(f.pos.x))
@@ -243,7 +246,7 @@ priv fn incoming_shot(world: World, shadow: Shadow, delay: u64) -> Option<Threat
     let first: Option<Threat> = .None
     for i in 0..world.state.projectiles.len() {
         let shot: view sim.Projectile = world.state.projectiles[i]
-        if !shot.active || shot.owner.to_u64() == world.me || shot.age.to_u64() < delay { continue }
+        if !shot.strikes() || shot.owner.to_u64() == world.me || shot.age.to_u64() < delay { continue }
         let .Some(def) = sim.definition(world.data, shot) else { continue }
         if (shot.hit_mask & (1 << world.me.to_u8())) != 0 && def.rehit == 0 { continue }
         let .Some(t) = arrival(def, shot, shadow) else { continue }

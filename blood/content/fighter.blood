@@ -64,6 +64,18 @@ priv fn build_fighter(
         .None => .None,
         .Signature { strokes, damage, knockback } => .Signature { strokes, damage, knockback },
         .Echo { projectile } => .Echo { projectile: names.projectile(projectile, "mechanic.projectile")? },
+        .Threads { rules, recall, burst } => .Threads(sim.ThreadsDef {
+            recall: names.projectile(recall, "mechanic.recall")?,
+            burst: names.projectile(burst, "mechanic.burst")?,
+            ..rules
+        }),
+    }
+    if mechanic is .Threads(rules) {
+        // What a blow leaves in a body is the first projectile, and nothing may be left without a slot.
+        let first = !projectiles.is_empty() && projectiles[0].on_ground == .Plant
+        check(report, first, "projectiles", "the first one must be a quill that plants")?
+        let fits = rules.quills.to_u64() * sim.MAX_FIGHTERS <= sim.MAX_PROJECTILES
+        check(report, fits, "mechanic.quills", "too many for four fighters")?
     }
 
     check(report, colours.len() == PALETTES, "palettes", "needs $PALETTES of them")?

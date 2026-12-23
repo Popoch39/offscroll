@@ -294,6 +294,9 @@ priv fn identity(event: sim.Event) -> u32 {
         .Countdown(n) => event_id(27, n, 0),
         .SuddenDeath => event_id(28, 0, 0),
         .MatchEnded { .. } => event_id(29, 0, 0),
+        .Planted { owner, host, .. } => event_id(30, owner, host),
+        .Pulled { fighter, .. } => event_id(31, fighter, 0),
+        .Caught { fighter, .. } => event_id(32, fighter, 0),
     }
 }
 

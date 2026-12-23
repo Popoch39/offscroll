@@ -187,11 +187,50 @@ pub enum Sound {
     MenuConfirm,
     MenuBack,
     MenuStart,
+    // The needle doctor. After the others, because the random draws of a sound come from its place in this list.
+    NeedleEffort,
+    NeedleShout,
+    NeedleHurt,
+    NeedleCry,
+    NeedleFall,
+    NeedleTaunt,
+    NeedleDaze,
+    NeedleStep,
+    NeedleJump,
+    NeedleAirJump,
+    NeedleLand,
+    NeedleLandHard,
+    NeedleDash,
+    NeedleSkid,
+    NeedleDodge,
+    NeedleHeave,
+    NeedleSwingLight,
+    NeedleSwing,
+    NeedleSwingHeavy,
+    NeedleBlow,
+    NeedleEdge,
+    NeedleCleave,
+    NeedleCharge,
+    NeedleRelease,
+    NeedleRattle,
+    NeedleLunge,
+    NeedlePluck,
+    NeedleFlick,
+    NeedlePlanted,
+    NeedleLodged,
+    NeedleTaut,
+    NeedleTug,
+    NeedlePulled,
+    NeedleCaught,
+    NeedleSlam,
+    NeedleHundred,
+    NeedlePick,
+    NeedleCheer,
 }
 
-pub const Sound.COUNT: u64 = 164
+pub const Sound.COUNT: u64 = 202
 
-pub const Sound.ALL: [Sound; 164] = [
+pub const Sound.ALL: [Sound; 202] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -356,6 +395,44 @@ pub const Sound.ALL: [Sound; 164] = [
     Sound.MenuConfirm,
     Sound.MenuBack,
     Sound.MenuStart,
+    Sound.NeedleEffort,
+    Sound.NeedleShout,
+    Sound.NeedleHurt,
+    Sound.NeedleCry,
+    Sound.NeedleFall,
+    Sound.NeedleTaunt,
+    Sound.NeedleDaze,
+    Sound.NeedleStep,
+    Sound.NeedleJump,
+    Sound.NeedleAirJump,
+    Sound.NeedleLand,
+    Sound.NeedleLandHard,
+    Sound.NeedleDash,
+    Sound.NeedleSkid,
+    Sound.NeedleDodge,
+    Sound.NeedleHeave,
+    Sound.NeedleSwingLight,
+    Sound.NeedleSwing,
+    Sound.NeedleSwingHeavy,
+    Sound.NeedleBlow,
+    Sound.NeedleEdge,
+    Sound.NeedleCleave,
+    Sound.NeedleCharge,
+    Sound.NeedleRelease,
+    Sound.NeedleRattle,
+    Sound.NeedleLunge,
+    Sound.NeedlePluck,
+    Sound.NeedleFlick,
+    Sound.NeedlePlanted,
+    Sound.NeedleLodged,
+    Sound.NeedleTaut,
+    Sound.NeedleTug,
+    Sound.NeedlePulled,
+    Sound.NeedleCaught,
+    Sound.NeedleSlam,
+    Sound.NeedleHundred,
+    Sound.NeedlePick,
+    Sound.NeedleCheer,
 ]
 
 @derive(Copy)
@@ -370,7 +447,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 164] = [
+priv const TRAITS: [Traits; 202] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -535,6 +612,44 @@ priv const TRAITS: [Traits; 164] = [
     Traits { bus: .Interface, priority: 7, send: 0.18, takes: 2 }, // MenuConfirm
     Traits { bus: .Interface, priority: 6, send: 0.10, takes: 2 }, // MenuBack
     Traits { bus: .Interface, priority: 9, send: 0.35, takes: 1 }, // MenuStart
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 5 }, // NeedleEffort
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // NeedleShout
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 5 }, // NeedleHurt
+    Traits { bus: .Effects, priority: 7, send: 0.18, takes: 3 }, // NeedleCry
+    Traits { bus: .Effects, priority: 8, send: 0.35, takes: 2 }, // NeedleFall
+    Traits { bus: .Effects, priority: 6, send: 0.20, takes: 1 }, // NeedleTaunt
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 1 }, // NeedleDaze
+    Traits { bus: .Effects, priority: 0, send: 0.03, takes: 6 }, // NeedleStep
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // NeedleJump
+    Traits { bus: .Effects, priority: 2, send: 0.08, takes: 4 }, // NeedleAirJump
+    Traits { bus: .Effects, priority: 2, send: 0.05, takes: 4 }, // NeedleLand
+    Traits { bus: .Effects, priority: 3, send: 0.10, takes: 4 }, // NeedleLandHard
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 5 }, // NeedleDash
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 4 }, // NeedleSkid
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // NeedleDodge
+    Traits { bus: .Effects, priority: 3, send: 0.05, takes: 5 }, // NeedleHeave
+    Traits { bus: .Effects, priority: 3, send: 0.07, takes: 5 }, // NeedleSwingLight
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // NeedleSwing
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // NeedleSwingHeavy
+    Traits { bus: .Effects, priority: 5, send: 0.08, takes: 5 }, // NeedleBlow
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 5 }, // NeedleEdge
+    Traits { bus: .Effects, priority: 7, send: 0.20, takes: 4 }, // NeedleCleave
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 2 }, // NeedleCharge
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 3 }, // NeedleRelease
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 4 }, // NeedleRattle
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // NeedleLunge
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 4 }, // NeedlePluck
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 4 }, // NeedleFlick
+    Traits { bus: .Effects, priority: 4, send: 0.14, takes: 4 }, // NeedlePlanted
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // NeedleLodged
+    Traits { bus: .Effects, priority: 5, send: 0.20, takes: 3 }, // NeedleTaut
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // NeedleTug
+    Traits { bus: .Effects, priority: 7, send: 0.25, takes: 3 }, // NeedlePulled
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // NeedleCaught
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 3 }, // NeedleSlam
+    Traits { bus: .Effects, priority: 9, send: 0.35, takes: 1 }, // NeedleHundred
+    Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // NeedlePick
+    Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // NeedleCheer
 ]
 
 pub fn Sound.name(s: Sound) -> str {
@@ -703,6 +818,44 @@ pub fn Sound.name(s: Sound) -> str {
         .MenuConfirm => "MenuConfirm",
         .MenuBack => "MenuBack",
         .MenuStart => "MenuStart",
+        .NeedleEffort => "NeedleEffort",
+        .NeedleShout => "NeedleShout",
+        .NeedleHurt => "NeedleHurt",
+        .NeedleCry => "NeedleCry",
+        .NeedleFall => "NeedleFall",
+        .NeedleTaunt => "NeedleTaunt",
+        .NeedleDaze => "NeedleDaze",
+        .NeedleStep => "NeedleStep",
+        .NeedleJump => "NeedleJump",
+        .NeedleAirJump => "NeedleAirJump",
+        .NeedleLand => "NeedleLand",
+        .NeedleLandHard => "NeedleLandHard",
+        .NeedleDash => "NeedleDash",
+        .NeedleSkid => "NeedleSkid",
+        .NeedleDodge => "NeedleDodge",
+        .NeedleHeave => "NeedleHeave",
+        .NeedleSwingLight => "NeedleSwingLight",
+        .NeedleSwing => "NeedleSwing",
+        .NeedleSwingHeavy => "NeedleSwingHeavy",
+        .NeedleBlow => "NeedleBlow",
+        .NeedleEdge => "NeedleEdge",
+        .NeedleCleave => "NeedleCleave",
+        .NeedleCharge => "NeedleCharge",
+        .NeedleRelease => "NeedleRelease",
+        .NeedleRattle => "NeedleRattle",
+        .NeedleLunge => "NeedleLunge",
+        .NeedlePluck => "NeedlePluck",
+        .NeedleFlick => "NeedleFlick",
+        .NeedlePlanted => "NeedlePlanted",
+        .NeedleLodged => "NeedleLodged",
+        .NeedleTaut => "NeedleTaut",
+        .NeedleTug => "NeedleTug",
+        .NeedlePulled => "NeedlePulled",
+        .NeedleCaught => "NeedleCaught",
+        .NeedleSlam => "NeedleSlam",
+        .NeedleHundred => "NeedleHundred",
+        .NeedlePick => "NeedlePick",
+        .NeedleCheer => "NeedleCheer",
     }
 }
 
@@ -732,6 +885,9 @@ pub fn Sound.looseness(s: Sound) -> f32 {
         .KingRise | .KingRoots | .KingRelease | .KingSwingHeavy => 0.002,
         .KingEffort | .KingShout | .KingHurt | .KingCry | .KingFall => 0.02,
         .KingTaunt | .KingBellow => 0.002,
+        .NeedleHundred | .NeedlePick | .NeedleCheer | .NeedleCharge => 0.0,
+        .NeedleTaut | .NeedlePulled | .NeedleLodged | .NeedleTaunt => 0.004,
+        .NeedleEffort | .NeedleShout | .NeedleHurt | .NeedleCry | .NeedleFall => 0.02,
         _ => 0.035,
     }
 }
@@ -772,6 +928,9 @@ pub fn Sound.named(name: str) -> Option<Sound> {
         "flick" | "cast" | "reel" => { return .Some(.Release) },
         "vanish" | "spill" => { return .Some(.Puddle) },
         "spin" | "hurl" | "whirl" => { return .Some(.Gust) },
+        "rattle" => { return .Some(.Paper) },
+        "lunge" => { return .Some(.WhooshMedium) },
+        "pluck" | "taut" | "tug" => { return .Some(.String) },
         "slam" | "plant" | "toll" | "crack" => { return .Some(.Stomp) },
         "scrape" | "charge" | "tear" => { return .Some(.Gust) },
         "bellow" => { return .Some(.Reflect) },

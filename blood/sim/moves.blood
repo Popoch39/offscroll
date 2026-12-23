@@ -25,7 +25,7 @@ priv fn run_move(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Even
         if f.frame <= aim.until && !grounded && aims_down(f) { take_aim(mut f, def, aim.next) }
     }
     let .Some(mv) = def.moves.get_view(f.mv.to_u64()) else { return }
-    if mv.charge == .Some(f.frame) && f.input.holds_attack() {
+    if mv.charge == .Some(f.frame) && holds_charge(f, mv.kind == .Special) {
         f.charging = true
         events.push(.ChargeStarted { fighter: ctx.id() })
     }
@@ -57,6 +57,23 @@ priv fn run_move(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Even
         f.frame = entry.from
         run_move(mut f, mut ctx, def, mut events)
     }
+}
+
+priv fn holds_charge(f: Fighter, special: bool) -> bool {
+    if special { f.input.holds(button.SPECIAL) } else { f.input.holds_attack() }
+}
+
+/// The move in progress is a special that throws further when it is held.
+pub fn charges_special(f: Fighter, def: FighterDef) -> bool {
+    if def.moves.get_view(f.mv.to_u64()) is .Some(mv) { mv.kind == .Special } else { false }
+}
+
+/// `angle`, turned by the stick up to `spread` degrees.
+priv fn steered(f: Fighter, angle: f32, spread: f32) -> f32 {
+    if f.input.stick.length() < SPECIAL_STICK { return angle }
+    let off = angle_of(f.input.stick.faced(f.facing)) - angle
+    if off > 180.0 { off -= 360.0 } else if off < -180.0 { off += 360.0 }
+    angle + off.clamp(-spread, spread)
 }
 
 /// The stick leans behind the fighter during the startup of an up special. A stick let go that springs back does not.
@@ -124,14 +141,7 @@ priv fn run_event(mut f: Fighter, mut ctx: Ctx, mut events: Events, event: Event
             }
         }
         .Aim { speed, angle, spread } => {
-            let a = angle
-            if f.input.stick.length() >= SPECIAL_STICK {
-                let wanted = angle_of(f.input.stick.faced(f.facing))
-                let off = wanted - angle
-                if off > 180.0 { off -= 360.0 } else if off < -180.0 { off += 360.0 }
-                a += off.clamp(-spread, spread)
-            }
-            f.vel = polar(a, speed).faced(f.facing)
+            f.vel = polar(steered(f, angle, spread), speed).faced(f.facing)
             f.move_speed = vec2(f.vel.x.abs(), f.vel.y.abs())
             f.fast_fall = false
             f.jump_rise = 0
@@ -150,7 +160,17 @@ priv fn run_event(mut f: Fighter, mut ctx: Ctx, mut events: Events, event: Event
         }
         .Reflect { frames, .. } => f.reflect_left = frames,
         .Counter { frames, .. } => f.counter_left = frames,
-        .Projectile { id, offset, angle } => ctx.interactions.push(.Fire { by: me, id, offset, angle }),
+        .Projectile { id, offset, angle, spread } => {
+            f.aim = if spread > 0.0 { steered(f, angle, spread) } else { angle }
+            ctx.interactions.push(.Fire { by: me, id, offset, angle: f.aim })
+        }
+        .Pull => ctx.interactions.push(.Pull { by: me }),
+        .Haul { frames, reach } => {
+            // Where the quill was sent. What it has really found is only known once everyone has moved.
+            set_course(mut f, polar(f.aim, reach / std.num.max(frames, 1).to_f32()).faced(f.facing))
+            ctx.interactions.push(.Haul { by: me, frames })
+        }
+        .Shed(frames) => ctx.interactions.push(.Shed { by: me, frames }),
         .Flip => f.facing = -f.facing,
         .Release => ctx.interactions.push(.Release { by: me }),
         .Blow(hitbox) => ctx.interactions.push(.Blow { by: me, hitbox }),

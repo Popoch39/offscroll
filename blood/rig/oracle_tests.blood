@@ -1,6 +1,7 @@
 /// The bits of every pose, against the Rust game. Hitboxes and hurtboxes are baked from them, so one bit of difference is
 /// a different game. The expected fingerprints come from the Rust crates, fed with the same clips in the same order,
-/// but for Brame's: his flinch has been drawn again since, and they were taken from this code.
+/// but for Brame's and Istra's: his flinch has been drawn again since, she never was in the Rust game, and theirs were
+/// taken from this code.
 namespace rig
 
 /// FNV-1a on 32-bit words.
@@ -123,6 +124,7 @@ test "every clip of every fighter has the bits of the Rust game" {
     provide { std.sys.Host } {
         assert fingerprints("zibel")? == [0x5979_318b_998f_3a65, 0x8a2f_9f9c_d26c_6ef1, 0x58f9_17ad_7039_49d6]
         assert fingerprints("ghanta")? == [0x5362_ab24_97f7_7677, 0xc9a8_1430_1971_8cad, 0xbd7a_b1ac_8400_4cdf]
+        assert fingerprints("istra")? == [0x374d_4236_598d_afb3, 0x0583_4f24_b08d_ab09, 0x1381_1743_dfab_9c98]
         assert fingerprints("brame")? == [0xb1ee_a061_a5f9_4ec6, 0xc7a7_211c_18d3_d6b0, 0xa3d6_e016_a214_a331]
     }
 }

@@ -104,5 +104,8 @@ priv fn subjects(event: sim.Event) -> (u8, u8, u8) {
         .Countdown(left) => (27, left, sim.NONE),
         .Clanked { .. } => (28, sim.NONE, sim.NONE),
         .SuddenDeath => (29, sim.NONE, sim.NONE),
+        .Planted { owner, host, .. } => (30, owner, host),
+        .Pulled { fighter, .. } => (31, fighter, sim.NONE),
+        .Caught { fighter, .. } => (32, fighter, sim.NONE),
     }
 }
