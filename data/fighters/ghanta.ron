@@ -51,16 +51,16 @@
     moves: [
         // ---------------------------------------------------------------- ground
         (
-            id: "Jab", name: "Knuckles", clip: "jab1", total: 24,
-            hits: [(frames: (6, 7), point: "near", to: "body", radius: 3, hit: (damage: 4, angle: 361, growth: 15, base: 28))],
-            follow_up: (next: "Jab2", window: (8, 24), trigger: Attack),
+            id: "Jab", name: "Knuckles", clip: "jab1", total: 23,
+            hits: [(frames: (5, 6), point: "near", to: "body", radius: 3, hit: (damage: 4, angle: 361, growth: 15, base: 28))],
+            follow_up: (next: "Jab2", window: (7, 23), trigger: Attack),
         ),
         (
             id: "Jab2", kind: Ground, name: "Bell Butt", clip: "jab2", total: 33,
             hits: [(frames: (7, 9), point: "bell", to: "body", radius: 3.15, hit: (damage: 7.5, angle: 45, growth: 80, base: 52, effect: Toll, direction: Forward))],
         ),
         (
-            id: "DashAttack", name: "Ferry Ram", clip: "dash_attack", total: 44,
+            id: "DashAttack", name: "Ferry Ram", clip: "dash_attack", total: 40,
             hits: [
                 (frames: (11, 14), point: "brow", to: "body", radius: 3.75, hit: (damage: 13, angle: 52, growth: 74, base: 66, direction: Forward)),
                 (frames: (15, 20), point: "brow", to: "body", radius: 3.3, hit: (damage: 9, angle: 60, growth: 64, base: 56, direction: Forward)),
@@ -69,19 +69,19 @@
         ),
         (
             // A smash without the charge, and nearly the lag of one.
-            id: "TiltForward", name: "Low Swing", clip: "tilt_forward", total: 38,
-            hits: [(frames: (12, 14), point: "bell", to: "body", radius: 3.6, hit: (damage: 15, angle: 361, growth: 86, base: 40, hitlag: 1.25, effect: Toll, direction: Forward))],
+            id: "TiltForward", name: "Low Swing", clip: "tilt_forward", total: 36,
+            hits: [(frames: (10, 12), point: "bell", to: "body", radius: 3.6, hit: (damage: 15, angle: 361, growth: 86, base: 40, hitlag: 1.25, effect: Toll, direction: Forward))],
         ),
         (
-            id: "TiltUp", name: "Weigh Anchor", clip: "tilt_up", total: 35,
-            hits: [(frames: (9, 13), point: "bell", to: "near", radius: 3.45, hit: (damage: 11, angle: 86, growth: 94, base: 46, hitlag: 1.1, effect: Toll))],
+            id: "TiltUp", name: "Weigh Anchor", clip: "tilt_up", total: 30,
+            hits: [(frames: (7, 11), point: "bell", to: "near", radius: 3.45, hit: (damage: 11, angle: 86, growth: 60, base: 50, hitlag: 1.1, effect: Toll))],
         ),
         (
             // Her combo starter. The ripple only reaches feet on the ground.
-            id: "TiltDown", name: "Hull Breaker", clip: "tilt_down", total: 29,
+            id: "TiltDown", name: "Hull Breaker", clip: "tilt_down", total: 25,
             hits: [
-                (frames: (9, 11), point: "foot", radius: 3.3, hit: (damage: 8, angle: 84, growth: 42, base: 72)),
-                (frames: (10, 11), point: "foot", offset: (2.63, 0.38), reach: (4.13, 0), radius: 1.5, hit: (damage: 5, angle: 86, growth: 40, base: 64, target: Grounded)),
+                (frames: (7, 9), point: "foot", radius: 3.3, hit: (damage: 8, angle: 84, growth: 42, base: 72)),
+                (frames: (8, 9), point: "foot", offset: (2.63, 0.38), reach: (4.13, 0), radius: 1.5, hit: (damage: 5, angle: 86, growth: 40, base: 64, target: Grounded)),
             ],
         ),
         // ---------------------------------------------------------------- smashes
@@ -292,7 +292,7 @@
             events: [(17, Cue("cast")), (29, Cue("hurl"))],
         ),
         (
-            id: "ThrowDown", name: "Riverbed", clip: "throw_down", total: 56, landing: Continue,
+            id: "ThrowDown", name: "Riverbed", clip: "throw_down", total: 52, landing: Continue,
             // Flat on the floor, then the bell comes down on top like an anchor.
             throw: (
                 release: 38,
@@ -303,7 +303,7 @@
                     (20, (offset: (9.38, 0), grip: Crushed, turn: 90, ease: in2)),
                 ],
                 blows: [(20, (damage: 4, hitlag: 1)), (36, (damage: 3, hitlag: 1.6))],
-                hit: (damage: 2, angle: 76, growth: 143, base: 48),
+                hit: (damage: 2, angle: 80, growth: 60, base: 70),
             ),
             events: [(15, Cue("hurl")), (20, Cue("slam")), (36, Cue("plant"))],
         ),
