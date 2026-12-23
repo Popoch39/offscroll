@@ -1,0 +1,200 @@
+/// Numbers about computer players, from whole matches. Build with `--release` and run in `blood/`.
+///
+/// `soak ladder [matches]`: win rates of every level against the others.
+/// `soak cost`: time per call. `soak manners [matches]`: how restless each level looks, and how it defends.
+/// `soak matchups [matches] [level]`: every fighter against the others, and what each move brings.
+/// `soak steps [matches]`: every level against the one below.
+/// `soak trace <stage> <seed> <fighter:level>...`: what happens in one match.
+/// Add `real` to play with the content files instead of the test roster.
+namespace tool_soak
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, content.Error } {
+    let args: Vec<str> = []
+    let real = false
+    let i: u64 = 0
+    while std.sys.Env.arg(i) is .Some(arg) {
+        if arg == "real" { real = true } else { args.push(arg) }
+        i += 1
+    }
+    let data = if real { content.load("..")?.game } else { ai.arena.game() }
+    let what = if args.is_empty() { "" } else { args[0].clone() }
+    provide { std.tasks.PoolTasks } {
+        match what {
+            "cost" => cost(data)?,
+            "steps" => steps(data, number(args, 1, 100))?,
+            "matchups" => matchups(data, number(args, 1, 200), number(args, 2, 9).to_u8())?,
+            "manners" => manners(data, number(args, 1, 36))?,
+            "trace" => trace(data, number(args, 1, 0).to_u8(), number(args, 2, 1), entries_of(args))?,
+            _ => ladder(data, number(args, 1, 24))?,
+        }
+    }
+}
+
+priv fn number(args: Vec<str>, i: u64, usual: u64) -> u64 {
+    if i >= args.len() { return usual }
+    std.num.parse_u64(args[i]) ?? usual
+}
+
+/// The `fighter:level` arguments, from the fourth on.
+priv fn entries_of(args: Vec<str>) -> Vec<ai.arena.Entry> {
+    let entries: Vec<ai.arena.Entry> = []
+    for i in 3..args.len() {
+        let parts: Vec<str> = []
+        for part in args[i].split(":") { parts.push(part.clone()) }
+        if parts.len() != 2 { continue }
+        let fighter = std.num.parse_u64(parts[0]) catch { std.Overflow | std.Malformed => { continue } }
+        let level = std.num.parse_u64(parts[1]) catch { std.Overflow | std.Malformed => { continue } }
+        entries.push(ai.arena.entry(fighter.to_u8(), level.to_u8()))
+    }
+    entries
+}
+
+fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
+
+/// Right-aligned.
+fn right(text: str, width: u64) -> str {
+    let out = ""
+    out.push_pad_start(text, width, std.text.Char(32))
+    out
+}
+
+fn left(text: str, width: u64) -> str {
+    let out = ""
+    out.push_pad_end(text, width, std.text.Char(32))
+    out
+}
+
+/// Written like Rust does.
+fn fixed(x: f64, digits: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, digits) }
+
+/// Two entrants of match `i`: every pair of fighters, side and stage in turn.
+@derive(Copy)
+struct Pairing {
+    stage: u8
+    entries: [ai.arena.Entry; 2]
+    /// Whether the first level plays in the second slot.
+    second: bool
+}
+
+fn pairing(data: sim.GameData, i: u64, a: u8, b: u8) -> Pairing {
+    let cast = data.fighters.len()
+    let first = ai.arena.entry((i / 2 % cast).to_u8(), a)
+    let other = ai.arena.entry((i / 2 / cast % cast).to_u8(), b)
+    let second = i % 2 == 1
+    let entries = if second { [other, first] } else { [first, other] }
+    Pairing { stage: (i / 2 / cast / cast % data.stages.len()).to_u8(), entries, second }
+}
+
+/// Slot of the first level.
+fn Pairing.slot(p: Pairing) -> u8 { if p.second { 1 } else { 0 } }
+
+priv fn ladder_match(data: sim.GameData, a: u8, b: u8, i: u64) -> (bool, ai.arena.Report) {
+    let p = pairing(data, i, a, b)
+    let seed = 1000 * a.to_u64() + 100_000 * b.to_u64() + i
+    let report = ai.arena.play(data, p.stage, p.entries, sim.Rules {}, seed)
+    (report.winner == p.slot(), report)
+}
+
+priv fn ladder(data: sim.GameData, matches: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    say("win rate of the row against the column, $matches matches each")?
+    let head = "      "
+    for level in 1..10u64 { head.push(right("$level", 5)) }
+    say(head)?
+    let seconds: u64 = 0
+    let played: u64 = 0
+    let unfinished: u64 = 0
+    let sudden: u64 = 0
+    let lull: u32 = 0
+    let mirrors = ""
+    for a in 1..10u8 {
+        let line = ""
+        for b in 1..a + 1 {
+            let results = std.tasks.par_map_dynamic(ai.arena.jobs(matches), 1) { i => ladder_match(data, a, b, i) }
+            let wins: u64 = 0
+            let own: u32 = 0
+            let drowned: u32 = 0
+            let falls: u32 = 0
+            for (won, r) in results {
+                if won { wins += 1 }
+                own += r.self_destructs
+                drowned += r.drowned
+                falls += r.falls
+                seconds += (r.ticks / 60).to_u64()
+                if !r.finished { unfinished += 1 }
+                if r.sudden_death { sudden += 1 }
+                lull = std.num.max(lull, r.lull)
+                if r.sudden_death || r.lull > 40 * 60 {
+                    say("  slow match: L$a against L$b, seed ${r.seed}, ${r.lull / 60} s without a hit")?
+                }
+            }
+            line.push("${right("${100 * wins / matches}", 4)}%")
+            if a == b { mirrors.push("  L$a: $own self-destructs, $drowned failed recoveries, $falls falls\n") }
+            played += matches
+        }
+        say("  L$a  $line")?
+    }
+    say("$played matches of ${seconds / played} s on average, $unfinished unfinished, $sudden sudden deaths")?
+    say("longest time without a hit: ${lull / 60} s")?
+    std.sys.Stdio.write_out("same level on both sides:\n$mirrors")?
+}
+
+priv fn step_won(data: sim.GameData, level: u8, i: u64) -> bool {
+    let p = pairing(data, i, level, level - 1)
+    ai.arena.play(data, p.stage, p.entries, sim.Rules {}, i + 1).winner == p.slot()
+}
+
+/// Every level against the one below.
+priv fn steps(data: sim.GameData, matches: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    for level in 2..10u8 {
+        let results = std.tasks.par_map_dynamic(ai.arena.jobs(matches), 1) { i => step_won(data, level, i) }
+        let wins: u64 = 0
+        for won in results { if won { wins += 1 } }
+        say("  L$level beats L${level - 1} in ${100 * wins / matches}%")?
+    }
+}
+
+priv fn cost(data: sim.GameData) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for level in [1u8, 5, 9] { cost_of(data, 2, level)? }
+    for level in [1u8, 5, 9] { cost_of(data, 4, level)? }
+}
+
+priv fn cost_of(data: sim.GameData, players: u64, level: u8) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let times: Vec<f64> = []
+    let before = ai.Cpu.new(level, 0)
+    for seed in 0..6u64 {
+        let cast: Vec<u8> = []
+        let cpus: Vec<ai.Cpu> = []
+        for i in 0..players {
+            cast.push((i % data.fighters.len()).to_u8())
+            cpus.push(ai.Cpu.new(level, seed * 8 + i))
+        }
+        let state = ai.arena.versus(data, 0, cast, sim.Rules {}, seed)
+        let events = sim.Events {}
+        while !(state.phase is .Over) && state.tick < 7200 {
+            let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+            for i in 0..players {
+                // The same call three times: the best one is free of what else the machine was doing.
+                before.copy_from(cpus[i])
+                let best = std.f64.INFINITY
+                for _ in 0..3u64 {
+                    cpus[i].copy_from(before)
+                    let start = std.perf.now_ns()
+                    inputs[i] = cpus[i].think(data, state, i.to_u8())
+                    best = best.min((std.perf.now_ns() - start).to_f64() / 1000.0)
+                }
+                times.push(best)
+            }
+            sim.step(data, mut state, inputs, mut events)
+        }
+    }
+    times.sort()
+    let sum: f64 = 0.0
+    for t in times { sum += t }
+    let last = (times.len() - 1).to_f64()
+    let mean = fixed(sum / times.len().to_f64(), 1)
+    let median = fixed(times[(last * 0.5).to_u64()], 1)
+    let p99 = fixed(times[(last * 0.99).to_u64()], 1)
+    let p999 = fixed(times[(last * 0.999).to_u64()], 1)
+    let worst = fixed(times[last.to_u64()], 1)
+    say("$players players, level $level: mean $mean us, median $median, p99 $p99, p99.9 $p999, worst $worst")?
+}

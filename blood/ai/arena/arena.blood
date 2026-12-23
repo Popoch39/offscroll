@@ -1,0 +1,154 @@
+/// Plays whole matches between computer players and keeps the numbers.
+namespace ai.arena
+
+@derive(Copy)
+pub struct Report {
+    pub seed: u64 = 0
+    pub ticks: u32 = 0
+    /// Slot of the winner, `sim.NONE` without one.
+    pub winner: u8 = 0
+    pub finished: bool = false
+    pub falls: u32 = 0
+    /// Falls of a fighter that had come back to the stage since the last hit it took.
+    pub self_destructs: u32 = 0
+    /// Falls through the bottom, out of hitstun.
+    pub drowned: u32 = 0
+    pub sudden_death: bool = false
+    /// Longest time without damage or a fall.
+    pub lull: u32 = 0
+    /// Longest time spent in somebody's hands.
+    pub held: u32 = 0
+    /// Longest chain of dashes that turn back within a few ticks.
+    pub jitter: u32 = 0
+    /// Attacks that landed, met a shield, were parried, and grabs.
+    pub hits: u32 = 0
+    pub blocks: u32 = 0
+    pub parries: u32 = 0
+    pub grabs: u32 = 0
+    /// Longest time a fighter that could act stood on the same spot.
+    pub idle: u32 = 0
+    pub hash: u64 = 0
+}
+
+/// One entrant.
+@derive(Copy, Eq)
+pub struct Entry {
+    pub fighter: u8
+    pub level: u8
+}
+
+pub fn entry(fighter: u8, level: u8) -> Entry { Entry { fighter, level } }
+
+/// What is followed for each fighter during a match.
+@derive(Copy)
+priv struct Track {
+    settled: bool = true
+    stunned: bool = false
+    held: u32 = 0
+    spot: f32 = 0.0
+    idle: u32 = 0
+    /// Facing and tick of the last dash, and how many quick ones came in a row.
+    dash_facing: f32 = 0.0
+    dash_tick: u32 = 0
+    dash_chain: u32 = 0
+}
+
+pub fn play(data: sim.GameData, stage: u8, entries: [Entry], rules: sim.Rules, seed: u64) -> Report {
+    play_with(data, stage, entries, rules, seed) { _, _ => }
+}
+
+/// `watch` sees the state and the inputs before each tick.
+pub fn play_with(
+    data: sim.GameData,
+    stage: u8,
+    entries: [Entry],
+    rules: sim.Rules,
+    seed: u64,
+    watch: |sim.MatchState, [sim.Input; 4]| -> (),
+) -> Report {
+    let fighters: Vec<u8> = []
+    let cpus: Vec<ai.Cpu> = []
+    for i in 0..entries.len() {
+        fighters.push(entries[i].fighter)
+        cpus.push(ai.Cpu.new(entries[i].level, seed * 8 + i))
+    }
+    let state = versus(data, stage, fighters, rules, seed)
+    let events = sim.Events {}
+    let report = Report { seed, winner: sim.NONE }
+    let limit = (rules.time.to_u32() + 120) * sim.TICKS_PER_SECOND
+    let quiet: u32 = 0
+    let taken: f32 = 0.0
+    let falls: u32 = 0
+    let tracks: [Track; 4] = [Track {}; 4]
+    while !(state.phase is .Over) && state.tick < limit {
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        for i in 0..cpus.len() { inputs[i] = cpus[i].think(data, state, i.to_u8()) }
+        watch(state, inputs)
+        sim.step(data, mut state, inputs, mut events)
+        for event in events.as_slice() { note_event(mut report, tracks, event) }
+        let taken_now: f32 = 0.0
+        let falls_now: u32 = 0
+        for i in 0..sim.MAX_FIGHTERS {
+            let f: view sim.Fighter = state.fighters[i]
+            assert f.pos.is_finite()
+            follow(mut report, mut tracks[i], f, state)
+            taken_now += f.stats.taken
+            falls_now += f.stats.falls.to_u32()
+        }
+        quiet = if taken_now == taken && falls_now == falls { quiet + 1 } else { 0 }
+        taken = taken_now
+        falls = falls_now
+        report.lull = std.num.max(report.lull, quiet)
+        report.sudden_death = report.sudden_death || state.sudden_death
+    }
+    report.ticks = state.tick
+    report.finished = state.phase is .Over
+    report.winner = state.winner
+    report.falls = falls
+    report.hash = state.hash()
+    report
+}
+
+priv fn note_event(mut report: Report, tracks: [Track; 4], event: sim.Event) {
+    match event {
+        .Hit { .. } => report.hits += 1,
+        .Shielded { .. } => report.blocks += 1,
+        .Parried { .. } => report.parries += 1,
+        .Grabbed { .. } => report.grabs += 1,
+        .Knockout { fighter, kind, .. } => {
+            let track = tracks[fighter.to_u64()]
+            if track.settled { report.self_destructs += 1 }
+            if kind == .Bottom && !track.stunned { report.drowned += 1 }
+        },
+        _ => {},
+    }
+}
+
+priv fn follow(mut report: Report, mut t: Track, f: sim.Fighter, state: sim.MatchState) {
+    t.stunned = f.action is .Hitstun
+    t.held = if f.action is .Grabbed { t.held + 1 } else { 0 }
+    report.held = std.num.max(report.held, t.held)
+    let free = state.phase is .Fight && f.action is .Idle | .Walk | .Crouch
+    if free && (f.pos.x - t.spot).abs() < 0.5 {
+        t.idle += 1
+    } else {
+        t.spot = f.pos.x
+        t.idle = 0
+    }
+    report.idle = std.num.max(report.idle, t.idle)
+    if f.action is .Dash && f.facing != t.dash_facing {
+        t.dash_chain = if state.tick - t.dash_tick < 6 { t.dash_chain + 1 } else { 1 }
+        t.dash_facing = f.facing
+        t.dash_tick = state.tick
+        report.jitter = std.num.max(report.jitter, t.dash_chain)
+    }
+    if f.grounded() || f.action.is_on_ledge() || f.action.is_respawning() { t.settled = true }
+    if f.action is .Hitstun | .Grabbed | .BreakLaunch { t.settled = false }
+}
+
+/// The numbers of `count` jobs, to spread over every core with `std.tasks.par_map_dynamic(jobs(count), 1)`.
+pub fn jobs(count: u64) -> Vec<u64> {
+    let numbers: Vec<u64> = []
+    for i in 0..count { numbers.push(i) }
+    numbers
+}

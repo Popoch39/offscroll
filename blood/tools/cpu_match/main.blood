@@ -1,14 +1,16 @@
 /// Plays whole matches between computer players and prints a hash of every input and of the final state, to compare with
-/// the same matches in Rust. `cpu_match [from] [to] [trace]`: with `trace`, one line per tick.
+/// the same matches in Rust. `cpu_match roster|real [from] [to] [trace]`: `real` plays the content files, read from
+/// the folder above; with `trace`, one line per tick.
 namespace tool_cpu_match
 
 priv fn mix(h: u64, x: u64) -> u64 { (h ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29) }
 
-pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
-    let from = number(0, 0)
-    let to = number(1, 54)
-    let trace = std.sys.Env.arg(2).is_some()
-    let data = ai.arena.game()
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, content.Error } {
+    let from = number(1, 0)
+    let to = number(2, 54)
+    let trace = std.sys.Env.arg(3).is_some()
+    let real = (std.sys.Env.arg(0) ?? "roster") == "real"
+    let data = if real { content.load("..")?.game } else { ai.arena.game() }
     for i in from..to { play_one(data, i, trace)? }
 }
 

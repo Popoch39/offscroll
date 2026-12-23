@@ -25,6 +25,20 @@ pub fn Memory.new(delay: u8) -> Memory {
     Memory { ring }
 }
 
+/// Becomes the same as `other`, and stays apart from it: a plain copy would share the ring until the next write, and
+/// allocate then.
+pub fn Memory.copy_from(mut m: Memory, other: Memory) {
+    if m.ring.len() != other.ring.len() {
+        let ring: Vec<[sim.Fighter; 4]> = []
+        for i in 0..other.ring.len() { ring.push(other.ring[i]) }
+        m.ring = move ring
+    } else {
+        for i in 0..other.ring.len() { m.ring[i] = other.ring[i] }
+    }
+    m.head = other.head
+    m.tick = other.tick
+}
+
 /// Returns false when the match jumped: new match, reset or rewind. Nothing older is remembered then.
 pub fn Memory.observe(mut m: Memory, state: sim.MatchState) -> bool {
     let follows = if m.tick is .Some(t) { t + 1 == state.tick } else { false }

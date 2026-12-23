@@ -101,16 +101,26 @@ pub struct Cpu {
 
 /// `level` goes from 1 to 9.
 pub fn Cpu.new(level: u8, seed: u64) -> Cpu {
-    let level = std.num.max(std.num.min(level, 9), 1)
-    let skill = Skill.of(level)
+    let bounded = std.num.max(std.num.min(level, 9), 1)
+    let skill = Skill.of(bounded)
     Cpu {
-        level,
+        level: bounded,
         skill,
         rng: sim.Rng.new(seed),
         memory: Memory.new(skill.delay),
         arsenals: [Arsenal {}; 4],
         mood: Mood {},
     }
+}
+
+/// Becomes the same as `other`, without allocating when both have the same level.
+pub fn Cpu.copy_from(mut c: Cpu, other: Cpu) {
+    c.level = other.level
+    c.skill = other.skill
+    c.rng = other.rng
+    c.memory.copy_from(other.memory)
+    c.arsenals = other.arsenals
+    c.mood = other.mood
 }
 
 pub fn Cpu.level(c: Cpu) -> u8 { c.level }
@@ -346,13 +356,15 @@ priv fn try_strike(
     // After a block, a good player only answers what cannot be blocked in turn.
     let strict = c.level >= 6 && (me.action is .ShieldStun || (me.blocked_hits > 0 && me.action is .Shield))
     let limit: u16 = if threat is .Some(t) { t.at } else { 65535 }
-    if plan is .Some(p) && p.score > bar && (p.sure || !strict) && (threat.is_none() || p.hit_at < limit) {
-        if bored || chance(mut c, c.skill.zeal) {
-            if p.shot { c.mood.reload = between(mut c, 50, 200) }
-            return .Some(start(mut c, p.script))
+    if plan is .Some(p) {
+        if p.score > bar && (p.sure || !strict) && (threat.is_none() || p.hit_at < limit) {
+            if bored || chance(mut c, c.skill.zeal) {
+                if p.shot { c.mood.reload = between(mut c, 50, 200) }
+                return .Some(start(mut c, p.script))
+            }
+            c.mood.wait = pause(mut c)
+            return .None
         }
-        c.mood.wait = pause(mut c)
-        return .None
     }
     // Slow players do not look at every opening.
     c.mood.wait = between(mut c, 0, c.skill.pace[0].to_u16() / 3)

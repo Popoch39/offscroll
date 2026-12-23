@@ -1,5 +1,5 @@
 Package {
     name: "tool_cpu_match"
     entry: "tool_cpu_match.main"
-    deps: [Dep { name: "ai" }, Dep { name: "sim" }]
+    deps: [Dep { name: "ai" }, Dep { name: "content" }, Dep { name: "sim" }]
 }
