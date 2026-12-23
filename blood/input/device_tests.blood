@@ -1,0 +1,98 @@
+namespace input
+
+priv fn shown_after_ticks(mut keys: KeyState, ticks: u64) -> Vec<bool> {
+    let shown: Vec<bool> = []
+    for _ in 0..ticks {
+        keys.tick()
+        shown.push(keys.holds(Key.J))
+    }
+    shown
+}
+
+test "a tap between two ticks is held for one tick" {
+    let keys = KeyState {}
+    keys.set(Key.J, true)
+    keys.set(Key.J, false)
+    assert shown_after_ticks(mut keys, 3) == [true, false, false]
+}
+
+test "a release and press between two ticks shows the release" {
+    let keys = KeyState {}
+    keys.set(Key.J, true)
+    keys.tick()
+    keys.set(Key.J, false)
+    keys.set(Key.J, true)
+    assert shown_after_ticks(mut keys, 3) == [false, true, true]
+}
+
+test "repeats and bounces settle on the real state" {
+    let keys = KeyState {}
+    for _ in 0..10u64 { keys.set(Key.J, true) }
+    assert shown_after_ticks(mut keys, 2) == [true, true]
+    for down in [false, true, false, true, false, true, false] { keys.set(Key.J, down) }
+    assert !shown_after_ticks(mut keys, 4)[3]
+}
+
+test "a press is reported once for remapping" {
+    let keys = KeyState {}
+    keys.set(Key.Space, true)
+    keys.tick()
+    assert keys.just_pressed() == .Some(Key.Space)
+    keys.tick()
+    assert keys.just_pressed() is .None
+}
+
+test "losing focus releases everything" {
+    let keys = KeyState {}
+    let pad = PadState {}
+    keys.set(Key.J, true)
+    pad.set_button(PadButton.South, true)
+    pad.set_axis(PadAxis.LeftX, 32767)
+    keys.tick()
+    pad.tick()
+    keys.release_all()
+    pad.release_all()
+    keys.tick()
+    pad.tick()
+    assert !keys.holds(Key.J) && !pad.holds(PadButton.South) && pad.left() == [0.0, 0.0]
+}
+
+test "triggers do not flutter on the threshold" {
+    let pad = PadState {}
+    let values: [f32; 6] = [0.3, 0.36, 0.3, 0.36, 0.2, 0.3]
+    let expected = [false, true, true, true, false, false]
+    for i in 0..6u64 {
+        pad.set_axis(PadAxis.RightTrigger, (values[i] * 32767.0).to_i16())
+        pad.tick()
+        assert pad.holds(PadButton.RightTrigger) == expected[i]
+    }
+}
+
+test "axes cover the full range with y up" {
+    let pad = PadState {}
+    pad.set_axis(PadAxis.LeftX, -32768)
+    pad.set_axis(PadAxis.LeftY, -32768)
+    pad.tick()
+    assert pad.left() == [-1.0, 1.0]
+}
+
+test "a right stick flick between two ticks still shows" {
+    let pad = PadState {}
+    pad.set_axis(PadAxis.RightX, 32767)
+    pad.set_axis(PadAxis.RightX, 0)
+    pad.tick()
+    assert pad.right() == [0.0, 0.0] && right_flick(pad) == [1.0, 0.0]
+    pad.tick()
+    assert right_flick(pad) == [0.0, 0.0]
+}
+
+test "button names are unique and labels follow the brand" {
+    for i in 0..PadButton.COUNT {
+        let button = PadButton.at(i)
+        assert PadButton.from_name(button.name()) == .Some(button)
+    }
+    assert PadButton.South.label(PadStyle.Xbox) == "A"
+    assert PadButton.South.label(PadStyle.PlayStation) == "Cross"
+    assert PadButton.South.label(PadStyle.Switch) == "B"
+    assert PadButton.Misc.label(PadStyle.Switch) == "Capture"
+}

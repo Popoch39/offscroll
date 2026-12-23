@@ -1,0 +1,260 @@
+namespace input
+
+priv fn hold(mut keys: KeyState, held: [Key]) {
+    for key in held { keys.set(key, true) }
+    keys.tick()
+}
+
+/// Reads solo keyboard bindings with these keys pressed in order.
+priv fn solo(held: [Key]) -> sim.Input {
+    let keys = KeyState {}
+    hold(mut keys, held)
+    Bindings.keyboard(.Alone).read(PadState {}, keys)
+}
+
+/// Why bindings or a text are refused, empty when they are not.
+priv fn refusal(b: Bindings) -> str {
+    b.validate() catch { e => return "$e" }
+    ""
+}
+
+priv fn text_refusal(text: str) -> str {
+    let _ = Bindings.from_ron(text) catch { e => return "$e" }
+    ""
+}
+
+test "every default is valid and survives a round trip" {
+    let all: Vec<Bindings> = []
+    for style in [PadStyle.Xbox, PadStyle.PlayStation, PadStyle.Switch] { all.push(Bindings.pad(style)) }
+    for seat in [KeyboardSeat.Alone, KeyboardSeat.Left, KeyboardSeat.Right] { all.push(Bindings.keyboard(seat)) }
+    for b in all {
+        assert refusal(b) == ""
+        assert Bindings.from_ron(b.to_ron())? == b
+    }
+}
+
+test "each pad attacks with its confirm button" {
+    for style in [PadStyle.Xbox, PadStyle.PlayStation, PadStyle.Switch] {
+        let pad = PadState {}
+        pad.set_button(if style == PadStyle.Switch { PadButton.East } else { PadButton.South }, true)
+        pad.tick()
+        assert Bindings.pad(style).read(pad, KeyState {}).buttons == sim.button.ATTACK
+    }
+}
+
+test "two players share a keyboard" {
+    let left = Bindings.keyboard(.Left)
+    let right = Bindings.keyboard(.Right)
+    assert !left.shares_keys_with(right)
+    let keys = KeyState {}
+    hold(mut keys, [Key.D, Key.F, Key.Left, Key.I])
+    assert left.read(PadState {}, keys) == sim.Input { stick: [120, 0], buttons: sim.button.ATTACK }
+    assert right.read(PadState {}, keys) == sim.Input { stick: [-120, 0], buttons: sim.button.SHIELD }
+}
+
+test "the last of two opposite directions wins" {
+    assert solo([Key.A, Key.D]).stick == [120, 0]
+    assert solo([Key.D, Key.A]).stick == [-120, 0]
+
+    let keys = KeyState {}
+    let bindings = Bindings.keyboard(.Alone)
+    hold(mut keys, [Key.A])
+    hold(mut keys, [Key.D])
+    assert bindings.read(PadState {}, keys).stick == [120, 0]
+    keys.set(.D, false)
+    keys.tick()
+    assert bindings.read(PadState {}, keys).stick == [-120, 0]
+
+    bindings.opposite = .Neutral
+    hold(mut keys, [Key.D])
+    assert bindings.read(PadState {}, keys).stick == [0, 0]
+}
+
+test "keyboard diagonals stay on the circle" {
+    assert solo([Key.D, Key.W]).stick == [85, 85]
+}
+
+test "the modifier walks and tilts where a plain key dashes and smashes" {
+    for softened in [false, true] {
+        let buffer = sim.InputBuffer {}
+        let input = if softened { solo([Key.LeftShift, Key.D, Key.J]) } else { solo([Key.D, Key.J]) }
+        buffer.read(input, sim.Controls {}, false)
+        assert buffer.wants(.Dash) == !softened
+        let .Some(attack) = buffer.take(.Attack) else { assert false; return }
+        assert attack.smash == !softened
+        assert attack.stick.x >= sim.TILT_STICK
+    }
+}
+
+test "modifier and up does not jump even with tap jump" {
+    let buffer = sim.InputBuffer {}
+    buffer.read(solo([Key.LeftShift, Key.W]), sim.Controls {}, false)
+    assert !buffer.wants(.Jump)
+}
+
+test "the C-stick works from a stick and from keys" {
+    assert solo([Key.Up]).cstick == [0, 120]
+    let pad = PadState {}
+    pad.set_axis(.RightY, 32767)
+    pad.tick()
+    let bindings = Bindings.pad(.Xbox)
+    assert bindings.read(pad, KeyState {}).cstick == [0, -120]
+    bindings.swap_sticks = true
+    let swapped = bindings.read(pad, KeyState {})
+    assert swapped.stick == [0, -120] && swapped.cstick == [0, 0]
+}
+
+test "a tap shorter than a tick reaches the simulation" {
+    let keys = KeyState {}
+    keys.set(.J, true)
+    keys.set(.J, false)
+    keys.tick()
+    assert Bindings.keyboard(.Alone).read(PadState {}, keys).holds(sim.button.ATTACK)
+}
+
+test "rebinding moves a key between actions" {
+    let bindings = Bindings.keyboard(.Alone)
+    bindings.bind_key(.Grab, .T)
+    assert bindings.keys.get_view(.Grab) is .Some(grab) && grab.view_of() == [Key.U, Key.T]
+    assert !bindings.keys.contains(.Taunt)
+    assert refusal(bindings) == ""
+    bindings.bind_key(.Grab, .J)
+    assert refusal(bindings).contains("Attack is not bound")
+}
+
+test "the second jump is a jump" {
+    let bindings = Bindings.pad(.Xbox)
+    bindings.bind_button(.Attack, .West)
+    bindings.controls.tap_jump = false
+    assert refusal(bindings) == ""
+    bindings.bind_button(.Attack, .North)
+    assert refusal(bindings).contains("Jump is not bound")
+}
+
+test "reading a player never touches the heap" {
+    let bindings = Bindings.keyboard(.Alone)
+    let pad = PadState {}
+    let keys = KeyState {}
+    hold(mut keys, [Key.D, Key.W, Key.J, Key.Up])
+    pad.set_axis(.LeftX, 20000)
+    let before = std.perf.heap_allocs()
+    pad.tick()
+    keys.tick()
+    let input = bindings.read(pad, keys)
+    let held = MenuSet.from_player(bindings, pad, keys)
+    assert std.perf.heap_allocs() == before
+    assert input.holds(sim.button.ATTACK) && held.has(.Right)
+}
+
+test "a repair keeps everything that works" {
+    let usual = Bindings.pad(.Xbox)
+    let mine = usual.clone()
+    mine.bind_button(.Grab, .North)
+    mine.controls.smash_shortcut = false
+    // Nothing to repair.
+    assert mine.clone().repaired(usual) == mine
+
+    let broken = mine.clone()
+    broken.pad.remove(.Attack)
+    broken.modifier = std.f32.NAN
+    broken.stick.dead_zone = 9.0
+    assert broken.repaired(usual) == mine
+
+    // The usual button does something else now: another one is found.
+    let taken = mine.clone()
+    taken.bind_button(.Shield, .South)
+    taken.pad.add(.Taunt, .LeftTrigger)
+    let repaired = taken.clone().repaired(usual)
+    assert refusal(repaired) == ""
+    assert repaired.pad.get_view(.Shield) is .Some(shield) && shield.contains(PadButton.South)
+    assert repaired.pad.get_view(.Grab) is .Some(grab) && grab.view_of() == [PadButton.LeftShoulder, PadButton.RightShoulder, PadButton.North]
+
+    let keys = Bindings.keyboard(.Alone)
+    let lost = keys.clone()
+    lost.keys.remove(.Up)
+    lost.bind_key(.Taunt, .W)
+    let found = lost.repaired(keys)
+    assert refusal(found) == ""
+    assert found.keys.get_view(.Taunt) is .Some(taunt) && taunt.contains(Key.W)
+    assert Bindings { pad: SourceMap {}, ..mine }.repaired(usual).pad == usual.pad
+}
+
+test "bad files are refused with a reason" {
+    let good = Bindings.keyboard(.Alone).to_ron()
+    let cases: [(str, str, str); 7] = [
+        ("modifier: 0.6", "modifier: 7.0", "modifier"),
+        ("modifier: 0.6", "modifier: NaN", "modifier"),
+        ("dead_zone: 0.2", "dead_zone: 0.9", "dead_zone"),
+        ("modifier: 0.6", "unknown: 0.6", "unknown"),
+        ("Attack: [J]", "Attack: [K]", "K is bound twice"),
+        ("Attack: [J]", "Attack: []", "Attack is not bound"),
+        ("Attack: [J]", "Attack: [Nope]", "Nope"),
+    ]
+    for c in cases {
+        let text = good.replace(c.0, c.1)
+        assert text != good
+        assert text_refusal(text).contains(c.2)
+    }
+    assert text_refusal("()").contains("nothing is bound")
+    assert text_refusal("").contains("syntax")
+    assert text_refusal(good[..good.len() / 2]).contains("syntax")
+}
+
+/// Written by the Rust game.
+priv const SWITCH_FILE: str = """
+(
+    pad: {
+        Attack: [East],
+        Special: [South],
+        Jump: [West],
+        JumpAlt: [North],
+        Shield: [LeftTrigger, RightTrigger],
+        Grab: [LeftShoulder, RightShoulder],
+        Taunt: [DpadUp, DpadDown, DpadLeft, DpadRight],
+    },
+    keys: {},
+    stick: (
+        dead_zone: 0.2,
+        outer: 0.92,
+    ),
+    cstick: (
+        dead_zone: 0.2,
+        outer: 0.92,
+    ),
+    swap_sticks: false,
+    modifier: 0.6,
+    opposite: Last,
+    controls: (
+        tap_jump: true,
+        cstick: Smash,
+        smash_shortcut: true,
+    ),
+)
+"""
+
+test "the file is the one the Rust game writes" {
+    assert Bindings.pad(.Switch).to_ron() == SWITCH_FILE.trim()
+}
+
+test "saves and loads a file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/config")?
+        let bindings = Bindings.pad(.Switch)
+        bindings.save("/config/pad.ron")?
+        assert Bindings.load("/config/pad.ron")? == bindings
+        assert !std.sys.Fs.exists("/config/pad.tmp")?
+        std.sys.Fs.remove("/config/pad.ron")?
+        let missing = false
+        let _ = Bindings.load("/config/pad.ron") catch {
+            Error.Io(io) => { missing = io.kind == std.sys.IoKind.NotFound; Bindings {} },
+            e => fail e,
+        }
+        assert missing
+    }
+}
+
+test "a temporary file takes the place of the extension" {
+    assert with_extension("/a.b/pad.ron", "tmp") == "/a.b/pad.tmp"
+    assert with_extension("/a.b/pad", "tmp") == "/a.b/pad.tmp"
+    assert with_extension("/a/.pad", "tmp") == "/a/.pad.tmp"
+}

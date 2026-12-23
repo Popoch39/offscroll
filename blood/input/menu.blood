@@ -1,0 +1,141 @@
+/// Menu navigation. The controls are fixed, so no remapping can lock a player out of the menus.
+namespace input
+
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Menu {
+    Up,
+    Down,
+    Left,
+    Right,
+    Confirm,
+    Cancel,
+    Previous,
+    Next,
+    /// Start on a controller, Enter on a keyboard.
+    Start,
+    /// Start on a controller, Escape on a keyboard.
+    Pause,
+}
+
+/// The action that does this for a player who moves a cursor with their own keys.
+pub fn Menu.action(m: Menu) -> Action {
+    match m {
+        .Up => .Up,
+        .Down => .Down,
+        .Left => .Left,
+        .Right => .Right,
+        .Confirm | .Start => .Attack,
+        .Cancel | .Pause => .Special,
+        .Previous => .Grab,
+        .Next => .Shield,
+    }
+}
+
+/// The bits of up, down, left and right.
+priv const DIRECTIONS: u16 = 0b1111
+
+@derive(Copy, Eq)
+pub struct MenuSet { pub bits: u16 = 0 }
+
+pub fn MenuSet.has(s: MenuSet, item: Menu) -> bool { (s.bits & (1 << item.index().to_u16())) != 0 }
+
+pub fn MenuSet.is_empty(s: MenuSet) -> bool { s.bits == 0 }
+
+priv fn add_item(mut s: MenuSet, item: Menu, on: bool) { if on { s.bits |= 1 << item.index().to_u16() } }
+
+pub fn MenuSet.union(s: MenuSet, other: MenuSet) -> MenuSet { MenuSet { bits: s.bits | other.bits } }
+
+pub fn MenuSet.from_pad(pad: PadState, style: PadStyle) -> MenuSet {
+    let switched = style == PadStyle.Switch
+    let set = set_from_stick(pad.left())
+    add_item(mut set, .Up, pad.holds(.DpadUp))
+    add_item(mut set, .Down, pad.holds(.DpadDown))
+    add_item(mut set, .Left, pad.holds(.DpadLeft))
+    add_item(mut set, .Right, pad.holds(.DpadRight))
+    add_item(mut set, .Confirm, pad.holds(if switched { PadButton.East } else { PadButton.South }))
+    add_item(mut set, .Cancel, pad.holds(if switched { PadButton.South } else { PadButton.East }))
+    add_item(mut set, .Previous, pad.holds(.LeftShoulder))
+    add_item(mut set, .Next, pad.holds(.RightShoulder))
+    add_item(mut set, .Start, pad.holds(.Start))
+    add_item(mut set, .Pause, pad.holds(.Start))
+    set
+}
+
+pub fn MenuSet.from_keys(keys: KeyState) -> MenuSet {
+    let set = MenuSet {}
+    add_item(mut set, .Up, keys.holds(.Up) || keys.holds(.W))
+    add_item(mut set, .Down, keys.holds(.Down) || keys.holds(.S))
+    add_item(mut set, .Left, keys.holds(.Left) || keys.holds(.A))
+    add_item(mut set, .Right, keys.holds(.Right) || keys.holds(.D))
+    add_item(mut set, .Confirm, keys.holds(.Enter) || keys.holds(.Space))
+    add_item(mut set, .Cancel, keys.holds(.Escape) || keys.holds(.Backspace))
+    add_item(mut set, .Previous, keys.holds(.Q) || keys.holds(.PageUp))
+    add_item(mut set, .Next, keys.holds(.E) || keys.holds(.PageDown))
+    add_item(mut set, .Start, keys.holds(.Enter) || keys.holds(.NumpadEnter))
+    add_item(mut set, .Pause, keys.holds(.Escape))
+    set
+}
+
+/// The player's own keys, for screens where two players on one keyboard each move a cursor: directions, then
+/// attack to confirm and special to cancel.
+pub fn MenuSet.from_player(bindings: Bindings, pad: PadState, keys: KeyState) -> MenuSet {
+    let stick = bindings.read(pad, keys).stick
+    let set = set_from_stick([stick[0].to_f32() / sim.STICK_SATURATION, stick[1].to_f32() / sim.STICK_SATURATION])
+    for item in [Menu.Confirm, Menu.Cancel, Menu.Previous, Menu.Next] {
+        add_item(mut set, item, bindings.holds(item.action(), pad, keys))
+    }
+    set
+}
+
+/// Only the main axis counts: a diagonal must not move two ways.
+priv fn set_from_stick(v: [f32; 2]) -> MenuSet {
+    let set = MenuSet {}
+    let x = v[0]
+    let y = v[1]
+    if x.abs().max(y.abs()) >= 0.55 {
+        let item: Menu = if x.abs() > y.abs() {
+            if x > 0.0 { .Right } else { .Left }
+        } else if y > 0.0 {
+            .Up
+        } else {
+            .Down
+        }
+        add_item(mut set, item, true)
+    }
+    set
+}
+
+/// Seconds a direction is held before it repeats, then between repeats.
+priv const REPEAT_AFTER: f32 = 0.35
+priv const REPEAT_EVERY: f32 = 0.08
+
+/// Turns what is held into single moves: one on the press, then repeats for a held direction.
+/// One per cursor.
+@derive(Copy)
+pub struct Navigator {
+    pub held: MenuSet = MenuSet {}
+    /// Seconds before the next repeat.
+    pub wait: f32 = 0.0
+}
+
+/// A navigator that ignores what is already held, so the press that opened a screen does nothing in it.
+pub fn Navigator.holding(held: MenuSet) -> Navigator { Navigator { held, wait: REPEAT_AFTER } }
+
+/// `dt` in seconds since the last call.
+pub fn Navigator.update(mut n: Navigator, held: MenuSet, dt: f32) -> MenuSet {
+    let fired = held.bits & ~n.held.bits
+    let direction = held.bits & DIRECTIONS
+    if direction != (n.held.bits & DIRECTIONS) {
+        n.wait = REPEAT_AFTER
+    } else if direction != 0 {
+        n.wait -= dt
+        if n.wait <= 0.0 {
+            fired |= direction
+            // Keeps the rate exact at any frame rate, but a long freeze must not send the cursor running.
+            n.wait = if n.wait > -REPEAT_EVERY { n.wait + REPEAT_EVERY } else { REPEAT_EVERY }
+        }
+    }
+    n.held = held
+    MenuSet { bits: fired }
+}

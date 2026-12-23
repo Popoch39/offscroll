@@ -1,0 +1,190 @@
+/// Bindings as RON text, in the same format as the Rust game, so both can share a settings file.
+namespace input
+
+priv fn bad(line: u64, message: str) -> ron.Bad { ron.Bad { line, message: message.clone() } }
+
+/// Puts the line of the field in an error that does not know it.
+priv fn at_line(e: ron.Bad, line: u64) -> ron.Bad { bad(if e.line == 0 { line } else { e.line }, e.message) }
+
+priv fn syntax(e: ron.Bad) -> Error { Error.Syntax(if e.line == 0 { e.message.clone() } else { "${e.line}: ${e.message}" }) }
+
+pub fn Bindings.from_ron(text: str) -> Bindings fails { Error } {
+    let value = ron.parse(text) catch { e => fail syntax(e) }
+    let b = Bindings.from_value(value) catch { e => fail syntax(e) }
+    b.validate()?
+    b
+}
+
+/// Refuses fields that are unknown or written twice.
+priv fn known_fields(v: ron.Value, what: str, known: [str]) -> u64 fails { ron.Bad } {
+    // An empty struct reads as a unit.
+    if v is .Unit { return 0 }
+    let fields = v.as_fields()?
+    for i in 0..fields.len() {
+        let name = fields[i].name
+        if !(known.any { k => k == name }) { fail bad(fields[i].line, "Unexpected field named `$name` in `$what`") }
+        for j in 0..i {
+            if fields[j].name == name { fail bad(fields[i].line, "Unexpected duplicate field named `$name` in `$what`") }
+        }
+    }
+    fields.len()
+}
+
+/// What the text says, whether a match can be played with it or not. Fields left out get their default.
+pub fn Bindings.from_value(v: ron.Value) -> Bindings fails { ron.Bad } {
+    let known = ["pad", "keys", "stick", "cstick", "swap_sticks", "modifier", "opposite", "controls"]
+    let count = known_fields(v, "Bindings", known)?
+    let b = Bindings {}
+    if count == 0 { return b }
+    for f in v.as_fields()? { read_field(mut b, f) catch { e => fail at_line(e, f.line) } }
+    b
+}
+
+priv fn read_field(mut b: Bindings, f: ron.Field) fails { ron.Bad } {
+    let v = f.value
+    match f.name {
+        "pad" => read_pad(mut b.pad, v)?,
+        "keys" => read_keys(mut b.keys, v)?,
+        "stick" => b.stick = stick_from(v)?,
+        "cstick" => b.cstick = stick_from(v)?,
+        "swap_sticks" => b.swap_sticks = v.as_bool()?,
+        "modifier" => b.modifier = v.as_f32()?,
+        "opposite" => b.opposite = opposite_from(v.as_name()?)?,
+        _ => b.controls = controls_from(v)?,
+    }
+}
+
+priv fn action_from(key: ron.Value) -> Action fails { ron.Bad } {
+    let name = key.as_name()?
+    let .Some(action) = Action.from_name(name) else { fail bad(0, "Unexpected variant named `$name` in enum `Action`") }
+    action
+}
+
+priv fn read_pad(mut map: SourceMap<PadButton>, v: ron.Value) fails { ron.Bad } {
+    for entry in v.as_map()? {
+        let sources: Vec<PadButton> = []
+        for item in entry.value.as_list()? {
+            let name = item.as_name()?
+            let .Some(button) = PadButton.from_name(name) else {
+                fail bad(entry.line, "Unexpected variant named `$name` in enum `PadButton`")
+            }
+            sources.push(button)
+        }
+        map.insert(action_from(entry.key)?, sources)
+    }
+}
+
+priv fn read_keys(mut map: SourceMap<Key>, v: ron.Value) fails { ron.Bad } {
+    for entry in v.as_map()? {
+        let sources: Vec<Key> = []
+        for item in entry.value.as_list()? {
+            let name = item.as_name()?
+            let .Some(key) = Key.from_name(name) else {
+                fail bad(entry.line, "Unexpected variant named `$name` in enum `Key`")
+            }
+            sources.push(key)
+        }
+        map.insert(action_from(entry.key)?, sources)
+    }
+}
+
+priv fn stick_from(v: ron.Value) -> StickSettings fails { ron.Bad } {
+    let _ = known_fields(v, "StickSettings", ["dead_zone", "outer"])?
+    StickSettings { dead_zone: v.need("dead_zone")?.as_f32()?, outer: v.need("outer")?.as_f32()? }
+}
+
+priv fn opposite_from(name: str) -> Opposite fails { ron.Bad } {
+    match name {
+        "Last" => Opposite.Last,
+        "Neutral" => Opposite.Neutral,
+        _ => fail bad(0, "Unexpected variant named `$name` in enum `Opposite`"),
+    }
+}
+
+priv fn controls_from(v: ron.Value) -> sim.Controls fails { ron.Bad } {
+    let _ = known_fields(v, "Controls", ["tap_jump", "cstick", "smash_shortcut"])?
+    let name = v.need("cstick")?.as_name()?
+    let cstick: sim.CStick = match name {
+        "Smash" => .Smash,
+        "Tilt" => .Tilt,
+        "Special" => .Special,
+        _ => fail bad(0, "Unexpected variant named `$name` in enum `CStick`"),
+    }
+    let tap_jump = v.need("tap_jump")?.as_bool()?
+    sim.Controls { tap_jump, cstick, smash_shortcut: v.need("smash_shortcut")?.as_bool()? }
+}
+
+priv fn field(name: str, move value: ron.Value) -> ron.Field { ron.Field { name: name.clone(), value } }
+
+pub fn Bindings.to_value(b: Bindings) -> ron.Value {
+    let pad: Vec<ron.Entry> = []
+    for bound in b.pad.entries {
+        let names: Vec<ron.Value> = []
+        for button in bound.sources { names.push(ron.Value.variant(button.name())) }
+        pad.push(ron.Entry { key: ron.Value.variant(bound.action.name()), value: .List(names) })
+    }
+    let keys: Vec<ron.Entry> = []
+    for bound in b.keys.entries {
+        let names: Vec<ron.Value> = []
+        for key in bound.sources { names.push(ron.Value.variant(key.name())) }
+        keys.push(ron.Entry { key: ron.Value.variant(bound.action.name()), value: .List(names) })
+    }
+    let cstick = match b.controls.cstick {
+        .Smash => "Smash",
+        .Tilt => "Tilt",
+        .Special => "Special",
+    }
+    let controls: Vec<ron.Field> = []
+    controls.push(field("tap_jump", .Bool(b.controls.tap_jump)))
+    controls.push(field("cstick", ron.Value.variant(cstick)))
+    controls.push(field("smash_shortcut", .Bool(b.controls.smash_shortcut)))
+    let fields: Vec<ron.Field> = []
+    fields.push(field("pad", .Map(pad)))
+    fields.push(field("keys", .Map(keys)))
+    fields.push(field("stick", stick_value(b.stick)))
+    fields.push(field("cstick", stick_value(b.cstick)))
+    fields.push(field("swap_sticks", .Bool(b.swap_sticks)))
+    fields.push(field("modifier", ron.Value.from_f32(b.modifier)))
+    fields.push(field("opposite", ron.Value.variant(if b.opposite == Opposite.Last { "Last" } else { "Neutral" })))
+    fields.push(field("controls", ron.Value.record(controls)))
+    ron.Value.record(fields)
+}
+
+priv fn stick_value(s: StickSettings) -> ron.Value {
+    let fields: Vec<ron.Field> = []
+    fields.push(field("dead_zone", ron.Value.from_f32(s.dead_zone)))
+    fields.push(field("outer", ron.Value.from_f32(s.outer)))
+    ron.Value.record(fields)
+}
+
+pub fn Bindings.to_ron(b: Bindings) -> str { ron.write(b.to_value()) }
+
+pub fn Bindings.load(path: str) -> Bindings needs { std.sys.Fs } fails { Error } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.Malformed { .. } => fail Error.Io(std.sys.io(.Invalid, path)),
+        e => fail Error.Io(e),
+    }
+    Bindings.from_ron(text)?
+}
+
+/// Writes beside the file and then renames, so a crash never leaves half a file.
+pub fn Bindings.save(b: Bindings, path: str) needs { std.sys.Fs } fails { Error } {
+    b.validate()?
+    let unfinished = with_extension(path, "tmp")
+    std.sys.write_text(unfinished, b.to_ron()) catch { e => fail Error.Io(e) }
+    std.sys.Fs.rename(unfinished, path) catch { e => fail Error.Io(e) }
+}
+
+priv fn with_extension(path: str, extension: str) -> str {
+    let end = path.len()
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != '/' {
+        i -= 1
+        // A name that starts with a dot has no extension.
+        if path.byte(i) == '.' && i > 0 && path.byte(i - 1) != '/' {
+            end = i
+            break
+        }
+    }
+    "${path[..end]}.$extension"
+}

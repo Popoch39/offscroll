@@ -1,0 +1,343 @@
+/// Which button does what, for one player.
+namespace input
+
+/// What left and right held together do. The same rule applies to up and down.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Opposite {
+    /// The last one pressed wins. Releasing it gives the first one back.
+    Last,
+    Neutral,
+}
+
+/// Where a player sits at a shared keyboard.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum KeyboardSeat {
+    Alone,
+    Left,
+    Right,
+}
+
+/// Below, the simulation sees no tilt. Above, it sees a smash or a dash.
+priv const MODIFIER_LOW: f32 = 0.3
+priv const MODIFIER_HIGH: f32 = 0.75
+priv const DEFAULT_MODIFIER: f32 = 0.6
+
+@derive(Eq)
+pub struct Bindings {
+    pub pad: SourceMap<PadButton> = SourceMap {}
+    pub keys: SourceMap<Key> = SourceMap {}
+    pub stick: StickSettings = StickSettings {}
+    pub cstick: StickSettings = StickSettings {}
+    /// Move with the right stick, and use the left one as the C-stick.
+    pub swap_sticks: bool = false
+    /// Tilt given by a direction held with `Action.Modifier`.
+    pub modifier: f32 = DEFAULT_MODIFIER
+    pub opposite: Opposite = Opposite.Last
+    /// Options read by the simulation. They go into the match setup.
+    pub controls: sim.Controls = sim.Controls {}
+}
+
+pub enum Error {
+    Io(std.sys.IoError),
+    Syntax(str),
+    /// Readable, but a match could not be played with it.
+    Invalid(str),
+    /// Nothing does this action, and no match can be played without it.
+    Unbound { device: str, action: Action },
+}
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) {
+        match e {
+            .Io(io) => out.push("bindings file: ${io.path}: ${std.sys.IoKind.message(io.kind)}"),
+            .Syntax(message) => out.push("bindings syntax: $message"),
+            .Invalid(message) => out.push("bindings: $message"),
+            .Unbound { device, action } => out.push("bindings: $device: ${action.name()} is not bound"),
+        }
+    }
+}
+
+/// Attack is the button that confirms in menus: A on Xbox and Switch, Cross on PlayStation.
+pub fn Bindings.pad(style: PadStyle) -> Bindings {
+    let switched = style == PadStyle.Switch
+    let b = Bindings {}
+    b.pad.insert(.Attack, [if switched { PadButton.East } else { PadButton.South }])
+    b.pad.insert(.Special, [if switched { PadButton.South } else { PadButton.East }])
+    b.pad.insert(.Jump, [PadButton.West])
+    b.pad.insert(.JumpAlt, [PadButton.North])
+    b.pad.insert(.Shield, [PadButton.LeftTrigger, PadButton.RightTrigger])
+    b.pad.insert(.Grab, [PadButton.LeftShoulder, PadButton.RightShoulder])
+    b.pad.insert(.Taunt, [PadButton.DpadUp, PadButton.DpadDown, PadButton.DpadLeft, PadButton.DpadRight])
+    b
+}
+
+/// Positions, so the same hand shape works on QWERTY and AZERTY.
+pub fn Bindings.keyboard(seat: KeyboardSeat) -> Bindings {
+    // Up is under a finger that aims up attacks, and there is a jump key: tapping it should not jump.
+    let b = Bindings { controls: sim.Controls { tap_jump: false } }
+    match seat {
+        .Alone => {
+            left_hand(mut b)
+            b.keys.insert(.Attack, [Key.J])
+            b.keys.insert(.Special, [Key.K])
+            b.keys.insert(.Shield, [Key.L])
+            b.keys.insert(.Grab, [Key.U])
+            b.keys.insert(.Jump, [Key.Space, Key.I])
+            b.keys.insert(.JumpAlt, [Key.O])
+            b.keys.insert(.Taunt, [Key.T])
+            b.keys.insert(.CUp, [Key.Up])
+            b.keys.insert(.CDown, [Key.Down])
+            b.keys.insert(.CLeft, [Key.Left])
+            b.keys.insert(.CRight, [Key.Right])
+        },
+        .Left => {
+            left_hand(mut b)
+            b.keys.insert(.Attack, [Key.F])
+            b.keys.insert(.Special, [Key.G])
+            b.keys.insert(.Shield, [Key.R])
+            b.keys.insert(.Grab, [Key.T])
+            b.keys.insert(.Jump, [Key.Space])
+            b.keys.insert(.JumpAlt, [Key.V])
+            b.keys.insert(.Taunt, [Key.Digit1])
+        },
+        .Right => {
+            b.keys.insert(.Up, [Key.Up])
+            b.keys.insert(.Down, [Key.Down])
+            b.keys.insert(.Left, [Key.Left])
+            b.keys.insert(.Right, [Key.Right])
+            b.keys.insert(.Modifier, [Key.RightShift])
+            b.keys.insert(.Attack, [Key.K])
+            b.keys.insert(.Special, [Key.L])
+            b.keys.insert(.Shield, [Key.I])
+            b.keys.insert(.Grab, [Key.O])
+            b.keys.insert(.Jump, [Key.J])
+            b.keys.insert(.JumpAlt, [Key.U])
+            b.keys.insert(.Taunt, [Key.P])
+        },
+    }
+    b
+}
+
+priv fn left_hand(mut b: Bindings) {
+    b.keys.insert(.Up, [Key.W])
+    b.keys.insert(.Down, [Key.S])
+    b.keys.insert(.Left, [Key.A])
+    b.keys.insert(.Right, [Key.D])
+    b.keys.insert(.Modifier, [Key.LeftShift])
+}
+
+/// What this player does on this tick. Call `tick` on both devices first.
+pub fn Bindings.read(b: Bindings, pad: PadState, keys: KeyState) -> sim.Input {
+    let buttons: u16 = 0
+    if b.holds(.Attack, pad, keys) { buttons |= sim.button.ATTACK }
+    if b.holds(.Special, pad, keys) { buttons |= sim.button.SPECIAL }
+    if b.holds(.Jump, pad, keys) { buttons |= sim.button.JUMP }
+    if b.holds(.JumpAlt, pad, keys) { buttons |= sim.button.JUMP_ALT }
+    if b.holds(.Shield, pad, keys) { buttons |= sim.button.SHIELD }
+    if b.holds(.Grab, pad, keys) { buttons |= sim.button.GRAB }
+    if b.holds(.Taunt, pad, keys) { buttons |= sim.button.TAUNT }
+    let stick = b.stick.apply(if b.swap_sticks { pad.right() } else { pad.left() })
+    if stick == [0.0, 0.0] {
+        let tilt = if b.holds(.Modifier, pad, keys) { b.modifier } else { 1.0 }
+        let d = digital(b, .Left, .Right, .Down, .Up, pad, keys)
+        stick = [d[0] * tilt, d[1] * tilt]
+    }
+    let cstick = b.cstick.apply(if b.swap_sticks { left_flick(pad) } else { right_flick(pad) })
+    if cstick == [0.0, 0.0] { cstick = digital(b, .CLeft, .CRight, .CDown, .CUp, pad, keys) }
+    sim.Input.new(sim.vec2(stick[0], stick[1]), buttons).with_cstick(sim.vec2(cstick[0], cstick[1]))
+}
+
+pub fn Bindings.holds(b: Bindings, action: Action, pad: PadState, keys: KeyState) -> bool {
+    held_since(b, action, pad, keys).is_some()
+}
+
+/// The more recent press. Later is greater, even after the counter wraps.
+priv fn is_later(a: Option<u32>, b: Option<u32>) -> bool {
+    let .Some(x) = a else { return false }
+    let .Some(y) = b else { return true }
+    x.wrapping_sub(y).to_i32() > 0
+}
+
+/// When the most recent press among the buttons held for this action happened.
+priv fn held_since(b: Bindings, action: Action, pad: PadState, keys: KeyState) -> Option<u32> {
+    let last: Option<u32> = .None
+    if b.pad.get_view(action) is .Some(buttons) {
+        for button in buttons.view_of() {
+            let at: Option<u32> = if pad.holds(button) { .Some(pad_order(pad, button)) } else { .None }
+            if is_later(at, last) { last = at }
+        }
+    }
+    if b.keys.get_view(action) is .Some(bound) {
+        for key in bound.view_of() {
+            let at: Option<u32> = if keys.holds(key) { .Some(key_order(keys, key)) } else { .None }
+            if is_later(at, last) { last = at }
+        }
+    }
+    last
+}
+
+priv fn axis(b: Bindings, negative: Action, positive: Action, pad: PadState, keys: KeyState) -> f32 {
+    let n = held_since(b, negative, pad, keys)
+    let p = held_since(b, positive, pad, keys)
+    if n.is_some() && p.is_some() && b.opposite == Opposite.Neutral {
+        0.0
+    } else if is_later(p, n) {
+        1.0
+    } else if is_later(n, p) {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
+priv fn digital(
+    b: Bindings,
+    left: Action,
+    right: Action,
+    down: Action,
+    up: Action,
+    pad: PadState,
+    keys: KeyState,
+) -> [f32; 2] {
+    let x = axis(b, left, right, pad, keys)
+    let y = axis(b, down, up, pad, keys)
+    // A diagonal stays on the circle, like a stick.
+    let scale: f32 = if x != 0.0 && y != 0.0 { 0.707_106_77 } else { 1.0 }
+    [x * scale, y * scale]
+}
+
+/// Adds a button to an action, and takes it away from any other.
+pub fn Bindings.bind_button(mut b: Bindings, action: Action, button: PadButton) { rebind(mut b.pad, action, button) }
+
+/// Adds a key to an action, and takes it away from any other.
+pub fn Bindings.bind_key(mut b: Bindings, action: Action, key: Key) { rebind(mut b.keys, action, key) }
+
+pub fn Bindings.uses_button(b: Bindings, button: PadButton) -> bool { b.pad.uses(button) }
+
+pub fn Bindings.uses_key(b: Bindings, key: Key) -> bool { b.keys.uses(key) }
+
+/// True if two players on one keyboard would fight over a key.
+pub fn Bindings.shares_keys_with(b: Bindings, other: Bindings) -> bool {
+    for bound in b.keys.entries { for key in bound.sources { if other.keys.uses(key) { return true } } }
+    false
+}
+
+/// Checks that these bindings can play a match. Run by `from_ron`, and worth running before leaving a remapping
+/// screen.
+pub fn Bindings.validate(b: Bindings) fails { Error } {
+    if b.pad.is_empty() && b.keys.is_empty() { fail Error.Invalid("nothing is bound") }
+    if !b.pad.is_empty() {
+        if bound_twice(b.pad) is .Some(button) { fail Error.Invalid("pad: ${button.name()} is bound twice") }
+        check_bound(b.pad, "pad", required(b, false))?
+    }
+    if !b.keys.is_empty() {
+        if bound_twice(b.keys) is .Some(key) { fail Error.Invalid("keys: ${key.name()} is bound twice") }
+        check_bound(b.keys, "keys", required(b, true))?
+    }
+    if b.stick.check() is .Some(e) { fail Error.Invalid("stick: $e") }
+    if b.cstick.check() is .Some(e) { fail Error.Invalid("cstick: $e") }
+    if !is_modifier(b.modifier) {
+        fail Error.Invalid("modifier must be between $MODIFIER_LOW and $MODIFIER_HIGH")
+    }
+}
+
+priv fn is_modifier(x: f32) -> bool { x >= MODIFIER_LOW && x <= MODIFIER_HIGH }
+
+/// What a match cannot be played without. One action of each group is enough. Keys have no stick to fall back on, so
+/// they also need the four directions.
+priv fn required(b: Bindings, directions: bool) -> Vec<Vec<Action>> {
+    let groups: Vec<Vec<Action>> = [[Action.Attack], [Action.Special], [Action.Shield]]
+    if !b.controls.tap_jump { groups.push([Action.Jump, Action.JumpAlt]) }
+    if directions {
+        groups.push([Action.Up])
+        groups.push([Action.Down])
+        groups.push([Action.Left])
+        groups.push([Action.Right])
+    }
+    groups
+}
+
+/// Changes only what `validate` refuses, for settings edited by hand or written by another version. What is
+/// missing comes from `usual`, or from a free button when the player uses that one for something else.
+pub fn Bindings.repaired(move b: Bindings, usual: Bindings) -> Bindings {
+    if b.stick.check().is_some() { b.stick = StickSettings {} }
+    if b.cstick.check().is_some() { b.cstick = StickSettings {} }
+    if !is_modifier(b.modifier) { b.modifier = DEFAULT_MODIFIER }
+    let buttons: Vec<PadButton> = []
+    for i in 0..PadButton.COUNT { buttons.push(PadButton.at(i)) }
+    let keys: Vec<Key> = []
+    for i in 0..Key.COUNT { keys.push(Key.at(i)) }
+    let for_pad = required(b, false)
+    let for_keys = required(b, true)
+    repair_device(mut b.pad, usual.pad.clone(), buttons, for_pad)
+    repair_device(mut b.keys, usual.keys.clone(), keys, for_keys)
+    b
+}
+
+priv fn rebind<T: std.Eq + std.Copy>(mut map: SourceMap<T>, action: Action, source: T) {
+    for i in 0..map.entries.len() {
+        let at = map.entries[i].sources.index_of(source) catch { std.NotFound { .. } => continue }
+        let _ = map.entries[i].sources.remove_copy(at) catch { std.NotFound { .. } => continue }
+    }
+    map.add(action, source.clone())
+    map.entries.retain { bound => !bound.sources.is_empty() }
+}
+
+/// The first button or key met a second time.
+priv fn bound_twice<T: std.Eq + std.Copy>(map: SourceMap<T>) -> Option<T> {
+    let seen: Vec<T> = []
+    for bound in map.entries {
+        for source in bound.sources {
+            if seen.contains(source) { return .Some(source) }
+            seen.push(source.clone())
+        }
+    }
+    .None
+}
+
+priv fn check_bound<T>(map: SourceMap<T>, device: str, groups: Vec<Vec<Action>>) fails { Error } {
+    for group in groups {
+        if !is_bound(map, group) { fail Error.Unbound { device: device.clone(), action: group[0] } }
+    }
+}
+
+priv fn is_bound<T>(map: SourceMap<T>, group: Vec<Action>) -> bool {
+    for action in group {
+        if map.get_view(action) is .Some(sources) && !sources.is_empty() { return true }
+    }
+    false
+}
+
+priv fn repair_device<T: std.Eq + std.Copy>(
+    mut map: SourceMap<T>,
+    move usual: SourceMap<T>,
+    all: [T],
+    groups: Vec<Vec<Action>>,
+) {
+    if map.is_empty() {
+        map = usual
+        return
+    }
+    let used: Vec<T> = []
+    for i in 0..map.entries.len() {
+        let kept: Vec<T> = []
+        for source in map.entries[i].sources {
+            if used.contains(source) { continue }
+            used.push(source.clone())
+            kept.push(source.clone())
+        }
+        map.entries[i].sources = kept
+    }
+    for group in groups {
+        if is_bound(map, group) { continue }
+        let choices: Vec<T> = []
+        if usual.get_view(group[0]) is .Some(sources) { choices.append_copy(sources) }
+        for source in all { choices.push(source.clone()) }
+        for source in choices {
+            if used.contains(source) { continue }
+            used.push(source.clone())
+            map.add(group[0], source.clone())
+            break
+        }
+    }
+}
