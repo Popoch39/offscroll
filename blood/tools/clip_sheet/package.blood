@@ -1,0 +1,10 @@
+Package {
+    name: "tool_clip_sheet"
+    entry: "tool_clip_sheet.main"
+    deps: [
+        Dep { name: "draw" }
+        Dep { name: "rig" }
+        Dep { name: "content" }
+        Dep { name: "render", allow_ffi: true }
+    ]
+}
