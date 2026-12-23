@@ -1,0 +1,502 @@
+/// Offline synthesis. Sounds are built once, by adding layers to a `Take`, then normalised into a `Clip`.
+namespace audio
+
+priv const TAU: f32 = 6.283_185_5
+
+/// A finished sound. Starts and ends at zero, padded so that interpolation never reads past the end.
+pub struct Clip {
+    /// What both ears hear.
+    pub wave: Vec<f32> = []
+    /// What the left ear hears more of and the right ear less. Empty for a sound without width.
+    pub side: Vec<f32> = []
+}
+
+/// Zeros after the last sample, for the interpolator.
+pub const PADDING: u64 = 4
+
+@derive(Copy, Eq)
+pub enum Band {
+    Low,
+    Mid,
+    High,
+}
+
+/// A field default cannot be a tuple literal, but it can be a call.
+priv fn pair(a: f32, b: f32) -> (f32, f32) { (a, b) }
+
+/// A sine that glides from one pitch to another and fades.
+@derive(Copy)
+pub struct Tone {
+    pub at: f32
+    pub from: f32
+    pub to: f32
+    /// Time constant of the glide.
+    pub glide: f32
+    pub attack: f32
+    /// Time constant of the fade.
+    pub decay: f32
+    pub gain: f32
+}
+
+/// Filtered noise whose pitch passes through three points.
+@derive(Copy)
+pub struct Air {
+    pub at: f32 = 0.0
+    pub band: Band = Band.Mid
+    pub path: [f32; 3] = [1000.0; 3]
+    /// Resonance: 0.5 is flat, 5 whistles.
+    pub q: f32 = 0.7
+    pub length: f32 = 0.1
+    /// Part of the length spent rising, from 0 to 1.
+    pub rise: f32 = 0.02
+    /// Shape of the fall: 1 is straight, higher drops sooner.
+    pub fall: f32 = 2.0
+    pub gain: f32 = 1.0
+    /// Bristles: depth of a fast irregular flutter, and its speed in Hz.
+    pub grain: (f32, f32) = pair(0.0, 1.0)
+}
+
+/// A struck piece of bronze that keeps ringing.
+@derive(Copy)
+pub struct Ring {
+    pub at: f32
+    pub pitch: f32
+    /// Stretches the decay of every partial.
+    pub decay: f32
+    /// Beats per second of the lowest partial. The ones above beat faster.
+    pub beat: f32
+    /// How hard the clapper is: 1 for bare metal, 0 for a wrapped mallet.
+    pub bright: f32
+    pub gain: f32
+}
+
+// One partial of a struck object: ratio to the base pitch, level, decay in seconds.
+
+pub const MEMBRANE: [(f32, f32, f32); 5] =
+    [(1.0, 1.0, 1.0), (1.59, 0.55, 0.45), (2.14, 0.4, 0.3), (2.65, 0.25, 0.22), (3.16, 0.18, 0.16)]
+
+pub const WOOD: [(f32, f32, f32); 4] =
+    [(1.0, 1.0, 0.034), (2.57, 0.5, 0.017), (4.35, 0.28, 0.009), (6.1, 0.12, 0.006)]
+
+/// A cast bell, relative to its strike note. The founder tunes the first five (hum, prime, tierce, quint and
+/// nominal). The rim modes above follow the metal, and they are what makes a bell sound like bronze and not like
+/// an organ pipe. Decays are for a strike note of 294 Hz.
+pub const BRONZE: [(f32, f32, f32); 21] = [
+    (0.5, 0.34, 3.0),
+    (1.0, 0.55, 1.9),
+    (1.19, 0.52, 2.0),
+    (1.5, 0.28, 1.2),
+    (2.0, 1.0, 1.6),
+    (2.52, 0.2, 0.8),
+    (3.0, 0.75, 1.15),
+    (4.17, 0.6, 0.85),
+    (5.43, 0.875, 0.832),
+    (6.8, 0.735, 0.65),
+    (8.21, 0.63, 0.507),
+    (9.68, 0.525, 0.403),
+    (11.2, 0.455, 0.325),
+    (12.8, 0.385, 0.26),
+    (14.4, 0.333, 0.215),
+    (16.0, 0.28, 0.176),
+    (17.7, 0.245, 0.143),
+    (19.5, 0.21, 0.124),
+    (21.3, 0.175, 0.104),
+    (23.2, 0.14, 0.091),
+    (25.1, 0.123, 0.078),
+]
+
+/// The clang of the first instants: modes of the shoulder and waist, out of tune and gone at once.
+pub const CLANG: [(f32, f32, f32); 11] = [
+    (3.62, 0.3, 0.09),
+    (4.74, 0.32, 0.08),
+    (6.13, 0.34, 0.07),
+    (7.51, 0.32, 0.06),
+    (9.04, 0.3, 0.052),
+    (10.9, 0.28, 0.045),
+    (13.1, 0.26, 0.04),
+    (15.4, 0.22, 0.034),
+    (18.3, 0.2, 0.029),
+    (22.4, 0.17, 0.024),
+    (28.1, 0.14, 0.02),
+]
+
+/// A small polished cup: few partials, very clear.
+pub const CUP: [(f32, f32, f32); 4] = [(1.0, 1.0, 0.5), (2.74, 0.5, 0.26), (5.2, 0.28, 0.12), (8.1, 0.12, 0.06)]
+
+/// The flat of a blade.
+pub const BLADE: [(f32, f32, f32); 5] =
+    [(1.0, 0.7, 0.2), (1.51, 1.0, 0.16), (2.32, 0.8, 0.12), (2.91, 0.6, 0.09), (3.87, 0.4, 0.06)]
+
+pub struct Take {
+    pub rate: f32
+    pub wave: Vec<f32>
+    pub side: Vec<f32>
+    pub rng: sim.Rng
+}
+
+pub fn Take.new(rate: f32, seconds: f32, seed: u64) -> Take {
+    let count = (seconds * rate).to_u64()
+    Take { rate, side: Vec.filled(count, 0.0), wave: Vec.filled(count, 0.0), rng: sim.Rng.new(seed) }
+}
+
+/// Adds to the side channel instead: heard around the listener, and gone on a mono speaker.
+pub fn Take.aside(mut t: Take, recipe: (mut Take) -> ()) {
+    std.mem.swap(mut t.wave, mut t.side)
+    recipe(mut t)
+    std.mem.swap(mut t.wave, mut t.side)
+}
+
+/// From 0 to 1.
+pub fn Take.unit(mut t: Take) -> f32 { (t.rng.draw() >> 40).to_f32() / 16_777_216.0 }
+
+/// From -1 to 1.
+pub fn Take.noise(mut t: Take) -> f32 { t.unit() * 2.0 - 1.0 }
+
+/// `x` moved at random by up to the given fraction.
+pub fn Take.vary(mut t: Take, x: f32, amount: f32) -> f32 { x * (1.0 + t.noise() * amount) }
+
+/// The three points of a path, each moved at random.
+pub fn Take.vary3(mut t: Take, path: [f32; 3], amount: f32) -> [f32; 3] {
+    let a = t.vary(path[0], amount)
+    let b = t.vary(path[1], amount)
+    let c = t.vary(path[2], amount)
+    [a, b, c]
+}
+
+pub fn Take.start(t: Take, at: f32) -> u64 { std.num.min((at.max(0.0) * t.rate).to_u64(), t.wave.len()) }
+
+pub fn Take.tone(mut t: Take, note: Tone) {
+    let start = t.start(note.at)
+    add_tone(mut t.wave, start, 1.0 / t.rate, note)
+}
+
+priv fn add_tone(mut wave: [f32], start: u64, step: f32, note: Tone) {
+    let glide = expf(-step / note.glide.max(0.0001))
+    let fade = expf(-step / note.decay)
+    let rise = step / note.attack.max(step)
+    let offset = note.from - note.to
+    let level = note.gain
+    let up: f32 = 0.0
+    let phase: f32 = 0.0
+    for i in start..wave.len() {
+        up = (up + rise).min(1.0)
+        wave[i] += sinf(phase * TAU) * level * up * up * (3.0 - 2.0 * up)
+        phase = (phase + (note.to + offset) * step).fract()
+        offset *= glide
+        level *= fade
+        if level.abs() < 0.00001 { break }
+    }
+}
+
+pub fn Take.air(mut t: Take, a: Air) {
+    let start = t.start(a.at)
+    let span = a.length * t.rate
+    let count = std.num.min(span.to_u64(), t.wave.len() - start)
+    let filter = Filter {}
+    let flutter: f32 = 0.0
+    let from = t.unit()
+    let to = t.unit()
+    for i in 0..count {
+        let x = i.to_f32() / span
+        if i % 16 == 0 {
+            let p = a.path
+            let f = if x < 0.4 {
+                p[0] * powf(p[1] / p[0], x / 0.4)
+            } else {
+                p[1] * powf(p[2] / p[1], (x - 0.4) / 0.6)
+            }
+            filter.tune(f, a.q, t.rate)
+        }
+        flutter += a.grain.1 / t.rate
+        if flutter >= 1.0 {
+            flutter -= 1.0
+            from = to
+            to = t.unit()
+        }
+        let up = (x / a.rise.max(0.0001)).min(1.0)
+        let down = ((1.0 - x) / (1.0 - a.rise)).min(1.0)
+        let shape = up * up * (3.0 - 2.0 * up) * powf(down, a.fall)
+        let bristle = 1.0 - a.grain.0 * (from + (to - from) * flutter)
+        let input = t.noise()
+        t.wave[start + i] += filter.next(input, a.band) * shape * bristle * a.gain
+    }
+}
+
+/// A struck object. `width` splits each partial in two so the sound beats, as cast bronze does.
+pub fn Take.strike(
+    mut t: Take,
+    at: f32,
+    base: f32,
+    partials: [(f32, f32, f32)],
+    decay: f32,
+    width: f32,
+    gain: f32,
+) {
+    let start = t.start(at)
+    for (ratio, level, fade) in partials {
+        let detune = t.vary(width, 0.5)
+        t.partial(start, base * ratio * 1.0, fade * decay, level * 0.65 * gain, 0.0)
+        t.partial(start, base * ratio * (1.0 + detune), fade * decay, level * 0.35 * gain, 0.0)
+    }
+}
+
+/// Bronze. No casting is perfectly round, so each partial is a pair a hair apart, which makes it beat. The two
+/// lean to opposite sides, and the beating turns around the listener.
+pub fn Take.ring(mut t: Take, partials: [(f32, f32, f32)], r: Ring) {
+    let start = t.start(r.at)
+    for i in 0..partials.len() {
+        let (ratio, share, fade) = partials[i]
+        let soft = powf(ratio.max(1.0), -1.3 * (1.0 - r.bright))
+        let level = t.vary(share * soft * r.gain, 0.12)
+        let gap = t.vary(r.beat * (0.7 + 0.3 * ratio), 0.35)
+        let lean: f32 = if i % 2 == 0 { 0.6 } else { -0.6 }
+        let f = r.pitch * ratio
+        t.partial(start, f - gap * 0.4, fade * r.decay, level * 0.6, lean)
+        t.partial(start, f + gap * 0.6, fade * r.decay, level * 0.4, -lean)
+    }
+}
+
+/// One fading sine. `lean` sends a part of it to the side channel.
+priv fn Take.partial(mut t: Take, start: u64, f: f32, fade: f32, level: f32, lean: f32) {
+    if f > t.rate * 0.42 { return }
+    // A rotating vector is a sine that costs four multiplications.
+    let angle = f / t.rate * TAU
+    add_partial(mut t.wave, mut t.side, start, sinf(angle), cosf(angle), expf(-1.0 / (fade * t.rate)), level, lean)
+}
+
+priv fn add_partial(
+    mut wave: [f32],
+    mut side: [f32],
+    start: u64,
+    sin: f32,
+    cos: f32,
+    shrink: f32,
+    level: f32,
+    lean: f32,
+) {
+    let x = level
+    let y: f32 = 0.0
+    for i in start..std.num.min(wave.len(), side.len()) {
+        wave[i] += y
+        side[i] += y * lean
+        let next = (x * cos - y * sin) * shrink
+        y = (x * sin + y * cos) * shrink
+        x = next
+        if x.abs() + y.abs() < 0.00001 { break }
+    }
+}
+
+/// A plucked string. `bright` goes from 0 (thumb) to 1 (hard pick).
+pub fn Take.pluck(mut t: Take, at: f32, pitch: f32, bright: f32, decay: f32, gain: f32) {
+    let start = t.start(at)
+    // The loop filter averages two samples, which adds half a sample of delay.
+    let period = t.rate / pitch - 0.5
+    let whole = (period - 0.2).to_u64()
+    let rest = period - whole.to_f32()
+    let allpass = (1.0 - rest) / (1.0 + rest)
+    let loss = powf(10.0, -3.0 / (pitch * decay))
+
+    let bare: Vec<f32> = Vec.with_capacity(whole)
+    let smooth = 0.12 + 0.8 * bright
+    let soft: f32 = 0.0
+    for _ in 0..whole {
+        soft += (t.noise() - soft) * smooth
+        bare.push(soft)
+    }
+    // Plucking at a seventh of the length removes that harmonic and gives the hollow zither tone.
+    let pick = std.num.max(whole / 7, 1)
+    let line = bare.clone()
+    let sum: f32 = 0.0
+    for i in 0..whole {
+        line[i] -= bare[(i + whole - pick) % whole]
+        sum += line[i]
+    }
+    let mean = sum / whole.to_f32()
+    let squares: f32 = 0.0
+    for x in line { squares += (x - mean) * (x - mean) }
+    let power = (squares / whole.to_f32()).sqrt().max(0.000001)
+    for x in mut line { x = (x - mean) / power * 0.3 }
+    add_string(mut t.wave, start, mut line, 0.0012 * t.rate, allpass, loss, gain)
+}
+
+priv fn add_string(mut wave: [f32], start: u64, mut line: [f32], rise: f32, allpass: f32, loss: f32, gain: f32) {
+    let at: u64 = 0
+    let last: f32 = 0.0
+    let held: f32 = 0.0
+    let kept: f32 = 0.0
+    for i in start..wave.len() {
+        let x = line[at]
+        let mixed = (x + last) * 0.5 * loss
+        last = x
+        let y = allpass * (mixed - kept) + held
+        held = mixed
+        kept = y
+        line[at] = y
+        at = (at + 1) % line.len()
+        wave[i] += x * gain * ((i - start).to_f32() / rise).min(1.0)
+    }
+}
+
+/// Bubbles bursting in wet ink: short sines that rise as they shrink, crowded at the start.
+pub fn Take.bubbles(mut t: Take, at: f32, length: f32, count: u64, pitch: (f32, f32), gain: f32) {
+    for _ in 0..count {
+        let early = t.unit()
+        let when = at + length * (early * early)
+        let f = pitch.0 * powf(pitch.1 / pitch.0, t.unit())
+        let decay = t.vary(9.0 / f, 0.5).clamp(0.002, 0.03)
+        let level = gain * (0.35 + 0.65 * t.unit())
+        t.tone(Tone { at: when, from: f, to: f * 1.9, glide: decay * 1.6, attack: 0.0008, decay, gain: level })
+    }
+}
+
+/// Fibres tearing or crumpling: tiny grains of bright noise.
+pub fn Take.crackle(mut t: Take, at: f32, length: f32, count: u64, pitch: (f32, f32), gain: f32) {
+    for _ in 0..count {
+        let f = pitch.0 * powf(pitch.1 / pitch.0, t.unit())
+        let when = at + length * powf(t.unit(), 1.4)
+        let span = 0.0015 + 0.006 * t.unit()
+        let level = t.unit()
+        t.air(Air {
+            at: when,
+            path: [f, f, f * 0.8],
+            q: 1.2,
+            length: span,
+            rise: 0.15,
+            gain: gain * (0.2 + 0.8 * (level * level)),
+        })
+    }
+}
+
+/// Loudest sample.
+priv fn peak(wave: [f32], floor: f32) -> f32 {
+    let top = floor
+    for x in wave { top = top.max(x.abs()) }
+    top
+}
+
+/// Rounds off peaks, which thickens a sound.
+pub fn Take.drive(mut t: Take, amount: f32) {
+    let top = peak(t.wave, 0.000000001)
+    for x in mut t.wave { x = tanhf(x / top * amount) }
+}
+
+/// Runs everything so far through one filter.
+pub fn Take.filter(mut t: Take, band: Band, pitch: f32, q: f32) {
+    let filter = Filter {}
+    filter.tune(pitch, q, t.rate)
+    for x in mut t.wave { x = filter.next(x, band) }
+}
+
+/// Cleans the ends and sets the loudness, in dB relative to full scale (see `loudness`).
+pub fn Take.finish(move t: Take, level: f32) -> Clip {
+    t.filter(.High, 28.0, 0.7)
+    t.aside { mut t => t.filter(.High, 120.0, 0.7) }
+    let top = peak(t.wave, 0.0)
+    let len = t.wave.len()
+    while len > 1 && !(t.wave[len - 1].abs() > top * 0.0006) { len -= 1 }
+    t.wave.truncate(len)
+    t.side.truncate(len)
+    let rate = t.rate
+    let Take { wave, side, .. } = move t
+
+    let rise = std.num.min((0.0004 * rate).to_u64(), len / 2)
+    let fall = std.num.min(std.num.max((0.012 * rate).to_u64(), len / 12), len / 2)
+    fade_ends(mut wave, rise, fall)
+    fade_ends(mut side, rise, fall)
+
+    let wanted = powf(10.0, (level - loudness(wave, rate)) / 20.0)
+    // A sharp attack can ask for more level than there is room for. Rounding off its first milliseconds
+    // keeps the body loud, up to a point.
+    let gain = wanted.min(2.8 / top.max(0.000000001))
+    let wide = false
+    for x in side { if x.abs() * gain > 0.00001 { wide = true } }
+    settle(mut wave, gain)
+    if !wide { return Clip { wave: move wave } }
+    settle(mut side, gain)
+    Clip { wave: move wave, side: move side }
+}
+
+priv fn fade_ends(mut wave: [f32], rise: u64, fall: u64) {
+    for i in 0..rise { wave[i] *= i.to_f32() / rise.to_f32() }
+    for i in 0..fall {
+        let x = i.to_f32() / fall.to_f32()
+        wave[wave.len() - 1 - i] *= x * x * (3.0 - 2.0 * x)
+    }
+}
+
+/// Applies the gain, keeps the result in range and adds the padding.
+priv fn settle(mut wave: Vec<f32>, gain: f32) {
+    for x in mut wave {
+        x = round_off(x * gain)
+        if x.abs() < 0.00000001 { x = 0.0 }
+    }
+    for _ in 0..PADDING { wave.push(0.0) }
+}
+
+/// Straight up to 0.6, then bends so that nothing passes 0.98.
+priv fn round_off(x: f32) -> f32 {
+    let over = x.abs() - 0.6
+    if over <= 0.0 { x } else { (0.6 + 0.38 * tanhf(over / 0.38)).copysign(x) }
+}
+
+/// State variable filter, stable while its pitch moves.
+@derive(Copy)
+pub struct Filter {
+    g: f32 = 0.0
+    k: f32 = 0.0
+    a: f32 = 0.0
+    one: f32 = 0.0
+    two: f32 = 0.0
+}
+
+pub fn Filter.tune(mut f: Filter, pitch: f32, q: f32, rate: f32) {
+    f.g = tanf(std.f32.PI * (pitch / rate).clamp(0.0001, 0.45))
+    f.k = 1.0 / q
+    f.a = 1.0 / (1.0 + f.g * (f.g + f.k))
+}
+
+@inline
+pub fn Filter.next(mut f: Filter, x: f32, band: Band) -> f32 {
+    let (low, mid, high) = f.split(x)
+    match band {
+        .Low => low,
+        .Mid => mid * f.k,
+        .High => high,
+    }
+}
+
+@inline
+priv fn Filter.split(mut f: Filter, x: f32) -> (f32, f32, f32) {
+    let high = (x - f.one * (f.g + f.k) - f.two) * f.a
+    let mid = f.g * high + f.one
+    let low = f.g * mid + f.two
+    f.one = f.g * high + mid
+    f.two = f.g * mid + low
+    (low, mid, high)
+}
+
+/// Loudest 100 ms in LUFS, with the K weighting of ITU-R BS.1770: a bass cut and a 4 dB treble shelf.
+pub fn loudness(wave: [f32], rate: f32) -> f32 {
+    let cut = Filter {}
+    let shelf = Filter {}
+    cut.tune(38.135, 0.5003, rate)
+    shelf.tune(1681.97, 0.7072, rate)
+    let lift = powf(10.0, 4.0 / 20.0)
+    let bend = shelf.k * (lift.sqrt() - lift)
+    let window = (0.1 * rate).to_u64()
+    let hop = window / 8
+    let hops: Vec<f64> = Vec.filled(wave.len() / hop + 1, 0.0)
+    for i in 0..wave.len() {
+        let x = cut.next(wave[i], .High)
+        let (low, mid, _) = shelf.split(x)
+        let y = lift * x + bend * mid + (1.0 - lift) * low
+        hops[i / hop] += (y * y).to_f64()
+    }
+    let best: f64 = 0.0
+    for i in 0..hops.len() {
+        let sum: f64 = 0.0
+        for j in i..std.num.min(i + 8, hops.len()) { sum += hops[j] }
+        best = best.max(sum)
+    }
+    10.0 * (best / window.to_f64()).max(0.000000000001).log10().to_f32() - 0.691
+}

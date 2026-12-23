@@ -1,0 +1,60 @@
+namespace audio
+
+priv fn is_subnormal(x: f32) -> bool { x != 0.0 && x.abs() < std.f32.MIN_POSITIVE }
+
+test "the limiter holds the ceiling and leaves quiet sound alone" {
+    let limiter = Limiter.new(48_000.0)
+    let quiet: Vec<f32> = []
+    for i in 0..4_800u64 { quiet.push(limiter.next([(i.to_f32() * 0.05).sin() * 0.5; 2])[0]) }
+    for i in 72..quiet.len() {
+        let expected = ((i - 72).to_f32() * 0.05).sin() * 0.5
+        assert (quiet[i] - expected).abs() < 0.00001
+    }
+    for i in 0..48_000u64 {
+        let x = (i.to_f32() * 0.05).sin() * 9.0 * if i % 7_000 < 900 { 1.0 } else { 0.1 }
+        let out = limiter.next([x, -x])
+        assert out[0].abs() <= CEILING && out[1].abs() <= CEILING
+    }
+}
+
+test "the limiter sees peaks between samples" {
+    // A quarter of the sample rate, sampled away from its tops: every sample is 3 dB under the real peak.
+    let limiter = Limiter.new(48_000.0)
+    let samples: f32 = 0.0
+    for i in 0..48_000u64 {
+        let x = (i.to_f32() * (std.f32.PI / 2.0) + std.f32.PI / 4.0).sin()
+        let y = limiter.next([x; 2])[0]
+        if i >= 24_000 { samples = samples.max(y.abs()) }
+    }
+    assert samples * 1.414_213_6 < CEILING
+}
+
+test "the hall fades to nothing without denormals" {
+    let hall = Hall.new(48_000.0)
+    let loudest: f32 = 0.0
+    for i in 0..48_000u64 * 40 {
+        let out = hall.next(if i < 200 { 1.0 } else { 0.0 })
+        if i > 48_000 * 6 { loudest = loudest.max(out[0].abs()).max(out[1].abs()) }
+    }
+    assert loudest < 0.00001
+    for d in hall.lines { for x in d.line { assert !is_subnormal(x) } }
+    for x in hall.damp { assert !is_subnormal(x) }
+    assert !is_subnormal(hall.low)
+}
+
+test "a duck goes down fast and comes back" {
+    let duck = Duck.new(48_000.0)
+    duck.push(0.4)
+    let last = duck.next()
+    let step: f32 = 0.0
+    let least = last
+    for i in 1..48_000u64 * 6 {
+        let now = duck.next()
+        step = step.max((now - last).abs())
+        if i < 2_400 { least = least.min(now) }
+        last = now
+    }
+    assert step < 0.003
+    assert least < 0.65
+    assert last == 1.0
+}

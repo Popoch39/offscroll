@@ -1,0 +1,271 @@
+namespace audio
+
+test "feet are heard twice per turn and never again after a rollback" {
+    let s = cast_scene()
+    let base = s.state.tick
+    for (from, to, steps) in [(1u16, 40u16, 4u64), (33, 40, 0), (41, 50, 1)] {
+        for frame in from..to + 1 {
+            s.state.tick = base + frame.to_u32()
+            s.state.fighters[0].action = .Run
+            s.state.fighters[0].action_serial = 9
+            s.state.fighters[0].frame = frame
+            s.look([])
+        }
+        let heard = sounds_of(s.plays())
+        assert heard.len() == steps && count_of(heard, .ScribeStep) == steps
+    }
+    s.end()
+}
+
+/// Leaves this many strokes on the ferrywoman.
+priv fn paint(mut s: Scene, count: u64) {
+    s.state.fighters[1].strokes = [0; 16]
+    for i in 0..count { s.state.fighters[1].strokes[i] = 7 }
+}
+
+test "strokes climb to the seal" {
+    let s = cast_scene()
+    s.state.fighters[1].strokes_by = 0
+    let last: f32 = 0.0
+    for count in 1..6u64 {
+        s.state.tick += 10
+        paint(mut s, count)
+        s.look([])
+        let plays = s.plays()
+        if count <= 3 {
+            assert same(sounds_of(plays), [.ScribeStroke])
+            assert plays[0].rate > last
+            last = plays[0].rate
+        } else if count == 4 {
+            assert plays[0].sound == .ScribeSealed
+        } else {
+            assert plays.len() == 0
+        }
+    }
+    s.end()
+}
+
+/// A tick with this many strokes, and what the brush sounds like.
+priv fn stroke_tick(mut s: Scene, count: u64, events: [sim.Event]) -> Vec<Sound> {
+    paint(mut s, count)
+    let out: Vec<Sound> = []
+    for sound in s.tick(events) { if sound is .ScribeStroke | .ScribeSealed { out.push(sound) } }
+    out
+}
+
+test "strokes given back by a correction are not new" {
+    let s = cast_scene()
+    s.state.fighters[1].strokes_by = 0
+    assert same(stroke_tick(mut s, 3, []), [.ScribeStroke])
+    assert same(stroke_tick(mut s, 4, []), [.ScribeSealed])
+    assert stroke_tick(mut s, 3, []).len() == 0
+    for _ in 0..30u64 { assert stroke_tick(mut s, 4, []).len() == 0 }
+    let signed = a_hit(0, 12.0, 72.0, .Slash, false, true)
+    // Spent by a hit that did not happen, then by one that did, whose next blow paints again.
+    assert stroke_tick(mut s, 0, [signed]).len() == 0
+    assert stroke_tick(mut s, 4, []).len() == 0
+    assert stroke_tick(mut s, 0, [signed]).len() == 0
+    assert same(stroke_tick(mut s, 1, []), [.ScribeStroke])
+    s.end()
+}
+
+test "a waiting echo is heard once from its birth" {
+    let s = cast_scene()
+    s.state.projectiles[2] = sim.Projectile { active: true, owner: 1, source: 1 }
+    let heard: Vec<Sound> = []
+    for tick in [100u32, 101, 102, 100, 101, 102] {
+        s.state.tick = tick
+        s.state.projectiles[2].age = (tick - 99).to_u16()
+        s.look([])
+        for p in s.plays() { heard.push(p.sound) }
+    }
+    s.end()
+    assert same(heard, [.FerryEcho])
+}
+
+/// Puts the match on this frame of what makes the sound.
+priv fn put(mut state: sim.MatchState, sound: Sound, frame: u16) {
+    match sound {
+        .ScribeSwishHeavy => doing(mut state.fighters[0], .Move, .Some(.TiltForward), frame),
+        .ScribeStamp => doing(mut state.fighters[0], .Move, .Some(.FinalSmash), frame),
+        .FerryReel => doing(mut state.fighters[1], .Move, .Some(.SpecialSide), frame),
+        .ScribeTaunt => doing(mut state.fighters[0], .Taunt, .None, frame),
+        .FerryDaze => doing(mut state.fighters[1], .Dizzy, .None, frame),
+        .ScribeStep => doing(mut state.fighters[0], .Run, .None, frame),
+        .FerryStep => {
+            doing(mut state.fighters[1], .Walk, .None, frame)
+            state.fighters[1].stride = frame.to_f32()
+        }
+        _ => { state.projectiles[3] = sim.Projectile { active: true, owner: 1, source: 1, age: frame } }
+    }
+}
+
+test "what a late look skipped is heard exactly once" {
+    let sounds: [Sound; 8] = [
+        .ScribeSwishHeavy,
+        .ScribeStamp,
+        .FerryReel,
+        .ScribeTaunt,
+        .FerryDaze,
+        .ScribeStep,
+        .FerryStep,
+        .FerryEcho,
+    ]
+    for late in 0..8u16 {
+        for sound in sounds {
+            let s = moves_scene([
+                Blow { slot: .TiltForward, first: 8, last: 9, damage: 14.0, effect: .Slash },
+                Blow { slot: .FinalSmash, first: 2, last: 3, group: 1, damage: 16.0, effect: .Slash },
+                Blow { slot: .SpecialSide, first: 1, last: 2, damage: 5.0 },
+            ])
+            let heard: Vec<Play> = []
+            for frame in 1 + late..13u16 {
+                s.state.tick += 1
+                put(mut s.state, sound, frame)
+                s.look([])
+                for p in s.plays() { if p.sound == sound { heard.push(p) } }
+            }
+            s.end()
+            assert heard.len() == 1
+            // What leads up to a moment still reaches it in time.
+            if sound is .ScribeSwishHeavy | .FerryEcho { assert heard[0].delay == -late.to_f32() / 60.0 }
+        }
+    }
+}
+
+test "a whoosh is not heard after its blow" {
+    for late in 0..8u16 {
+        for connects in [false, true] {
+            let s = moves_scene([Blow { slot: .Jab, first: 4, last: 5, damage: 2.0 }])
+            // The hit freezes frame 4 for six ticks more.
+            let frames: Vec<u16> = [1, 2, 3, 4]
+            if connects { for _ in 0..6u64 { frames.push(4) } }
+            for frame in 5..20u16 { frames.push(frame) }
+            let count: u64 = 0
+            for i in late.to_u64()..frames.len() {
+                let tick = i.to_u16() + 1
+                doing(mut s.state.fighters[0], .Move, .Some(.Jab), frames[i])
+                let struck = connects && tick >= 4
+                s.state.fighters[0].hit_mask[0] = if struck { 2 } else { 0 }
+                s.state.fighters[0].hitlag = if struck { num.sat_sub_u16(10, tick) } else { 0 }
+                count += count_of(s.tick([]), .ScribePaw)
+            }
+            s.end()
+            let in_time = if connects { late < 3 } else { late < 4 }
+            assert count == if in_time { 1 } else { 0 }
+        }
+    }
+}
+
+/// A look at the scribe on a frame of a move, and its whooshes.
+priv fn whooshes(mut s: Scene, slot: sim.Slot, serial: u16, frame: u16, announced: bool) -> Vec<Sound> {
+    doing(mut s.state.fighters[0], .Move, .Some(slot), frame)
+    s.state.fighters[0].action_serial = serial
+    let events: Vec<sim.Event> = []
+    if announced { events.push(sim.Event.MoveStarted { fighter: 0, mv: slot.index().to_u8() }) }
+    let out: Vec<Sound> = []
+    for sound in s.tick(events) { if sound is .ScribePaw | .ScribeSwishHeavy { out.push(sound) } }
+    out
+}
+
+test "a correction does not repeat a move and a new move is heard" {
+    let s = moves_scene([
+        Blow { slot: .Jab, first: 4, last: 5, damage: 2.0 },
+        Blow { slot: .TiltForward, first: 8, last: 9, damage: 14.0, effect: .Slash },
+    ])
+    assert same(whooshes(mut s, .Jab, 5, 1, true), [.ScribePaw])
+    assert whooshes(mut s, .Jab, 5, 2, false).len() == 0
+    // The prediction was wrong: it was a tilt.
+    assert same(whooshes(mut s, .TiltForward, 5, 3, true), [.ScribeSwishHeavy])
+    // And then a jab after all, started by another count of actions.
+    assert whooshes(mut s, .Jab, 6, 3, false).len() == 0
+    assert whooshes(mut s, .TiltForward, 6, 5, false).len() == 0
+    // The same jab, started later.
+    for frame in 1..20u16 { assert whooshes(mut s, .Jab, 7, frame, false).len() == 0 }
+    // Again, at once: this one is real.
+    assert same(whooshes(mut s, .Jab, 8, 1, true), [.ScribePaw])
+    assert same(whooshes(mut s, .Jab, 9, 2, true), [.ScribePaw])
+    s.end()
+}
+
+/// A look at a charged move, and the sounds that are not only there to stop another.
+priv fn charge_tick(mut s: Scene, frame: u16, charging: bool, events: [sim.Event]) -> Vec<Sound> {
+    s.state.tick += 1
+    doing(mut s.state.fighters[0], .Move, .Some(.Jab), frame)
+    s.state.fighters[0].charging = charging
+    s.look(events)
+    let out: Vec<Sound> = []
+    for p in s.plays() { if p.gain > 0.0 { out.push(p.sound) } }
+    out
+}
+
+test "a charge found after its release is released once" {
+    let s = plain_scene()
+    // The whoosh falls on the frame that the charge holds.
+    s.data.fighters[0].moves[0].charge = .Some(13)
+    let start = sim.Event.MoveStarted { fighter: 0, mv: 0 }
+    let charge = sim.Event.ChargeStarted { fighter: 0 }
+    assert same(charge_tick(mut s, 12, false, [start]), [.Effort])
+    assert same(charge_tick(mut s, 15, false, [charge]), [.Release, .WhooshHeavy])
+    // A correction holds it a little longer.
+    assert charge_tick(mut s, 13, true, []).len() == 0
+    assert charge_tick(mut s, 14, false, []).len() == 0
+    // Held as long as possible and seen on every tick.
+    assert same(charge_tick(mut s, 12, false, [start]), [.Effort])
+    assert same(charge_tick(mut s, 13, true, [charge]), [.Charge])
+    for _ in 0..80u64 { assert charge_tick(mut s, 13, true, []).len() == 0 }
+    assert same(charge_tick(mut s, 14, false, []), [.Release, .WhooshHeavy])
+    assert charge_tick(mut s, 15, false, []).len() == 0
+    s.end()
+}
+
+test "whooshes lead the hitbox and wait for a charge" {
+    let s = plain_scene()
+    let frames: Vec<u16> = []
+    let heard: Vec<Sound> = []
+    s.state.fighters[0].action = .Move
+    s.state.fighters[0].mv = 0
+    s.state.fighters[0].action_serial = 5
+    for i in 0..91u16 {
+        // Ten frames, thirty ticks of charge on the last one, and the rest from that same frame.
+        let frame = if i < 10 { i + 1 } else if i < 40 { 10 } else { i - 30 }
+        s.state.fighters[0].frame = frame
+        s.state.fighters[0].charging = i >= 10 && i < 40
+        for sound in s.tick([]) {
+            frames.push(frame)
+            heard.push(sound)
+        }
+    }
+    s.end()
+    // Frame 20 is the first active one. Frame 23 belongs to the same swing, frame 40 does not.
+    assert same(heard, [.Release, .WhooshHeavy, .WhooshMedium])
+    assert frames[0] == 10 && frames[1] == 13 && frames[2] == 35
+}
+
+/// The only frame on which a move with one hitbox for the ground and one for the air makes a whoosh.
+priv fn whoosh_frame(grounded: bool) -> u16 {
+    let s = plain_scene()
+    s.data.fighters[0].moves[0].hitboxes.truncate(2)
+    s.data.fighters[0].moves[0].hitboxes[0].when = .Ground
+    s.data.fighters[0].moves[0].hitboxes[1].when = .Air
+    s.data.fighters[0].moves[0].hitboxes[1].frames = (40, 42)
+    s.state.fighters[0].action = .Move
+    s.state.fighters[0].action_serial = 1
+    s.state.fighters[0].mv = 0
+    s.state.fighters[0].floor = if grounded { 0 } else { sim.NONE }
+    let found: Vec<u16> = []
+    for frame in 1..60u16 {
+        s.state.fighters[0].frame = frame
+        let heard = s.tick([])
+        if count_of(heard, .WhooshLight) + count_of(heard, .WhooshMedium) + count_of(heard, .WhooshHeavy) > 0 {
+            found.push(frame)
+        }
+    }
+    s.end()
+    if found.len() == 1 { found[0] } else { 0 }
+}
+
+test "a move is announced only by the hitboxes of where its user is" {
+    assert whoosh_frame(true) == 13
+    assert whoosh_frame(false) == 35
+}

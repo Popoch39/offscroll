@@ -1,0 +1,218 @@
+/// What the sound effects are made of: ink, brush, paper, wood, drums and bronze.
+/// Pitched material uses D and A, which belong to both music tracks.
+namespace audio
+
+pub const D2: f32 = 73.42
+pub const A2: f32 = 110.0
+pub const D3: f32 = 146.83
+pub const A3: f32 = 220.0
+pub const D4: f32 = 293.66
+pub const F4: f32 = 349.23
+pub const A4: f32 = 440.0
+pub const D5: f32 = 587.33
+pub const F5: f32 = 698.46
+pub const A5: f32 = 880.0
+pub const D6: f32 = 1174.66
+pub const A6: f32 = 1760.0
+pub const D7: f32 = 2349.3
+
+/// Drum: a skin that drops in pitch, its membrane modes, and the stick.
+priv fn taiko(mut t: Take, at: f32, pitch: f32, decay: f32, stick: f32, gain: f32) {
+    let pitch = t.vary(pitch, 0.02)
+    t.tone(Tone { at, from: pitch * 2.6, to: pitch, glide: 0.018, attack: 0.0012, decay, gain })
+    t.strike(at, pitch * 1.02, MEMBRANE[1..], decay * 0.8, 0.004, gain * 0.55)
+    t.air(Air { at, band: .Low, path: [1500.0, 700.0, 300.0], length: 0.05, rise: 0.02, gain: gain * 0.6 })
+    t.air(Air { at, path: [2600.0, 2100.0, 1500.0], length: 0.012, rise: 0.05, gain: stick })
+}
+
+/// Something wet and flat landing on paper.
+priv fn splat(mut t: Take, at: f32, size: f32, gain: f32) {
+    let low = 1.0 / (0.6 + 0.6 * size)
+    let length = 0.05 + 0.07 * size
+    t.air(Air {
+        at,
+        band: .Low,
+        path: [2400.0 * low, 1100.0 * low, 260.0 * low],
+        q: 1.1,
+        length,
+        rise: 0.03,
+        gain,
+        grain: (0.5, 190.0)
+    })
+    t.air(Air {
+        at: at + 0.006,
+        path: [700.0 * low, 1500.0 * low, 520.0 * low],
+        q: 2.4,
+        length: length * 1.5,
+        rise: 0.12,
+        gain: gain * 0.5,
+        grain: (0.8, 120.0)
+    })
+    let count = (6.0 + 10.0 * size).to_u64()
+    t.bubbles(at + 0.015, 0.09 + 0.16 * size, count, (420.0 * low, 2300.0 * low), gain * 0.16)
+}
+
+/// The flat of a hand on stretched paper.
+priv fn slap(mut t: Take, at: f32, pitch: f32, gain: f32) {
+    let pitch = t.vary(pitch, 0.12)
+    t.air(Air {
+        at,
+        path: [pitch * 1.6, pitch, pitch * 0.6],
+        q: 0.8,
+        length: 0.03,
+        rise: 0.02,
+        gain,
+        fall: 2.5
+    })
+    t.air(Air { at, band: .High, path: [4200.0; 3], length: 0.008, rise: 0.05, gain: gain * 0.6 })
+    t.crackle(at + 0.004, 0.05, 8, (1800.0, 6500.0), gain * 0.35)
+}
+
+priv fn wood(mut t: Take, at: f32, pitch: f32, gain: f32) {
+    t.strike(at, pitch, WOOD, 1.0, 0.002, gain)
+    t.air(Air { at, path: [pitch * 3.0; 3], length: 0.005, rise: 0.05, gain: gain * 0.5 })
+}
+
+/// A loaded brush through the air: bristles, breath above, body below.
+priv fn brush(mut t: Take, at: f32, length: f32, path: [f32; 3], weight: f32, gain: f32) {
+    let path = t.vary3(path, 0.08)
+    let rise: f32 = 0.42
+    t.air(Air { at, path, q: 1.1, length, rise, fall: 1.6, gain, grain: (0.55, 110.0) })
+    t.air(Air {
+        at,
+        path: scaled(path, 2.7, 9000.0),
+        q: 0.8,
+        length: length * 0.9,
+        rise,
+        gain: gain * 0.35 * (1.2 - weight),
+        grain: (0.7, 260.0)
+    })
+    t.aside { mut t =>
+        t.air(Air {
+            at,
+            path: scaled(path, 1.8, 9000.0),
+            q: 0.8,
+            length,
+            rise: rise + 0.1,
+            gain: gain * 0.4
+        })
+    }
+    if weight > 0.2 {
+        let low = scaled(path, 0.3, 1000000.0)
+        t.air(Air { at, band: .Low, path: low, length: length * 1.15, rise, gain: gain * 1.4 * weight })
+    }
+}
+
+/// Knuckles: a short bright burst that says when and how hard, even on speakers with no bass.
+priv fn crack(mut t: Take, at: f32, pitch: f32, gain: f32) {
+    let pitch = t.vary(pitch, 0.08)
+    t.air(Air {
+        at,
+        path: [pitch * 1.5, pitch, pitch * 0.7],
+        q: 1.1,
+        length: 0.055,
+        rise: 0.01,
+        fall: 3.0,
+        gain: gain * 1.6
+    })
+    t.air(Air { at, band: .High, path: [3600.0; 3], length: 0.014, rise: 0.02, fall: 3.0, gain })
+    t.aside { mut t =>
+        t.air(Air { at, path: [pitch * 3.0, pitch * 2.0, pitch], length: 0.09, rise: 0.05, gain: gain * 0.6 })
+    }
+}
+
+/// One stroke of a metal clapper on cast bronze. `pitch` is the strike note, an octave above the hum.
+priv fn bell(mut t: Take, at: f32, pitch: f32, decay: f32, gain: f32) {
+    let decay = decay * (D4 / pitch).sqrt()
+    let ring = Ring { at, pitch, decay, beat: 0.9, bright: 1.0, gain: gain * 0.2 }
+    t.ring(BRONZE, ring)
+    t.ring(CLANG, Ring { beat: 6.0, gain: gain * 0.42, ..ring })
+    t.air(Air { at, path: [6200.0, 5200.0, 3600.0], length: 0.008, rise: 0.05, gain: gain * 1.6 })
+}
+
+/// What the bell leaves in the air: high notes that open one after the other, as ink opens in water.
+priv fn bloom(mut t: Take, at: f32, pitch: f32, gain: f32) {
+    let partials: [(f32, f32); 4] = [(4.0, 4.1), (6.0, 4.7), (8.0, 5.3), (12.0, 6.1)]
+    for index in 0..4u64 {
+        let (ratio, beat) = partials[index]
+        let i = index.to_f32()
+        let f = pitch * ratio
+        let note = Tone {
+            at: at + 0.09 * i,
+            from: f,
+            to: f,
+            glide: 1.0,
+            attack: 0.1 + 0.03 * i,
+            decay: 0.95 - 0.13 * i,
+            gain: gain * (1.0 - 0.17 * i),
+        }
+        t.tone(note)
+        t.tone(Tone { from: f + beat, to: f + beat, gain: note.gain * 0.7, ..note })
+        t.aside { mut t => t.tone(Tone { from: f - beat * 0.5, to: f - beat * 0.5, gain: note.gain * 0.9, ..note }) }
+    }
+}
+
+/// The great bell of the ferrywoman: the bell, the octave under it, and the bloom.
+priv fn great_bell(mut t: Take, at: f32, pitch: f32, gain: f32) {
+    bell(mut t, at, pitch, 1.1, gain)
+    bell(mut t, at, pitch * 0.5, 0.8, gain * 0.5)
+    bloom(mut t, at + 0.04, pitch, gain * 0.11)
+}
+
+/// Four low strings under one hand: root, octave, fifth, octave.
+priv fn chord(mut t: Take, at: f32, root: f32, gain: f32) {
+    for i in 0..4u64 {
+        let ratio = pick([0.5, 1.0, 1.5, 2.0], i)
+        t.pluck(at + 0.012 * i.to_f32(), root * ratio, 0.9, 2.0, gain * 0.6)
+    }
+}
+
+/// Splinters of something thin and hard, each with its own note.
+priv fn shards(mut t: Take, at: f32, length: f32, count: u64, pitch: (f32, f32), gain: f32) {
+    for _ in 0..count {
+        let ring = Ring {
+            at: at + length * powf(t.unit(), 1.7),
+            pitch: pitch.0 * powf(pitch.1 / pitch.0, t.unit()),
+            decay: 0.2 + 0.5 * t.unit(),
+            beat: 9.0,
+            bright: 1.0,
+            gain: gain * (0.2 + 0.8 * t.unit()),
+        }
+        t.ring(CUP, ring)
+    }
+}
+
+/// A small polished bronze cup: few partials, very clear.
+priv fn glint(mut t: Take, at: f32, pitch: f32, decay: f32, gain: f32) {
+    t.ring(CUP, Ring { at, pitch, decay, beat: 1.6, bright: 1.0, gain })
+}
+
+priv fn sub(mut t: Take, at: f32, from: f32, to: f32, decay: f32, gain: f32) {
+    t.tone(Tone { at, from, to, glide: decay * 0.45, attack: 0.003, decay, gain })
+}
+
+priv fn blast(mut t: Take, bright: f32, gain: f32) {
+    let path: [f32; 3] = [5200.0 * bright, 1100.0 * bright, 90.0]
+    t.air(Air { band: .Low, path, length: 1.35, rise: 0.012, fall: 2.6, gain, grain: (0.3, 60.0) })
+}
+
+/// Air torn open on both sides of the listener.
+priv fn wake(mut t: Take, bright: f32, gain: f32) {
+    let path: [f32; 3] = [5200.0 * bright, 2400.0 * bright, 500.0]
+    t.aside { mut t => t.air(Air { path, q: 0.6, length: 1.5, rise: 0.03, fall: 2.2, gain, grain: (0.3, 45.0) }) }
+}
+
+/// One of a few values, by take.
+priv fn pick(values: [f32], index: u64) -> f32 { values[index % values.len()] }
+
+/// One of a few cries, by take: length, then pitch at the start, at the top and at the end.
+priv fn pick_call(calls: [(f32, [f32; 3])], take: u64) -> (f32, [f32; 3]) { calls[take % calls.len()] }
+
+priv fn scaled(path: [f32; 3], factor: f32, limit: f32) -> [f32; 3] {
+    [(path[0] * factor).min(limit), (path[1] * factor).min(limit), (path[2] * factor).min(limit)]
+}
+
+/// An empty take. Its random draws depend on the sound and the variation only.
+priv fn recipe(sound: Sound, take: u64, rate: f32, seconds: f32) -> Take {
+    Take.new(rate, seconds, (sound.index() + 1) << 16 | take)
+}

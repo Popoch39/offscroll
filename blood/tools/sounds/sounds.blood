@@ -1,0 +1,192 @@
+/// Writes every sound, both tracks and a scripted fight as WAV files, to listen to or to measure.
+///
+/// Arguments: <folder> [minutes of music]
+namespace tool_sounds
+
+const RATE: u32 = 48_000
+/// An audio device asks for small blocks.
+const BLOCK: u64 = 480
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 1 { fail std.sys.io(std.sys.IoKind.Invalid, "usage: sounds <folder> [minutes of music]") }
+    let folder = args[0].clone()
+    let minutes: f32 = 3.0
+    if args.len() > 1 { minutes = (try std.num.parse_f32(args[1])).ok().unwrap_or(3.0) }
+    std.sys.Fs.make_dir_all(folder)?
+    provide { std.tasks.PoolTasks } {
+        let started = std.perf.now_ns()
+        let (control, mixer) = audio.mixer(RATE)
+        let spent = std.perf.now_ns() - started
+        let done = try write_all(folder, minutes, spent, mut control, mut mixer)
+        control.release()
+        mixer.release()
+        done?
+    }
+}
+
+priv fn write_all(
+    folder: str,
+    minutes: f32,
+    synthesis: u64,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("synthesis: ${synthesis / 1_000_000} ms\n")?
+    write_sounds(folder, mut control, mut mixer)?
+    save("$folder/fight.wav", fight(mut control, mut mixer))?
+    write_music("$folder/music_menu.wav", .Menu, minutes, mut control, mut mixer)?
+    write_music("$folder/music_battle.wav", .Battle, minutes, mut control, mut mixer)?
+}
+
+priv fn write_sounds(
+    folder: str,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for sound in audio.Sound.ALL {
+        let out: Vec<f32> = []
+        for _ in 0..sound.takes() {
+            control.play(sound)
+            // Until it has been silent for a fifth of a second. Some sounds begin with a silence.
+            let quiet: u64 = 0
+            let begun = false
+            while quiet < 20 {
+                let from = out.len()
+                add_block(mut mixer, mut out, BLOCK)
+                let silent = true
+                for x in out[from..] { if x.abs() >= 0.00003 { silent = false } }
+                if !silent { begun = true }
+                quiet = if silent && begun { quiet + 1 } else { 0 }
+            }
+        }
+        save("$folder/${sound.name()}.wav", out)?
+    }
+}
+
+priv fn write_music(
+    path: str,
+    track: audio.Track,
+    minutes: f32,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+) needs { std.sys.Fs } fails { std.sys.IoError } {
+    control.music(.None)
+    let rest: Vec<f32> = []
+    for _ in 0..500u64 { add_block(mut mixer, mut rest, BLOCK) }
+    control.music(.Some(track))
+    let out: Vec<f32> = []
+    for _ in 0..(minutes * 60.0 * RATE.to_f32()).to_u64() / BLOCK { add_block(mut mixer, mut out, BLOCK) }
+    save(path, out)?
+}
+
+/// Mixes `frames` more at the end of `out`.
+priv fn add_block(mut mixer: audio.Mixer, mut out: Vec<f32>, frames: u64) {
+    let from = out.len()
+    for _ in 0..frames * 2 { out.push(0.0) }
+    mixer.fill(mut out[from..])
+}
+
+priv fn fighter(weight: f32) -> sim.FighterDef { sim.FighterDef { attributes: sim.Attributes { weight } } }
+
+priv fn hit(attacker: u8, x: f32, damage: f32, effect: sim.Effect, lethal: bool) -> sim.Event {
+    sim.Event.Hit {
+        attacker,
+        victim: 1 - attacker,
+        at: sim.vec2(x, 10.0),
+        damage,
+        knockback: damage * 7.0,
+        angle: 45.0,
+        effect,
+        hitlag: 8,
+        lethal,
+        signed: damage == 14.0,
+    }
+}
+
+/// Forty seconds of a plausible match: exchanges that grow, a parry, a shield break and two KOs, over music.
+priv fn fight(mut control: audio.Control, mut mixer: audio.Mixer) -> Vec<f32> {
+    let camera = sim.Bounds { left: -170.0, right: 170.0, top: 130.0, bottom: -80.0 }
+    let data = sim.GameData { fighters: [fighter(82.0), fighter(127.0)], stages: [sim.StageDef { camera }] }
+    let state = sim.MatchState {}
+    state.fighters[1].def = 1
+
+    let script: Vec<(u32, sim.Event)> = [
+        (1, sim.Event.Countdown(3)),
+        (60, sim.Event.Countdown(2)),
+        (120, sim.Event.Countdown(1)),
+        (180, sim.Event.Countdown(0)),
+        (1000, sim.Event.Parried { attacker: 1, victim: 0, at: sim.vec2(20.0, 8.0) }),
+        (1012, hit(0, 25.0, 15.0, .Slash, false)),
+        (1160, sim.Event.ShieldBroken { fighter: 0, at: sim.vec2(-40.0, 0.0) }),
+        (1240, sim.Event.ChargeStarted { fighter: 1 }),
+        (1300, hit(1, -40.0, 24.0, .Toll, true)),
+        (1345, sim.Event.Knockout { fighter: 0, by: 1, at: sim.vec2(-240.0, 60.0), kind: .Side }),
+        (1450, sim.Event.Respawned { fighter: 0, at: sim.vec2(0.0, 60.0) }),
+        (1900, hit(0, 60.0, 14.0, .Slash, false)),
+        (2060, hit(0, 70.0, 19.0, .Electric, true)),
+        (2110, sim.Event.Knockout { fighter: 1, by: 0, at: sim.vec2(90.0, 190.0), kind: .Star }),
+        (2150, sim.Event.MatchEnded { winner: 0 }),
+    ]
+    // A steady exchange underneath.
+    let effects: [sim.Effect; 4] = [.Slash, .Toll, .Slash, .Normal]
+    for i in 0..26u32 {
+        let tick = 200 + i * 62
+        let who = (i % 2).to_u8()
+        let x = -60.0 + (i * 37 % 120).to_f32()
+        let damage = 2.0 + (i * 7 % 16).to_f32()
+        script.push((tick, sim.Event.Dashed { fighter: who, at: sim.vec2(x, 0.0) }))
+        script.push((tick + 9, sim.Event.Jumped { fighter: who, at: sim.vec2(x, 0.0), in_air: i % 3 == 0 }))
+        if i % 5 == 0 {
+            let at = sim.vec2(x, 8.0)
+            script.push((tick + 24, sim.Event.Shielded { attacker: who, victim: 1 - who, at, damage }))
+        } else {
+            script.push((tick + 24, hit(who, x, damage, effects[(i % 4).to_u64()], false)))
+        }
+        script.push((tick + 40, sim.Event.Landed { fighter: who, at: sim.vec2(x, 0.0), hard: i % 4 == 0 }))
+    }
+
+    control.music(.Some(.Battle))
+    let out: Vec<f32> = []
+    let now: Vec<sim.Event> = []
+    for tick in 1..2460u32 {
+        state.tick = tick
+        now.clear()
+        for (at, event) in script { if at == tick { now.push(event) } }
+        control.events(data, state, now)
+        add_block(mut mixer, mut out, RATE.to_u64() / 60)
+    }
+    out
+}
+
+priv fn put_u16(mut out: Vec<u8>, x: u32) {
+    out.push((x & 0xff).to_u8())
+    out.push((x >> 8 & 0xff).to_u8())
+}
+
+priv fn put_u32(mut out: Vec<u8>, x: u32) {
+    put_u16(mut out, x & 0xffff)
+    put_u16(mut out, x >> 16)
+}
+
+priv fn put_text(mut out: Vec<u8>, text: str) { for i in 0..text.len() { out.push(text.byte(i)) } }
+
+priv fn save(path: str, stereo: [f32]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = stereo.len().to_u32() * 4
+    let wav: Vec<u8> = Vec.with_capacity(44 + bytes.to_u64())
+    put_text(mut wav, "RIFF")
+    put_u32(mut wav, 36 + bytes)
+    put_text(mut wav, "WAVEfmt ")
+    put_u32(mut wav, 16)
+    // Format 3: 32-bit floats, two channels.
+    put_u16(mut wav, 3)
+    put_u16(mut wav, 2)
+    put_u32(mut wav, RATE)
+    put_u32(mut wav, RATE * 8)
+    put_u16(mut wav, 8)
+    put_u16(mut wav, 32)
+    put_text(mut wav, "data")
+    put_u32(mut wav, bytes)
+    for x in stereo { put_u32(mut wav, x.to_bits()) }
+    std.sys.Fs.write(path, wav)?
+}

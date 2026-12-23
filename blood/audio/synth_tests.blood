@@ -1,0 +1,51 @@
+namespace audio
+
+const TEST_RATE: f32 = 48_000.0
+
+priv fn match_at(wave: [f32], lag: u64) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..24_000u64 { sum += wave[i] * wave[i + lag] }
+    sum
+}
+
+/// Pitch from the best matching period near the expected one.
+priv fn pitch_of(wave: [f32], near: f32) -> f32 {
+    let period = TEST_RATE / near
+    // Many periods at once make the measure finer than one sample.
+    let turns: f32 = 20.0
+    let low = (period * turns * 0.985).to_u64()
+    let high = (period * turns * 1.015).to_u64()
+    let best = low
+    let top = match_at(wave, low)
+    for lag in low + 1..high {
+        let score = match_at(wave, lag)
+        if score >= top {
+            top = score
+            best = lag
+        }
+    }
+    TEST_RATE * turns / best.to_f32()
+}
+
+test "strings are in tune" {
+    for midi in [38.0f32, 50.0, 62.0, 74.0, 86.0] {
+        let wanted = hertz(midi)
+        let take = Take.new(TEST_RATE, 2.0, 1)
+        take.pluck(0.0, wanted, 0.6, 3.0, 1.0)
+        let cents = 1200.0 * (pitch_of(take.wave[2_400..], wanted) / wanted).log2()
+        assert cents.abs() < 6.0
+    }
+}
+
+test "loudness of a full sine matches the standard" {
+    let sine: Vec<f32> = []
+    for i in 0..48_000u64 { sine.push((i.to_f32() * TAU * 997.0 / TEST_RATE).sin()) }
+    assert (loudness(sine, TEST_RATE) + 3.01).abs() < 0.15
+}
+
+test "every sound has one name, a take and a table entry" {
+    for i in 0..Sound.COUNT {
+        assert Sound.ALL[i].index() == i
+        assert Sound.ALL[i].takes() > 0
+    }
+}

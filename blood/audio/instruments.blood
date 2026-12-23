@@ -1,0 +1,263 @@
+/// The players of the music: each instrument is recorded at a few pitches and stretched to the ones between.
+namespace audio
+
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Instrument {
+    /// Large drum.
+    Odaiko,
+    /// Middle drum.
+    Chu,
+    /// Small tight drum.
+    Shime,
+    /// Stick on the wooden rim.
+    Rim,
+    Block,
+    Shaker,
+    /// Brush swell that ends on a downbeat.
+    Sweep,
+    Zither,
+    Bass,
+    Flute,
+    Reeds,
+}
+
+/// How an instrument sits in the mix.
+@derive(Copy)
+pub struct Seat {
+    pub gain: f32
+    pub pan: f32
+    pub send: f32
+    /// Seconds to fade when a note is let go.
+    pub release: f32
+    pub priority: u8
+}
+
+/// Seconds before a brush swell reaches its top.
+pub const SWEEP_LENGTH: f32 = 1.1
+
+pub const Instrument.COUNT: u64 = 11
+
+pub const Instrument.ALL: [Instrument; 11] = [
+    Instrument.Odaiko,
+    Instrument.Chu,
+    Instrument.Shime,
+    Instrument.Rim,
+    Instrument.Block,
+    Instrument.Shaker,
+    Instrument.Sweep,
+    Instrument.Zither,
+    Instrument.Bass,
+    Instrument.Flute,
+    Instrument.Reeds,
+]
+
+/// Lowest recorded pitch, steps between two of them, and how many: the MIDI notes of an instrument. None for drums,
+/// which have takes instead.
+priv fn compass(i: Instrument) -> (f32, f32, u64) {
+    match i {
+        .Zither => (48.0, 4.0, 11),
+        .Bass => (32.0, 4.0, 5),
+        .Flute => (62.0, 4.0, 7),
+        .Reeds => (45.0, 4.0, 8),
+        _ => (60.0, 0.0, 0),
+    }
+}
+
+/// Recorded pitches. 0 for drums.
+pub fn Instrument.keys(i: Instrument) -> u64 { compass(i).2 }
+
+/// The MIDI note of a recorded pitch.
+pub fn Instrument.key(i: Instrument, index: u64) -> f32 {
+    let (low, gap, _) = compass(i)
+    low + gap * index.to_f32()
+}
+
+pub fn Instrument.takes(i: Instrument) -> u64 {
+    match i {
+        .Sweep => 2,
+        .Shime | .Shaker => 4,
+        _ => 3,
+    }
+}
+
+pub fn Instrument.clips(i: Instrument) -> u64 { if i.keys() == 0 { i.takes() } else { i.keys() } }
+
+priv fn seat_of(gain: f32, pan: f32, send: f32, release: f32, priority: u8) -> Seat {
+    Seat { gain, pan, send, release, priority }
+}
+
+pub fn Instrument.seat(i: Instrument) -> Seat {
+    match i {
+        .Odaiko => seat_of(0.50, 0.0, 0.10, 0.05, 6),
+        .Chu => seat_of(0.52, -0.2, 0.14, 0.05, 4),
+        .Shime => seat_of(0.26, 0.35, 0.10, 0.05, 2),
+        .Rim => seat_of(0.34, -0.4, 0.18, 0.05, 3),
+        .Block => seat_of(0.36, 0.45, 0.24, 0.05, 3),
+        .Shaker => seat_of(0.14, 0.55, 0.05, 0.05, 1),
+        .Sweep => seat_of(0.30, 0.2, 0.20, 0.1, 2),
+        .Zither => seat_of(0.62, -0.22, 0.24, 0.15, 5),
+        .Bass => seat_of(0.40, 0.05, 0.03, 0.07, 6),
+        .Flute => seat_of(0.62, 0.22, 0.34, 0.13, 7),
+        .Reeds => seat_of(0.27, 0.0, 0.30, 0.7, 4),
+    }
+}
+
+pub fn hertz(midi: f32) -> f32 { 440.0 * powf(2.0, (midi - 69.0) / 12.0) }
+
+/// Every recording sounds as loud as the others. The seats set the balance.
+priv const LEVEL: f32 = -14.0
+
+priv fn render_instrument(instrument: Instrument, index: u64, rate: f32) -> Clip {
+    let seed: u64 = 0x5ea7 << 16 | instrument.index() << 8 | index
+    let n = index.to_f32()
+    let key = if index < instrument.keys() { instrument.key(index) } else { 60.0 }
+    let pitch = hertz(key)
+    match instrument {
+        .Odaiko => {
+            let t = instrument_take(seed, rate, 1.3)
+            drum(mut t, 73.4 * (1.0 + 0.008 * n), 0.24, 0.35)
+            t.tone(Tone { at: 0.0, from: 110.0, to: 49.0, glide: 0.05, attack: 0.003, decay: 0.16, gain: 0.5 })
+            t.drive(1.5)
+            t.finish(LEVEL)
+        }
+        .Chu => {
+            let t = instrument_take(seed, rate, 0.8)
+            drum(mut t, 146.8 * (1.0 + 0.012 * n), 0.11, 0.5)
+            t.drive(1.3)
+            t.finish(LEVEL)
+        }
+        .Shime => {
+            let t = instrument_take(seed, rate, 0.35)
+            drum(mut t, 415.0 * (1.0 + 0.015 * n), 0.03, 0.8)
+            t.air(Air { band: .High, path: [3000.0; 3], length: 0.035, gain: 0.3 })
+            t.finish(LEVEL)
+        }
+        .Rim => {
+            let t = instrument_take(seed, rate, 0.3)
+            t.strike(0.0, 1080.0 * (1.0 + 0.02 * n), WOOD, 0.8, 0.003, 0.9)
+            t.air(Air { path: [3200.0, 2600.0, 2000.0], length: 0.012, gain: 0.7 })
+            t.finish(LEVEL)
+        }
+        .Block => {
+            let t = instrument_take(seed, rate, 0.4)
+            t.strike(0.0, 587.3 * pick([1.0, 1.335, 0.89], index), WOOD, 1.5, 0.002, 1.0)
+            t.finish(LEVEL)
+        }
+        .Shaker => {
+            let t = instrument_take(seed, rate, 0.2)
+            let f = 5200.0 * (1.0 + 0.06 * n)
+            t.air(Air { path: [f, f * 1.2, f], q: 0.9, length: 0.085, rise: 0.35, grain: (0.7, 380.0) })
+            t.finish(LEVEL)
+        }
+        .Sweep => {
+            let t = instrument_take(seed, rate, 1.5)
+            let path: [f32; 3] = [500.0, 1100.0, 5200.0 * (1.0 + 0.1 * n)]
+            let length = SWEEP_LENGTH + 0.12
+            t.air(Air { path, q: 0.9, length, rise: SWEEP_LENGTH / length, grain: (0.6, 70.0) })
+            t.finish(LEVEL)
+        }
+        .Zither => {
+            let high = (key - 48.0) / 40.0
+            let t = instrument_take(seed, rate, 3.2 - 1.4 * high)
+            t.pluck(0.0, pitch, 0.62 - 0.12 * high, 4.2 - 2.4 * high, 1.0)
+            // The second string of the pair, a hair off, and the ivory pick on the soundboard.
+            t.pluck(0.0006, pitch * 1.0012, 0.5, 3.6 - 2.0 * high, 0.35)
+            t.air(Air { path: [2800.0, 2200.0, 1800.0], length: 0.007, gain: 0.35 })
+            t.strike(0.0, 196.0, MEMBRANE[..3], 0.05, 0.01, 0.12)
+            t.finish(LEVEL)
+        }
+        .Bass => {
+            let t = instrument_take(seed, rate, 2.0)
+            t.pluck(0.0, pitch, 0.16, 3.0, 0.9)
+            t.tone(Tone { at: 0.0, from: pitch * 1.02, to: pitch, glide: 0.03, attack: 0.004, decay: 0.5, gain: 0.45 })
+            t.tone(Tone {
+                at: 0.0,
+                from: pitch * 2.0,
+                to: pitch * 2.0,
+                glide: 0.1,
+                attack: 0.003,
+                decay: 0.28,
+                gain: 0.25,
+            })
+            t.drive(1.6)
+            t.finish(LEVEL)
+        }
+        Instrument.Flute => flute(instrument_take(seed, rate, 3.6), pitch),
+        Instrument.Reeds => reeds(instrument_take(seed, rate, 6.4), pitch),
+    }
+}
+
+priv fn instrument_take(seed: u64, rate: f32, seconds: f32) -> Take { Take.new(rate, seconds, seed) }
+
+priv fn drum(mut t: Take, pitch: f32, decay: f32, stick: f32) {
+    t.tone(Tone { at: 0.0, from: pitch * 1.9, to: pitch, glide: 0.016, attack: 0.001, decay, gain: 1.0 })
+    t.strike(0.0, pitch * 1.01, MEMBRANE[1..], decay * 0.9, 0.005, 0.5)
+    t.air(Air { path: [2300.0, 1700.0, 1200.0], length: 0.014, rise: 0.04, gain: stick })
+    t.air(Air { band: .Low, path: [1300.0, 700.0, 400.0], length: 0.05, gain: 0.35 })
+}
+
+/// A bamboo flute: the note slides in from below on a burst of breath, and the vibrato comes late.
+priv fn flute(move t: Take, pitch: f32) -> Clip {
+    let count = t.wave.len()
+    let length = count.to_f32() / t.rate
+    let phase: f32 = 0.0
+    let sway: f32 = 0.0
+    for i in 0..count {
+        let s = i.to_f32() / t.rate
+        sway += (t.noise() - sway) * 0.0004
+        let late = ((s - 0.3) / 0.7).clamp(0.0, 1.0)
+        let vibrato = sinf(s * 5.1 * TAU + 2.0 * sway) * late
+        let scoop = -0.035 * expf(-s / 0.035)
+        phase += pitch * (1.0 + scoop + 0.0055 * vibrato + 0.05 * sway) / t.rate
+        let angle = phase.fract() * TAU
+        let start = (s / 0.055).min(1.0)
+        let swell = start * start * (1.0 - 0.12 * vibrato) * powf(1.0 - s / length, 0.35)
+        let push = 1.0 + 0.6 * expf(-s / 0.12)
+        let tone = sinf(angle) + 0.24 * push * sinf(2.0 * angle) + 0.13 * push * sinf(3.0 * angle) +
+            0.03 * sinf(4.0 * angle)
+        t.wave[i] = tone * swell * 0.5
+    }
+    let hiss = Air { fall: 0.6, grain: (0.35, 40.0) }
+    t.air(Air { path: [pitch * 2.0; 3], q: 6.0, length, rise: 0.03, gain: 0.10, ..hiss })
+    t.air(Air { path: [pitch * 1.4, pitch * 2.2, pitch * 3.0], q: 1.2, length: 0.09, rise: 0.2, gain: 0.30, ..hiss })
+    t.air(Air { path: [3200.0; 3], q: 0.7, length, rise: 0.05, gain: 0.02, ..hiss })
+    t.finish(LEVEL)
+}
+
+/// Bamboo reeds blown softly together, a slow bed under the other players.
+priv fn reeds(move t: Take, pitch: f32) -> Clip {
+    let count = t.wave.len()
+    let length = count.to_f32() / t.rate
+    for (detune, start) in [(0.9985f32, 0.1f32), (1.0, 0.6), (1.0017, 0.35)] {
+        for harmonic in 1..10u64 {
+            let k = harmonic.to_f32()
+            let f = pitch * detune * k
+            if f > t.rate * 0.4 { break }
+            let odd: f32 = if harmonic % 2 == 1 { 1.0 } else { 0.55 }
+            let level = odd / powf(k, 1.35) * expf(-f / 2600.0)
+            // Each partial breathes at its own pace, so the bed never stands still.
+            let pace = 0.17 + 0.09 * t.unit()
+            let offset = t.unit()
+            let sin = sinf(f / t.rate * TAU)
+            let cos = cosf(f / t.rate * TAU)
+            let y = sinf(start * k * TAU)
+            let x = cosf(start * k * TAU)
+            let gain: f32 = 0.0
+            for i in 0..count {
+                if i % 64 == 0 { gain = level * (0.75 + 0.25 * sinf((i.to_f32() / t.rate * pace + offset) * TAU)) }
+                t.wave[i] += y * gain
+                let next = x * cos - y * sin
+                y = x * sin + y * cos
+                x = next
+            }
+        }
+    }
+    for i in 0..count {
+        let s = i.to_f32() / t.rate
+        let up = (s / 0.5).min(1.0)
+        let down = ((length - s) / 1.2).min(1.0)
+        t.wave[i] *= up * up * (3.0 - 2.0 * up) * down
+    }
+    t.air(Air { path: [pitch * 2.0; 3], q: 2.0, length, rise: 0.2, fall: 1.0, gain: 0.15 })
+    t.finish(LEVEL)
+}

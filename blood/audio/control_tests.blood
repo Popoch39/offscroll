@@ -1,0 +1,516 @@
+namespace audio
+
+/// A control whose sounds are read back, with the match it listens to. Shared with `follow_tests.blood`.
+pub linear struct Scene {
+    control: Control
+    rx: Receiver
+    data: sim.GameData
+    state: sim.MatchState
+}
+
+priv fn box_of(first: u16, last: u16, damage: f32) -> sim.HitboxDef {
+    sim.HitboxDef { frames: (first, last), hit: sim.HitDef { damage } }
+}
+
+priv fn test_fighter(weight: f32) -> sim.FighterDef {
+    sim.FighterDef {
+        attributes: sim.Attributes { weight },
+        moves: [
+            sim.MoveDef {
+                kind: .Smash,
+                total: 60,
+                charge: .Some(10),
+                hitboxes: [box_of(20, 22, 16.0), box_of(23, 25, 9.0), box_of(40, 41, 3.0)],
+            },
+        ],
+        projectiles: [sim.ProjectileDef {}],
+    }
+}
+
+/// Two fighters that the cast does not know.
+priv fn plain_scene() -> Scene {
+    let (tx, rx) = link()
+    let camera = sim.Bounds { left: -100.0, right: 100.0, top: 100.0, bottom: -50.0 }
+    let state = sim.MatchState { tick: 100 }
+    state.fighters[1].def = 1
+    Scene {
+        control: Control.new(move tx),
+        rx: move rx,
+        data: sim.GameData { fighters: [test_fighter(98.0), test_fighter(130.0)], stages: [sim.StageDef { camera }] },
+        state,
+    }
+}
+
+/// Both sets on the same stage: fighter 0 and 2 are scribes, 1 and 3 are ferrywomen.
+priv fn cast_scene() -> Scene {
+    let s = plain_scene()
+    s.data.fighters[0].name = "Zibel"
+    s.data.fighters[1].name = "Ghanta"
+    s.data.fighters[0].mechanic = sim.Mechanic.Signature { strokes: 4, damage: 1.3, knockback: 1.1 }
+    for i in 0..2u64 {
+        for _ in 0..8u64 { s.data.fighters[i].animations.push(sim.Animation { frames: 20, looping: true }) }
+    }
+    for i in 0..4u64 {
+        s.state.fighters[i].def = (i % 2).to_u8()
+        s.state.fighters[i].action = .Idle
+    }
+    s
+}
+
+/// Slot, first and last active frames, group, damage, effect.
+@derive(Copy)
+priv struct Blow {
+    slot: sim.Slot
+    first: u16
+    last: u16
+    group: u8 = 0
+    damage: f32
+    effect: sim.Effect = sim.Effect.Normal
+}
+
+/// A match where every slot is empty but the given ones.
+priv fn moves_scene(moves: [Blow]) -> Scene {
+    let s = cast_scene()
+    for i in 0..2u64 {
+        s.data.fighters[i].moves.clear()
+        for _ in 0..sim.Slot.COUNT { s.data.fighters[i].moves.push(sim.MoveDef { total: 60 }) }
+        for b in moves {
+            let hit = sim.HitDef { damage: b.damage, effect: b.effect }
+            let hitbox = sim.HitboxDef { frames: (b.first, b.last), group: b.group, hit }
+            s.data.fighters[i].moves[b.slot.index()].hitboxes.push(move hitbox)
+        }
+    }
+    s
+}
+
+priv fn doing(mut f: sim.Fighter, action: sim.Action, mv: Option<sim.Slot>, frame: u16) {
+    f.action = action
+    f.mv = if mv is .Some(slot) { slot.index().to_u8() } else { sim.NONE }
+    f.attack = f.mv
+    f.frame = frame
+    f.action_serial = 1
+}
+
+/// Listens to the current state.
+pub fn Scene.look(mut s: Scene, events: [sim.Event]) { s.control.events(s.data, s.state, events) }
+
+/// What was heard since the last call.
+pub fn Scene.plays(mut s: Scene) -> Vec<Play> {
+    let out: Vec<Play> = []
+    while s.rx.next() is .Some(play) { out.push(play) }
+    out
+}
+
+pub fn Scene.end(move s: Scene) {
+    let Scene { control, rx, .. } = move s
+    control.release()
+    rx.release()
+}
+
+priv fn sounds_of(plays: [Play]) -> Vec<Sound> {
+    let out: Vec<Sound> = []
+    for p in plays { out.push(p.sound) }
+    out
+}
+
+/// The next tick with these events, and what it sounds like.
+pub fn Scene.tick(mut s: Scene, events: [sim.Event]) -> Vec<Sound> {
+    s.state.tick += 1
+    s.look(events)
+    sounds_of(s.plays())
+}
+
+priv fn same(heard: [Sound], wanted: [Sound]) -> bool {
+    if heard.len() != wanted.len() { return false }
+    for i in 0..heard.len() { if heard[i] != wanted[i] { return false } }
+    true
+}
+
+priv fn count_of(heard: [Sound], wanted: Sound) -> u64 {
+    let n: u64 = 0
+    for s in heard { if s == wanted { n += 1 } }
+    n
+}
+
+priv fn a_hit(attacker: u8, damage: f32, knockback: f32, effect: sim.Effect, lethal: bool, signed: bool) -> sim.Event {
+    sim.Event.Hit {
+        attacker,
+        victim: 1 - attacker,
+        at: sim.Vec2.ZERO,
+        damage,
+        knockback,
+        angle: 40.0,
+        effect,
+        hitlag: 5,
+        lethal,
+        signed,
+    }
+}
+
+priv fn hit(damage: f32, effect: sim.Effect, lethal: bool) -> sim.Event {
+    a_hit(0, damage, damage * 6.0, effect, lethal, false)
+}
+
+test "every event makes a sound" {
+    let s = plain_scene()
+    s.control.cues(0, ["nothing_known", "guard_break"])
+    let at = sim.vec2(3.0, 4.0)
+    let fighter: u8 = 0
+    let attacker: u8 = 0
+    let victim: u8 = 1
+    let final_smash = sim.Slot.FinalSmash.index().to_u8()
+    let events: Vec<sim.Event> = [
+        sim.Event.Shielded { attacker, victim, at, damage: 5.0 },
+        sim.Event.Parried { attacker, victim, at },
+        sim.Event.Armored { victim, at },
+        sim.Event.Countered { fighter, at },
+        sim.Event.Reflected { fighter, at },
+        sim.Event.Clanked { at, damage: 8.0 },
+        sim.Event.ShieldBroken { fighter, at },
+        sim.Event.MoveStarted { fighter, mv: 0 },
+        sim.Event.MoveStarted { fighter, mv: final_smash },
+        sim.Event.ChargeStarted { fighter },
+        sim.Event.Cue { fighter, cue: 1 },
+        sim.Event.Jumped { fighter, at, in_air: false },
+        sim.Event.Jumped { fighter, at, in_air: true },
+        sim.Event.WallJumped { fighter, at },
+        sim.Event.Footstooled { fighter, victim, at },
+        sim.Event.Landed { fighter, at, hard: false },
+        sim.Event.Landed { fighter, at, hard: true },
+        sim.Event.Dashed { fighter, at },
+        sim.Event.Skidded { fighter, at },
+        sim.Event.Dodged { fighter, at },
+        sim.Event.Teched { fighter, at },
+        sim.Event.Bounced { fighter, at, speed: 3.0 },
+        sim.Event.LedgeGrabbed { fighter, at },
+        sim.Event.Grabbed { attacker, victim, at },
+        sim.Event.GrabBroken { fighter, at },
+        sim.Event.Fired { fighter, projectile: 0, at },
+        sim.Event.ProjectileEnded { owner: 0, look: 0, at },
+        sim.Event.Respawned { fighter, at },
+        sim.Event.Countdown(3),
+        sim.Event.Countdown(0),
+        sim.Event.SuddenDeath,
+        sim.Event.MatchEnded { winner: 0 },
+    ]
+    for i in 0..5u64 {
+        events.push(sim.Event.Knockout { fighter, by: 1, at, kind: std.arena.Ordinal.of(i) })
+    }
+    for i in 0..4u64 {
+        let effect: sim.Effect = std.arena.Ordinal.of(i)
+        events.push(hit(0.0, effect, false))
+        events.push(hit(3.0, effect, false))
+        events.push(hit(20.0, effect, true))
+    }
+    s.state.fighters[0].charging = true
+    for event in events { assert s.tick([event]).len() > 0 }
+    // A cue meant for another system stays silent, and so do numbers out of range.
+    assert s.tick([sim.Event.Cue { fighter, cue: 0 }]).len() == 0
+    assert s.tick([sim.Event.Cue { fighter, cue: 9 }]).len() == 0
+    assert s.tick([sim.Event.Cue { fighter: 200, cue: 1 }]).len() == 0
+    s.end()
+}
+
+test "hits grow with damage" {
+    let s = plain_scene()
+    let last: f32 = 0.0
+    for damage in 1..26u64 {
+        s.state.tick += 1
+        s.look([hit(damage.to_f32(), .Normal, false)])
+        let plays = s.plays()
+        assert plays.len() == 2
+        let class: f32 = match plays[0].sound {
+            .HitLight => 1.0,
+            .HitMedium => 2.0,
+            .HitHeavy => 3.0,
+            _ => 0.0,
+        }
+        assert class > 0.0
+        let strength = class + plays[0].gain * 0.5
+        assert strength >= last - 0.000001
+        last = strength
+    }
+    assert last > 3.0
+    doing(mut s.state.fighters[0], .Move, .Some(.Jab), 21)
+    let heard = s.tick([hit(20.0, .Toll, true)])
+    s.end()
+    assert same(heard, [.Knell, .Finish, .Splat])
+}
+
+test "a rollback only adds what was missed" {
+    let s = plain_scene()
+    let jump = sim.Event.Jumped { fighter: 0, at: sim.Vec2.ZERO, in_air: false }
+    for tick in 101..109u32 {
+        s.state.tick = tick
+        if tick == 104 { s.look([jump]) } else { s.look([]) }
+    }
+    assert same(sounds_of(s.plays()), [.Jump])
+    // The same ticks again: the jump moved by a tick, and a grab was missing.
+    for tick in 103..109u32 {
+        s.state.tick = tick
+        match tick {
+            105 => s.look([jump]),
+            107 => s.look([sim.Event.Grabbed { attacker: 1, victim: 0, at: sim.Vec2.ZERO }]),
+            _ => s.look([]),
+        }
+    }
+    assert same(sounds_of(s.plays()), [.Grab])
+    // Later, the same event is a new one. So is the first tick of a rematch.
+    for tick in [109u32, 1] {
+        s.state.tick = tick
+        s.look([jump])
+        assert same(sounds_of(s.plays()), [.Jump])
+    }
+    s.end()
+}
+
+test "a fighter sounds like itself" {
+    let s = cast_scene()
+    let at = sim.Vec2.ZERO
+    for fighter in 0..2u8 {
+        s.state.tick += 1
+        s.look([sim.Event.Jumped { fighter, at, in_air: false }, sim.Event.Landed { fighter, at, hard: false }])
+        let plays = s.plays()
+        if fighter == 0 {
+            assert same(sounds_of(plays), [.ScribeJump, .ScribeLand])
+        } else {
+            assert same(sounds_of(plays), [.FerryJump, .FerryLand])
+        }
+        // Recorded at its size: only the usual wander of the pitch is left.
+        for p in plays { assert (p.rate - 1.0).abs() < 0.05 }
+    }
+    s.end()
+}
+
+test "a fighter has one throat and a multi-hit does not make it stutter" {
+    let s = cast_scene()
+    let cries: u64 = 0
+    let last: u32 = 0
+    let throat: u8 = 0
+    for _ in 0..200u64 {
+        s.state.tick += 1
+        // Hit on every tick by a blow in the middle of the scale.
+        s.look([hit(8.0, .Normal, false)])
+        for p in s.plays() {
+            if p.sound != .FerryHurt { continue }
+            assert cries == 0 || s.state.tick - last >= PAIN_GAP && p.choke == throat
+            cries += 1
+            last = s.state.tick
+            throat = p.choke
+        }
+    }
+    s.end()
+    assert cries >= 5
+}
+
+test "the bell tolls only for a KO" {
+    let kinds: [sim.MoveKind; 5] = [.Ground, .Smash, .Aerial, .Special, .Throw]
+    let hits: [(u8, sim.Effect); 3] = [(1, .Toll), (1, .Normal), (0, .Normal)]
+    for kind in kinds {
+        for lethal in [false, true] {
+            for (attacker, effect) in hits {
+                let s = moves_scene([])
+                for i in 0..2u64 { s.data.fighters[i].moves[0].kind = kind }
+                doing(mut s.state.fighters[attacker.to_u64()], .Move, .Some(.Jab), 5)
+                s.state.fighters[attacker.to_u64()].hitlag = 5
+                let event = a_hit(attacker, 22.0, 132.0, effect, lethal, false)
+                // Two victims are still one stroke.
+                s.look([event, event])
+                let strokes = count_of(sounds_of(s.plays()), .Knell)
+                s.end()
+                assert strokes == if lethal && attacker == 1 { 1 } else { 0 }
+            }
+        }
+    }
+}
+
+test "striking the bell does not ring it" {
+    let s = cast_scene()
+    s.control.cues(1, ["toll"])
+    let heard = s.tick([sim.Event.Cue { fighter: 1, cue: 0 }])
+    s.end()
+    assert same(heard, [.FerryPlant])
+}
+
+test "a fighter with a voice does not rustle" {
+    let s = cast_scene()
+    let heard: Vec<Sound> = []
+    for _ in 0..20u64 { for sound in s.tick([sim.Event.MoveStarted { fighter: 0, mv: 0 }]) { heard.push(sound) } }
+    s.end()
+    assert count_of(heard, .Effort) == 0
+}
+
+test "twins do not share a voice" {
+    let s = cast_scene()
+    let rates: Vec<f32> = []
+    for fighter in [0u8, 2] {
+        s.state.tick += 1
+        s.look([sim.Event.Knockout { fighter, by: 1, at: sim.Vec2.ZERO, kind: .Side }])
+        for p in s.plays() { if p.sound == .ScribeFall { rates.push(p.rate) } }
+    }
+    s.end()
+    assert rates.len() == 2 && (rates[0] - rates[1]).abs() > 0.03
+}
+
+test "a projectile does not sound like a fist" {
+    let s = cast_scene()
+    s.look([hit(5.0, .Slash, false)])
+    assert count_of(sounds_of(s.plays()), .ScribeSplash) > 0
+    s.state.fighters[0].hitlag = 5
+    let heard = s.tick([hit(5.0, .Slash, false)])
+    s.end()
+    assert count_of(heard, .ScribeEdge) > 0
+}
+
+/// Gains of one blow of a throw, without the voices.
+priv fn throw_gains(mut s: Scene, thrower: u8, damage: f32, knockback: f32, hitlag: u16) -> Vec<f32> {
+    s.state.tick += 20
+    doing(mut s.state.fighters[thrower.to_u64()], .Move, .Some(.ThrowForward), 26)
+    s.state.fighters[thrower.to_u64()].hitlag = hitlag
+    s.look([a_hit(thrower, damage, knockback, .Normal, false, false)])
+    let out: Vec<f32> = []
+    for p in s.plays() { if p.sound != .ScribeHurt && p.sound != .FerryHurt { out.push(p.gain) } }
+    out
+}
+
+test "the blows of a throw are heard and lighter than its release" {
+    for thrower in 0..2u8 {
+        let s = moves_scene([])
+        for i in 0..2u64 { s.data.fighters[i].moves[sim.Slot.ThrowForward.index()].kind = .Throw }
+        // The heaviest blow in the game, and a release that has little left to give.
+        let blow = throw_gains(mut s, thrower, 7.0, 0.0, 17)
+        let release = throw_gains(mut s, thrower, 5.0, 80.0, 0)
+        s.end()
+        assert blow.len() == 2 && release.len() == 2
+        for i in 0..2u64 { assert blow[i] > 0.4 && blow[i] < 0.85 * release[i] }
+    }
+}
+
+test "sounds follow the stage from left to right" {
+    let s = plain_scene()
+    let last: f32 = -1.0
+    for x in [-500.0f32, -100.0, -50.0, 0.0, 50.0, 100.0] {
+        s.state.tick += 1
+        s.look([sim.Event.Teched { fighter: 0, at: sim.vec2(x, 0.0) }])
+        let plays = s.plays()
+        assert plays.len() == 1 && plays[0].pan >= last && plays[0].pan.abs() <= 0.7
+        last = plays[0].pan
+    }
+    // A broken position must not reach the audio thread.
+    let broken = std.f32.from_bits(0x7fc0_0000)
+    let heard = s.tick([sim.Event.Teched { fighter: 0, at: sim.vec2(broken, 0.0) }])
+    s.end()
+    assert heard.len() == 0
+}
+
+test "dash dancing does not chatter" {
+    let s = plain_scene()
+    let when: Vec<u64> = []
+    for i in 0..120u64 {
+        s.state.tick += 1
+        if i % 6 == 0 { s.look([sim.Event.Dashed { fighter: 0, at: sim.Vec2.ZERO }]) } else { s.look([]) }
+        for _ in s.plays() { when.push(i) }
+    }
+    assert when.len() == 4
+    for i in 0..4u64 { assert when[i] == i * 30 }
+    // The other fighter has its own count, and a rematch starts afresh.
+    s.look([sim.Event.Dashed { fighter: 1, at: sim.Vec2.ZERO }])
+    assert same(sounds_of(s.plays()), [.Dash])
+    s.state.tick = 1
+    s.look([sim.Event.Dashed { fighter: 0, at: sim.Vec2.ZERO }])
+    assert same(sounds_of(s.plays()), [.Dash])
+    s.end()
+}
+
+test "a crowd is not a wall of noise" {
+    let s = plain_scene()
+    s.state.tick += 1
+    let clank = sim.Event.Clanked { at: sim.Vec2.ZERO, damage: 5.0 }
+    let many: [sim.Event; 12] = [clank; 12]
+    s.look(many)
+    let plays = s.plays()
+    s.end()
+    assert plays.len() == 2 && plays[1].gain < plays[0].gain
+}
+
+priv fn gains_among(players: u8, event: sim.Event) -> Vec<f32> {
+    let s = plain_scene()
+    s.state.rules.players = players
+    s.look([event])
+    let out: Vec<f32> = []
+    for p in s.plays() { out.push(p.gain) }
+    s.end()
+    out
+}
+
+test "four fighters leave the decisive sounds at full strength" {
+    for decisive in [sim.Event.Parried { attacker: 0, victim: 1, at: sim.Vec2.ZERO }, hit(20.0, .Toll, true)] {
+        let four = gains_among(4, decisive)
+        let two = gains_among(2, decisive)
+        assert four.len() == two.len()
+        for i in 0..four.len() { assert four[i] == two[i] }
+    }
+    for ordinary in [hit(8.0, .Toll, false), sim.Event.Dashed { fighter: 0, at: sim.Vec2.ZERO }] {
+        let four = gains_among(4, ordinary)
+        let two = gains_among(2, ordinary)
+        assert four.len() > 0 && four.len() == two.len()
+        for i in 0..four.len() { assert four[i] < two[i] }
+    }
+}
+
+test "names from data find their sound" {
+    for sound in Sound.ALL { assert Sound.named(sound.name()) == .Some(sound) }
+    assert Sound.named("guard_break") == .Some(.GuardBreak)
+    assert Sound.named("").is_none()
+}
+
+/// Looks up every `Cue("name")` of a file, and returns how many there are.
+priv fn check_cues(text: str) -> u64 {
+    let mark = "Cue(\""
+    let found: u64 = 0
+    let i: u64 = 0
+    while i + mark.len() < text.len() {
+        let start = i + mark.len()
+        i += 1
+        if text.byte(start - 1) != '"' || text[start - mark.len()..start] != mark { continue }
+        let end = start
+        while text.byte(end) != '"' { end += 1 }
+        assert Sound.named(text[start..end]).is_some()
+        found += 1
+    }
+    found
+}
+
+test "every cue in the fighter files has a sound" {
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        for entry in std.sys.Fs.list("../data/fighters")? {
+            count += check_cues(std.sys.Fs.read_text("../data/fighters/${entry.name}")?)
+        }
+        assert count > 0
+    }
+}
+
+test "listening to a match never allocates" {
+    let s = moves_scene([Blow { slot: .Jab, first: 4, last: 5, damage: 2.0 }])
+    s.control.cues(0, ["spin", "guard_break"])
+    let events: Vec<sim.Event> = [
+        hit(20.0, .Slash, true),
+        sim.Event.MoveStarted { fighter: 0, mv: 0 },
+        sim.Event.Cue { fighter: 0, cue: 0 },
+        sim.Event.Cue { fighter: 0, cue: 1 },
+        sim.Event.Fired { fighter: 1, projectile: 0, at: sim.Vec2.ZERO },
+        sim.Event.ProjectileEnded { owner: 1, look: 0, at: sim.Vec2.ZERO },
+    ]
+    let before = std.perf.heap_allocs()
+    for frame in 1..300u16 {
+        s.state.tick += 1
+        doing(mut s.state.fighters[0], .Move, .Some(.Jab), frame % 60)
+        doing(mut s.state.fighters[1], .Run, .None, frame)
+        s.look(events)
+        while s.rx.next().is_some() {}
+    }
+    let allocated = std.perf.heap_allocs() - before
+    s.end()
+    assert allocated == 0
+}

@@ -1,0 +1,21 @@
+namespace audio
+
+test "a curve passes through its points" {
+    let c = curve([(0.2, 1.0), (0.6, 3.0)])
+    for (x, y) in [(0.0f32, 1.0f32), (0.2, 1.0), (0.4, 2.0), (0.6, 3.0), (1.0, 3.0)] {
+        assert (along(c, x) - y).abs() < 0.00001
+    }
+}
+
+test "harmonics match their sum" {
+    for (phase, fall, top) in [(0.13f32, 0.9f32, 30.0f32), (0.51, 0.5, 6.0), (0.97, 0.98, 200.0)] {
+        let sum: f64 = 0.0
+        let share: f64 = 1.0
+        for k in 1..top.to_u64() + 1 {
+            share *= fall.to_f64()
+            sum += share * (k.to_f64() * phase.to_f64() * 6.283_185_307_179_586).sin()
+        }
+        let level = ((1.0 - fall * fall).sqrt() / fall).to_f64()
+        assert (folds_at(folds_new(fall, top), phase).to_f64() - sum * level).abs() < 0.002
+    }
+}

@@ -1,0 +1,775 @@
+/// The list of sounds.
+namespace audio
+
+/// Where a sound goes, and which volume applies to it.
+@derive(Copy, Eq)
+pub enum Bus {
+    Effects,
+    Interface,
+}
+
+/// Everything that can be played outside the music.
+@derive(Copy, Eq, std.arena.Ordinal)
+@repr(u8)
+pub enum Sound {
+    // Bodies of a hit, by strength
+    HitLight,
+    HitMedium,
+    HitHeavy,
+    // Layers on top of the body
+    Splat,
+    Slash,
+    Spark,
+    Knell,
+    Seal,
+    Finish,
+    // Defence
+    Guard,
+    Parry,
+    Armor,
+    Counter,
+    Reflect,
+    Clank,
+    GuardBreak,
+    Dodge,
+    Tech,
+    // Attacks
+    WhooshLight,
+    WhooshMedium,
+    WhooshHeavy,
+    Effort,
+    Charge,
+    Release,
+    Shot,
+    ShotSpark,
+    ShotToll,
+    Drip,
+    // Movement
+    Jump,
+    AirJump,
+    WallJump,
+    Footstool,
+    Land,
+    LandHard,
+    Dash,
+    Skid,
+    Bounce,
+    LedgeGrab,
+    Grab,
+    GrabBreak,
+    // Named by moves
+    Cut,
+    Puddle,
+    Stomp,
+    Gust,
+    String,
+    Paper,
+    // The scribe
+    ScribeEffort,
+    ScribeShout,
+    ScribeHurt,
+    ScribeCry,
+    ScribeFall,
+    ScribeTaunt,
+    ScribeDaze,
+    ScribeStep,
+    ScribeJump,
+    ScribeAirJump,
+    ScribeLand,
+    ScribeLandHard,
+    ScribeDash,
+    ScribeSkid,
+    ScribeDodge,
+    ScribePaw,
+    ScribeSwishLight,
+    ScribeSwish,
+    ScribeSwishHeavy,
+    ScribePat,
+    ScribeEdge,
+    ScribeStroke,
+    ScribeSealed,
+    ScribeCharge,
+    ScribeRelease,
+    ScribeFlick,
+    ScribeDart,
+    ScribeSplash,
+    ScribeVanish,
+    ScribeLine,
+    ScribeFlourish,
+    ScribeSpill,
+    ScribeFlurry,
+    ScribeStamp,
+    ScribePick,
+    ScribeCheer,
+    // The ferrywoman
+    FerryEffort,
+    FerryShout,
+    FerryHurt,
+    FerryCry,
+    FerryFall,
+    FerryTaunt,
+    FerryDaze,
+    FerryStep,
+    FerryJump,
+    FerryAirJump,
+    FerryLand,
+    FerryLandHard,
+    FerryDash,
+    FerrySkid,
+    FerryDodge,
+    FerryHeave,
+    FerrySwingLight,
+    FerrySwing,
+    FerrySwingHeavy,
+    FerryBlow,
+    FerryClang,
+    FerryCharge,
+    FerryRelease,
+    FerryCast,
+    FerryReel,
+    FerryHurl,
+    FerryPlant,
+    FerrySlam,
+    FerryEcho,
+    FerryTemple,
+    FerryPick,
+    FerryCheer,
+    // The stag king
+    KingEffort,
+    KingShout,
+    KingHurt,
+    KingCry,
+    KingFall,
+    KingTaunt,
+    KingDaze,
+    KingStep,
+    KingJump,
+    KingAirJump,
+    KingLand,
+    KingLandHard,
+    KingDash,
+    KingSkid,
+    KingDodge,
+    KingHeave,
+    KingSwingLight,
+    KingSwing,
+    KingSwingHeavy,
+    KingBlow,
+    KingEdge,
+    KingCleave,
+    KingCharge,
+    KingRelease,
+    KingBellow,
+    KingScrape,
+    KingGallop,
+    KingRise,
+    KingRoots,
+    KingSlam,
+    KingBroken,
+    KingPick,
+    KingCheer,
+    // Match
+    KoSide,
+    KoBottom,
+    KoTop,
+    KoStar,
+    KoScreen,
+    Respawn,
+    Count,
+    Go,
+    SuddenDeath,
+    GameEnd,
+    FinalSmash,
+    // Menus
+    MenuMove,
+    MenuConfirm,
+    MenuBack,
+    MenuStart,
+}
+
+pub const Sound.COUNT: u64 = 162
+
+pub const Sound.ALL: [Sound; 162] = [
+    Sound.HitLight,
+    Sound.HitMedium,
+    Sound.HitHeavy,
+    Sound.Splat,
+    Sound.Slash,
+    Sound.Spark,
+    Sound.Knell,
+    Sound.Seal,
+    Sound.Finish,
+    Sound.Guard,
+    Sound.Parry,
+    Sound.Armor,
+    Sound.Counter,
+    Sound.Reflect,
+    Sound.Clank,
+    Sound.GuardBreak,
+    Sound.Dodge,
+    Sound.Tech,
+    Sound.WhooshLight,
+    Sound.WhooshMedium,
+    Sound.WhooshHeavy,
+    Sound.Effort,
+    Sound.Charge,
+    Sound.Release,
+    Sound.Shot,
+    Sound.ShotSpark,
+    Sound.ShotToll,
+    Sound.Drip,
+    Sound.Jump,
+    Sound.AirJump,
+    Sound.WallJump,
+    Sound.Footstool,
+    Sound.Land,
+    Sound.LandHard,
+    Sound.Dash,
+    Sound.Skid,
+    Sound.Bounce,
+    Sound.LedgeGrab,
+    Sound.Grab,
+    Sound.GrabBreak,
+    Sound.Cut,
+    Sound.Puddle,
+    Sound.Stomp,
+    Sound.Gust,
+    Sound.String,
+    Sound.Paper,
+    Sound.ScribeEffort,
+    Sound.ScribeShout,
+    Sound.ScribeHurt,
+    Sound.ScribeCry,
+    Sound.ScribeFall,
+    Sound.ScribeTaunt,
+    Sound.ScribeDaze,
+    Sound.ScribeStep,
+    Sound.ScribeJump,
+    Sound.ScribeAirJump,
+    Sound.ScribeLand,
+    Sound.ScribeLandHard,
+    Sound.ScribeDash,
+    Sound.ScribeSkid,
+    Sound.ScribeDodge,
+    Sound.ScribePaw,
+    Sound.ScribeSwishLight,
+    Sound.ScribeSwish,
+    Sound.ScribeSwishHeavy,
+    Sound.ScribePat,
+    Sound.ScribeEdge,
+    Sound.ScribeStroke,
+    Sound.ScribeSealed,
+    Sound.ScribeCharge,
+    Sound.ScribeRelease,
+    Sound.ScribeFlick,
+    Sound.ScribeDart,
+    Sound.ScribeSplash,
+    Sound.ScribeVanish,
+    Sound.ScribeLine,
+    Sound.ScribeFlourish,
+    Sound.ScribeSpill,
+    Sound.ScribeFlurry,
+    Sound.ScribeStamp,
+    Sound.ScribePick,
+    Sound.ScribeCheer,
+    Sound.FerryEffort,
+    Sound.FerryShout,
+    Sound.FerryHurt,
+    Sound.FerryCry,
+    Sound.FerryFall,
+    Sound.FerryTaunt,
+    Sound.FerryDaze,
+    Sound.FerryStep,
+    Sound.FerryJump,
+    Sound.FerryAirJump,
+    Sound.FerryLand,
+    Sound.FerryLandHard,
+    Sound.FerryDash,
+    Sound.FerrySkid,
+    Sound.FerryDodge,
+    Sound.FerryHeave,
+    Sound.FerrySwingLight,
+    Sound.FerrySwing,
+    Sound.FerrySwingHeavy,
+    Sound.FerryBlow,
+    Sound.FerryClang,
+    Sound.FerryCharge,
+    Sound.FerryRelease,
+    Sound.FerryCast,
+    Sound.FerryReel,
+    Sound.FerryHurl,
+    Sound.FerryPlant,
+    Sound.FerrySlam,
+    Sound.FerryEcho,
+    Sound.FerryTemple,
+    Sound.FerryPick,
+    Sound.FerryCheer,
+    Sound.KingEffort,
+    Sound.KingShout,
+    Sound.KingHurt,
+    Sound.KingCry,
+    Sound.KingFall,
+    Sound.KingTaunt,
+    Sound.KingDaze,
+    Sound.KingStep,
+    Sound.KingJump,
+    Sound.KingAirJump,
+    Sound.KingLand,
+    Sound.KingLandHard,
+    Sound.KingDash,
+    Sound.KingSkid,
+    Sound.KingDodge,
+    Sound.KingHeave,
+    Sound.KingSwingLight,
+    Sound.KingSwing,
+    Sound.KingSwingHeavy,
+    Sound.KingBlow,
+    Sound.KingEdge,
+    Sound.KingCleave,
+    Sound.KingCharge,
+    Sound.KingRelease,
+    Sound.KingBellow,
+    Sound.KingScrape,
+    Sound.KingGallop,
+    Sound.KingRise,
+    Sound.KingRoots,
+    Sound.KingSlam,
+    Sound.KingBroken,
+    Sound.KingPick,
+    Sound.KingCheer,
+    Sound.KoSide,
+    Sound.KoBottom,
+    Sound.KoTop,
+    Sound.KoStar,
+    Sound.KoScreen,
+    Sound.Respawn,
+    Sound.Count,
+    Sound.Go,
+    Sound.SuddenDeath,
+    Sound.GameEnd,
+    Sound.FinalSmash,
+    Sound.MenuMove,
+    Sound.MenuConfirm,
+    Sound.MenuBack,
+    Sound.MenuStart,
+]
+
+@derive(Copy)
+priv struct Traits {
+    bus: Bus
+    /// Higher survives when voices run out.
+    priority: u8
+    /// Reverb send.
+    send: f32
+    /// Number of recorded variations.
+    takes: u64
+}
+
+/// By sound.
+priv const TRAITS: [Traits; 162] = [
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
+    Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
+    Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
+    Traits { bus: .Effects, priority: 5, send: 0.08, takes: 5 }, // Splat
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 4 }, // Slash
+    Traits { bus: .Effects, priority: 6, send: 0.10, takes: 4 }, // Spark
+    Traits { bus: .Effects, priority: 9, send: 0.60, takes: 2 }, // Knell
+    Traits { bus: .Effects, priority: 7, send: 0.25, takes: 2 }, // Seal
+    Traits { bus: .Effects, priority: 9, send: 0.30, takes: 2 }, // Finish
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // Guard
+    Traits { bus: .Effects, priority: 9, send: 0.30, takes: 2 }, // Parry
+    Traits { bus: .Effects, priority: 6, send: 0.15, takes: 3 }, // Armor
+    Traits { bus: .Effects, priority: 8, send: 0.30, takes: 2 }, // Counter
+    Traits { bus: .Effects, priority: 8, send: 0.25, takes: 2 }, // Reflect
+    Traits { bus: .Effects, priority: 7, send: 0.20, takes: 3 }, // Clank
+    Traits { bus: .Effects, priority: 9, send: 0.35, takes: 2 }, // GuardBreak
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // Dodge
+    Traits { bus: .Effects, priority: 6, send: 0.12, takes: 3 }, // Tech
+    Traits { bus: .Effects, priority: 3, send: 0.06, takes: 5 }, // WhooshLight
+    Traits { bus: .Effects, priority: 4, send: 0.08, takes: 5 }, // WhooshMedium
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // WhooshHeavy
+    Traits { bus: .Effects, priority: 2, send: 0.05, takes: 4 }, // Effort
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 2 }, // Charge
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 3 }, // Release
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 4 }, // Shot
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 3 }, // ShotSpark
+    Traits { bus: .Effects, priority: 4, send: 0.25, takes: 3 }, // ShotToll
+    Traits { bus: .Effects, priority: 2, send: 0.10, takes: 4 }, // Drip
+    Traits { bus: .Effects, priority: 2, send: 0.05, takes: 4 }, // Jump
+    Traits { bus: .Effects, priority: 2, send: 0.08, takes: 4 }, // AirJump
+    Traits { bus: .Effects, priority: 3, send: 0.10, takes: 3 }, // WallJump
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 3 }, // Footstool
+    Traits { bus: .Effects, priority: 2, send: 0.05, takes: 4 }, // Land
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // LandHard
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 5 }, // Dash
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 4 }, // Skid
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // Bounce
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 3 }, // LedgeGrab
+    Traits { bus: .Effects, priority: 6, send: 0.08, takes: 3 }, // Grab
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 3 }, // GrabBreak
+    Traits { bus: .Effects, priority: 7, send: 0.25, takes: 3 }, // Cut
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // Puddle
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // Stomp
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 3 }, // Gust
+    Traits { bus: .Effects, priority: 5, send: 0.25, takes: 3 }, // String
+    Traits { bus: .Effects, priority: 4, send: 0.08, takes: 4 }, // Paper
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 5 }, // ScribeEffort
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // ScribeShout
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 5 }, // ScribeHurt
+    Traits { bus: .Effects, priority: 7, send: 0.18, takes: 3 }, // ScribeCry
+    Traits { bus: .Effects, priority: 8, send: 0.35, takes: 2 }, // ScribeFall
+    Traits { bus: .Effects, priority: 6, send: 0.20, takes: 1 }, // ScribeTaunt
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 1 }, // ScribeDaze
+    Traits { bus: .Effects, priority: 0, send: 0.03, takes: 6 }, // ScribeStep
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // ScribeJump
+    Traits { bus: .Effects, priority: 2, send: 0.10, takes: 4 }, // ScribeAirJump
+    Traits { bus: .Effects, priority: 2, send: 0.05, takes: 4 }, // ScribeLand
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // ScribeLandHard
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 5 }, // ScribeDash
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 4 }, // ScribeSkid
+    Traits { bus: .Effects, priority: 3, send: 0.10, takes: 4 }, // ScribeDodge
+    Traits { bus: .Effects, priority: 3, send: 0.05, takes: 5 }, // ScribePaw
+    Traits { bus: .Effects, priority: 3, send: 0.07, takes: 5 }, // ScribeSwishLight
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // ScribeSwish
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // ScribeSwishHeavy
+    Traits { bus: .Effects, priority: 5, send: 0.08, takes: 5 }, // ScribePat
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 5 }, // ScribeEdge
+    Traits { bus: .Effects, priority: 6, send: 0.25, takes: 2 }, // ScribeStroke
+    Traits { bus: .Effects, priority: 7, send: 0.35, takes: 1 }, // ScribeSealed
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 2 }, // ScribeCharge
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 3 }, // ScribeRelease
+    Traits { bus: .Effects, priority: 4, send: 0.08, takes: 3 }, // ScribeFlick
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 4 }, // ScribeDart
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // ScribeSplash
+    Traits { bus: .Effects, priority: 6, send: 0.15, takes: 2 }, // ScribeVanish
+    Traits { bus: .Effects, priority: 8, send: 0.32, takes: 2 }, // ScribeLine
+    Traits { bus: .Effects, priority: 6, send: 0.18, takes: 3 }, // ScribeFlourish
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // ScribeSpill
+    Traits { bus: .Effects, priority: 9, send: 0.25, takes: 1 }, // ScribeFlurry
+    Traits { bus: .Effects, priority: 9, send: 0.40, takes: 1 }, // ScribeStamp
+    Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // ScribePick
+    Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // ScribeCheer
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 5 }, // FerryEffort
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // FerryShout
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 5 }, // FerryHurt
+    Traits { bus: .Effects, priority: 7, send: 0.20, takes: 3 }, // FerryCry
+    Traits { bus: .Effects, priority: 8, send: 0.38, takes: 2 }, // FerryFall
+    Traits { bus: .Effects, priority: 6, send: 0.22, takes: 1 }, // FerryTaunt
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 1 }, // FerryDaze
+    Traits { bus: .Effects, priority: 0, send: 0.05, takes: 6 }, // FerryStep
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // FerryJump
+    Traits { bus: .Effects, priority: 2, send: 0.08, takes: 4 }, // FerryAirJump
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // FerryLand
+    Traits { bus: .Effects, priority: 3, send: 0.12, takes: 4 }, // FerryLandHard
+    Traits { bus: .Effects, priority: 1, send: 0.05, takes: 5 }, // FerryDash
+    Traits { bus: .Effects, priority: 1, send: 0.05, takes: 4 }, // FerrySkid
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // FerryDodge
+    Traits { bus: .Effects, priority: 3, send: 0.06, takes: 5 }, // FerryHeave
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // FerrySwingLight
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // FerrySwing
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // FerrySwingHeavy
+    Traits { bus: .Effects, priority: 6, send: 0.12, takes: 5 }, // FerryBlow
+    Traits { bus: .Effects, priority: 6, send: 0.26, takes: 4 }, // FerryClang
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 2 }, // FerryCharge
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 3 }, // FerryRelease
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 3 }, // FerryCast
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 2 }, // FerryReel
+    Traits { bus: .Effects, priority: 6, send: 0.20, takes: 3 }, // FerryHurl
+    Traits { bus: .Effects, priority: 6, send: 0.16, takes: 3 }, // FerryPlant
+    Traits { bus: .Effects, priority: 7, send: 0.28, takes: 3 }, // FerrySlam
+    Traits { bus: .Effects, priority: 4, send: 0.30, takes: 3 }, // FerryEcho
+    Traits { bus: .Effects, priority: 9, send: 0.45, takes: 1 }, // FerryTemple
+    Traits { bus: .Interface, priority: 7, send: 0.28, takes: 1 }, // FerryPick
+    Traits { bus: .Interface, priority: 9, send: 0.35, takes: 1 }, // FerryCheer
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 5 }, // KingEffort
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // KingShout
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 5 }, // KingHurt
+    Traits { bus: .Effects, priority: 7, send: 0.20, takes: 3 }, // KingCry
+    Traits { bus: .Effects, priority: 8, send: 0.38, takes: 2 }, // KingFall
+    Traits { bus: .Effects, priority: 6, send: 0.22, takes: 1 }, // KingTaunt
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 1 }, // KingDaze
+    Traits { bus: .Effects, priority: 0, send: 0.05, takes: 6 }, // KingStep
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // KingJump
+    Traits { bus: .Effects, priority: 2, send: 0.08, takes: 4 }, // KingAirJump
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // KingLand
+    Traits { bus: .Effects, priority: 3, send: 0.12, takes: 4 }, // KingLandHard
+    Traits { bus: .Effects, priority: 1, send: 0.05, takes: 5 }, // KingDash
+    Traits { bus: .Effects, priority: 1, send: 0.05, takes: 4 }, // KingSkid
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // KingDodge
+    Traits { bus: .Effects, priority: 3, send: 0.06, takes: 5 }, // KingHeave
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // KingSwingLight
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // KingSwing
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // KingSwingHeavy
+    Traits { bus: .Effects, priority: 6, send: 0.12, takes: 5 }, // KingBlow
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 4 }, // KingEdge
+    Traits { bus: .Effects, priority: 7, send: 0.20, takes: 4 }, // KingCleave
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 1 }, // KingCharge
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 3 }, // KingRelease
+    Traits { bus: .Effects, priority: 7, send: 0.28, takes: 3 }, // KingBellow
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 3 }, // KingScrape
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // KingGallop
+    Traits { bus: .Effects, priority: 5, send: 0.16, takes: 3 }, // KingRise
+    Traits { bus: .Effects, priority: 6, send: 0.22, takes: 3 }, // KingRoots
+    Traits { bus: .Effects, priority: 6, send: 0.16, takes: 3 }, // KingSlam
+    Traits { bus: .Effects, priority: 9, send: 0.45, takes: 1 }, // KingBroken
+    Traits { bus: .Interface, priority: 7, send: 0.28, takes: 1 }, // KingPick
+    Traits { bus: .Interface, priority: 9, send: 0.35, takes: 1 }, // KingCheer
+    Traits { bus: .Effects, priority: 9, send: 0.30, takes: 2 }, // KoSide
+    Traits { bus: .Effects, priority: 9, send: 0.30, takes: 2 }, // KoBottom
+    Traits { bus: .Effects, priority: 9, send: 0.30, takes: 2 }, // KoTop
+    Traits { bus: .Effects, priority: 9, send: 0.45, takes: 2 }, // KoStar
+    Traits { bus: .Effects, priority: 9, send: 0.25, takes: 2 }, // KoScreen
+    Traits { bus: .Effects, priority: 7, send: 0.35, takes: 2 }, // Respawn
+    Traits { bus: .Effects, priority: 9, send: 0.25, takes: 1 }, // Count
+    Traits { bus: .Effects, priority: 9, send: 0.30, takes: 1 }, // Go
+    Traits { bus: .Effects, priority: 9, send: 0.35, takes: 1 }, // SuddenDeath
+    Traits { bus: .Effects, priority: 9, send: 0.40, takes: 1 }, // GameEnd
+    Traits { bus: .Effects, priority: 9, send: 0.40, takes: 1 }, // FinalSmash
+    Traits { bus: .Interface, priority: 5, send: 0.04, takes: 4 }, // MenuMove
+    Traits { bus: .Interface, priority: 7, send: 0.18, takes: 2 }, // MenuConfirm
+    Traits { bus: .Interface, priority: 6, send: 0.10, takes: 2 }, // MenuBack
+    Traits { bus: .Interface, priority: 9, send: 0.35, takes: 1 }, // MenuStart
+]
+
+pub fn Sound.name(s: Sound) -> str {
+    match s {
+        .HitLight => "HitLight",
+        .HitMedium => "HitMedium",
+        .HitHeavy => "HitHeavy",
+        .Splat => "Splat",
+        .Slash => "Slash",
+        .Spark => "Spark",
+        .Knell => "Knell",
+        .Seal => "Seal",
+        .Finish => "Finish",
+        .Guard => "Guard",
+        .Parry => "Parry",
+        .Armor => "Armor",
+        .Counter => "Counter",
+        .Reflect => "Reflect",
+        .Clank => "Clank",
+        .GuardBreak => "GuardBreak",
+        .Dodge => "Dodge",
+        .Tech => "Tech",
+        .WhooshLight => "WhooshLight",
+        .WhooshMedium => "WhooshMedium",
+        .WhooshHeavy => "WhooshHeavy",
+        .Effort => "Effort",
+        .Charge => "Charge",
+        .Release => "Release",
+        .Shot => "Shot",
+        .ShotSpark => "ShotSpark",
+        .ShotToll => "ShotToll",
+        .Drip => "Drip",
+        .Jump => "Jump",
+        .AirJump => "AirJump",
+        .WallJump => "WallJump",
+        .Footstool => "Footstool",
+        .Land => "Land",
+        .LandHard => "LandHard",
+        .Dash => "Dash",
+        .Skid => "Skid",
+        .Bounce => "Bounce",
+        .LedgeGrab => "LedgeGrab",
+        .Grab => "Grab",
+        .GrabBreak => "GrabBreak",
+        .Cut => "Cut",
+        .Puddle => "Puddle",
+        .Stomp => "Stomp",
+        .Gust => "Gust",
+        .String => "String",
+        .Paper => "Paper",
+        .ScribeEffort => "ScribeEffort",
+        .ScribeShout => "ScribeShout",
+        .ScribeHurt => "ScribeHurt",
+        .ScribeCry => "ScribeCry",
+        .ScribeFall => "ScribeFall",
+        .ScribeTaunt => "ScribeTaunt",
+        .ScribeDaze => "ScribeDaze",
+        .ScribeStep => "ScribeStep",
+        .ScribeJump => "ScribeJump",
+        .ScribeAirJump => "ScribeAirJump",
+        .ScribeLand => "ScribeLand",
+        .ScribeLandHard => "ScribeLandHard",
+        .ScribeDash => "ScribeDash",
+        .ScribeSkid => "ScribeSkid",
+        .ScribeDodge => "ScribeDodge",
+        .ScribePaw => "ScribePaw",
+        .ScribeSwishLight => "ScribeSwishLight",
+        .ScribeSwish => "ScribeSwish",
+        .ScribeSwishHeavy => "ScribeSwishHeavy",
+        .ScribePat => "ScribePat",
+        .ScribeEdge => "ScribeEdge",
+        .ScribeStroke => "ScribeStroke",
+        .ScribeSealed => "ScribeSealed",
+        .ScribeCharge => "ScribeCharge",
+        .ScribeRelease => "ScribeRelease",
+        .ScribeFlick => "ScribeFlick",
+        .ScribeDart => "ScribeDart",
+        .ScribeSplash => "ScribeSplash",
+        .ScribeVanish => "ScribeVanish",
+        .ScribeLine => "ScribeLine",
+        .ScribeFlourish => "ScribeFlourish",
+        .ScribeSpill => "ScribeSpill",
+        .ScribeFlurry => "ScribeFlurry",
+        .ScribeStamp => "ScribeStamp",
+        .ScribePick => "ScribePick",
+        .ScribeCheer => "ScribeCheer",
+        .FerryEffort => "FerryEffort",
+        .FerryShout => "FerryShout",
+        .FerryHurt => "FerryHurt",
+        .FerryCry => "FerryCry",
+        .FerryFall => "FerryFall",
+        .FerryTaunt => "FerryTaunt",
+        .FerryDaze => "FerryDaze",
+        .FerryStep => "FerryStep",
+        .FerryJump => "FerryJump",
+        .FerryAirJump => "FerryAirJump",
+        .FerryLand => "FerryLand",
+        .FerryLandHard => "FerryLandHard",
+        .FerryDash => "FerryDash",
+        .FerrySkid => "FerrySkid",
+        .FerryDodge => "FerryDodge",
+        .FerryHeave => "FerryHeave",
+        .FerrySwingLight => "FerrySwingLight",
+        .FerrySwing => "FerrySwing",
+        .FerrySwingHeavy => "FerrySwingHeavy",
+        .FerryBlow => "FerryBlow",
+        .FerryClang => "FerryClang",
+        .FerryCharge => "FerryCharge",
+        .FerryRelease => "FerryRelease",
+        .FerryCast => "FerryCast",
+        .FerryReel => "FerryReel",
+        .FerryHurl => "FerryHurl",
+        .FerryPlant => "FerryPlant",
+        .FerrySlam => "FerrySlam",
+        .FerryEcho => "FerryEcho",
+        .FerryTemple => "FerryTemple",
+        .FerryPick => "FerryPick",
+        .FerryCheer => "FerryCheer",
+        .KingEffort => "KingEffort",
+        .KingShout => "KingShout",
+        .KingHurt => "KingHurt",
+        .KingCry => "KingCry",
+        .KingFall => "KingFall",
+        .KingTaunt => "KingTaunt",
+        .KingDaze => "KingDaze",
+        .KingStep => "KingStep",
+        .KingJump => "KingJump",
+        .KingAirJump => "KingAirJump",
+        .KingLand => "KingLand",
+        .KingLandHard => "KingLandHard",
+        .KingDash => "KingDash",
+        .KingSkid => "KingSkid",
+        .KingDodge => "KingDodge",
+        .KingHeave => "KingHeave",
+        .KingSwingLight => "KingSwingLight",
+        .KingSwing => "KingSwing",
+        .KingSwingHeavy => "KingSwingHeavy",
+        .KingBlow => "KingBlow",
+        .KingEdge => "KingEdge",
+        .KingCleave => "KingCleave",
+        .KingCharge => "KingCharge",
+        .KingRelease => "KingRelease",
+        .KingBellow => "KingBellow",
+        .KingScrape => "KingScrape",
+        .KingGallop => "KingGallop",
+        .KingRise => "KingRise",
+        .KingRoots => "KingRoots",
+        .KingSlam => "KingSlam",
+        .KingBroken => "KingBroken",
+        .KingPick => "KingPick",
+        .KingCheer => "KingCheer",
+        .KoSide => "KoSide",
+        .KoBottom => "KoBottom",
+        .KoTop => "KoTop",
+        .KoStar => "KoStar",
+        .KoScreen => "KoScreen",
+        .Respawn => "Respawn",
+        .Count => "Count",
+        .Go => "Go",
+        .SuddenDeath => "SuddenDeath",
+        .GameEnd => "GameEnd",
+        .FinalSmash => "FinalSmash",
+        .MenuMove => "MenuMove",
+        .MenuConfirm => "MenuConfirm",
+        .MenuBack => "MenuBack",
+        .MenuStart => "MenuStart",
+    }
+}
+
+pub fn Sound.bus(s: Sound) -> Bus { TRAITS[s.index()].bus }
+pub fn Sound.priority(s: Sound) -> u8 { TRAITS[s.index()].priority }
+pub fn Sound.send(s: Sound) -> f32 { TRAITS[s.index()].send }
+
+/// Number of recorded variations.
+pub fn Sound.takes(s: Sound) -> u64 { TRAITS[s.index()].takes }
+
+/// How far the pitch wanders from one play to the next. Bells and strings stay in tune with the music.
+pub fn Sound.looseness(s: Sound) -> f32 {
+    match s {
+        .Knell | .Seal | .Parry => 0.002,
+        .Counter | .Reflect | .Respawn => 0.004,
+        .ShotToll | .Cut | .String | .KoStar | .GuardBreak => 0.006,
+        .Count | .Go | .SuddenDeath | .GameEnd | .FinalSmash => 0.0,
+        .MenuConfirm | .MenuBack | .MenuStart => 0.0,
+        .ScribeStroke | .ScribeSealed | .ScribeStamp | .ScribeFlurry => 0.0,
+        .ScribeLine | .ScribeFlourish | .ScribeTaunt | .ScribePick => 0.0,
+        .ScribeCheer | .FerryTemple | .FerryPick | .FerryCheer => 0.0,
+        // Bodies vary enough from take to take. More would change who is speaking.
+        .ScribeEffort | .ScribeShout | .ScribeHurt | .ScribeCry | .ScribeFall => 0.02,
+        .FerryEffort | .FerryShout | .FerryHurt | .FerryCry | .FerryFall => 0.02,
+        .FerryTaunt | .FerryEcho | .FerrySlam | .FerryClang => 0.002,
+        .KingBroken | .KingCharge | .KingPick | .KingCheer => 0.0,
+        .KingRise | .KingRoots | .KingRelease | .KingSwingHeavy => 0.002,
+        .KingEffort | .KingShout | .KingHurt | .KingCry | .KingFall => 0.02,
+        .KingTaunt | .KingBellow => 0.002,
+        _ => 0.035,
+    }
+}
+
+/// How far a sound steps back when many fighters are on stage: a power of the share left to each.
+pub fn Sound.yields(s: Sound) -> f32 {
+    // What decides a match stays at full strength.
+    if s.priority() >= 9 { return 0.0 }
+    match s {
+        .HitLight | .HitMedium | .HitHeavy => 0.5,
+        // What a bell sends ahead comes often and adds up.
+        .ShotToll | .FerryEcho => 2.0,
+        _ => 1.5,
+    }
+}
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// Equal but for case and underscores. Compares in place: a cue is looked up during a match.
+priv fn same_name(a: str, b: str) -> bool {
+    let i: u64 = 0
+    let j: u64 = 0
+    while true {
+        while i < a.len() && a.byte(i) == '_' { i += 1 }
+        while j < b.len() && b.byte(j) == '_' { j += 1 }
+        if i == a.len() || j == b.len() { return i == a.len() && j == b.len() }
+        if lower(a.byte(i)) != lower(b.byte(j)) { return false }
+        i += 1
+        j += 1
+    }
+    false
+}
+
+/// Finds the sound of a cue written in data: what the move does, or the name of a sound, ignoring case and
+/// underscores.
+pub fn Sound.named(name: str) -> Option<Sound> {
+    match name {
+        "flick" | "cast" | "reel" => { return .Some(.Release) },
+        "vanish" | "spill" => { return .Some(.Puddle) },
+        "spin" | "hurl" | "whirl" => { return .Some(.Gust) },
+        "slam" | "plant" | "toll" | "crack" => { return .Some(.Stomp) },
+        "scrape" | "charge" | "tear" => { return .Some(.Gust) },
+        "bellow" => { return .Some(.Reflect) },
+        "final" => { return .Some(.Go) },
+        _ => {},
+    }
+    for s in Sound.ALL { if same_name(s.name(), name) { return .Some(s) } }
+    .None
+}

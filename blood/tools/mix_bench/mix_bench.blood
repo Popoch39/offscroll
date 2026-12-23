@@ -1,0 +1,66 @@
+/// Cost of `Mixer.fill` against real time, with every effect voice busy and the battle music on.
+namespace tool_mix_bench
+
+const RATE: u32 = 48_000
+const FRAMES: u64 = 480
+/// Long sounds started again before they end, so the voices stay busy.
+const LONG: [audio.Sound; 4] = [audio.Sound.Knell, audio.Sound.GameEnd, audio.Sound.SuddenDeath, audio.Sound.KoBottom]
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks } {
+        let started = std.perf.now_ns()
+        let (control, mixer) = audio.mixer(RATE)
+        let spent = std.perf.now_ns() - started
+        let done = try measure_all(spent, mut control, mut mixer)
+        control.release()
+        mixer.release()
+        done?
+    }
+}
+
+priv fn measure_all(
+    synthesis: u64,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("synthesis ${synthesis / 1_000_000} ms\n")?
+    let buffer: Vec<f32> = Vec.filled(FRAMES * 2, 0.0)
+    measure("idle              ", .None, 0, mut control, mut mixer, mut buffer)?
+    measure("music             ", .Some(.Battle), 0, mut control, mut mixer, mut buffer)?
+    measure("music + 64 voices ", .Some(.Battle), 64, mut control, mut mixer, mut buffer)?
+    measure("silence after     ", .None, 0, mut control, mut mixer, mut buffer)?
+}
+
+priv fn measure(
+    label: str,
+    music: Option<audio.Track>,
+    effects: u64,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+    mut buffer: [f32],
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    control.music(music)
+    let times: Vec<u64> = Vec.with_capacity(6_000)
+    let total: u64 = 0
+    let allocations = std.perf.heap_allocs()
+    for i in 0..6_000u64 {
+        if i % 100 == 0 { for j in 0..effects { control.play(LONG[j % 4]) } }
+        let started = std.perf.now_ns()
+        mixer.fill(mut buffer)
+        let spent = std.perf.now_ns() - started
+        times.push(spent)
+        total += spent
+    }
+    let allocated = std.perf.heap_allocs() - allocations
+    times.sort()
+    let mean = percent(total / times.len())
+    let slow = percent(times[times.len() * 99 / 100])
+    let worst = percent(times[times.len() - 1])
+    std.sys.Stdio.write_out("$label mean $mean %  p99 $slow %  worst $worst %  allocations $allocated\n")?
+}
+
+/// Part of the time that the buffer lasts, to a hundredth.
+priv fn percent(ns: u64) -> f64 {
+    let budget = FRAMES.to_f64() / RATE.to_f64() * 1_000_000_000.0
+    (ns.to_f64() / budget * 10_000.0).round() / 100.0
+}

@@ -1,0 +1,190 @@
+/// What the main thread and the audio thread share: a ring of sounds to start, and the latest settings.
+/// Settings are plain atomics and not messages, so a full ring can never lose one.
+namespace audio
+
+const SLOTS: u64 = 256
+/// Words per sound.
+const WORDS: u64 = 3
+
+/// A sound to start.
+@derive(Copy, Eq)
+pub struct Play {
+    pub sound: Sound
+    pub take: u8 = 0
+    pub gain: f32 = 1.0
+    /// -1 left, 1 right.
+    pub pan: f32 = 0.0
+    pub rate: f32 = 1.0
+    /// Seconds to wait. Negative for a sound found late, which starts that far into its recording.
+    pub delay: f32 = 0.0
+    /// How much the music steps back, from 0 to 1.
+    pub duck: f32 = 0.0
+    /// A sound of the same group ends the previous one. 0 for no group.
+    pub choke: u8 = 0
+}
+
+priv fn two_floats(a: f32, b: f32) -> u64 { a.to_bits().to_u64() << 32 | b.to_bits().to_u64() }
+
+priv fn high_float(w: u64) -> f32 { std.f32.from_bits((w >> 32).to_u32()) }
+
+priv fn low_float(w: u64) -> f32 { std.f32.from_bits((w & 0xffff_ffff).to_u32()) }
+
+priv fn pack(p: Play) -> [u64; 3] {
+    [
+        p.duck.to_bits().to_u64() << 32 | p.choke.to_u64() << 16 | p.take.to_u64() << 8 | p.sound.index(),
+        two_floats(p.gain, p.pan),
+        two_floats(p.rate, p.delay),
+    ]
+}
+
+priv fn unpack(words: [u64; 3]) -> Option<Play> {
+    let sound = words[0] & 0xff
+    if sound >= Sound.COUNT { return .None }
+    .Some(Play {
+        sound: Sound.ALL[sound],
+        take: (words[0] >> 8 & 0xff).to_u8(),
+        gain: high_float(words[1]),
+        pan: low_float(words[1]),
+        rate: high_float(words[2]),
+        delay: low_float(words[2]),
+        duck: high_float(words[0]),
+        choke: (words[0] >> 16 & 0xff).to_u8(),
+    })
+}
+
+priv struct Common {
+    /// `SLOTS` sounds of `WORDS` words.
+    slots: Vec<Atomic<u64>>
+    /// Counts sounds read. Written by the receiver only.
+    head: Atomic<u64>
+    /// Counts sounds written. Written by the sender only.
+    tail: Atomic<u64>
+    // Volumes, as the bits of an f32.
+    master: Atomic<u32>
+    effects: Atomic<u32>
+    music: Atomic<u32>
+    interface: Atomic<u32>
+    track: Atomic<u32>
+    /// Grows each time the effects must stop.
+    silences: Atomic<u32>
+}
+
+/// The end of the main thread.
+pub linear struct Sender {
+    common: Shared<Common>
+}
+
+/// The end of the audio thread.
+pub linear struct Receiver {
+    common: Shared<Common>
+}
+
+pub fn link() -> (Sender, Receiver) {
+    let full = (1.0f32).to_bits()
+    let common = Shared.new(Common {
+        slots: Vec.zeroed_atomic_u64(SLOTS * WORDS),
+        head: Atomic.new(0),
+        tail: Atomic.new(0),
+        master: Atomic.new(full),
+        effects: Atomic.new(full),
+        music: Atomic.new(full),
+        interface: Atomic.new(full),
+        track: Atomic.new(0),
+        silences: Atomic.new(0),
+    })
+    let other = common.share()
+    (Sender { common: move common }, Receiver { common: move other })
+}
+
+/// Written so that NaN becomes silence.
+priv fn volume_bits(v: f32) -> u32 { (if v > 0.0 { v.min(1.0) } else { 0.0 }).to_bits() }
+
+priv fn push_play(c: Common, play: Play) -> bool {
+    let tail = c.tail.load(.Relaxed)
+    if tail.wrapping_sub(c.head.load(.Acquire)) == SLOTS { return false }
+    let words = pack(play)
+    let slots: [Atomic<u64>] = c.slots.view_of()
+    let first = tail % SLOTS * WORDS
+    for i in 0..WORDS { slots[first + i].store(words[i], .Relaxed) }
+    c.tail.store(tail.wrapping_add(1), .Release)
+    true
+}
+
+priv fn pop_play(c: Common) -> Option<Play> {
+    while true {
+        let head = c.head.load(.Relaxed)
+        if head == c.tail.load(.Acquire) { return .None }
+        let slots: [Atomic<u64>] = c.slots.view_of()
+        let first = head % SLOTS * WORDS
+        let words: [u64; 3] =
+            [slots[first].load(.Relaxed), slots[first + 1].load(.Relaxed), slots[first + 2].load(.Relaxed)]
+        c.head.store(head.wrapping_add(1), .Release)
+        let play = unpack(words)
+        if play.is_some() { return play }
+    }
+    .None
+}
+
+priv fn store_volumes(c: Common, v: Volumes) {
+    c.master.store(volume_bits(v.master), .Relaxed)
+    c.effects.store(volume_bits(v.effects), .Relaxed)
+    c.music.store(volume_bits(v.music), .Relaxed)
+    c.interface.store(volume_bits(v.interface), .Relaxed)
+}
+
+priv fn load_volumes(c: Common) -> Volumes {
+    Volumes {
+        master: std.f32.from_bits(c.master.load(.Relaxed)),
+        effects: std.f32.from_bits(c.effects.load(.Relaxed)),
+        music: std.f32.from_bits(c.music.load(.Relaxed)),
+        interface: std.f32.from_bits(c.interface.load(.Relaxed)),
+    }
+}
+
+priv fn store_track(c: Common, track: Option<Track>) {
+    let code: u32 = match track {
+        .None => 0,
+        .Some(.Menu) => 1,
+        .Some(.Battle) => 2,
+    }
+    c.track.store(code, .Relaxed)
+}
+
+priv fn load_track(c: Common) -> Option<Track> {
+    match c.track.load(.Relaxed) {
+        1 => .Some(.Menu),
+        2 => .Some(.Battle),
+        _ => .None,
+    }
+}
+
+priv fn add_silence(c: Common) { let _ = c.silences.fetch_add(1, .Release) }
+
+priv fn load_silences(c: Common) -> u32 { c.silences.load(.Acquire) }
+
+/// Returns false when the ring is full, which only happens when the audio device has stopped.
+pub fn Sender.play(mut s: Sender, play: Play) -> bool { s.common.with { c => push_play(c, play) } }
+
+pub fn Sender.volumes(mut s: Sender, v: Volumes) { s.common.with { c => store_volumes(c, v) } }
+
+pub fn Sender.track(mut s: Sender, track: Option<Track>) { s.common.with { c => store_track(c, track) } }
+
+pub fn Sender.silence(mut s: Sender) { s.common.with { c => add_silence(c) } }
+
+pub fn Sender.release(move s: Sender) {
+    let Sender { common } = move s
+    Shared.release(move common)
+}
+
+pub fn Receiver.next(mut r: Receiver) -> Option<Play> { r.common.with { c => pop_play(c) } }
+
+pub fn Receiver.volumes(r: Receiver) -> Volumes { r.common.with { c => load_volumes(c) } }
+
+pub fn Receiver.track(r: Receiver) -> Option<Track> { r.common.with { c => load_track(c) } }
+
+pub fn Receiver.silences(r: Receiver) -> u32 { r.common.with { c => load_silences(c) } }
+
+pub fn Receiver.release(move r: Receiver) {
+    let Receiver { common } = move r
+    Shared.release(move common)
+}

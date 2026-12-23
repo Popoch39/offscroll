@@ -1,0 +1,5 @@
+Package {
+    name: "tool_mix_bench"
+    entry: "tool_mix_bench.main"
+    deps: [Dep { name: "audio" }]
+}
