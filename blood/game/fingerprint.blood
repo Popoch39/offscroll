@@ -331,6 +331,23 @@ priv fn DebugText.move_def(mut t: DebugText, x: sim.MoveDef) {
     } else {
         t.put("None")
     }
+    t.next("aim_down")
+    if x.aim_down is .Some(some) {
+        t.put("Some")
+        t.put("(")
+        t.aim_down(some)
+        t.put(")")
+    } else {
+        t.put("None")
+    }
+    t.put(" }")
+}
+
+priv fn DebugText.aim_down(mut t: DebugText, x: sim.AimDown) {
+    t.begin("AimDown", "next")
+    t.whole(x.next.to_u64())
+    t.next("until")
+    t.whole(x.until.to_u64())
     t.put(" }")
 }
 
@@ -789,6 +806,7 @@ priv fn direction_name(x: sim.Direction) -> str {
         .Away => "Away",
         .Forward => "Forward",
         .Backward => "Backward",
+        .Toward => "Toward",
     }
 }
 
