@@ -1,0 +1,148 @@
+/// Inputs and saved states: what is needed to go back, and to come back to the present.
+namespace net
+
+/// One state per frame that a rollback can reach, and the current one.
+struct SavedStates {
+    states: Vec<GameState>
+}
+
+fn SavedStates.new(max_pred: u64) -> SavedStates {
+    // The current frame plus the number of predictions, so that we can roll back to the very first frame even when we
+    // have predicted as far ahead as we can.
+    let states: Vec<GameState> = Vec.with_capacity(max_pred + 1)
+    for _ in 0..max_pred + 1 { states.push(GameState {}) }
+    SavedStates { states }
+}
+
+/// The place of a frame.
+fn SavedStates.get_cell(s: SavedStates, frame: i32) -> u64 {
+    assert frame >= 0
+    frame.to_u64() % s.states.len()
+}
+
+fn SavedStates.save(mut s: SavedStates, cell: u64, frame: i32, data: sim.MatchState, checksum: Option<u64>) {
+    assert frame != NULL_FRAME
+    s.states[cell].frame = frame
+    s.states[cell].data = .Some(data)
+    s.states[cell].checksum = checksum
+}
+
+struct SyncLayer {
+    num_players: u64
+    max_prediction: u64
+    saved_states: SavedStates
+    last_confirmed_frame: i32 = NULL_FRAME
+    last_saved_frame: i32 = NULL_FRAME
+    current_frame: i32 = 0
+    input_queues: Vec<InputQueue>
+}
+
+fn SyncLayer.new(num_players: u64, max_prediction: u64) -> SyncLayer {
+    let input_queues: Vec<InputQueue> = Vec.with_capacity(num_players)
+    for _ in 0..num_players { input_queues.push(InputQueue {}) }
+    SyncLayer { num_players, max_prediction, saved_states: SavedStates.new(max_prediction), input_queues }
+}
+
+fn SyncLayer.advance_frame(mut s: SyncLayer) { s.current_frame += 1 }
+
+fn SyncLayer.save_current_state(mut s: SyncLayer) -> GgrsRequest {
+    s.last_saved_frame = s.current_frame
+    .SaveGameState { cell: s.saved_states.get_cell(s.current_frame), frame: s.current_frame }
+}
+
+fn SyncLayer.set_frame_delay(mut s: SyncLayer, player_handle: u64, delay: u64) -> Vec<PlayerInput> {
+    assert player_handle < s.num_players
+    s.input_queues[player_handle].set_frame_delay(delay)
+}
+
+fn SyncLayer.reset_prediction(mut s: SyncLayer) {
+    for i in 0..s.num_players { s.input_queues[i].reset_prediction() }
+}
+
+/// Goes back to a saved frame.
+fn SyncLayer.load_frame(mut s: SyncLayer, frame_to_load: i32) -> GgrsRequest {
+    assert frame_to_load != NULL_FRAME
+    // In the past, and inside the prediction window.
+    assert frame_to_load < s.current_frame
+    assert frame_to_load >= s.current_frame - s.max_prediction.to_i32()
+
+    let cell = s.saved_states.get_cell(frame_to_load)
+    assert s.saved_states.states[cell].frame == frame_to_load
+    s.current_frame = frame_to_load
+    .LoadGameState { cell, frame: frame_to_load }
+}
+
+/// Adds a local input. Returns the frame it is for, after the delay.
+fn SyncLayer.add_local_input(mut s: SyncLayer, player_handle: u64, input: PlayerInput) -> i32 {
+    // The input should match the current frame. The delay comes later.
+    assert input.frame == s.current_frame
+    s.input_queues[player_handle].add_input(input)
+}
+
+/// Remote inputs already have the delay of their player.
+fn SyncLayer.add_remote_input(mut s: SyncLayer, player_handle: u64, input: PlayerInput) {
+    let _ = s.input_queues[player_handle].add_input(input)
+}
+
+/// The inputs of the current frame for all players, some of them predicted.
+fn SyncLayer.synchronized_inputs(mut s: SyncLayer, connect_status: [ConnectionStatus]) -> GgrsRequest {
+    let inputs: [u64; 4] = [0; 4]
+    let statuses: [InputStatus; 4] = [InputStatus.Disconnected; 4]
+    for i in 0..connect_status.len() {
+        let status = connect_status[i]
+        if !(status.disconnected && status.last_frame < s.current_frame) {
+            let (input, known) = s.input_queues[i].input(s.current_frame)
+            inputs[i] = input
+            statuses[i] = known
+        }
+    }
+    .AdvanceFrame { inputs, statuses }
+}
+
+/// Everything before this frame can be forgotten.
+fn SyncLayer.set_last_confirmed_frame(mut s: SyncLayer, last: i32) {
+    // Not after the first incorrect frame before a rollback has happened.
+    let first_incorrect: i32 = NULL_FRAME
+    for i in 0..s.num_players {
+        first_incorrect = std.num.max(first_incorrect, s.input_queues[i].first_incorrect_frame)
+    }
+    // Never delete what is ahead of the current frame.
+    let frame = std.num.min(last, s.current_frame)
+    // Beyond the first incorrect frame, we would discard inputs that we need later to correct the game.
+    assert first_incorrect == NULL_FRAME || first_incorrect >= frame
+
+    s.last_confirmed_frame = frame
+    if frame > 0 {
+        for i in 0..s.num_players { s.input_queues[i].discard_confirmed_frames(frame - 1) }
+    }
+}
+
+/// The earliest frame that was simulated with a wrong prediction, or `first_incorrect` if that is earlier.
+fn SyncLayer.check_simulation_consistency(s: SyncLayer, first_incorrect: i32) -> i32 {
+    let first = first_incorrect
+    for i in 0..s.num_players {
+        let incorrect = s.input_queues[i].first_incorrect_frame
+        if incorrect != NULL_FRAME && (first == NULL_FRAME || incorrect < first) { first = incorrect }
+    }
+    first
+}
+
+/// The place of a frame, if its state is still there.
+fn SyncLayer.saved_state_by_frame(s: SyncLayer, frame: i32) -> Option<u64> {
+    let cell = s.saved_states.get_cell(frame)
+    if s.saved_states.states[cell].frame == frame { .Some(cell) } else { .None }
+}
+
+/// The latest saved state from `start` to `end`, both included.
+fn SyncLayer.latest_saved_state_in_range(s: SyncLayer, start: i32, end: i32) -> Option<u64> {
+    let latest: Option<u64> = .None
+    let best: i32 = NULL_FRAME
+    for i in 0..s.saved_states.states.len() {
+        let frame = s.saved_states.states[i].frame
+        if frame >= start && frame <= end && (latest is .None || frame > best) {
+            latest = .Some(i)
+            best = frame
+        }
+    }
+    latest
+}

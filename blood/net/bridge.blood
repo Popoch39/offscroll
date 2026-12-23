@@ -1,0 +1,65 @@
+/// Feeds GGRS from memory.
+///
+/// GGRS wants to own the network. This socket answers its handshake on the spot, drops what it sends, and gives it
+/// inputs that `wire` has already checked.
+namespace net
+
+/// Any constant works as the sender's number, except 0 which means "not known yet".
+priv const SENDER: u16 = 1
+
+/// Messages waiting for GGRS. The session owns it, and whoever owns the session fills it.
+struct Mailbox {
+    arrived: MessageQueue = MessageQueue {}
+    /// `true` puts what GGRS sends in `sent`, to connect two sessions with its own protocol.
+    wired: bool = false
+    sent: MessageQueue = MessageQueue {}
+    /// Buffer to pack inputs.
+    raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    packed: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+fn Mailbox.send_to(mut m: Mailbox, message: Message, peer: u8) {
+    if m.wired {
+        m.sent.push(peer, message.magic, message.body, message.bytes.view_of())
+    } else if message.body is .SyncRequest(random_request) {
+        m.put(peer, .SyncReply { random_reply: random_request })
+    }
+}
+
+priv fn Mailbox.put(mut m: Mailbox, peer: u8, body: MessageBody) {
+    m.arrived.push(peer, SENDER, body, m.packed.view_of()[0..0])
+}
+
+/// Tells GGRS that the peer has everything, so it neither resends nor gives up on it.
+fn Mailbox.acknowledge(mut m: Mailbox, peer: u8) { m.put(peer, .InputAck { ack_frame: std.i32.MAX }) }
+
+/// Hands over the inputs of `history` from frame `first`. `before` is the input of the frame before it, or 0.
+fn Mailbox.inputs(mut m: Mailbox, peer: u8, players: u64, first: u32, before: u64, history: History) {
+    m.raw.clear()
+    let previous = before
+    let frame = first
+    let more = true
+    while more {
+        more = false
+        if history.get(frame) is .Some(input) {
+            m.raw.push_u16_le(8)
+            m.raw.push_u64_le(input ^ previous)
+            previous = input
+            frame += 1
+            more = true
+        }
+    }
+    if m.raw.is_empty() { return }
+    // One uncompressed run: its length as a varint with a zero flag below, then the bytes.
+    m.packed.clear()
+    let head = m.raw.len() << 1
+    while head >= 0x80 {
+        m.packed.push_byte((head & 0x7f).to_u8() | 0x80)
+        head = head >> 7
+    }
+    m.packed.push_byte(head.to_u8())
+    m.packed.push_bytes(m.raw.view_of())
+
+    let body = InputMessage { players, start_frame: first.to_i32() }
+    m.arrived.push(peer, SENDER, .Input(body), m.packed.view_of())
+}

@@ -1,0 +1,85 @@
+namespace net
+
+fn packed_of(inputs: [u64]) -> PackedInputs {
+    let packed = PackedInputs {}
+    for bits in inputs { packed.push(bits) }
+    packed
+}
+
+priv fn one_of_each(packed: PackedInputs) -> Vec<Packet> {
+    let players: [Option<Player>; 4] = [.Some(ready(1)), .Some(ready(0)), .None, .None]
+    let rules = sim.Rules { players: 2, stocks: 4, time: 300, launch_rate: 1.5, final_smash: true }
+    let v6 = std.sys.SocketAddr.parse("[2001:db8::1]:7000") ?? localhost(1)
+    let stamp = Stamp { sent: std.u32.MAX, echo: .Some((3, 4)) }
+    let play = Play { token: 14, from: 3, stamp, frame: 15, lead: -2.5, gone: 4, have: [1, 2, 3, std.u32.MAX], check: (30, 16) }
+    play.inputs[0] = packed.section(3, 17)
+    play.inputs[1] = packed.section(2, std.u32.MAX)
+    let all: Vec<Packet> = []
+    all.push(.Join { nonce: 1, token: 2, build: 3, content: std.u64.MAX, player: ready(1), stamp })
+    all.push(.Challenge { nonce: 5, token: 6 })
+    all.push(.Refuse { nonce: 7, reason: .Started })
+    all.push(.Seats { nonce: 8, seat: 3, players, stamp: Stamp { sent: 9 } })
+    all.push(.Start {
+        nonce: 10,
+        token: 11,
+        seat: 1,
+        setup: Setup { stage: 2, rules, seed: 12, players },
+        addresses: [.None, .Some(localhost(80)), .Some(v6), .None],
+    })
+    all.push(.Meet { token: 13, from: 2, heard: 7 })
+    all.push(.Play(play))
+    all.push(.Bye { secret: 18, dropped: true })
+    all
+}
+
+test "packets survive the trip and nothing else does" {
+    let input = sim.Input { stick: [-120, 120], cstick: [1, -1], buttons: 0x7f }
+    let packed = packed_of([input.to_bits(); 9])
+    let rng = sim.Rng.new(1)
+    let bytes = std.bytes.Bytes.new()
+    let again = std.bytes.Bytes.new()
+    for packet in one_of_each(packed) {
+        packet.write(mut bytes)
+        assert read(bytes.view_of()) == .Some(packet)
+        for length in 0..bytes.len() {
+            // A list of inputs may end anywhere between two sections, never inside one.
+            let cut = read(bytes.view_of()[0..length])
+            assert cut is .None || cut is .Some(.Play(_))
+        }
+        for _ in 0..20_000u32 {
+            let broken = bytes.view_of().to_vec()
+            for _ in 0..rng.below(4) + 1 {
+                let at = 4 + rng.below(broken.len().to_u32() - 4)
+                broken[at] = rng.below(256).to_u8()
+            }
+            // Anything goes, as long as it can be read twice the same way.
+            if read(broken.view_of()) is .Some(found) {
+                found.write(mut again)
+                assert again.len() == broken.len()
+            }
+        }
+    }
+}
+
+/// What the Rust crate writes for these packets.
+priv const RUST_PACKETS: [str; 8] = [
+    "02494e4b00010000000000000002000000000000000300000000000000ffffffffffffffff01040700ffffffff010300000004000000",
+    "02494e4b0105000000000000000600000000000000",
+    "02494e4b02070000000000000003",
+    "02494e4b03080000000000000003010104070001000307000000000300000000030009000000000000000000000000",
+    "02494e4b040a000000000000000b000000000000000102042c010000c03f010c000000000000000101040700010003070000000003000000000300000000000000000000000000000000000000000400000000000000000000ffff7f00000150000620010db8000000000000000000000001581b00000000000000000000000000000000000000",
+    "02494e4b050d000000000000000207",
+    "02494e4b060e0000000000000003ffffffff0103000000040000000f000000000020c004010000000200000003000000ffffffff1e0000001000000000000000031100000002887801ff7f00887801ff7f0002ffffffff02887801ff7f00887801ff7f00",
+    "02494e4b07120000000000000001",
+]
+
+test "packets are the same bytes as in Rust" {
+    let input = sim.Input { stick: [-120, 120], cstick: [1, -1], buttons: 0x7f }
+    let bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    for packet in one_of_each(packed_of([input.to_bits(); 2])) {
+        packet.write(mut bytes)
+        assert std.enc.hex_str(bytes.view_of()) == RUST_PACKETS[at]
+        at += 1
+    }
+}

@@ -1,0 +1,108 @@
+/// Gives each event once, even though a rollback simulates the same ticks again.
+namespace net
+
+@derive(Copy)
+struct Given {
+    tick: u32
+    event: sim.Event
+    /// Still part of the match after the last correction.
+    real: bool
+}
+
+/// Remembers the events of recent ticks.
+struct Ledger {
+    given: Vec<Given> = room()
+    /// Found by a correction, and not given yet.
+    late: sim.Events = sim.Events {}
+}
+
+/// Enough for any fight, so a tick never allocates.
+priv fn room() -> Vec<Given> { Vec.with_capacity(1024) }
+
+/// The match goes back to the end of `tick`: what came after may not happen this time.
+fn Ledger.rewind(mut l: Ledger, tick: u32) {
+    for i in 0..l.given.len() {
+        if l.given[i].tick > tick { l.given[i].real = false }
+    }
+}
+
+/// A tick simulated again.
+fn Ledger.correct(mut l: Ledger, tick: u32, events: sim.Events) {
+    for i in 0..events.len {
+        if !l.already_given(tick, events.list[i]) { l.late.push(events.list[i]) }
+    }
+}
+
+/// A tick simulated for the first time. Puts in `out` what the caller has to hear about.
+fn Ledger.show(mut l: Ledger, tick: u32, events: sim.Events, mut out: sim.Events) {
+    out.clear()
+    for i in 0..l.late.len { out.push(l.late.list[i]) }
+    l.late.clear()
+    for i in 0..events.len {
+        if !l.already_given(tick, events.list[i]) { out.push(events.list[i]) }
+    }
+    // A correction reaches at most this far, and can move an event by about as much.
+    l.given.retain { given => given.tick + 2 * MAX_ROLLBACK >= tick }
+}
+
+priv fn abs_diff(a: u32, b: u32) -> u32 { if a > b { a - b } else { b - a } }
+
+/// Looks for the same event among those given by mistake at nearly the same time, and records it either way.
+priv fn Ledger.already_given(mut l: Ledger, tick: u32, event: sim.Event) -> bool {
+    let twin: Option<u64> = .None
+    let nearest: u32 = MAX_ROLLBACK + 1
+    for i in 0..l.given.len() {
+        let given = l.given[i]
+        let distance = abs_diff(given.tick, tick)
+        if !given.real && distance < nearest && same(given.event, event) {
+            twin = .Some(i)
+            nearest = distance
+        }
+    }
+    if twin is .Some(i) {
+        l.given[i].real = true
+        l.given[i].tick = tick
+        return true
+    }
+    l.given.push(Given { tick, event, real: true })
+    false
+}
+
+/// Same kind of event about the same fighters. Positions and numbers may differ after a correction.
+priv fn same(a: sim.Event, b: sim.Event) -> bool { subjects(a) == subjects(b) }
+
+/// The kind of event, and the fighters or things it is about.
+priv fn subjects(event: sim.Event) -> (u8, u8, u8) {
+    match event {
+        .Hit { attacker, victim, .. } => (0, attacker, victim),
+        .Shielded { attacker, victim, .. } => (1, attacker, victim),
+        .Parried { attacker, victim, .. } => (2, attacker, victim),
+        .Grabbed { attacker, victim, .. } => (3, attacker, victim),
+        .Footstooled { fighter, victim, .. } => (4, fighter, victim),
+        .MoveStarted { fighter, mv } => (5, fighter, mv),
+        .Cue { fighter, cue } => (6, fighter, cue),
+        .Fired { fighter, projectile, .. } => (7, fighter, projectile),
+        .ProjectileEnded { owner, look, .. } => (8, owner, look),
+        .Armored { victim, .. } => (9, victim, sim.NONE),
+        .Countered { fighter, .. } => (10, fighter, sim.NONE),
+        .Reflected { fighter, .. } => (11, fighter, sim.NONE),
+        .ShieldBroken { fighter, .. } => (12, fighter, sim.NONE),
+        .ChargeStarted(fighter) => (13, fighter, sim.NONE),
+        .Jumped { fighter, .. } => (14, fighter, sim.NONE),
+        .WallJumped { fighter, .. } => (15, fighter, sim.NONE),
+        .Landed { fighter, .. } => (16, fighter, sim.NONE),
+        .Dashed { fighter, .. } => (17, fighter, sim.NONE),
+        .Skidded { fighter, .. } => (18, fighter, sim.NONE),
+        .Dodged { fighter, .. } => (19, fighter, sim.NONE),
+        .Teched { fighter, .. } => (20, fighter, sim.NONE),
+        .Bounced { fighter, .. } => (21, fighter, sim.NONE),
+        .LedgeGrabbed { fighter, .. } => (22, fighter, sim.NONE),
+        .GrabBroken { fighter, .. } => (23, fighter, sim.NONE),
+        .Knockout { fighter, .. } => (24, fighter, sim.NONE),
+        .Respawned { fighter, .. } => (25, fighter, sim.NONE),
+        .MatchEnded(winner) => (26, winner, sim.NONE),
+        .Countdown(left) => (27, left, sim.NONE),
+        .Clanked { .. } => (28, sim.NONE, sim.NONE),
+        .SuddenDeath => (29, sim.NONE, sim.NONE),
+    }
+}

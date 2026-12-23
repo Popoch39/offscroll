@@ -1,0 +1,129 @@
+/// Packs a run of inputs: each one as its difference with the one before, then a run-length encoding, because most of
+/// the differences are zeros. Special thanks to james7132, who wrote it for GGRS.
+///
+/// The run-length encoding is the one of the `bitfield-rle` crate. It starts each run with a variable-length integer:
+/// `length << 2 | ones << 1 | 1` for a run of 0 or 255, `length << 1` for bytes given as they are.
+namespace net
+
+/// The inputs of one client for a frame, possibly for several players at the same time, 8 bytes each.
+const MAX_INPUT_BYTES: u64 = 32
+/// More than any run of inputs that a session holds back. A packet that claims more is a lie.
+priv const MAX_DECODED: u64 = 65536
+
+@derive(Copy)
+struct InputBytes {
+    frame: i32 = NULL_FRAME
+    len: u64 = 0
+    bytes: [u8; 32] = [0; 32]
+}
+
+fn InputBytes.view_of(b: InputBytes) -> [u8] { b.bytes[0..b.len] }
+
+fn InputBytes.push(mut b: InputBytes, byte: u8) {
+    b.bytes[b.len] = byte
+    b.len += 1
+}
+
+/// The bytes do not decode to a list of inputs.
+@derive(Eq)
+struct BadBytes {
+    why: str
+}
+
+fn encode(reference: InputBytes, pending_input: std.VecDeque<InputBytes>, mut raw: std.bytes.Bytes, mut out: std.bytes.Bytes) {
+    // First the difference with the input before, which probably leads to many identical bytes in a row.
+    raw.clear()
+    delta_encode(reference, pending_input, mut raw)
+    out.clear()
+    rle_encode(raw.view_of(), mut out)
+}
+
+priv fn delta_encode(reference: InputBytes, pending_input: std.VecDeque<InputBytes>, mut raw: std.bytes.Bytes) {
+    let base = reference
+    for i in 0..pending_input.len() {
+        let .Some(found) = pending_input.get(i) else { return }
+        let input = found.to_owned()
+        // The length comes first, so the decoder can split correctly.
+        raw.push_u16_le(input.len.to_u16())
+        for at in 0..input.len { raw.push_byte(if at < base.len { input.bytes[at] ^ base.bytes[at] } else { input.bytes[at] }) }
+        base = input
+    }
+}
+
+/// Puts the inputs in `out`. The frames are left for the caller to set.
+fn decode(reference: InputBytes, data: [u8], mut raw: std.bytes.Bytes, mut out: Vec<InputBytes>) fails { BadBytes } {
+    raw.clear()
+    out.clear()
+    rle_decode(data, mut raw)?
+    delta_decode(reference, raw.view_of(), mut out)?
+}
+
+priv fn delta_decode(reference: InputBytes, data: [u8], mut out: Vec<InputBytes>) fails { BadBytes } {
+    let base = reference
+    let pos: u64 = 0
+    while pos < data.len() {
+        if pos + 2 > data.len() { fail BadBytes { why: "truncated length prefix" } }
+        let len = data[pos].to_u64() | (data[pos + 1].to_u64() << 8)
+        pos += 2
+        if pos + len > data.len() { fail BadBytes { why: "truncated input data" } }
+        if len > MAX_INPUT_BYTES { fail BadBytes { why: "input too long" } }
+        let input = InputBytes {}
+        for at in 0..len { input.push(if at < base.len { data[pos + at] ^ base.bytes[at] } else { data[pos + at] }) }
+        pos += len
+        base = input
+        out.push(input)
+    }
+}
+
+priv fn write_varint(mut out: std.bytes.Bytes, value: u64) {
+    let rest = value
+    while rest > 127 {
+        out.push_byte((rest & 127).to_u8() | 128)
+        rest = rest >> 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+fn rle_encode(data: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    let first = true
+    while at < data.len() || first {
+        first = false
+        let start = at
+        let byte: u8 = if at < data.len() { data[at] } else { 1 }
+        if byte == 0 || byte == 255 {
+            while at < data.len() && data[at] == byte { at += 1 }
+            write_varint(mut out, ((at - start) << 2) | (if byte == 255 { 3 } else { 1 }))
+        } else {
+            while at < data.len() && data[at] != 0 && data[at] != 255 { at += 1 }
+            write_varint(mut out, (at - start) << 1)
+            out.push_bytes(data[start..at])
+        }
+    }
+}
+
+fn rle_decode(data: [u8], mut out: std.bytes.Bytes) fails { BadBytes } {
+    let at: u64 = 0
+    while at < data.len() {
+        let head: u64 = 0
+        let shift: u64 = 0
+        let more = true
+        while more {
+            if at >= data.len() || shift > 28 { fail BadBytes { why: "bad run length" } }
+            head = head | ((data[at] & 127).to_u64() << shift)
+            more = data[at] >= 128
+            shift += 7
+            at += 1
+        }
+        let repeats = (head & 1) != 0
+        let len = if repeats { head >> 2 } else { head >> 1 }
+        if out.len() + len > MAX_DECODED { fail BadBytes { why: "too many inputs" } }
+        if repeats {
+            for _ in 0..len { out.push_byte(if (head & 2) != 0 { 255 } else { 0 }) }
+        } else {
+            if at + len > data.len() { fail BadBytes { why: "truncated run" } }
+            out.push_bytes(data[at..at + len])
+            at += len
+        }
+    }
+}

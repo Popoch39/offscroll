@@ -1,0 +1,426 @@
+/// The session of one client: it exchanges inputs with the others, predicts those that are missing, and says when to
+/// save, load and advance the game.
+namespace net
+
+/// Frames between two recommendations to wait.
+priv const RECOMMENDATION_INTERVAL: i32 = 60
+/// Fewer frames ahead than this are not worth a wait.
+priv const MIN_RECOMMENDATION: i32 = 3
+/// Events that the user may leave unread. The oldest go first.
+priv const MAX_EVENT_QUEUE_SIZE: u64 = 100
+
+/// Local inputs that wait until every local player has one for the frame.
+@derive(Copy)
+struct OutgoingInputs {
+    frame: i32
+    inputs: [Option<PlayerInput>; 4] = [.None; 4]
+}
+
+@derive(Copy)
+struct PolledEvent {
+    event: ProtocolEvent
+    remote: u64
+}
+
+struct P2PSession {
+    num_players: u64
+    max_prediction: u64
+    sync_layer: SyncLayer
+    /// The frame from which a player who disconnected has to be simulated again.
+    disconnect_frame: i32 = NULL_FRAME
+    state: SessionState
+    socket: Mailbox = Mailbox {}
+
+    /// By player number.
+    players: [PlayerType; 4]
+    /// One for each peer.
+    remotes: Vec<UdpProtocol>
+    local_connect_status: [ConnectionStatus; 4] = [ConnectionStatus {}; 4]
+
+    next_recommended_sleep: i32 = 0
+    frames_ahead: i32 = 0
+
+    event_queue: std.VecDeque<GgrsEvent>
+    pending_local_inputs: [Option<PlayerInput>; 4] = [.None; 4]
+    /// In ascending order of frame.
+    outgoing_local_inputs: Vec<OutgoingInputs> = []
+    last_sent_outgoing_input_frame: i32 = NULL_FRAME
+
+    desync_detection: DesyncDetection
+    local_checksum_history: Vec<FrameChecksum> = []
+    last_sent_checksum_frame: i32 = NULL_FRAME
+
+    /// What the last `advance_frame` asks for.
+    requests: Vec<GgrsRequest> = []
+    polled: Vec<PolledEvent> = []
+}
+
+fn P2PSession.new(move remotes: Vec<UdpProtocol>, players: [PlayerType; 4], options: EndpointOptions, input_delay: u64) -> P2PSession {
+    let sync_layer = SyncLayer.new(options.num_players, options.max_prediction)
+    for i in 0..options.num_players {
+        if players[i] is .Local { let _ = sync_layer.set_frame_delay(i, input_delay) }
+    }
+    P2PSession {
+        num_players: options.num_players,
+        max_prediction: options.max_prediction,
+        sync_layer,
+        // Without endpoints, there is no need for a synchronization phase.
+        state: if remotes.is_empty() { .Running } else { .Synchronizing },
+        players,
+        remotes,
+        event_queue: std.VecDeque.with_capacity(MAX_EVENT_QUEUE_SIZE + 1),
+        desync_detection: options.desync_detection,
+    }
+}
+
+/// Registers the input of a local player for the current frame.
+fn P2PSession.add_local_input(mut s: P2PSession, player_handle: u64, input: u64) fails { GgrsError } {
+    if player_handle >= s.num_players || !(s.players[player_handle] is .Local) {
+        fail invalid("The player handle you provided is not referring to a local player.")
+    }
+    s.pending_local_inputs[player_handle] = .Some(PlayerInput.new(s.sync_layer.current_frame, input))
+}
+
+/// Simulates one more frame, by way of `requests`.
+fn P2PSession.advance_frame(mut s: P2PSession) needs { std.sys.Clock } fails { GgrsError } {
+    s.requests.clear()
+    s.poll_remote_clients()
+    if s.state != .Running { fail GgrsError.NotSynchronized }
+    for handle in 0..s.num_players {
+        if s.players[handle] is .Local && s.pending_local_inputs[handle] is .None {
+            fail GgrsError.InvalidRequest { info: "Missing local input for handle $handle while calling advance_frame()." }
+        }
+    }
+
+    // The timing matters. The sync layer marks a frame as confirmed as soon as it has asked for its correction, when the
+    // new checksum of that frame is not stored yet. So look at the checksums before it can mark any.
+    if s.desync_detection is .On(interval) {
+        s.check_checksum_send_interval(interval.to_i32())
+        s.compare_local_checksums_against_peers()
+    }
+
+    // In the first frame, we have to save the state.
+    if s.sync_layer.current_frame == 0 { s.requests.push(s.sync_layer.save_current_state()) }
+
+    s.update_player_disconnects()
+    s.advance_rollback_frame()
+    s.check_wait_recommendation()
+}
+
+/// Reads all messages, and does what has to happen as time passes. Call it often, even when no frame is due.
+fn P2PSession.poll_remote_clients(mut s: P2PSession) needs { std.sys.Clock } {
+    for i in 0..s.socket.arrived.len {
+        let from = s.socket.arrived.slots[i].peer
+        for r in 0..s.remotes.len() {
+            if s.remotes[r].peer_addr == from { s.remotes[r].handle_message(s.socket.arrived.slots[i]) }
+        }
+    }
+    s.socket.arrived.clear()
+
+    s.polled.clear()
+    for r in 0..s.remotes.len() {
+        if s.remotes[r].is_running() { s.remotes[r].update_local_frame_advantage(s.sync_layer.current_frame) }
+        s.remotes[r].poll(s.local_connect_status[0..s.num_players])
+        for i in 0..s.remotes[r].event_queue.len() {
+            s.polled.push(PolledEvent { event: s.remotes[r].event_queue[i], remote: r })
+        }
+        s.remotes[r].event_queue.clear()
+    }
+    for i in 0..s.polled.len() { s.handle_event(s.polled[i].event, s.polled[i].remote) }
+
+    for remote in mut s.remotes { remote.send_all_messages(mut s.socket) }
+}
+
+/// Goes on without a remote player, and without those who share the same address.
+fn P2PSession.disconnect_player(mut s: P2PSession, player_handle: u64) needs { std.sys.Clock } fails { GgrsError } {
+    if player_handle >= s.num_players { fail invalid("Invalid Player Handle.") }
+    if s.players[player_handle] is .Local { fail invalid("Local Player cannot be disconnected.") }
+    if s.local_connect_status[player_handle].disconnected { fail invalid("Player already disconnected.") }
+    s.disconnect_player_at_frame(player_handle, s.local_connect_status[player_handle].last_frame)
+}
+
+/// Changes the delay of a local player, even during a session.
+fn P2PSession.set_input_delay(mut s: P2PSession, player_handle: u64, delay: u64) needs { std.sys.Clock } fails { GgrsError } {
+    if player_handle >= s.num_players { fail invalid("Invalid player handle.") }
+    if !(s.players[player_handle] is .Local) { fail invalid("Cannot set input delay for a remote player or spectator.") }
+    // When the delay grows, the queue repeats the last input to fill the gap. The others need those inputs too, to see
+    // consecutive frames.
+    let fills = s.sync_layer.set_frame_delay(player_handle, delay)
+    for fill in fills {
+        s.local_connect_status[player_handle].last_frame = fill.frame
+        s.queue_outgoing_local_input(player_handle, fill)
+    }
+    s.send_ready_outgoing_inputs_to_remotes()
+}
+
+fn P2PSession.network_stats(s: P2PSession, player_handle: u64) -> NetworkStats needs { std.sys.Clock } fails { GgrsError } {
+    if player_handle < s.num_players {
+        if s.players[player_handle] is .Remote(addr) {
+            for r in 0..s.remotes.len() {
+                if s.remotes[r].peer_addr == addr { return s.remotes[r].network_stats()? }
+            }
+        }
+    }
+    fail invalid("Given player handle not referring to a remote player or spectator")
+}
+
+/// The latest frame for which all inputs are known.
+fn P2PSession.confirmed_frame(s: P2PSession) -> i32 {
+    let confirmed: i32 = std.i32.MAX
+    for i in 0..s.num_players {
+        let status = s.local_connect_status[i]
+        if !status.disconnected { confirmed = std.num.min(confirmed, status.last_frame) }
+    }
+    assert confirmed < std.i32.MAX
+    confirmed
+}
+
+priv fn P2PSession.register_local_inputs(mut s: P2PSession) needs { std.sys.Clock } {
+    for handle in 0..s.num_players {
+        if s.players[handle] is .Local {
+            if s.pending_local_inputs[handle] is .Some(input) {
+                let frame = s.sync_layer.add_local_input(handle, input)
+                if frame != NULL_FRAME {
+                    s.local_connect_status[handle].last_frame = frame
+                    s.queue_outgoing_local_input(handle, PlayerInput.new(frame, input.input))
+                }
+            }
+        }
+    }
+    s.send_ready_outgoing_inputs_to_remotes()
+}
+
+priv fn P2PSession.queue_outgoing_local_input(mut s: P2PSession, player_handle: u64, input: PlayerInput) {
+    assert input.frame != NULL_FRAME
+    // Nobody to send to: do not let the queue grow for ever.
+    if s.remotes.is_empty() { return }
+    let at: u64 = 0
+    while at < s.outgoing_local_inputs.len() && s.outgoing_local_inputs[at].frame < input.frame { at += 1 }
+    if at == s.outgoing_local_inputs.len() || s.outgoing_local_inputs[at].frame != input.frame {
+        s.outgoing_local_inputs.insert(at, OutgoingInputs { frame: input.frame }) catch { NotFound => { assert false } }
+    }
+    s.outgoing_local_inputs[at].inputs[player_handle] = .Some(input)
+}
+
+priv fn P2PSession.send_ready_outgoing_inputs_to_remotes(mut s: P2PSession) needs { std.sys.Clock } {
+    if s.remotes.is_empty() { return }
+    while s.next_complete_outgoing_input_frame() is .Some(at) {
+        let ready = s.outgoing_local_inputs[at]
+        // The index was just found.
+        let _ = s.outgoing_local_inputs.remove(at) catch { NotFound => return }
+        for remote in mut s.remotes {
+            remote.send_input(ready.inputs, s.local_connect_status[0..s.num_players])
+            remote.send_all_messages(mut s.socket)
+        }
+        s.last_sent_outgoing_input_frame = ready.frame
+    }
+}
+
+/// Before the first one is sent, the first frame that has inputs from all local players: with different delays, the
+/// earlier ones may never be complete. Then the next frame, once it is complete.
+priv fn P2PSession.next_complete_outgoing_input_frame(s: P2PSession) -> Option<u64> {
+    for at in 0..s.outgoing_local_inputs.len() {
+        let waiting = s.outgoing_local_inputs[at]
+        let next = s.last_sent_outgoing_input_frame == NULL_FRAME || waiting.frame == s.last_sent_outgoing_input_frame + 1
+        if next {
+            let complete = true
+            for handle in 0..s.num_players {
+                if s.players[handle] is .Local && waiting.inputs[handle] is .None { complete = false }
+            }
+            if complete { return .Some(at) }
+        }
+    }
+    .None
+}
+
+priv fn P2PSession.disconnect_player_at_frame(mut s: P2PSession, player_handle: u64, last_frame: i32) needs { std.sys.Clock } {
+    if s.players[player_handle] is .Remote(addr) {
+        for r in 0..s.remotes.len() {
+            if s.remotes[r].peer_addr == addr {
+                for i in 0..s.remotes[r].handles.len() { s.local_connect_status[s.remotes[r].handles[i]].disconnected = true }
+                s.remotes[r].disconnect()
+                // The player disconnected a few frames ago: simulate them again without that player.
+                if s.sync_layer.current_frame > last_frame { s.disconnect_frame = last_frame + 1 }
+            }
+        }
+    }
+    s.check_initial_sync()
+}
+
+/// Starts to run once every peer is synchronized.
+priv fn P2PSession.check_initial_sync(mut s: P2PSession) {
+    if s.state != .Synchronizing { return }
+    for r in 0..s.remotes.len() {
+        if !s.remotes[r].is_synchronized() { return }
+    }
+    s.state = .Running
+}
+
+priv fn P2PSession.advance_rollback_frame(mut s: P2PSession) needs { std.sys.Clock } {
+    let confirmed_frame = s.confirmed_frame()
+
+    // Check the consistency of the game, and roll back if necessary.
+    let first_incorrect = s.sync_layer.check_simulation_consistency(s.disconnect_frame)
+    if first_incorrect != NULL_FRAME {
+        s.adjust_gamestate(first_incorrect)
+        s.disconnect_frame = NULL_FRAME
+    }
+    s.requests.push(s.sync_layer.save_current_state())
+
+    s.sync_layer.set_last_confirmed_frame(confirmed_frame)
+    s.register_local_inputs()
+
+    let confirmed = s.sync_layer.last_confirmed_frame
+    let frames_ahead = if confirmed == NULL_FRAME { s.sync_layer.current_frame } else { s.sync_layer.current_frame - confirmed }
+    // Otherwise the prediction threshold is reached: skip this frame.
+    if frames_ahead < s.max_prediction.to_i32() {
+        s.requests.push(s.sync_layer.synchronized_inputs(s.local_connect_status[0..s.num_players]))
+        s.sync_layer.advance_frame()
+        s.pending_local_inputs = [.None; 4]
+    }
+}
+
+/// Goes back to `first_incorrect`, then simulates up to the current frame again with better inputs.
+priv fn P2PSession.adjust_gamestate(mut s: P2PSession, first_incorrect: i32) {
+    let current_frame = s.sync_layer.current_frame
+    s.requests.push(s.sync_layer.load_frame(first_incorrect))
+    s.sync_layer.reset_prediction()
+    for i in 0..current_frame - first_incorrect {
+        let advance = s.sync_layer.synchronized_inputs(s.local_connect_status[0..s.num_players])
+        // Save every state except the very first, which was just loaded.
+        if i > 0 { s.requests.push(s.sync_layer.save_current_state()) }
+        s.sync_layer.advance_frame()
+        s.requests.push(advance)
+    }
+    // Back where we started.
+    assert s.sync_layer.current_frame == current_frame
+}
+
+/// Learns from the peers who has disconnected, and when.
+priv fn P2PSession.update_player_disconnects(mut s: P2PSession) needs { std.sys.Clock } {
+    for handle in 0..s.num_players {
+        let queue_connected = true
+        let queue_min_confirmed: i32 = std.i32.MAX
+        for r in 0..s.remotes.len() {
+            if s.remotes[r].is_running() {
+                let status = s.remotes[r].peer_connect_status[handle]
+                queue_connected = queue_connected && !status.disconnected
+                queue_min_confirmed = std.num.min(queue_min_confirmed, status.last_frame)
+            }
+        }
+
+        let ours = s.local_connect_status[handle]
+        if !ours.disconnected { queue_min_confirmed = std.num.min(queue_min_confirmed, ours.last_frame) }
+
+        // The others may have lost that player further back than we did. Then we need to adjust again. This can happen when
+        // we detect our own disconnect at frame n, and later receive a disconnect notification for frame n-1.
+        if !queue_connected && (!ours.disconnected || ours.last_frame > queue_min_confirmed) {
+            s.disconnect_player_at_frame(handle, queue_min_confirmed)
+        }
+    }
+}
+
+/// Frames ahead of the slowest peer.
+priv fn P2PSession.max_frame_advantage(s: P2PSession) -> i32 {
+    let interval: Option<i32> = .None
+    for r in 0..s.remotes.len() {
+        for i in 0..s.remotes[r].handles.len() {
+            if !s.local_connect_status[s.remotes[r].handles[i]].disconnected {
+                let advantage = s.remotes[r].time_sync_layer.average_frame_advantage()
+                interval = .Some(std.num.max(interval ?? advantage, advantage))
+            }
+        }
+    }
+    interval ?? 0
+}
+
+priv fn P2PSession.check_wait_recommendation(mut s: P2PSession) {
+    s.frames_ahead = s.max_frame_advantage()
+    if s.sync_layer.current_frame > s.next_recommended_sleep && s.frames_ahead >= MIN_RECOMMENDATION {
+        s.next_recommended_sleep = s.sync_layer.current_frame + RECOMMENDATION_INTERVAL
+        s.push_event(.WaitRecommendation { skip_frames: s.frames_ahead.to_u32() })
+    }
+}
+
+priv fn P2PSession.push_event(mut s: P2PSession, event: GgrsEvent) {
+    s.event_queue.push_back(event)
+    if s.event_queue.len() > MAX_EVENT_QUEUE_SIZE { let _ = s.event_queue.pop_front() }
+}
+
+priv fn P2PSession.handle_event(mut s: P2PSession, event: ProtocolEvent, remote: u64) needs { std.sys.Clock } {
+    let addr = s.remotes[remote].peer_addr
+    match event {
+        .Synchronizing { total, count } => s.push_event(.Synchronizing { addr, total, count }),
+        .NetworkInterrupted(disconnect_timeout) => s.push_event(.NetworkInterrupted { addr, disconnect_timeout }),
+        .NetworkResumed => s.push_event(.NetworkResumed { addr }),
+        .Synchronized => {
+            s.check_initial_sync()
+            s.push_event(.Synchronized { addr })
+        }
+        .Disconnected => {
+            for i in 0..s.remotes[remote].handles.len() {
+                let handle = s.remotes[remote].handles[i]
+                s.disconnect_player_at_frame(handle, s.local_connect_status[handle].last_frame)
+            }
+            s.push_event(.Disconnected { addr })
+        }
+        .Input { input, player } => {
+            assert player < s.num_players
+            let status = s.local_connect_status[player]
+            if !status.disconnected {
+                assert status.last_frame == NULL_FRAME || status.last_frame + 1 == input.frame
+                s.local_connect_status[player].last_frame = input.frame
+                s.sync_layer.add_remote_input(player, input)
+            }
+        }
+    }
+}
+
+priv fn P2PSession.compare_local_checksums_against_peers(mut s: P2PSession) {
+    for r in 0..s.remotes.len() {
+        let i: u64 = 0
+        while i < s.remotes[r].pending_checksums.len() {
+            let theirs = s.remotes[r].pending_checksums[i]
+            let ours: Option<u64> = .None
+            // Otherwise we are still waiting for inputs for this frame.
+            if theirs.frame < s.sync_layer.last_confirmed_frame {
+                for k in 0..s.local_checksum_history.len() {
+                    if s.local_checksum_history[k].frame == theirs.frame { ours = .Some(s.local_checksum_history[k].checksum) }
+                }
+            }
+            if ours is .Some(checksum) {
+                if checksum != theirs.checksum {
+                    s.push_event(.DesyncDetected {
+                        frame: theirs.frame,
+                        local_checksum: checksum,
+                        remote_checksum: theirs.checksum,
+                        addr: s.remotes[r].peer_addr,
+                    })
+                }
+                let _ = s.remotes[r].pending_checksums.remove(i) catch { NotFound => return }
+            } else {
+                i += 1
+            }
+        }
+    }
+}
+
+priv fn P2PSession.check_checksum_send_interval(mut s: P2PSession, interval: i32) needs { std.sys.Clock } {
+    let last = s.sync_layer.last_confirmed_frame
+    let frame_to_send = if s.last_sent_checksum_frame == NULL_FRAME { interval } else { s.last_sent_checksum_frame + interval }
+    if frame_to_send > last { return }
+    let found = s.sync_layer.saved_state_by_frame(frame_to_send)
+    if found is .None { found = s.sync_layer.latest_saved_state_in_range(frame_to_send, last) }
+    let .Some(cell) = found else { return }
+    let .Some(checksum) = s.sync_layer.saved_states.states[cell].checksum else { return }
+
+    let frame = s.sync_layer.saved_states.states[cell].frame
+    for remote in mut s.remotes { remote.send_checksum_report(frame, checksum) }
+    s.last_sent_checksum_frame = frame
+    // Keep it for a later comparison.
+    s.local_checksum_history.push(FrameChecksum { frame, checksum })
+    if s.local_checksum_history.len() > MAX_CHECKSUM_HISTORY_SIZE {
+        let oldest_frame_to_keep = frame - (MAX_CHECKSUM_HISTORY_SIZE.to_i32() - 1) * interval
+        s.local_checksum_history.retain { known => known.frame >= oldest_frame_to_keep }
+    }
+}

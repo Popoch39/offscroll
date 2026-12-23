@@ -1,0 +1,193 @@
+/// The input queue, the sync layer and the time sync, as GGRS tests them.
+namespace net
+
+priv fn at(frame: i32, input: u64) -> PlayerInput { PlayerInput.new(frame, input) }
+
+/// A queue that got its first inputs, each equal to its frame.
+priv fn filled(count: i32) -> InputQueue {
+    let queue = InputQueue {}
+    for i in 0..count { assert queue.add_input(at(i, i.to_u64())) == i }
+    queue
+}
+
+test "an input for the wrong frame is dropped" {
+    let queue = filled(1)
+    assert queue.add_input(at(3, 0)) == NULL_FRAME
+    assert queue.add_input(at(0, 0)) == NULL_FRAME
+}
+
+test "inputs come back in order" {
+    let queue = InputQueue {}
+    for i in 0..10i32 {
+        let _ = queue.add_input(at(i, i.to_u64()))
+        assert queue.last_added_frame == i && queue.length == i.to_u64() + 1
+        assert queue.input(i).0 == i.to_u64()
+    }
+}
+
+test "delayed inputs come later" {
+    let queue = InputQueue {}
+    let _ = queue.set_frame_delay(2)
+    for i in 0..10i32 {
+        let _ = queue.add_input(at(i, i.to_u64()))
+        assert queue.last_added_frame == i + 2 && queue.length == i.to_u64() + 3
+        assert queue.input(i).0 == std.num.max(0i32, i - 2).to_u64()
+    }
+}
+
+test "a missing input is predicted to repeat the last one" {
+    let queue = InputQueue {}
+    let _ = queue.add_input(at(0, 77))
+    let (input, status) = queue.input(1)
+    assert input == 77 && status == .Predicted
+}
+
+test "only a wrong prediction is incorrect" {
+    for (real, wrong) in [(5u64, NULL_FRAME), (99u64, 1i32)] {
+        let queue = InputQueue {}
+        let _ = queue.add_input(at(0, 5))
+        let _ = queue.input(1)
+        let _ = queue.add_input(at(1, real))
+        assert queue.first_incorrect_frame == wrong
+        queue.reset_prediction()
+        assert queue.first_incorrect_frame == NULL_FRAME && queue.last_requested_frame == NULL_FRAME
+    }
+}
+
+test "confirmed inputs can be read, then discarded" {
+    let queue = filled(10)
+    assert queue.confirmed_input(3).frame == 3 && queue.confirmed_input(3).input == 3
+    queue.discard_confirmed_frames(5)
+    assert queue.length < 10
+}
+
+test "a longer delay repeats the last input to fill the gap" {
+    let queue = filled(5)
+    let fills = queue.set_frame_delay(2)
+    assert fills.len() == 2
+    assert fills[0].frame == 5 && fills[0].input == 4
+    assert fills[1].frame == 6 && fills[1].input == 4
+    assert queue.add_input(at(5, 5)) != NULL_FRAME
+}
+
+test "a shorter delay drops inputs, then goes on" {
+    let queue = InputQueue {}
+    let _ = queue.set_frame_delay(3)
+    for i in 0..5i32 { assert queue.add_input(at(i, 0)) != NULL_FRAME }
+    let _ = queue.set_frame_delay(1)
+    let accepted: u64 = 0
+    for i in 5..10i32 {
+        if queue.add_input(at(i, 0)) != NULL_FRAME { accepted += 1 }
+    }
+    assert accepted > 0
+}
+
+test "the queue wraps around" {
+    let queue = InputQueue {}
+    for i in 0..200i32 {
+        assert queue.add_input(at(i, i.to_u64())) != NULL_FRAME
+        if i > 0 && i % 64 == 0 { queue.discard_confirmed_frames(i - 1) }
+    }
+}
+
+// ---------------------------------------------------------------- sync layer
+
+/// The inputs of the next frame, and what is known about them.
+priv fn inputs_of(mut layer: SyncLayer, status: [ConnectionStatus]) -> ([u64; 4], [InputStatus; 4]) {
+    if layer.synchronized_inputs(status) is .AdvanceFrame { inputs, statuses } { return (inputs, statuses) }
+    assert false
+    ([0; 4], [InputStatus.Confirmed; 4])
+}
+
+priv fn save(mut layer: SyncLayer) {
+    if layer.save_current_state() is .SaveGameState { cell, frame } {
+        layer.saved_states.save(cell, frame, sim.MatchState {}, .None)
+    }
+}
+
+test "each player has their own delay" {
+    let layer = SyncLayer.new(2, 8)
+    let _ = layer.set_frame_delay(0, 2)
+    let status = [ConnectionStatus {}; 2]
+    for i in 0..20i32 {
+        layer.add_remote_input(0, at(i, i.to_u64()))
+        layer.add_remote_input(1, at(i, i.to_u64()))
+        status[0].last_frame = i
+        status[1].last_frame = i
+        if i >= 3 {
+            let (inputs, _) = inputs_of(mut layer, status)
+            assert inputs[0] == i.to_u64() - 2 && inputs[1] == i.to_u64()
+        }
+        layer.advance_frame()
+    }
+    assert layer.current_frame == 20
+}
+
+test "saved states are found by frame" {
+    let layer = SyncLayer.new(1, 8)
+    assert layer.saved_state_by_frame(0) is .None
+    for target in [0i32, 4, 7] {
+        while layer.current_frame < target { layer.advance_frame() }
+        save(mut layer)
+        assert layer.last_saved_frame == target
+        assert layer.saved_state_by_frame(target) is .Some(_)
+    }
+    assert layer.saved_states.states[layer.latest_saved_state_in_range(1, 6) ?? 99].frame == 4
+    assert layer.saved_states.states[layer.latest_saved_state_in_range(0, 3) ?? 99].frame == 0
+    assert layer.latest_saved_state_in_range(1, 3) is .None
+}
+
+test "loading a frame goes back to it" {
+    let layer = SyncLayer.new(1, 8)
+    save(mut layer)
+    for _ in 0..3u32 { layer.advance_frame() }
+    assert layer.current_frame == 3
+    assert layer.load_frame(0) is .LoadGameState { .. }
+    assert layer.current_frame == 0
+}
+
+test "the first wrong prediction is where to go back to" {
+    let layer = SyncLayer.new(1, 8)
+    let status = [ConnectionStatus {}]
+    layer.add_remote_input(0, at(0, 5))
+    let _ = layer.synchronized_inputs(status)
+    layer.advance_frame()
+    assert layer.check_simulation_consistency(NULL_FRAME) == NULL_FRAME
+    let _ = layer.synchronized_inputs(status)
+    layer.add_remote_input(0, at(1, 99))
+    assert layer.check_simulation_consistency(NULL_FRAME) == 1
+}
+
+test "frames are confirmed" {
+    let layer = SyncLayer.new(1, 8)
+    for i in 0..10i32 {
+        layer.add_remote_input(0, at(i, 0))
+        layer.advance_frame()
+    }
+    layer.set_last_confirmed_frame(5)
+    assert layer.last_confirmed_frame == 5
+}
+
+test "a player who is gone presses nothing" {
+    let layer = SyncLayer.new(2, 8)
+    let status = [ConnectionStatus {}, ConnectionStatus { disconnected: true }]
+    layer.add_remote_input(0, at(0, 42))
+    let (inputs, statuses) = inputs_of(mut layer, status)
+    assert inputs[0] == 42 && statuses[0] == .Confirmed
+    assert inputs[1] == 0 && statuses[1] == .Disconnected
+}
+
+// ---------------------------------------------------------------- time sync
+
+test "the frame advantage is averaged over the last frames" {
+    for (local, remote, expected) in [(0i32, 0i32, 0i32), (5, -5, -5), (-1, 1, 1), (-4, 4, 4), (-40, 40, 40), (2, 6, 2)] {
+        let sync = TimeSync {}
+        for i in 0..60i32 { sync.advance_frame(i, local, remote) }
+        assert sync.average_frame_advantage() == expected
+    }
+    let sync = TimeSync {}
+    for i in 0..10i32 { sync.advance_frame(i, -30, 30) }
+    assert sync.average_frame_advantage() == 10
+    for i in 0..30i32 { sync.advance_frame(i, 0, 0) }
+    assert sync.average_frame_advantage() == 0
+}

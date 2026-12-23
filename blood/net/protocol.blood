@@ -1,0 +1,424 @@
+/// One peer: the handshake, the inputs and their acknowledgements, and what is known of the connection.
+namespace net
+
+/// Round trips needed to consider a client synchronized.
+const NUM_SYNC_PACKETS: u32 = 5
+priv const UDP_SHUTDOWN_TIMER: u64 = 5000 * MILLI
+/// Pending inputs that a peer may leave without acknowledgement.
+const PENDING_OUTPUT_SIZE: u64 = 128
+priv const SYNC_RETRY_INTERVAL: u64 = 200 * MILLI
+/// Inputs are sent again when nothing arrives for this long.
+priv const RUNNING_RETRY_INTERVAL: u64 = 200 * MILLI
+priv const KEEP_ALIVE_INTERVAL: u64 = 200 * MILLI
+priv const QUALITY_REPORT_INTERVAL: u64 = 200 * MILLI
+const MAX_CHECKSUM_HISTORY_SIZE: u64 = 32
+
+/// Nanoseconds in a millisecond.
+const MILLI: u64 = 1000000
+
+fn millis_since_epoch() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1000000).to_u64() }
+
+/// The bytes of the default input for a number of players.
+priv fn zeroed(num_players: u64) -> InputBytes { InputBytes { len: 8 * num_players } }
+
+/// Packs the inputs that are there, in ascending order of player.
+fn pack_inputs(inputs: [Option<PlayerInput>; 4]) -> InputBytes {
+    let packed = InputBytes {}
+    for slot in inputs {
+        if slot is .Some(input) {
+            assert packed.frame == NULL_FRAME || input.frame == NULL_FRAME || packed.frame == input.frame
+            if input.frame != NULL_FRAME { packed.frame = input.frame }
+            for i in 0..8u64 { packed.push((input.input >> (i * 8)).to_u8()) }
+        }
+    }
+    packed
+}
+
+priv fn unpack_input(packed: InputBytes, player: u64) -> u64 {
+    let input: u64 = 0
+    for i in 0..8u64 { input = input | (packed.bytes[player * 8 + i].to_u64() << (i * 8)) }
+    input
+}
+
+@derive(Copy, Eq)
+enum ProtocolEvent {
+    /// The session is synchronizing with the peer.
+    Synchronizing { total: u32, count: u32 },
+    Synchronized,
+    Input { input: PlayerInput, player: u64 },
+    Disconnected,
+    NetworkInterrupted { disconnect_timeout: u64 },
+    NetworkResumed,
+}
+
+@derive(Copy, Eq)
+enum ProtocolState {
+    Initializing,
+    Synchronizing,
+    Running,
+    Disconnected,
+    Shutdown,
+}
+
+/// What is known of the connection to a peer.
+@derive(Copy, Eq)
+struct NetworkStats {
+    send_queue_len: u64
+    /// Round trip in milliseconds.
+    ping: u64
+    /// How far the local client is behind the remote one, by its own measure and by theirs.
+    local_frames_behind: i32
+    remote_frames_behind: i32
+}
+
+struct UdpProtocol {
+    num_players: u64
+    handles: Vec<u64>
+    send_queue: MessageQueue = MessageQueue {}
+    event_queue: Vec<ProtocolEvent> = []
+
+    state: ProtocolState = ProtocolState.Initializing
+    sync_remaining_roundtrips: u32 = NUM_SYNC_PACKETS
+    sync_random_requests: Vec<u32> = []
+    running_last_quality_report: u64
+    running_last_input_recv: u64
+    disconnect_notify_sent: bool = false
+    disconnect_event_sent: bool = false
+
+    disconnect_timeout: u64
+    disconnect_notify_start: u64
+    shutdown_timeout: u64
+    fps: u64
+    magic: u16
+    /// Numbers that a peer has to send back.
+    rng: sim.Rng
+
+    peer_addr: u8
+    remote_magic: u16 = 0
+    peer_connect_status: [ConnectionStatus; 4] = [ConnectionStatus {}; 4]
+
+    /// Inputs that the peer has not acknowledged.
+    pending_output: std.VecDeque<InputBytes>
+    last_acked_input: InputBytes
+    max_prediction: u64
+    /// Recent inputs of the peer. New ones are encoded as a difference with one of them.
+    recv_inputs: Vec<InputBytes>
+    raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    encoded: std.bytes.Bytes = std.bytes.Bytes.new()
+    decoded: Vec<InputBytes> = []
+
+    time_sync_layer: TimeSync = TimeSync {}
+    local_frame_advantage: i32 = 0
+    remote_frame_advantage: i32 = 0
+
+    stats_start_time: u64 = 0
+    round_trip_time: u64 = 0
+    last_send_time: u64
+    last_sync_request_time: u64
+    last_recv_time: u64
+
+    pending_checksums: Vec<FrameChecksum> = []
+    desync_detection: DesyncDetection
+}
+
+/// What the builder knows of every peer.
+@derive(Copy)
+struct EndpointOptions {
+    num_players: u64
+    local_players: u64
+    max_prediction: u64
+    disconnect_timeout: u64
+    disconnect_notify_start: u64
+    fps: u64
+    desync_detection: DesyncDetection
+}
+
+/// `handles` in ascending order. `seed` makes the numbers of the handshake.
+fn UdpProtocol.new(move handles: Vec<u64>, peer_addr: u8, options: EndpointOptions, seed: u64) -> UdpProtocol needs { std.sys.Clock } {
+    let rng = sim.Rng.new(seed)
+    let magic: u16 = 0
+    while magic == 0 { magic = rng.draw().to_u16() }
+    let now = std.sys.Clock.now()
+    let recv_inputs: Vec<InputBytes> = Vec.with_capacity(64)
+    recv_inputs.push(zeroed(handles.len()))
+    UdpProtocol {
+        num_players: options.num_players,
+        handles,
+        running_last_quality_report: now,
+        running_last_input_recv: now,
+        disconnect_timeout: options.disconnect_timeout,
+        disconnect_notify_start: options.disconnect_notify_start,
+        shutdown_timeout: now,
+        fps: options.fps,
+        magic,
+        rng,
+        peer_addr,
+        pending_output: std.VecDeque.with_capacity(PENDING_OUTPUT_SIZE + 1),
+        last_acked_input: zeroed(options.local_players),
+        max_prediction: options.max_prediction,
+        recv_inputs,
+        last_send_time: now,
+        last_sync_request_time: now,
+        last_recv_time: now,
+        desync_detection: options.desync_detection,
+    }
+}
+
+fn UdpProtocol.update_local_frame_advantage(mut p: UdpProtocol, local_frame: i32) {
+    let last = p.last_recv_frame()
+    if local_frame == NULL_FRAME || last == NULL_FRAME { return }
+    // Estimate which frame the other client is on: the last frame they gave us, plus some for the trip of the packet.
+    let ping = std.num.min(p.round_trip_time / 2, 1000000)
+    let remote_frame = last + (ping * p.fps / 1000).to_i32()
+    // Our frame "advantage" is how many frames we are behind the remote client: an advantage, because they will have to
+    // predict more often.
+    p.local_frame_advantage = remote_frame - local_frame
+}
+
+fn UdpProtocol.network_stats(p: UdpProtocol) -> NetworkStats needs { std.sys.Clock } fails { GgrsError } {
+    if p.state != .Synchronizing && p.state != .Running { fail GgrsError.NotSynchronized }
+    if millis_since_epoch().saturating_sub(p.stats_start_time) < 1000 { fail GgrsError.NotEnoughData }
+    NetworkStats {
+        ping: p.round_trip_time,
+        send_queue_len: p.pending_output.len(),
+        local_frames_behind: p.local_frame_advantage,
+        remote_frames_behind: p.remote_frame_advantage,
+    }
+}
+
+fn UdpProtocol.is_synchronized(p: UdpProtocol) -> bool { p.state is .Running | .Disconnected | .Shutdown }
+
+fn UdpProtocol.is_running(p: UdpProtocol) -> bool { p.state == .Running }
+
+fn UdpProtocol.disconnect(mut p: UdpProtocol) needs { std.sys.Clock } {
+    if p.state == .Shutdown { return }
+    p.state = .Disconnected
+    p.shutdown_timeout = std.sys.Clock.now() + UDP_SHUTDOWN_TIMER
+}
+
+fn UdpProtocol.synchronize(mut p: UdpProtocol) needs { std.sys.Clock } {
+    assert p.state == .Initializing
+    p.state = .Synchronizing
+    p.sync_remaining_roundtrips = NUM_SYNC_PACKETS
+    p.stats_start_time = millis_since_epoch()
+    p.send_sync_request()
+}
+
+/// What has to happen as time passes. The events are left in `event_queue`.
+fn UdpProtocol.poll(mut p: UdpProtocol, connect_status: [ConnectionStatus]) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    match p.state {
+        .Synchronizing => {
+            if p.last_sync_request_time + SYNC_RETRY_INTERVAL < now { p.send_sync_request() }
+        }
+        .Running => {
+            // Send the pending inputs again if nothing has come for some time.
+            if p.running_last_input_recv + RUNNING_RETRY_INTERVAL < now {
+                p.send_pending_output(connect_status)
+                p.running_last_input_recv = now
+            }
+            if p.running_last_quality_report + QUALITY_REPORT_INTERVAL < now { p.send_quality_report() }
+            if p.last_send_time + KEEP_ALIVE_INTERVAL < now { p.queue_message(.KeepAlive, false) }
+
+            if !p.disconnect_notify_sent && p.last_recv_time + p.disconnect_notify_start < now {
+                let left = p.disconnect_timeout.saturating_sub(p.disconnect_notify_start)
+                p.event_queue.push(.NetworkInterrupted { disconnect_timeout: left / MILLI })
+                p.disconnect_notify_sent = true
+            }
+            if !p.disconnect_event_sent && p.last_recv_time + p.disconnect_timeout < now {
+                p.event_queue.push(.Disconnected)
+                p.disconnect_event_sent = true
+            }
+        }
+        .Disconnected => {
+            if p.shutdown_timeout < now { p.state = .Shutdown }
+        }
+        .Initializing | .Shutdown => {}
+    }
+}
+
+priv fn UdpProtocol.pop_pending_output(mut p: UdpProtocol, ack_frame: i32) {
+    let more = true
+    while more {
+        more = false
+        if p.pending_output.front() is .Some(input) { more = input.frame <= ack_frame }
+        if more {
+            if p.pending_output.pop_front() is .Some(input) { p.last_acked_input = input }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- sending
+
+/// Hands everything over to the network.
+fn UdpProtocol.send_all_messages(mut p: UdpProtocol, mut socket: Mailbox) {
+    if p.state != .Shutdown {
+        for i in 0..p.send_queue.len { socket.send_to(p.send_queue.slots[i], p.peer_addr) }
+    }
+    p.send_queue.clear()
+}
+
+/// Sends the local inputs of one frame, with those that are still pending.
+fn UdpProtocol.send_input(mut p: UdpProtocol, inputs: [Option<PlayerInput>; 4], connect_status: [ConnectionStatus]) needs { std.sys.Clock } {
+    if p.state != .Running { return }
+    let endpoint_data = pack_inputs(inputs)
+    p.time_sync_layer.advance_frame(endpoint_data.frame, p.local_frame_advantage, p.remote_frame_advantage)
+    p.pending_output.push_back(endpoint_data)
+    // A player who does not acknowledge stops us long before this.
+    if p.pending_output.len() > PENDING_OUTPUT_SIZE { p.event_queue.push(.Disconnected) }
+    p.send_pending_output(connect_status)
+}
+
+priv fn UdpProtocol.send_pending_output(mut p: UdpProtocol, connect_status: [ConnectionStatus]) needs { std.sys.Clock } {
+    let first: i32 = NULL_FRAME
+    if p.pending_output.front() is .Some(input) { first = input.frame } else { return }
+    assert p.last_acked_input.frame == NULL_FRAME || p.last_acked_input.frame + 1 == first
+    encode(p.last_acked_input, p.pending_output, mut p.raw, mut p.encoded)
+    let body = InputMessage {
+        players: connect_status.len(),
+        disconnect_requested: p.state == .Disconnected,
+        start_frame: first,
+        ack_frame: p.last_recv_frame(),
+    }
+    for i in 0..connect_status.len() { body.peer_connect_status[i] = connect_status[i] }
+    p.queue_message(.Input(body), true)
+}
+
+priv fn UdpProtocol.send_sync_request(mut p: UdpProtocol) needs { std.sys.Clock } {
+    p.last_sync_request_time = std.sys.Clock.now()
+    let random_request = p.rng.draw().to_u32()
+    p.sync_random_requests.push(random_request)
+    p.queue_message(.SyncRequest { random_request }, false)
+}
+
+priv fn UdpProtocol.send_quality_report(mut p: UdpProtocol) needs { std.sys.Clock } {
+    p.running_last_quality_report = std.sys.Clock.now()
+    let frame_advantage = std.num.max(std.num.min(p.local_frame_advantage, 32767), -32768).to_i16()
+    p.queue_message(.QualityReport { frame_advantage, ping: millis_since_epoch() }, false)
+}
+
+fn UdpProtocol.send_checksum_report(mut p: UdpProtocol, frame: i32, checksum: u64) needs { std.sys.Clock } {
+    p.queue_message(.ChecksumReport { checksum, frame }, false)
+}
+
+/// `with_inputs` adds the inputs that were just encoded.
+priv fn UdpProtocol.queue_message(mut p: UdpProtocol, body: MessageBody, with_inputs: bool) needs { std.sys.Clock } {
+    p.last_send_time = std.sys.Clock.now()
+    let len = if with_inputs { p.encoded.len() } else { 0 }
+    p.send_queue.push(p.peer_addr, p.magic, body, p.encoded.view_of()[0..len])
+}
+
+// ---------------------------------------------------------------- receiving
+
+fn UdpProtocol.handle_message(mut p: UdpProtocol, msg: Message) needs { std.sys.Clock } {
+    if p.state == .Shutdown { return }
+    // Once the magic of the peer is known, another one is a stranger.
+    if p.remote_magic != 0 && msg.magic != p.remote_magic { return }
+
+    p.last_recv_time = std.sys.Clock.now()
+    if p.disconnect_notify_sent && p.state == .Running {
+        p.disconnect_notify_sent = false
+        p.event_queue.push(.NetworkResumed)
+    }
+
+    match msg.body {
+        .SyncRequest(random_request) => p.queue_message(.SyncReply { random_reply: random_request }, false),
+        .SyncReply(random_reply) => p.on_sync_reply(msg.magic, random_reply),
+        .Input(body) => p.on_input(body, msg.bytes.view_of()),
+        .InputAck(ack_frame) => p.pop_pending_output(ack_frame),
+        .QualityReport { frame_advantage, ping } => {
+            p.remote_frame_advantage = frame_advantage.to_i32()
+            p.queue_message(.QualityReply { pong: ping }, false)
+        }
+        // If the clock went backward or the remote sent a tampered value, this is a trip of 0 ms.
+        .QualityReply(pong) => p.round_trip_time = millis_since_epoch().saturating_sub(pong),
+        .ChecksumReport { checksum, frame } => p.on_checksum_report(frame, checksum),
+        .KeepAlive => {}
+    }
+}
+
+priv fn UdpProtocol.on_sync_reply(mut p: UdpProtocol, magic: u16, random_reply: u32) needs { std.sys.Clock } {
+    if p.state != .Synchronizing { return }
+    let known = false
+    for i in 0..p.sync_random_requests.len() { known = known || p.sync_random_requests[i] == random_reply }
+    if !known { return }
+    p.sync_random_requests.retain { number => number != random_reply }
+
+    // The reply is good: ask again until there were enough round trips.
+    p.sync_remaining_roundtrips -= 1
+    if p.sync_remaining_roundtrips > 0 {
+        let count = NUM_SYNC_PACKETS - p.sync_remaining_roundtrips
+        p.event_queue.push(.Synchronizing { total: NUM_SYNC_PACKETS, count })
+        p.send_sync_request()
+    } else {
+        p.state = .Running
+        p.event_queue.push(.Synchronized)
+        // The remote endpoint is now "authorized".
+        p.remote_magic = magic
+    }
+}
+
+priv fn UdpProtocol.on_input(mut p: UdpProtocol, body: InputMessage, bytes: [u8]) needs { std.sys.Clock } {
+    if !body.disconnect_requested && body.players != p.num_players { return }
+    if body.start_frame < 0 { return }
+
+    p.pop_pending_output(body.ack_frame)
+
+    if body.disconnect_requested {
+        if p.state != .Disconnected && !p.disconnect_event_sent {
+            p.event_queue.push(.Disconnected)
+            p.disconnect_event_sent = true
+        }
+    } else {
+        for i in 0..p.num_players {
+            let theirs = body.peer_connect_status[i]
+            let known = p.peer_connect_status[i]
+            p.peer_connect_status[i] = ConnectionStatus {
+                disconnected: theirs.disconnected || known.disconnected,
+                last_frame: std.num.max(known.last_frame, theirs.last_frame),
+            }
+        }
+    }
+
+    // Without any input yet, decode with the blank input. Otherwise with the one before the start of the new ones.
+    let decode_frame = if p.last_recv_frame() == NULL_FRAME { NULL_FRAME } else { body.start_frame - 1 }
+    let .Some(at) = p.recv_inputs.find_index { input => input.frame == decode_frame } else { return }
+    p.running_last_input_recv = std.sys.Clock.now()
+    decode(p.recv_inputs[at], bytes, mut p.raw, mut p.decoded) catch { BadBytes { .. } => return }
+
+    for i in 0..p.decoded.len() {
+        let frame = body.start_frame + i.to_i32()
+        if frame > p.last_recv_frame() {
+            let input = InputBytes { frame, ..p.decoded[i] }
+            // Not the shape of one input per player.
+            if input.len != 8 * p.handles.len() { return }
+            p.recv_inputs.push(input)
+            for player in 0..p.handles.len() {
+                p.event_queue.push(.Input { input: PlayerInput.new(frame, unpack_input(input, player)), player: p.handles[player] })
+            }
+        }
+    }
+
+    p.queue_message(.InputAck { ack_frame: p.last_recv_frame() }, false)
+
+    let oldest = p.last_recv_frame() - 2 * p.max_prediction.to_i32()
+    p.recv_inputs.retain { input => input.frame >= oldest }
+}
+
+priv fn UdpProtocol.on_checksum_report(mut p: UdpProtocol, frame: i32, checksum: u64) {
+    // Both sides have to be configured alike.
+    let .On(interval) = p.desync_detection else { return }
+    if p.pending_checksums.len() >= MAX_CHECKSUM_HISTORY_SIZE {
+        let oldest_frame_to_keep = frame.saturating_sub((MAX_CHECKSUM_HISTORY_SIZE.to_i32() - 1) * interval.to_i32())
+        p.pending_checksums.retain { known => known.frame >= oldest_frame_to_keep }
+    }
+    p.pending_checksums.retain { known => known.frame != frame }
+    p.pending_checksums.push(FrameChecksum { frame, checksum })
+}
+
+/// The latest frame received from the peer.
+fn UdpProtocol.last_recv_frame(p: UdpProtocol) -> i32 {
+    let last: i32 = NULL_FRAME
+    for i in 0..p.recv_inputs.len() { last = std.num.max(last, p.recv_inputs[i].frame) }
+    last
+}

@@ -1,0 +1,547 @@
+/// Before the match: who plays, with what, and whether everyone can reach everyone.
+///
+/// Every message repeats the sender's whole situation a few times per second, so a lost packet needs no special care.
+namespace net
+
+/// Used when an address does not name a port.
+pub const DEFAULT_PORT: u16 = 7475
+
+priv const SEND_EVERY: u64 = 50 * MILLI
+priv const NO_ANSWER_AFTER: u64 = 8000 * MILLI
+priv const SILENT_AFTER: u64 = 5000 * MILLI
+/// Time for all players to reach each other once the host has started the match.
+priv const MEET_WITHIN: u64 = 10000 * MILLI
+
+/// Where the lobby stands, for the screen.
+@derive(Copy, Eq)
+pub enum Stage {
+    /// No answer from the host yet.
+    Connecting,
+    /// Choosing fighters.
+    Open,
+    /// The host has started the match, the players are finding each other.
+    Starting,
+}
+
+@derive(Copy)
+struct Guest {
+    address: std.sys.SocketAddr
+    nonce: u64
+    player: Player
+    heard: u64
+    ping: Ping = Ping {}
+}
+
+/// What a guest knows about the host.
+@derive(Copy)
+struct Calling {
+    host: std.sys.SocketAddr
+    nonce: u64
+    token: u64 = 0
+    seat: Option<u8> = .None
+    heard: u64
+    ping: Ping = Ping {}
+}
+
+@derive(Copy)
+enum Role {
+    /// `token` is given to guests who prove that they receive at their address.
+    Host { token: u64 },
+    /// Looking up the host's name, which can take seconds.
+    Resolving { lookup: Lookup, port: u16 },
+    Guest(Calling),
+    /// The name is found, or nobody has it.
+    Idle,
+}
+
+/// The players meeting each other directly, before the first tick.
+@derive(Copy)
+struct Meeting {
+    agreement: Agreement
+    since: u64
+    /// Players we hear, a bit each.
+    heard: u8 = 0
+    /// Players who hear everyone.
+    ready: u8 = 0
+}
+
+fn Meeting.everyone(m: Meeting) -> u8 {
+    let bits: u8 = 0
+    for p in 0..sim.MAX_FIGHTERS {
+        if m.agreement.setup.players[p] is .Some(_) { bits = bits | bit(p) }
+    }
+    bits
+}
+
+fn Meeting.others(m: Meeting) -> u8 { m.everyone() & ~bit(m.agreement.me.to_u64()) }
+
+/// The seat of a player at this address.
+fn Meeting.seat_of(m: Meeting, address: std.sys.SocketAddr) -> Option<u8> {
+    for p in 0..sim.MAX_FIGHTERS {
+        if m.agreement.addresses[p] is .Some(a) && a == address { return .Some(p.to_u8()) }
+    }
+    .None
+}
+
+pub linear struct Lobby {
+    /// Gone once the match has taken it, or while the host's name is being looked up. A list, because what is in an
+    /// `Option` cannot be changed in place.
+    links: Vec<Link>
+    epoch: u64
+    identity: Identity
+    me: Player
+    seats: [Option<Player>; 4] = [.None; 4]
+    role: Role
+    /// Those of the host.
+    guests: Vec<Guest> = []
+    meeting: Option<Meeting> = .None
+    next_send: u64 = 0
+    /// Ticks before a local input takes effect, up to `MAX_DELAY`. Each tick of delay hides 17 ms of latency, and is
+    /// felt by the player. Can be changed until the match starts, and may differ between players.
+    pub delay: u8 = 2
+}
+
+/// Opens a lobby on this port, 0 for any free one.
+pub fn Lobby.host(port: u16, identity: Identity, me: Player) -> Lobby needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error } {
+    let token = secret()?
+    let link = Link.bind(std.sys.SocketAddr.unspecified(port)) catch { e => fail Error.Io(e) }
+    Lobby.new(alone(move link), identity, me, .Host { token })
+}
+
+/// Joins a host given as `address`, `address:port`, `name` or `name:port`. Returns at once: poll to know more.
+pub fn Lobby.join(address: str, identity: Identity, me: Player) -> Lobby needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+    let text = address.trim()
+    if parse_ip(text) is .Some(host) {
+        if host.port() == 0 { fail Error.BadAddress(address.clone()) }
+        let link = call(host)?
+        errdefer (move link).close()
+        let nonce = secret()?
+        return Lobby.new(alone(move link), identity, me, .Guest(Calling { host, nonce, heard: 0 }))
+    }
+    let .Some((name, port)) = split_port(text) else { fail Error.BadAddress(address.clone()) }
+    if name.is_empty() || !is_name(name) { fail Error.BadAddress(address.clone()) }
+    let lookup = Names.start(name) catch { e => fail Error.Io(e) }
+    Lobby.new(Vec.new_linear<Link>(), identity, me, .Resolving { lookup, port })
+}
+
+priv fn alone(move link: Link) -> Vec<Link> {
+    let links = Vec.new_linear<Link>()
+    links.push_linear(move link)
+    links
+}
+
+priv fn Lobby.new(move links: Vec<Link>, identity: Identity, me: Player, role: Role) -> Lobby needs { std.sys.Clock } {
+    let lobby = Lobby { links: move links, epoch: std.sys.Clock.now(), identity, me, role }
+    lobby.seat_everyone()
+    lobby
+}
+
+/// A socket to talk to this host.
+priv fn call(host: std.sys.SocketAddr) -> Link needs { std.sys.Net } fails { Error } {
+    let any = if host.is_v4() { std.sys.SocketAddr.unspecified(0) } else { std.sys.SocketAddr.unspecified_v6(0) }
+    Link.bind(any) catch { e => fail Error.Io(e) }
+}
+
+/// The port to give to the others.
+pub fn Lobby.port(l: Lobby) -> Option<u16> needs { std.sys.Net } {
+    if l.links.is_empty_linear() { return .None }
+    let port = try std.sys.Net.local_port(l.links[0].socket)
+    if port is .Ok(number) { .Some(number) } else { .None }
+}
+
+pub fn Lobby.stage(l: Lobby) -> Stage {
+    if l.meeting is .Some(_) { return .Starting }
+    match l.role {
+        .Host { .. } => .Open,
+        .Guest(calling) => if calling.seat is .None { .Connecting } else { .Open },
+        .Resolving { .. } | .Idle => .Connecting,
+    }
+}
+
+/// Everyone's choices, by seat. The host is first.
+pub fn Lobby.players(l: Lobby) -> [Option<Player>; 4] { l.seats }
+
+/// Our own seat. It moves up when somebody before us leaves.
+pub fn Lobby.seat(l: Lobby) -> Option<u8> {
+    match l.role {
+        .Host { .. } => .Some(0),
+        .Guest(calling) => calling.seat,
+        .Resolving { .. } | .Idle => .None,
+    }
+}
+
+/// Round trip to the host, or for the host to its slowest guest.
+pub fn Lobby.ping(l: Lobby) -> Option<std.time.Duration> {
+    match l.role {
+        .Host { .. } => {
+            let slowest: Option<std.time.Duration> = .None
+            for i in 0..l.guests.len() {
+                if l.guests[i].ping.trip() is .Some(trip) {
+                    if slowest is .None { slowest = .Some(trip) }
+                    if slowest is .Some(known) && trip.ns > known.ns { slowest = .Some(trip) }
+                }
+            }
+            slowest
+        }
+        .Guest(calling) => calling.ping.trip(),
+        .Resolving { .. } | .Idle => .None,
+    }
+}
+
+/// Changes our own choices.
+pub fn Lobby.choose(mut l: Lobby, me: Player) {
+    l.me = me
+    l.seat_everyone()
+}
+
+priv fn Lobby.seat_everyone(mut l: Lobby) {
+    if l.role is .Host { .. } {
+        l.seats = [.None; 4]
+        l.seats[0] = .Some(l.me)
+        for i in 0..l.guests.len() { l.seats[i + 1] = .Some(l.guests[i].player) }
+    }
+}
+
+/// Host only: closes the lobby and starts the match. Everyone has to be ready.
+pub fn Lobby.start(mut l: Lobby, stage: u8, rules: sim.Rules) needs { std.sys.Clock, std.sys.Random } fails { Error } {
+    l.start_at(std.sys.Clock.now() - l.epoch, stage, rules)?
+}
+
+fn Lobby.start_at(mut l: Lobby, now: u64, stage: u8, rules: sim.Rules) needs { std.sys.Random } fails { Error } {
+    if !(l.role is .Host { .. }) { fail Error.CannotStart }
+    let setup = Setup {
+        stage,
+        rules: sim.Rules { players: l.guests.len().to_u8() + 1, training: false, ..rules },
+        seed: secret()?,
+        players: l.seats,
+    }
+    let all_ready = true
+    for player in l.seats {
+        if player is .Some(p) && !p.ready { all_ready = false }
+    }
+    if !all_ready || l.meeting is .Some(_) || !is_playable(setup, l.identity) { fail Error.CannotStart }
+    let addresses: [Option<std.sys.SocketAddr>; 4] = [.None; 4]
+    for i in 0..l.guests.len() { addresses[i + 1] = .Some(l.guests[i].address) }
+    l.meeting = .Some(Meeting { agreement: Agreement { token: secret()?, me: 0, setup, addresses }, since: now })
+    l.next_send = now
+}
+
+/// Call once per frame. Gives the match once everyone can reach everyone. After that, or after an error, the lobby
+/// is of no use any more: close it. The first tick is due at once, so everything has to be loaded before.
+pub fn Lobby.poll(mut l: Lobby, data: sim.GameData) -> Option<Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+    l.poll_at(std.sys.Clock.now() - l.epoch, data)?
+}
+
+fn Lobby.poll_at(mut l: Lobby, now: u64, data: sim.GameData) -> Option<Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+    if l.role is .Resolving { lookup, port } {
+        let answer = Names.poll(lookup)
+        if answer is .Waiting { return .None }
+        Names.stop(lookup)
+        l.role = .Idle
+        let .Found(ip) = answer else { fail Error.NoAnswer }
+        let host = std.sys.SocketAddr.from_ip(ip, port)
+        let nonce = secret()?
+        let link = call(host)?
+        l.links.push_linear(move link)
+        l.role = .Guest(Calling { host, nonce, heard: now })
+    }
+    for _ in 0..MAX_PACKETS_READ {
+        if l.links.is_empty_linear() { break }
+        let .Some(from) = l.links[0].receive() else { break }
+        if read(l.links[0].inbox.view_of()) is .Some(packet) { l.on_packet(packet, from, now)? }
+    }
+    l.watch_silence(now)?
+    if now >= l.next_send {
+        l.next_send = now + SEND_EVERY
+        l.send(now)
+    }
+    if l.meeting is .Some(meeting) && meeting.heard == meeting.others() && meeting.ready == meeting.others() {
+        let agreement = meeting.agreement
+        if move l.links.try_pop() is .Some(link) {
+            l.meeting = .None
+            return .Some(Session.new(move link, l.epoch, now, data, agreement, l.delay)?)
+        }
+    }
+    .None
+}
+
+priv fn Lobby.on_packet(mut l: Lobby, packet: Packet, from: std.sys.SocketAddr, now: u64) needs { std.sys.Net } fails { Error } {
+    if l.meeting is .Some(known) {
+        let meeting: Meeting = known
+        l.meeting = .Some(meet(meeting, packet, from)?)
+    }
+    match l.role {
+        .Host { token } => l.on_guest_packet(packet, from, now, token),
+        .Guest(calling) => if calling.host == from { l.on_host_packet(packet, now, calling)? },
+        .Resolving { .. } | .Idle => {}
+    }
+}
+
+priv fn meet(before: Meeting, packet: Packet, from: std.sys.SocketAddr) -> Meeting fails { Error } {
+    let m: Meeting = before
+    match packet {
+        .Meet { token, from: player, heard } => {
+            if token == m.agreement.token && player != m.agreement.me {
+                let mask = bit(player.to_u64())
+                // The host may see a player at another address than we do: trust the first who knows the token.
+                if m.agreement.addresses[player] is .Some(_) && (m.heard & mask) == 0 {
+                    m.agreement.addresses[player] = .Some(from)
+                    m.heard = m.heard | mask
+                }
+                let theirs = m.agreement.addresses[player] == .Some(from)
+                if theirs && ((heard | mask) & m.everyone()) == m.everyone() { m.ready = m.ready | mask }
+            }
+        }
+        // Somebody is already playing, so they know that everyone hears everyone.
+        .Play(play) => {
+            if play.token == m.agreement.token && m.seat_of(from) is .Some(_) && m.heard == m.others() { m.ready = m.heard }
+        }
+        .Bye { secret, .. } => {
+            if secret == m.agreement.token && m.seat_of(from) is .Some(player) { fail Error.Unreachable { player } }
+        }
+        _ => {}
+    }
+    m
+}
+
+priv fn Lobby.on_guest_packet(mut l: Lobby, packet: Packet, from: std.sys.SocketAddr, now: u64, token: u64) needs { std.sys.Net } {
+    match packet {
+        .Join { nonce, token: given, build, content, player, stamp } => {
+            let known = l.guests.find_index { g => g.address == from }
+            let refusal: Option<Refusal> = if build != l.identity.build {
+                .Some(.Build)
+            } else if content != l.identity.content {
+                .Some(.Content)
+            } else if l.meeting is .Some(_) && known is .None {
+                .Some(.Started)
+            } else if known is .None && l.guests.len() + 1 >= sim.MAX_FIGHTERS {
+                .Some(.Full)
+            } else {
+                .None
+            }
+            if refusal is .Some(reason) {
+                l.reply(.Refuse { nonce, reason }, from)
+            } else if given != token {
+                l.reply(.Challenge { nonce, token }, from)
+            } else if exists(player, l.identity) {
+                if known is .Some(i) && l.guests[i].nonce != nonce { known = .None }
+                if known is .None {
+                    // Same address with another nonce: that game was restarted.
+                    l.guests.retain { g => g.address != from }
+                    l.guests.push(Guest { address: from, nonce, player, heard: now })
+                }
+                let i = known ?? l.guests.len() - 1
+                l.guests[i].heard = now
+                l.guests[i].player = player
+                let _ = l.guests[i].ping.read(stamp, now)
+            }
+        }
+        .Bye { secret, .. } => {
+            if secret != token { return }
+            l.guests.retain { g => g.address != from }
+        }
+        _ => return,
+    }
+    l.seat_everyone()
+}
+
+priv fn Lobby.reply(mut l: Lobby, packet: Packet, to: std.sys.SocketAddr) needs { std.sys.Net } {
+    for i in 0..l.links.len_linear() { l.links[i].send(packet, to) }
+}
+
+priv fn Lobby.on_host_packet(mut l: Lobby, packet: Packet, now: u64, before: Calling) fails { Error } {
+    let calling: Calling = before
+    match packet {
+        .Challenge { nonce, token } => {
+            if nonce != calling.nonce { return }
+            calling.token = token
+            l.next_send = now
+        }
+        .Refuse { nonce, reason } => {
+            if nonce == calling.nonce && l.meeting is .None { fail Error.Refused(reason) }
+        }
+        .Seats { nonce, seat, players, stamp } => {
+            if nonce != calling.nonce { return }
+            let seated = seat != 0 && players[seat] is .Some(_)
+            if !seated || !are_seated(players, l.identity) { fail Error.BadSetup }
+            calling.heard = now
+            calling.seat = .Some(seat)
+            l.seats = players
+            let _ = calling.ping.read(stamp, now)
+        }
+        .Start { nonce, token, seat: me, setup, addresses: given } => {
+            if nonce != calling.nonce { return }
+            calling.heard = now
+            if l.meeting is .None {
+                let addresses = given
+                addresses[0] = .Some(calling.host)
+                let complete = true
+                for p in 0..sim.MAX_FIGHTERS {
+                    let expected = setup.players[p] is .Some(_) && p != me
+                    if (addresses[p] is .Some(_)) != expected { complete = false }
+                }
+                let seated = me != 0 && setup.players[me] is .Some(_)
+                if !complete || !seated || !is_playable(setup, l.identity) { fail Error.BadSetup }
+                calling.seat = .Some(me)
+                l.seats = setup.players
+                l.meeting = .Some(Meeting { agreement: Agreement { token, me, setup, addresses }, since: now })
+                l.next_send = now
+            }
+        }
+        .Bye { secret, .. } => {
+            if secret == calling.nonce { fail Error.HostLost }
+        }
+        _ => {}
+    }
+    l.role = .Guest(calling)
+}
+
+priv fn Lobby.watch_silence(mut l: Lobby, now: u64) fails { Error } {
+    if l.meeting is .Some(meeting) {
+        let missing = meeting.others() & ~(meeting.heard & meeting.ready)
+        if now.saturating_sub(meeting.since) > MEET_WITHIN {
+            for p in 0..sim.MAX_FIGHTERS {
+                if (missing & bit(p)) != 0 { fail Error.Unreachable { player: p.to_u8() } }
+            }
+        }
+        return
+    }
+    match l.role {
+        .Host { .. } => {
+            l.guests.retain { g => now.saturating_sub(g.heard) <= SILENT_AFTER }
+            l.seat_everyone()
+        }
+        .Guest(calling) => {
+            let silence = now.saturating_sub(calling.heard)
+            if calling.seat is .None && silence > NO_ANSWER_AFTER { fail Error.NoAnswer }
+            if calling.seat is .Some(_) && silence > SILENT_AFTER { fail Error.HostLost }
+        }
+        .Resolving { .. } | .Idle => {}
+    }
+}
+
+priv fn Lobby.send(mut l: Lobby, now: u64) needs { std.sys.Net } {
+    if l.meeting is .Some(meeting) {
+        let agreement = meeting.agreement
+        for address in agreement.addresses {
+            if address is .Some(to) {
+                l.reply(.Meet { token: agreement.token, from: agreement.me, heard: meeting.heard }, to)
+            }
+        }
+        if l.role is .Host { .. } {
+            for i in 0..l.guests.len() {
+                let seat = i + 1
+                if (meeting.heard & bit(seat)) == 0 {
+                    let addresses = agreement.addresses
+                    addresses[seat] = .None
+                    let start: Packet = .Start {
+                        nonce: l.guests[i].nonce,
+                        token: agreement.token,
+                        seat: seat.to_u8(),
+                        setup: agreement.setup,
+                        addresses,
+                    }
+                    l.reply(start, l.guests[i].address)
+                }
+            }
+        }
+        return
+    }
+    match l.role {
+        .Host { .. } => {
+            for i in 0..l.guests.len() {
+                let guest = l.guests[i]
+                let seat = i.to_u8() + 1
+                l.reply(.Seats { nonce: guest.nonce, seat, players: l.seats, stamp: guest.ping.stamp(now) }, guest.address)
+            }
+        }
+        .Guest(calling) => {
+            let join: Packet = .Join {
+                nonce: calling.nonce,
+                token: calling.token,
+                build: l.identity.build,
+                content: l.identity.content,
+                player: l.me,
+                stamp: calling.ping.stamp(now),
+            }
+            l.reply(join, calling.host)
+        }
+        .Resolving { .. } | .Idle => {}
+    }
+}
+
+/// Ends the lobby, and tells the others at once, unless the match has taken over.
+pub fn Lobby.close(move l: Lobby) needs { std.sys.Net, Names } {
+    if l.meeting is .Some(meeting) {
+        for address in meeting.agreement.addresses {
+            if address is .Some(to) { l.reply(.Bye { secret: meeting.agreement.token, dropped: false }, to) }
+        }
+    }
+    match l.role {
+        .Host { .. } => {
+            for i in 0..l.guests.len() { l.reply(.Bye { secret: l.guests[i].nonce, dropped: false }, l.guests[i].address) }
+        }
+        .Guest(calling) => l.reply(.Bye { secret: calling.token, dropped: false }, calling.host),
+        .Resolving { lookup, .. } => Names.stop(lookup),
+        .Idle => {}
+    }
+    let Lobby { links, .. } = move l
+    (move links).drain_with { move link => (move link).close() }
+}
+
+fn parse_ip(text: str) -> Option<std.sys.SocketAddr> {
+    let full = try std.sys.SocketAddr.parse(text)
+    if full is .Ok(address) { return .Some(address) }
+    let bare = try std.sys.SocketAddr.parse_ip(text, DEFAULT_PORT)
+    if bare is .Ok(address) { .Some(address) } else { .None }
+}
+
+/// The name, and the port after it or the usual one.
+fn split_port(text: str) -> Option<(str, u16)> {
+    let bytes: [u8] = text
+    let colon: Option<u64> = .None
+    for i in 0..bytes.len {
+        if bytes[i] == ':' { colon = .Some(i) }
+    }
+    let .Some(at) = colon else { return .Some((text.clone(), DEFAULT_PORT)) }
+    if at + 1 == bytes.len { return .None }
+    let port: u32 = 0
+    for byte in bytes[at + 1..bytes.len] {
+        if byte < '0' || byte > '9' { return .None }
+        port = port * 10 + (byte - '0').to_u32()
+        if port > 65535 { return .None }
+    }
+    if port == 0 { .None } else { .Some((text[0..at].clone(), port.to_u16())) }
+}
+
+priv fn is_name(name: str) -> bool {
+    for c in std.text.chars(name) {
+        if std.text.is_whitespace(c) || c == ':' || c == '/' { return false }
+    }
+    true
+}
+
+/// Whether the game has what this player chose. The choice may come from another machine, as may what follows.
+priv fn exists(player: Player, identity: Identity) -> bool {
+    player.fighter < identity.fighters && player.palette < PALETTES
+}
+
+/// Whether these are at least two players, on the first seats.
+priv fn are_seated(players: [Option<Player>; 4], identity: Identity) -> bool {
+    let count = count_players(players)
+    for i in 0..sim.MAX_FIGHTERS {
+        if (players[i] is .Some(_)) != (i < count) { return false }
+        if players[i] is .Some(player) && !exists(player, identity) { return false }
+    }
+    count >= 2
+}
+
+/// Whether the simulation can run this match.
+priv fn is_playable(setup: Setup, identity: Identity) -> bool {
+    let rules = setup.rules
+    are_seated(setup.players, identity)
+        && setup.stage < identity.stages
+        && rules.stocks >= 1 && rules.stocks <= 99
+        && rules.time <= 99 * 60
+        && rules.launch_rate >= 0.1 && rules.launch_rate <= 10.0
+}

@@ -1,0 +1,97 @@
+/// Options of a session.
+namespace net
+
+struct SessionBuilder {
+    num_players: u64 = 2
+    max_prediction: u64 = 8
+    fps: u64 = 60
+    desync_detection: DesyncDetection = DesyncDetection.Off
+    /// In nanoseconds, like all times here.
+    disconnect_timeout: u64 = 2_000_000_000
+    disconnect_notify_start: u64 = 500_000_000
+    /// By player number.
+    players: [Option<PlayerType>; 4] = [.None; 4]
+    input_delay: u64 = 0
+    check_dist: u64 = 2
+}
+
+fn SessionBuilder.with_num_players(move b: SessionBuilder, num_players: u64) -> SessionBuilder fails { GgrsError } {
+    if num_players == 0 || num_players > sim.MAX_FIGHTERS { fail invalid("Number of players must be from 1 to 4.") }
+    for i in num_players..sim.MAX_FIGHTERS {
+        if b.players[i] is .Some(_) { fail invalid("The player handle you provided is invalid.") }
+    }
+    b.num_players = num_players
+    b
+}
+
+fn SessionBuilder.add_player(move b: SessionBuilder, player_type: PlayerType, player_handle: u64) -> SessionBuilder fails { GgrsError } {
+    if player_handle >= b.num_players { fail invalid("The player handle you provided is invalid.") }
+    if b.players[player_handle] is .Some(_) { fail invalid("Player handle already in use.") }
+    b.players[player_handle] = .Some(player_type)
+    b
+}
+
+/// The number of frames that can be predicted, so also the longest rollback.
+fn SessionBuilder.with_max_prediction_window(move b: SessionBuilder, window: u64) -> SessionBuilder {
+    b.max_prediction = window
+    b
+}
+
+fn SessionBuilder.with_input_delay(move b: SessionBuilder, delay: u64) -> SessionBuilder {
+    b.input_delay = delay
+    b
+}
+
+fn SessionBuilder.with_desync_detection_mode(move b: SessionBuilder, desync_detection: DesyncDetection) -> SessionBuilder {
+    b.desync_detection = desync_detection
+    b
+}
+
+/// How many frames a sync test goes back.
+fn SessionBuilder.with_check_distance(move b: SessionBuilder, check_distance: u64) -> SessionBuilder {
+    b.check_dist = check_distance
+    b
+}
+
+fn SessionBuilder.start_p2p_session(move b: SessionBuilder) -> P2PSession needs { std.sys.Clock, std.sys.Random } fails { GgrsError } {
+    if b.desync_detection is .On(interval) && interval == 0 { fail invalid("Desync detection interval must be higher than 0.") }
+    let players: [PlayerType; 4] = [PlayerType.Local; 4]
+    let local_players: u64 = 0
+    for handle in 0..b.num_players {
+        let .Some(kind) = b.players[handle] else { fail invalid("Not enough players have been added.") }
+        players[handle] = kind
+        if kind is .Local { local_players += 1 }
+    }
+    let options = EndpointOptions {
+        num_players: b.num_players,
+        local_players,
+        max_prediction: b.max_prediction,
+        disconnect_timeout: b.disconnect_timeout,
+        disconnect_notify_start: b.disconnect_notify_start,
+        fps: b.fps,
+        desync_detection: b.desync_detection,
+    }
+    let seed = random_u64() catch { e => fail GgrsError.InvalidRequest { info: "no random numbers: $e" } }
+
+    // An endpoint for each address, with all the players behind it.
+    let remotes: Vec<UdpProtocol> = []
+    for first in 0..b.num_players {
+        if players[first] is .Remote(addr) {
+            let handles: Vec<u64> = []
+            for handle in 0..b.num_players {
+                if players[handle] == .Remote(addr) { handles.push(handle) }
+            }
+            if handles[0] == first {
+                let endpoint = UdpProtocol.new(move handles, addr, options, seed ^ first)
+                endpoint.synchronize()
+                remotes.push(move endpoint)
+            }
+        }
+    }
+    P2PSession.new(move remotes, players, options, b.input_delay)
+}
+
+fn SessionBuilder.start_synctest_session(move b: SessionBuilder) -> SyncTestSession fails { GgrsError } {
+    if b.check_dist >= b.max_prediction { fail invalid("Check distance too big.") }
+    SyncTestSession.new(b.num_players, b.max_prediction, b.check_dist, b.input_delay)
+}

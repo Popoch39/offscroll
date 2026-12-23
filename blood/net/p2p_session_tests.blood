@@ -1,0 +1,341 @@
+/// Sessions that speak GGRS's own protocol with each other, and the sync test, as GGRS tests them. The game itself never
+/// connects two of them this way, see `bridge`.
+namespace net
+
+priv const FIRST: u8 = 11
+priv const SECOND: u8 = 12
+
+/// Two sessions, and what each one simulates.
+priv struct Pair {
+    first: P2PSession
+    second: P2PSession
+    states: [sim.MatchState; 2] = [sim.MatchState {}; 2]
+}
+
+/// Player 0 plays on the first one, player 1 on the second.
+priv fn pair(options: SessionBuilder) -> Pair needs { std.sys.Clock, std.sys.Random } fails { GgrsError } {
+    let first = options.clone().add_player(.Local, 0)?.add_player(.Remote(SECOND), 1)?.start_p2p_session()?
+    let second = options.clone().add_player(.Remote(FIRST), 0)?.add_player(.Local, 1)?.start_p2p_session()?
+    connect(move first, move second)
+}
+
+priv fn connect(move first: P2PSession, move second: P2PSession) -> Pair needs { std.sys.Clock } {
+    first.socket.wired = true
+    second.socket.wired = true
+    let pair = Pair { first, second }
+    assert pair.first.state == .Synchronizing && pair.second.state == .Synchronizing
+    for _ in 0..10u32 { pair.poll() }
+    assert pair.first.state == .Running && pair.second.state == .Running
+    pair
+}
+
+/// Carries what one session sent to the other.
+priv fn deliver(mut from: P2PSession, sender: u8, mut to: P2PSession) {
+    for i in 0..from.socket.sent.len {
+        let bytes = from.socket.sent.slots[i].bytes.view_of()
+        to.socket.arrived.push(sender, from.socket.sent.slots[i].magic, from.socket.sent.slots[i].body, bytes)
+    }
+    from.socket.sent.clear()
+}
+
+priv fn Pair.poll(mut p: Pair) needs { std.sys.Clock } {
+    deliver(mut p.first, FIRST, mut p.second)
+    p.second.poll_remote_clients()
+    deliver(mut p.second, SECOND, mut p.first)
+    p.first.poll_remote_clients()
+}
+
+/// A game where every input matters.
+priv fn fulfil(mut state: sim.MatchState, mut session: P2PSession) {
+    for request in session.requests { play(mut state, mut session.sync_layer.saved_states, request) }
+}
+
+priv fn play(mut state: sim.MatchState, mut cells: SavedStates, request: GgrsRequest) {
+    match request {
+        .SaveGameState { cell, frame } => {
+            assert frame == state.tick.to_i32()
+            cells.save(cell, frame, state, .Some(state.hash()))
+        }
+        .LoadGameState { cell, .. } => {
+            if cells.states[cell].data is .Some(saved) { state = saved } else { assert false }
+        }
+        .AdvanceFrame { inputs, .. } => {
+            state.tick += 1
+            for input in inputs { state.rng.state = state.rng.state.wrapping_mul(31).wrapping_add(input) }
+        }
+    }
+}
+
+/// One frame for both, `inputs` for all the players.
+priv fn Pair.advance(mut p: Pair, inputs: [u64]) needs { std.sys.Clock } fails { GgrsError } {
+    p.poll()
+    for player in 0..inputs.len {
+        if p.first.players[player] is .Local { p.first.add_local_input(player, inputs[player])? }
+        if p.second.players[player] is .Local { p.second.add_local_input(player, inputs[player])? }
+    }
+    p.first.advance_frame()?
+    fulfil(mut p.states[0], mut p.first)
+    p.second.advance_frame()?
+    fulfil(mut p.states[1], mut p.second)
+}
+
+/// The first event that is not about synchronization, and how many there are.
+priv fn drain(mut session: P2PSession) -> (Option<GgrsEvent>, u64) {
+    let first: Option<GgrsEvent> = .None
+    let count: u64 = 0
+    while session.event_queue.pop_front() is .Some(event) {
+        if !(event is .Synchronizing { .. } | .Synchronized { .. }) {
+            count += 1
+            if first is .None { first = .Some(event) }
+        }
+    }
+    (first, count)
+}
+
+test "sessions synchronize, and say so" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        let progress: u64 = 0
+        let done: u64 = 0
+        while p.first.event_queue.pop_front() is .Some(event) {
+            if event is .Synchronizing { addr, total, count } {
+                progress += 1
+                assert addr == SECOND && total == NUM_SYNC_PACKETS && count == progress
+            }
+            if event is .Synchronized { .. } { done += 1 }
+        }
+        assert progress == NUM_SYNC_PACKETS.to_u64() - 1 && done == 1
+    }
+}
+
+test "inputs cross, and wrong predictions are corrected" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        for i in 0..300u64 {
+            p.advance([i / 3, i / 5 + 7])?
+            assert p.states[0].tick == i.to_u32() + 1 && p.states[1].tick == i.to_u32() + 1
+        }
+        // Hold still until everything is confirmed.
+        for _ in 0..10u32 { p.advance([1, 2])? }
+        assert p.states[0].rng == p.states[1].rng
+    }
+}
+
+test "acknowledged inputs are not sent again" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        for i in 0..200u64 { p.advance([i, i])? }
+        assert p.first.remotes[0].pending_output.len() < 5
+        assert p.second.remotes[0].pending_output.len() < 5
+    }
+}
+
+test "a session waits for a peer who is too far behind" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        for i in 0..20u64 {
+            p.first.add_local_input(0, i)?
+            p.first.advance_frame()?
+            fulfil(mut p.states[0], mut p.first)
+        }
+        assert p.states[0].tick == 8
+        for i in 0..20u64 { p.advance([i, i])? }
+        assert p.states[0].tick > 20
+    }
+}
+
+test "a session far ahead is told to wait" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        let told: u32 = 0
+        for i in 0..400u64 {
+            // The first one starts six frames before.
+            p.first.add_local_input(0, 0)?
+            p.first.advance_frame()?
+            fulfil(mut p.states[0], mut p.first)
+            if i >= 6 {
+                deliver(mut p.first, FIRST, mut p.second)
+                p.second.add_local_input(1, 0)?
+                p.second.advance_frame()?
+                fulfil(mut p.states[1], mut p.second)
+                deliver(mut p.second, SECOND, mut p.first)
+            }
+            // Time for the quality reports, which tell how far each one is.
+            std.sys.Clock.sleep(std.time.Duration { ns: 3_000_000 })
+            while p.first.event_queue.pop_front() is .Some(event) {
+                if event is .WaitRecommendation(skip_frames) { told = skip_frames }
+            }
+        }
+        assert told >= 3 && told <= 6
+        let stats = p.first.network_stats(1)?
+        assert stats.local_frames_behind < 0
+    }
+}
+
+test "states that differ are noticed on both sides" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {}.with_desync_detection_mode(.On { interval: 100 }))?
+        for i in 0..110u64 { p.advance([i, i])? }
+        assert drain(mut p.first).1 == 0 && drain(mut p.second).1 == 0
+        // The same inputs from now on: a rollback would restore a valid state.
+        for _ in 0..100u32 {
+            p.states[0].rng.state = 1234
+            p.advance([109, 109])?
+        }
+        let (first, count) = drain(mut p.first)
+        let (second, others) = drain(mut p.second)
+        assert count == 1 && others == 1
+        if first is .Some(.DesyncDetected { frame: f, local_checksum: a, remote_checksum: b, addr: x }) {
+            assert f == 200 && a != b && x == SECOND
+            if second is .Some(.DesyncDetected { frame: g, local_checksum: c, remote_checksum: d, addr: y }) {
+                assert g == 200 && a == d && b == c && y == FIRST
+                return
+            }
+        }
+        assert false
+    }
+}
+
+test "nothing is compared unless asked" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        for _ in 0..200u32 {
+            p.states[0].rng.state = 9999
+            p.advance([0, 0])?
+        }
+        assert drain(mut p.first).1 == 0 && drain(mut p.second).1 == 0
+    }
+}
+
+test "equal states with a delay raise no alarm" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {}.with_input_delay(5).with_desync_detection_mode(.On { interval: 6 }))?
+        for i in 0..150u64 { p.advance([i, i * 2])? }
+        assert drain(mut p.first).1 == 0 && drain(mut p.second).1 == 0
+    }
+}
+
+test "the delay can change during a session" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        for i in 0..10u64 { p.advance([i, i])? }
+        p.first.set_input_delay(0, 4)?
+        p.second.set_input_delay(1, 4)?
+        for i in 0..20u64 { p.advance([i, i])? }
+        p.first.set_input_delay(0, 1)?
+        p.second.set_input_delay(1, 1)?
+        for _ in 0..20u32 { p.advance([3, 3])? }
+        assert p.states[0].tick == 50 && p.states[1].tick == 50
+        assert p.states[0].rng == p.states[1].rng
+    }
+}
+
+test "two players of one machine can have different delays" {
+    provide { std.sys.Host } {
+        let first = SessionBuilder {}.with_num_players(3)?
+            .add_player(.Local, 0)?.add_player(.Local, 1)?.add_player(.Remote(SECOND), 2)?.start_p2p_session()?
+        let second = SessionBuilder {}.with_num_players(3)?
+            .add_player(.Remote(FIRST), 0)?.add_player(.Remote(FIRST), 1)?.add_player(.Local, 2)?.start_p2p_session()?
+        assert second.remotes.len() == 1
+        let p = connect(move first, move second)
+        for i in 0..5u64 { p.advance([i, i + 10, i])? }
+        p.first.set_input_delay(0, 2)?
+        for i in 5..25u64 { p.advance([i, i + 10, i])? }
+        for _ in 0..10u32 { p.advance([1, 2, 3])? }
+        assert p.states[0].tick == 35 && p.states[1].tick == 35
+        assert p.states[0].rng == p.states[1].rng
+    }
+}
+
+test "a player can be disconnected once" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        for i in 0..20u64 { p.advance([i, i])? }
+        assert (try p.first.disconnect_player(5)) is .Err(_)
+        assert (try p.first.disconnect_player(0)) is .Err(_)
+        p.first.disconnect_player(1)?
+        assert (try p.first.disconnect_player(1)) is .Err(_)
+        // Goes on alone.
+        for i in 0..20u64 {
+            p.first.add_local_input(0, i)?
+            p.first.advance_frame()?
+            fulfil(mut p.states[0], mut p.first)
+        }
+        assert p.states[0].tick == 40
+    }
+}
+
+test "a silent peer is given up on" {
+    provide { std.sys.Host } {
+        let builder = SessionBuilder { disconnect_timeout: 60 * MILLI, disconnect_notify_start: 20 * MILLI }
+        let p = pair(builder)?
+        for i in 0..20u64 { p.advance([i, i])? }
+        let interrupted = false
+        let gone = false
+        for _ in 0..200u32 {
+            std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+            p.first.poll_remote_clients()
+            while p.first.event_queue.pop_front() is .Some(event) {
+                if event is .NetworkInterrupted { .. } { interrupted = true }
+                if event is .Disconnected { .. } {
+                    assert interrupted
+                    gone = true
+                }
+            }
+        }
+        assert gone && p.first.local_connect_status[1].disconnected
+    }
+}
+
+test "statistics are about remote players" {
+    provide { std.sys.Host } {
+        let p = pair(SessionBuilder {})?
+        assert (try p.first.network_stats(99)) is .Err(_)
+        assert (try p.first.network_stats(0)) is .Err(_)
+        assert (try p.second.network_stats(1)) is .Err(_)
+    }
+}
+
+test "impossible sessions are refused" {
+    provide { std.sys.Host } {
+        let one = SessionBuilder {}.add_player(.Local, 0)?
+        assert (try one.clone().add_player(.Remote(SECOND), 0)) is .Err(_)
+        assert (try one.clone().add_player(.Local, 5)) is .Err(_)
+        assert (try one.clone().start_p2p_session()) is .Err(_)
+        let other = SessionBuilder {}.add_player(.Local, 1)?
+        assert (try other.with_num_players(1)) is .Err(_)
+        let never = SessionBuilder {}.with_num_players(1)?.with_desync_detection_mode(.On { interval: 0 }).add_player(.Local, 0)?
+        assert (try never.start_p2p_session()) is .Err(_)
+        assert (try SessionBuilder {}.with_check_distance(8).start_synctest_session()) is .Err(_)
+    }
+}
+
+// ---------------------------------------------------------------- sync test
+
+/// Runs a sync test for a while, and returns how many requests the last frame took.
+priv fn sync_test(options: SessionBuilder, frames: u64, noise: bool) -> u64 fails { GgrsError } {
+    let session = options.clone().start_synctest_session()?
+    let state = sim.MatchState {}
+    for i in 0..frames {
+        for player in 0..session.num_players { session.add_local_input(player, i % 7)? }
+        session.advance_frame()?
+        // A state that depends on something that is not saved.
+        if noise { state.rng.state = state.rng.state.wrapping_add(i * i) }
+        for request in session.requests { play(mut state, mut session.sync_layer.saved_states, request) }
+        assert state.tick == i.to_u32() + 1
+    }
+    session.requests.len()
+}
+
+test "a sync test goes back as far as asked" {
+    assert sync_test(SessionBuilder {}.with_check_distance(0), 200, false)? == 1
+    assert sync_test(SessionBuilder {}.with_check_distance(1), 200, false)? == 4
+    assert sync_test(SessionBuilder {}.with_check_distance(2), 2, false)? == 2
+    assert sync_test(SessionBuilder {}.with_check_distance(2), 200, false)? == 6
+    assert sync_test(SessionBuilder {}.with_check_distance(7).with_input_delay(2), 200, false)? == 16
+    assert sync_test(SessionBuilder {}.with_num_players(1)?, 20, false)? == 6
+}
+
+test "a sync test notices a state that is not saved whole" {
+    assert (try sync_test(SessionBuilder {}, 50, true)) is .Err(_)
+}
