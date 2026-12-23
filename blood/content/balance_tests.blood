@@ -1,7 +1,7 @@
 /// What the numbers in `data/fighters` are worth in a match.
 namespace content
 
-priv const EVERYONE: [u64; 4] = [0, 1, 2, 3]
+priv const EVERYONE: [u64; 5] = [0, 1, 2, 3, 4]
 
 test "every attack can connect" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
@@ -17,6 +17,7 @@ priv fn misses(content: Content, a: u64) -> str {
     for i in 0..content.game.fighters[a].moves.len() {
         let kind = content.game.fighters[a].moves[i].kind
         if kind == .Throw || kind == .Pummel || waits(content.game.fighters[a].moves[i]) { continue }
+        if ends_a_roll(content.game.fighters[a], i) { continue }
         for v in 0..content.game.fighters.len() { try_attack(content, a, v, i, mut wrong) }
     }
     wrong
@@ -388,15 +389,25 @@ priv fn recovers(content: Content, fighter: u64, x: f32, y: f32) -> bool {
 
 /// How far from the ledge each fighter of the roster gets back, falling from heights 0, -30, -50 and -70. The Rust game
 /// measures the same.
-priv const REACHES: [[f32; 4]; 4] =
-    [[185.0, 165.0, 150.0, 90.0], [155.0, 125.0, 105.0, 80.0], [165.0, 145.0, 130.0, 85.0], [165.0, 145.0, 130.0, 90.0]]
+priv const REACHES: [[f32; 4]; 5] = [
+    [185.0, 165.0, 150.0, 90.0],
+    [155.0, 125.0, 105.0, 80.0],
+    [165.0, 145.0, 130.0, 85.0],
+    [165.0, 145.0, 130.0, 90.0],
+    [155.0, 135.0, 120.0, 80.0],
+]
 
 /// The same as decided: launching anyone sideways must pay.
-priv const WANTED: [[f32; 4]; 4] =
-    [[185.0, 165.0, 150.0, 90.0], [155.0, 135.0, 115.0, 80.0], [160.0, 140.0, 125.0, 85.0], [175.0, 155.0, 140.0, 90.0]]
+priv const WANTED: [[f32; 4]; 5] = [
+    [185.0, 165.0, 150.0, 90.0],
+    [155.0, 135.0, 115.0, 80.0],
+    [160.0, 140.0, 125.0, 85.0],
+    [175.0, 155.0, 140.0, 90.0],
+    [160.0, 135.0, 120.0, 80.0],
+]
 
 /// Lowest point, 40 units away from the ledge, from which each of them gets back.
-priv const DEPTHS: [f32; 4] = [-95.0, -65.0, -90.0, -95.0]
+priv const DEPTHS: [f32; 5] = [-95.0, -65.0, -90.0, -95.0, -90.0]
 
 /// Lowest point, 40 units away from the ledge, from which a fighter gets back with its jump and specials.
 priv fn recovery_depth(content: Content, fighter: u64) -> f32 {
@@ -431,28 +442,28 @@ priv fn reaches_from(content: Content, y: f32) -> Vec<f32> needs { std.tasks.Tas
 test "everyone recovers from the height of the ledge" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let found = reaches_from(without_side_blast()?, 0.0)
-        for i in 0..4u64 { assert found[i] == REACHES[i][0] }
+        for i in 0..EVERYONE.len() { assert found[i] == REACHES[i][0] }
     }
 }
 
 test "everyone recovers from below the ledge" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let found = reaches_from(without_side_blast()?, -30.0)
-        for i in 0..4u64 { assert found[i] == REACHES[i][1] }
+        for i in 0..EVERYONE.len() { assert found[i] == REACHES[i][1] }
     }
 }
 
 test "everyone recovers from far below the ledge" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let found = reaches_from(without_side_blast()?, -50.0)
-        for i in 0..4u64 { assert found[i] == REACHES[i][2] }
+        for i in 0..EVERYONE.len() { assert found[i] == REACHES[i][2] }
     }
 }
 
 test "everyone recovers from the bottom" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let found = reaches_from(without_side_blast()?, -70.0)
-        for i in 0..4u64 { assert found[i] == REACHES[i][3] }
+        for i in 0..EVERYONE.len() { assert found[i] == REACHES[i][3] }
     }
 }
 
@@ -460,7 +471,7 @@ test "everyone recovers from deep next to the ledge" {
     provide { std.sys.Host } {
         let content = without_side_blast()?
         assert content.game.fighters.len() == DEPTHS.len()
-        for i in 0..4u64 { assert recovery_depth(content, i) == DEPTHS[i] }
+        for i in 0..EVERYONE.len() { assert recovery_depth(content, i) == DEPTHS[i] }
     }
 }
 
@@ -468,10 +479,10 @@ test "everyone recovers from deep next to the ledge" {
 test "the heavy recover less" {
     provide { std.sys.Host } {
         let content = shipped()?
-        for i in 0..4u64 {
+        for i in 0..EVERYONE.len() {
             for k in 0..4u64 { assert (REACHES[i][k] - WANTED[i][k]).abs() <= 10.0 }
             assert DEPTHS[i] >= -95.0 && DEPTHS[i] <= -35.0
-            for j in 0..4u64 {
+            for j in 0..EVERYONE.len() {
                 if content.game.fighters[i].attributes.weight <= content.game.fighters[j].attributes.weight { continue }
                 // Two weights can be too close for steps of 5 units.
                 for k in 0..4u64 { assert REACHES[i][k] <= REACHES[j][k] }

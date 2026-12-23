@@ -1,0 +1,137 @@
+/// What whips, lifts and hangs on Kawara: the tail, the rows of scales, his scarf and his apron.
+namespace rig
+
+/// Rows of scales that lift together, from the tip of the tail to the brow.
+priv const ROOF_ROWS: u64 = 24
+/// The tail and the cloth lie this far above the ground.
+priv const KAWARA_CLEARANCE: f32 = 26.0
+
+@derive(Copy)
+struct KawaraSprings {
+    tail: Chain
+    /// The end in front, then the one behind it.
+    scarf: [Chain; 2]
+    apron: Chain
+    rows: [Swing; 24] = [Swing {}; 24]
+    /// How many rows shine. The simulation says how many he has, and light runs along the roof to it.
+    shine: Swing = Swing {}
+    lit: u8 = 0
+    /// A row that just lit up lifts its scales for an instant.
+    flash: f32 = 0.0
+    wind: [f32; 2] = [0.0; 2]
+    head_angle: f32 = 0.0
+    sway: Clock = Clock {}
+    glow: Clock = Clock {}
+    floor: f32 = std.f32.MAX
+}
+
+pub fn KawaraSprings.new() -> KawaraSprings {
+    KawaraSprings {
+        tail: Chain.new(14, KAWARA_TAIL),
+        scarf: [Chain.new(6, 150.0), Chain.new(6, 122.0)],
+        apron: Chain.new(5, 96.0),
+    }
+}
+
+/// Cloth that hangs, pushed back by the air and by a turn of the head.
+priv fn kawara_hang(mut chain: Chain, air: Air, goal: f32, sway: f32, spring: Spring, fold: f32) {
+    if air.first { chain.snap({ _ => goal }) }
+    chain.step(air.h, spring) { t, _, now => now + near_zero(goal + sway * t - now) }
+    chain.relax(fold)
+}
+
+priv fn blown(wind: [f32; 2], push: f32, weight: f32) -> f32 {
+    direction(-wind[0] * 0.75 - push, weight - wind[1] * 0.9)
+}
+
+pub fn KawaraSprings.step(mut s: KawaraSprings, q: Pose, j: KawaraJoints, air: Air) {
+    let h = air.h
+    s.floor = if j.spine[0][1] > air.floor { std.f32.MAX } else { air.floor - KAWARA_CLEARANCE }
+    if air.first {
+        s.wind = air.velocity
+        s.head_angle = j.head_angle
+        s.shine.snap(s.lit.to_f32())
+    }
+    let before = s.wind
+    // Anything faster is a teleport.
+    if air.velocity[0].abs() + air.velocity[1].abs() < 60_000.0 {
+        s.wind = mix(s.wind, air.velocity, 1.0 - num.expf(-h * 26.0))
+    }
+    let wind: [f32; 2] = [s.wind[0].clamp(-4200.0, 4200.0), s.wind[1].clamp(-4200.0, 4200.0)]
+    s.sway.advance(h * 2.1)
+    s.glow.advance(h * 9.0)
+
+    // The harder he drives the tail, the less it trails behind its own root.
+    let drive = q.get(.Ts)
+    let held = drive > 1.5
+    let gust = (wind[1] * 0.012).clamp(-26.0, 26.0) * (if held { 0.2 } else { 1.0 })
+    let sway = s.sway
+    let goal = tail_goal(q, j.turn, 0.0)
+    if air.first {
+        s.tail.snap({ t => tail_goal(q, j.turn, t) })
+    } else if air.fresh {
+        s.tail.unwind(((goal - s.tail.angle[0]) / 360.0).round() * 360.0)
+    }
+    let spring = Spring { root: 4.6 * drive, tip: 6.4 * drive, damping: if held { 0.72 } else { 0.5 } }
+    s.tail.whip(h, spring, if held { 0.35 } else { 0.22 }) { t =>
+        tail_goal(q, j.turn, t) + (sway.wave(-3.0 * t) * 3.0 + gust) * t
+    }
+    s.tail.relax(30.0)
+    if !air.drawn { return }
+
+    let turned = (near_zero(j.head_angle - s.head_angle) / h * 0.02).clamp(-40.0, 40.0)
+    s.head_angle = j.head_angle
+    let flutter = sway.wave(1.0) * 5.0
+    let front = Spring { root: 3.4, tip: 2.2, damping: 0.34 }
+    kawara_hang(mut s.scarf[0], air, blown(wind, 1500.0, 260.0) - turned, flutter, front, 44.0)
+    let behind = Spring { root: 2.9, tip: 1.9, damping: 0.3 }
+    kawara_hang(mut s.scarf[1], air, blown(wind, 1100.0, 420.0) - turned, flutter, behind, 44.0)
+    let apron = blown(wind, -60.0, 1500.0).clamp(20.0, 165.0)
+    kawara_hang(mut s.apron, air, apron, flutter, Spring { root: 3.2, tip: 2.6, damping: 0.4 }, 36.0)
+
+    s.shine.step(s.lit.to_f32(), 2.6, 1.0, h)
+    s.flash *= num.expf(-h * 9.0)
+    // A body that stops falling throws its scales up, one that takes off presses them down.
+    let shaken = ((before[1] - s.wind[1]) / h * 0.000012).clamp(-0.2, 0.5)
+    for i in 0..ROOF_ROWS {
+        let lift = q.get(.Fl) + shaken + s.flash * (if s.newest(i) { 1.0 } else { 0.0 })
+        if air.first { s.rows[i].snap(lift) }
+        s.rows[i].step(lift, 7.5 + (i % 5).to_f32() * 0.5, 0.32, h)
+    }
+}
+
+/// Which third of the roof a place belongs to, and how far it is through it. 0 is the tip of the tail, 1 the brow.
+priv fn third(u: f32) -> (f32, f32) {
+    if u < 0.5 {
+        (0.0, u / 0.5)
+    } else if u < 0.74 {
+        (1.0, (u - 0.5) / 0.24)
+    } else {
+        (2.0, (u - 0.74) / 0.26)
+    }
+}
+
+/// Whether these scales belong to the row that lit up last.
+priv fn KawaraSprings.newest(s: KawaraSprings, i: u64) -> bool {
+    third(i.to_f32() / (ROOF_ROWS - 1).to_f32()).0 + 1.0 == s.lit.to_f32()
+}
+
+/// How brightly the scales shine at a place of the roof, from 0 to 1.
+pub fn KawaraSprings.shining(s: KawaraSprings, u: f32, blend: f32) -> f32 {
+    let (row, through) = third(u)
+    ((s.shine.at(blend) - row) * 2.0 - through).clamp(0.0, 1.0)
+}
+
+/// The tail as it is now, from its root to its tip.
+pub fn KawaraSprings.tail_line(s: KawaraSprings, j: KawaraJoints, blend: f32) -> [[f32; 2]; 15] {
+    let line: [[f32; 2]; 15] = [[0.0; 2]; 15]
+    s.tail.build(mut line, j.root, blend, 1.0, s.floor)
+    line
+}
+
+pub fn KawaraSprings.point(s: KawaraSprings, q: Pose, j: KawaraJoints, name: str, blend: f32) -> Option<[f32; 2]> {
+    if tail_place(name) is .Some(link) { return .Some(s.tail_line(j, blend)[link]) }
+    let shown = j
+    shown.settle(q, s.floor)
+    kawara_point(q, shown, name)
+}

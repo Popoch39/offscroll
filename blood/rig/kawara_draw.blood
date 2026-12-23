@@ -1,0 +1,331 @@
+/// How Kawara is painted: thin limbs and a dark trunk under rows of single tiles, each of which can lift and shine.
+namespace rig
+
+/// One scale: where it hangs on what it covers, and which drawing it is.
+@derive(Copy)
+struct Scale {
+    /// Along the bone from 0 to 1, or the direction on the ball.
+    along: f32 = 0.0
+    /// Across the bone from -1 to 1, or the distance from the centre of the ball.
+    across: f32 = 0.0
+    size: f32 = 0.0
+    /// Its row of springs, or its place along the roof when on the ball.
+    row: u64 = 0
+    place: f32 = 0.0
+    look: u64 = 0
+    pale: u64 = 0
+    /// A few are glazed for good.
+    glazed: bool = false
+    tilt: f32 = 0.0
+}
+
+priv const TAIL_SCALES: u64 = 45
+priv const BACK_SCALES: u64 = 40
+priv const RING_SCALES: u64 = 37
+priv const WRAP_SCALES: u64 = 23
+
+@derive(Copy)
+struct KawaraParts {
+    /// By shape, then dull or dark.
+    scales: [[Option<draw.PartId>; 2]; 3]
+    glazed: [Option<draw.PartId>; 3]
+    torso: Option<draw.PartId>
+    tail: Option<draw.PartId>
+    faces: [Option<draw.PartId>; 11]
+    jaw: Option<draw.PartId>
+    knot: Option<draw.PartId>
+    scarf: Option<draw.PartId>
+    apron: Option<draw.PartId>
+    upper_arm: Option<draw.PartId>
+    forearm: Option<draw.PartId>
+    /// By [[Hand]].
+    hands: [Option<draw.PartId>; 4]
+    thigh: Option<draw.PartId>
+    shank: Option<draw.PartId>
+    foot: Option<draw.PartId>
+    disk: Option<draw.PartId>
+    shade: Option<draw.PartId>
+    on_tail: [Scale; 45]
+    on_back: [Scale; 40]
+    on_ring: [Scale; 37]
+    on_wrap: [Scale; 23]
+}
+
+/// The look of the next scale, as in the design.
+priv fn next_scale(mut seed: u32) -> Scale {
+    let look: u64 = if random(mut seed) < 0.16 { 2 } else if random(mut seed) < 0.5 { 0 } else { 1 }
+    let glazed = random(mut seed) < 0.13
+    let tilt = (random(mut seed) - 0.5) * 8.0
+    let pale: u64 = if random(mut seed) < 0.5 { 0 } else { 1 }
+    Scale { look, glazed, tilt, pale }
+}
+
+/// From the tip of the tail up, so the upper rows cover the lower ones.
+priv fn roof_tail(mut seed: u32) -> [Scale; 45] {
+    let out: [Scale; 45] = [Scale {}; 45]
+    let n: u64 = 0
+    for i in 0..14u64 {
+        let t = 1.0 - i.to_f32() / 13.0
+        let count: u64 = if i < 3 { 2 } else if i < 8 { 3 } else { 4 }
+        for c in 0..count {
+            let shift: f32 = if i % 2 == 1 { 0.14 } else { -0.14 }
+            let across = ((c.to_f32() + shift) / (count - 1).to_f32() * 2.0 - 1.0).clamp(-1.0, 1.0)
+            out[n] = Scale {
+                along: t * 0.97,
+                across,
+                size: lerp(1.0, 0.5, t * t.sqrt().sqrt()),
+                row: i,
+                place: i.to_f32() / 23.0,
+                ..next_scale(mut seed)
+            }
+            n += 1
+        }
+    }
+    out
+}
+
+priv fn roof_back(mut seed: u32) -> [Scale; 40] {
+    let out: [Scale; 40] = [Scale {}; 40]
+    for i in 0..10u64 {
+        let t = i.to_f32() / 9.0
+        let across: [f32; 4] = if i % 2 == 1 { [3.0, 2.0, 1.0, 0.0] } else { [2.5, 1.5, 0.5, -0.35] }
+        for c in 0..4u64 {
+            out[i * 4 + c] = Scale {
+                along: t * 0.97 + 0.03,
+                across: lerp(-1.0, 0.22, across[c] / 3.0),
+                size: lerp(1.04, 0.66, t * t * t.sqrt()),
+                row: 14 + i,
+                place: (14 + i).to_f32() / 23.0,
+                ..next_scale(mut seed)
+            }
+        }
+    }
+    out
+}
+
+/// The ball: three rows of tiles from the outside in.
+priv fn roof_ring(mut seed: u32) -> [Scale; 37] {
+    let out: [Scale; 37] = [Scale {}; 37]
+    let n: u64 = 0
+    let rows: [(u64, f32, f32, f32); 3] = [(15, 122.0, 1.06, 0.0), (13, 88.0, 0.98, 9.0), (9, 48.0, 0.86, 4.0)]
+    for (count, distance, size, first) in rows {
+        for i in 0..count {
+            out[n] = Scale {
+                along: i.to_f32() / count.to_f32() * 360.0 + first,
+                across: distance,
+                size,
+                place: 1.0 - distance / 250.0,
+                ..next_scale(mut seed)
+            }
+            n += 1
+        }
+    }
+    out
+}
+
+/// The tail wound over them.
+priv fn roof_wrap(mut seed: u32) -> [Scale; 23] {
+    let out: [Scale; 23] = [Scale {}; 23]
+    let n: u64 = 0
+    for i in 0..13u64 {
+        let t = i.to_f32() / 12.0
+        let sides: u64 = if i < 3 { 1 } else { 2 }
+        for c in 0..sides {
+            let side: f32 = if sides == 1 { 0.0 } else { c.to_f32() - 0.5 }
+            out[n] = Scale {
+                along: 210.0 - t * 232.0,
+                across: lerp(26.0, 138.0, (t * t.sqrt()).sqrt()) + side * lerp(14.0, 50.0, t),
+                size: lerp(0.46, 0.92, t),
+                place: 0.5 * (1.0 - t),
+                ..next_scale(mut seed)
+            }
+            n += 1
+        }
+    }
+    out
+}
+
+pub fn KawaraParts.new(atlas: draw.Atlas) -> KawaraParts {
+    let open = atlas.part("kw.open")
+    let fist = atlas.part("kw.fist")
+    let seed: u32 = 23
+    KawaraParts {
+        scales: [
+            [atlas.part("kw.sc0a"), atlas.part("kw.sc0b")],
+            [atlas.part("kw.sc1a"), atlas.part("kw.sc1b")],
+            [atlas.part("kw.sc2a"), atlas.part("kw.sc2b")],
+        ],
+        glazed: [atlas.part("kw.gl0"), atlas.part("kw.gl1"), atlas.part("kw.gl2")],
+        torso: atlas.part("kw.torso"),
+        tail: atlas.part("kw.tail"),
+        faces: painted_faces(atlas, "kw."),
+        jaw: atlas.part("kw.jaw"),
+        knot: atlas.part("kw.knot"),
+        scarf: atlas.part("kw.scarf"),
+        apron: atlas.part("kw.apron"),
+        upper_arm: atlas.part("kw.upperArm"),
+        forearm: atlas.part("kw.forearm"),
+        hands: [fist, open, open, open],
+        thigh: atlas.part("kw.thigh"),
+        shank: atlas.part("kw.shank"),
+        foot: atlas.part("kw.foot"),
+        disk: atlas.part("kw.disk"),
+        shade: atlas.part("kw.shade"),
+        on_tail: roof_tail(mut seed),
+        on_back: roof_back(mut seed),
+        on_ring: roof_ring(mut seed),
+        on_wrap: roof_wrap(mut seed),
+    }
+}
+
+/// A scale and, over it, as much of its glazed drawing as it shines.
+priv fn draw_scale(p: KawaraParts, atlas: draw.Atlas, m: Scale, at: [f32; 2], angle: f32, scale: [f32; 2], shine: f32, mut list: draw.DrawList) {
+    if m.glazed || shine >= 0.98 {
+        stretched(mut list, atlas, p.glazed[m.look], at, angle, scale)
+        return
+    }
+    stretched(mut list, atlas, p.scales[m.look][m.pale], at, angle, scale)
+    if shine > 0.02 {
+        let alpha = list.alpha
+        list.alpha = alpha * shine
+        stretched(mut list, atlas, p.glazed[m.look], at, angle, scale)
+        list.alpha = alpha
+    }
+}
+
+/// A place along a line, and its direction there.
+priv fn along_line(line: [[f32; 2]], t: f32) -> ([f32; 2], f32) {
+    let last = line.len() - 1
+    let x = t.clamp(0.0, 1.0) * last.to_f32()
+    let i = std.num.min(x.to_u64(), last - 1)
+    let way = angle_between(line[i.saturating_sub(1)], line[std.num.min(i + 2, last)])
+    (mix(line[i], line[i + 1], x - i.to_f32()), way)
+}
+
+/// Half width of the trunk, from the hips to the nape.
+priv fn trunk_width(t: f32) -> f32 {
+    let at: [f32; 5] = [0.0, 0.3, 0.62, 0.84, 1.0]
+    let width: [f32; 5] = [80.0, 90.0, 92.0, 62.0, 44.0]
+    for i in 1..5u64 {
+        if t <= at[i] { return lerp(width[i - 1], width[i], (t - at[i - 1]) / (at[i] - at[i - 1])) }
+    }
+    width[4]
+}
+
+priv fn draw_kawara_arm(p: KawaraParts, atlas: draw.Atlas, arm: [[f32; 2]; 3], angle: f32, hand: Hand, mut list: draw.DrawList) {
+    let upper: [[f32; 2]; 3] = [arm[0], mix(arm[0], arm[1], 0.5), arm[1]]
+    let lower: [[f32; 2]; 3] = [arm[1], mix(arm[1], arm[2], 0.5), arm[2]]
+    ribbon(mut list, atlas, p.upper_arm, upper, [0.0, KAWARA_UPPER_ARM]) { _ => 1.0 }
+    ribbon(mut list, atlas, p.forearm, lower, [0.0, KAWARA_FOREARM]) { _ => 1.0 }
+    sprite(mut list, atlas, p.hands[hand.index()], arm[2], angle, 1.0)
+}
+
+priv fn draw_kawara_leg(p: KawaraParts, atlas: draw.Atlas, leg: [[f32; 2]; 3], angle: f32, mut list: draw.DrawList) {
+    let upper: [[f32; 2]; 3] = [leg[0], mix(leg[0], leg[1], 0.5), leg[1]]
+    let lower: [[f32; 2]; 3] = [leg[1], mix(leg[1], leg[2], 0.5), leg[2]]
+    ribbon(mut list, atlas, p.shank, lower, [0.0, KAWARA_SHANK]) { _ => 1.0 }
+    ribbon(mut list, atlas, p.thigh, upper, [0.0, KAWARA_THIGH]) { _ => 1.0 }
+    sprite(mut list, atlas, p.foot, leg[2], angle, 1.0)
+}
+
+priv fn draw_ball(p: KawaraParts, s: KawaraSprings, atlas: draw.Atlas, q: Pose, j: KawaraJoints, k: f32, mut list: draw.DrawList) {
+    let center = j.spine[0]
+    let turn = j.ball_turn
+    // How far the tiles stand off: shaken, or about to be thrown.
+    let lift = s.rows[12].at(k) + q.get(.Op)
+    let bent = lift.clamp(-0.2, 1.4)
+    sprite(mut list, atlas, p.disk, center, turn, 1.0)
+    for m in p.on_ring {
+        let way = m.along + turn
+        let at = polar(center, way, m.across * (1.0 + lift * 0.16))
+        let size: [f32; 2] = [m.size, m.size * (1.0 - 0.12 * lift.clamp(0.0, 1.0))]
+        draw_scale(p, atlas, m, at, way - 82.0 + bent * 46.0 + m.tilt * 0.6, size, s.shining(m.place, k), mut list)
+    }
+    for m in p.on_wrap {
+        let way = m.along + turn
+        let at = polar(center, way, m.across * (1.0 + lift * 0.22))
+        let size: [f32; 2] = [m.size, m.size * 0.92]
+        draw_scale(p, atlas, m, at, way + 98.0 - bent * 40.0 + m.tilt * 0.5, size, s.shining(m.place, k), mut list)
+    }
+    let alpha = list.alpha
+    list.alpha = alpha * 0.5
+    sprite(mut list, atlas, p.shade, center, 0.0, 1.06)
+    list.alpha = alpha
+}
+
+pub fn KawaraParts.draw(p: KawaraParts, s: KawaraSprings, atlas: draw.Atlas, q: Pose, posed: KawaraJoints, k: f32, mut list: draw.DrawList) {
+    let j = posed
+    if j.ball {
+        draw_ball(p, s, atlas, q, j, k, mut list)
+        return
+    }
+    j.settle(q, s.floor)
+    let line: [[f32; 2]; 24] = [[0.0; 2]; 24]
+    list.far = 0.55
+    draw_kawara_arm(p, atlas, j.far_arm, j.hand_angles[1], q.far_hand, mut list)
+    draw_kawara_leg(p, atlas, j.far_leg, j.foot_angles[1], mut list)
+    list.far = 0.0
+
+    let tail = s.tail_line(j, k)
+    ribbon(mut list, atlas, p.tail, tail, [0.0, 446.0]) { _ => 1.0 }
+    for m in p.on_tail {
+        let (on, way) = along_line(tail, m.along)
+        let lift = s.rows[m.row].at(k)
+        let at = polar(on, way + 90.0, m.across * lerp(60.0, 9.0, m.along) * (0.82 + lift * 0.1))
+        let size = m.size * (1.0 + lift * 0.06)
+        let turn = way + m.across * (15.0 + lift * 44.0) + m.tilt
+        let flat = m.size * lerp(1.0, 0.7, m.across * m.across)
+        draw_scale(p, atlas, m, at, turn, [size, flat], s.shining(m.place, k), mut list)
+    }
+
+    let n = through(mut line, j.spine, 5)
+    let breath = q.get(.Br)
+    ribbon(mut list, atlas, p.torso, line[0..n], [0.0, 322.0]) { t =>
+        1.0 + (breath - 1.0) * wave(std.f32.PI * (t * 1.2).clamp(0.0, 1.0))
+    }
+    // The head sits under the last rows of scales.
+    let head = Frame.new(j.head, j.head_angle)
+    let jaw = q.get(.Jw)
+    sprite(mut list, atlas, p.jaw, head.at(30.0, 20.0 + 2.0 * jaw.clamp(0.0, 1.0)), j.head_angle + 2.0 + jaw * 22.0, 1.0)
+    sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.0)
+    for m in p.on_back {
+        let (on, way) = along_line(line[0..n], m.along)
+        let lift = s.rows[m.row].at(k)
+        let at = polar(on, way + 90.0, m.across * trunk_width(m.along) * (0.84 + lift * 0.1) * breath)
+        let size = m.size * (1.0 + lift * 0.06)
+        let edge = (-m.across).max(0.0)
+        let flat = m.size * lerp(1.0, 0.66, edge * edge)
+        let turn = way + 180.0 - m.across * (20.0 + lift * 46.0) + m.tilt
+        draw_scale(p, atlas, m, at, turn, [size, flat], s.shining(m.place, k), mut list)
+    }
+
+    let knot = head.at(-58.0, -14.0)
+    list.far = 0.2
+    s.scarf[1].build(mut line, [knot[0], knot[1] + 4.0], k, 1.0, s.floor)
+    ribbon(mut list, atlas, p.scarf, line[0..7], [0.0, 142.0]) { _ => 0.8 }
+    list.far = 0.0
+    s.scarf[0].build(mut line, knot, k, 1.0, s.floor)
+    ribbon(mut list, atlas, p.scarf, line[0..7], [0.0, 142.0]) { _ => 0.95 }
+    sprite(mut list, atlas, p.knot, knot, j.head_angle - 20.0, 1.0)
+
+    s.apron.build(mut line, j.belt, k, 1.0, s.floor)
+    ribbon(mut list, atlas, p.apron, line[0..6], [0.0, 140.0]) { _ => 0.82 }
+    draw_kawara_leg(p, atlas, j.near_leg, j.foot_angles[0], mut list)
+    draw_kawara_arm(p, atlas, j.near_arm, j.hand_angles[0], q.near_hand, mut list)
+    draw_shoulder(p, s, atlas, j, k, mut list)
+}
+
+/// Three scales over the shoulder, the last one glazed.
+priv fn draw_shoulder(p: KawaraParts, s: KawaraSprings, atlas: draw.Atlas, j: KawaraJoints, k: f32, mut list: draw.DrawList) {
+    let way = angle_between(j.near_arm[0], j.near_arm[1])
+    let arm = Frame.new(j.near_arm[0], way)
+    let lift = s.rows[21].at(k)
+    let shine = s.shining(0.97, k)
+    let places: [[f32; 3]; 3] = [[20.0, -14.0, 0.78], [22.0, 20.0, 0.8], [-14.0, 4.0, 1.02]]
+    for i in 0..3u64 {
+        let across = places[i][1]
+        let m = Scale { look: i, pale: if i == 2 { 1 } else { 0 }, glazed: i == 2 }
+        let turn = way + across * 0.5 + (if across < 0.0 { -24.0 } else { 24.0 }) * lift
+        draw_scale(p, atlas, m, arm.at(places[i][0], across), turn, [places[i][2]; 2], shine, mut list)
+    }
+}

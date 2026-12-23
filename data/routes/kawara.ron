@@ -1,0 +1,4 @@
+// No combo trials yet: the combos page passes over a fighter without any.
+(
+    routes: [],
+)
