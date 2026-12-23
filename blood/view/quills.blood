@@ -17,6 +17,9 @@ const QUILL_FADES: u16 = 90
 /// Longest smear behind a quill that comes home.
 const QUILL_SMEAR: f32 = 460.0
 
+/// Ticks for a quill lost in the void to come back up along its thread.
+const REEL_TICKS: f32 = 15.0
+
 /// Where one quill is on screen.
 @derive(Copy)
 struct QuillPlace {
@@ -26,11 +29,20 @@ struct QuillPlace {
     way: f32
 }
 
+/// Launch speeds between which the threads of a fighter that flies away go from loose to stretched.
+const TAUT_LAUNCH: (f32, f32) = (1.6, 4.0)
+
+/// Drawn although it is out of play: she is reeling it in.
+fn is_reeling(shot: sim.Projectile) -> bool { shot.is_reeled() && shot.age.to_f32() < REEL_TICKS }
+
 fn View.quill_place(v: View, content: content.Content, i: u64, alpha: f32) -> QuillPlace {
     let now = v.now.projectiles[i]
     let before = v.before.projectiles[i]
     let known = before.active && before.serial == now.serial
-    let was = if known { before } else { now }
+    v.quill_at(content, if known { before } else { now }, now, alpha)
+}
+
+fn View.quill_at(v: View, content: content.Content, was: sim.Projectile, now: sim.Projectile, alpha: f32) -> QuillPlace {
     if now.host != sim.NONE {
         // It moves with the body as painted, not with the point that stands for it in the simulation.
         let host = now.host.to_u64()
@@ -42,6 +54,16 @@ fn View.quill_place(v: View, content: content.Content, i: u64, alpha: f32) -> Qu
         let heart = actor.point(look, "body").unwrap_or(add(actor.at, [0.0, -actor.height * 0.45]))
         let point = add(add(heart, paint(now.anchor.faced(f.facing))), polar(way, QUILL_DEPTH * 0.6))
         return QuillPlace { eye: sub(point, polar(way, QUILL_LONG)), point, way }
+    }
+    if is_reeling(now) {
+        // Snatched out of the void, eye first, slowly and then all at once.
+        let actor = v.actors[std.num.min(now.owner, 3).to_u64()]
+        let look = content.fighters[v.now.fighters[now.owner.to_u64()].def.to_u64()]
+        let hand = actor.point(look, "far").unwrap_or(actor.at)
+        let u = ((now.age.to_f32() + alpha) / REEL_TICKS).min(1.0)
+        let eye = mix(add(paint(now.pos), [0.0, 120.0 * u * (1.0 - u)]), hand, u * u)
+        let way = lerp(angle_of(paint(now.heading)), angle_of(sub(eye, hand)), (u * 3.0).min(1.0))
+        return QuillPlace { eye, point: add(eye, polar(way, QUILL_LONG)), way }
     }
     let at = mix(paint(was.pos), paint(now.pos), alpha)
     let from = if was.host == sim.NONE { was.heading } else { now.heading }
@@ -56,7 +78,9 @@ fn View.quill_place(v: View, content: content.Content, i: u64, alpha: f32) -> Qu
 /// 0 for a thread that hangs loose, 1 for one about to cut.
 fn View.tension(v: View, content: content.Content, shot: sim.Projectile, alpha: f32) -> f32 {
     if shot.thread is .Recalled { return 1.0 }
+    if is_reeling(shot) { return smoothstep(0.0, 5.0, shot.age.to_f32() + alpha) }
     let f = v.now.fighters[shot.owner.to_u64()]
+    if f.action is .Hitstun | .Tumble { return smoothstep(TAUT_LAUNCH.0, TAUT_LAUNCH.1, f.launch.length()) }
     if f.action != sim.Action.Move { return 0.0 }
     let frame = f.frame.to_f32() + alpha - 1.0
     if f.mv == sim.Slot.SpecialDown.index().to_u8() { return smoothstep(2.0, 9.0, frame) * (1.0 - smoothstep(14.0, 24.0, frame)) }
@@ -70,7 +94,7 @@ fn View.draw_threads(mut v: View, content: content.Content, alpha: f32, mut list
     let thinnest = 1.6 / list.view().scale().max(0.05)
     for i in 0..v.now.projectiles.len {
         let now = v.now.projectiles[i]
-        if !now.is_visible() || now.thread is .Loose || now.thread is .Falling { continue }
+        if !(now.is_visible() || is_reeling(now)) || now.thread is .Loose || now.thread is .Falling { continue }
         let slot = std.num.min(now.owner, 3)
         let owner = v.actors[slot.to_u64()]
         if !owner.visible { continue }
@@ -80,7 +104,14 @@ fn View.draw_threads(mut v: View, content: content.Content, alpha: f32, mut list
         let pull = v.tension(content, now, alpha)
         let floors = content.game.stages[v.now.stage.to_u64()].floors.view_of()
         let far = length(sub(eye, hand))
-        let slack = (1.0 - pull) * (30.0 + far * 0.16).min(230.0)
+        // Over the void it holds on its own: a long loop hanging there would look torn.
+        let over: f32 = 0.0
+        for k in 0..=THREAD_ROWS {
+            if ground_below(floors, mix(hand, eye, k.to_f32() / THREAD_ROWS.to_f32())).is_none() { over += 1.0 }
+        }
+        let held = 1.0 - 0.85 * (over * 4.0 / THREAD_ROWS.to_f32()).min(1.0)
+        let thrown: f32 = if now.thread is .Flying { 0.4 } else { 1.0 }
+        let slack = (1.0 - pull) * (30.0 + far * 0.16).min(230.0) * held.min(thrown)
         let across = polar(angle_of(sub(eye, hand)) + 90.0, 1.0)
         // A taut thread hums, a thrown one still unrolls in waves.
         let hum = pull * 5.0 * (v.time * 190.0 + i.to_f32()).sin()
@@ -115,6 +146,7 @@ priv fn laid(drop: f32, floor: f32) -> f32 {
 
 /// How much of a quill is left: it flickers before it breaks.
 fn View.quill_left(v: View, shot: sim.Projectile) -> f32 {
+    if is_reeling(shot) { return 1.0 - smoothstep(REEL_TICKS - 4.0, REEL_TICKS, shot.age.to_f32()) }
     if !(shot.thread is .Planted) { return 1.0 }
     let left = num.sat_sub_u16(shot.life, shot.age)
     if left >= QUILL_FADES { return 1.0 }

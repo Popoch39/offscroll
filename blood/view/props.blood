@@ -59,7 +59,7 @@ fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, layer: Lay
     for i in 0..v.now.projectiles.len {
         let now = v.now.projectiles[i]
         let before = v.before.projectiles[i]
-        if !now.is_visible() {
+        if !now.is_visible() && !is_reeling(now) {
             continue
         }
         let .Some(def) = sim.definition(content.game, now) else {

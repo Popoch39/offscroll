@@ -130,7 +130,7 @@ priv fn reel(h: Hunt, f: sim.Fighter, from: u16) -> Option<Landed> {
             if t.to_u64() > HORIZON { break }
             let moment: view Moment = h.foe.at(t)
             let at = start.add(way.scale(k.to_f32() / ticks.to_f32()))
-            if !moment.open || !moment.body.overlaps(sim.Capsule.circle(at, def.radius)) { continue }
+            if !moment.open || !moment.body.overlaps(sim.Capsule { a: at, b: hand, r: def.radius }) { continue }
             if through == 0 || t < first {
                 first = t
                 if way.x != 0.0 { side = sim.sign(way.x) }

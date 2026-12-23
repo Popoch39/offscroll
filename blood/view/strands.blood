@@ -1,0 +1,151 @@
+/// Threads that break when a knockout tears them away: each one hums, snaps, whips back at both ends and falls in drops.
+namespace view
+
+/// Seconds between two threads that snap, so each of them is seen.
+const SNAP_STAGGER: f32 = 0.07
+/// Seconds a thread holds, stretched to its limit, before the first one goes.
+const SNAP_HOLDS: f32 = 0.05
+const STRAND_LIFE: f32 = 1.1
+const STRAND_ROWS: u64 = 26
+/// How fast the quill is torn out, then how it falls.
+const TORN: f32 = 1500.0
+const TORN_FALL: f32 = 3400.0
+
+/// One thread on its way to breaking, or its two ends after that.
+@derive(Copy)
+pub struct Strand {
+    /// The eye of the quill, then the end that was lost.
+    pub from: [f32; 2]
+    pub to: [f32; 2]
+    /// Where it breaks, from 0 at the quill to 1.
+    pub cut: f32
+    /// Degrees the quill was planted at.
+    pub way: f32
+    /// Whether the quill is torn out with it.
+    pub quill: bool
+    pub slot: u8
+    /// How much larger it is drawn, to be seen from as far as the camera is.
+    pub size: f32
+    pub seed: f32
+    /// Below 0, it still holds.
+    pub age: f32
+    pub life: f32
+}
+
+/// Stretches a thread for an instant, then breaks it. `rank` counts the threads that go together.
+pub fn Effects.snap(mut fx: Effects, from: [f32; 2], to: [f32; 2], way: f32, quill: bool, rank: u64, size: f32, slot: u8) {
+    let cut = fx.dice.range(0.35, 0.65)
+    let seed = fx.dice.range(0.0, 9.0)
+    let age = -(SNAP_HOLDS + SNAP_STAGGER * rank.to_f32())
+    fx.strands.push(Strand { from, to, cut, way, quill, slot, size, seed, age, life: STRAND_LIFE })
+}
+
+fn Effects.step_strands(mut fx: Effects, dt: f32) {
+    for i in 0..fx.strands.items.len() {
+        let p = fx.strands.items[i]
+        if p.age < 0.0 && p.age + dt >= 0.0 { fx.burst_strand(p) }
+    }
+    fx.strands.keep { p => older(mut p.age, p.life, dt) }
+}
+
+/// The instant it gives way: two strokes that fly apart along the thread, and its ink shaken off all the way down.
+priv fn Effects.burst_strand(mut fx: Effects, p: Strand) {
+    let at = mix(p.from, p.to, p.cut)
+    let along = angle_of(sub(p.to, p.from))
+    let far = length(sub(p.to, p.from))
+    let reach = (far * 0.42).clamp(220.0, 1300.0)
+    let pigment = Tint.pigment(p.slot)
+    for way in [along, along + 180.0] {
+        fx.cut(at, add(at, polar(way, reach)), 34.0 * p.size, 0.42, pigment)
+        // Its fibres part too, each on its own.
+        for (lean, share, tint) in [(7.0f32, 0.66f32, Tint.ink(p.slot)), (-8.0, 0.5, pigment), (15.0, 0.34, Tint.ink(p.slot))] {
+            fx.cut(at, add(at, polar(way + lean, reach * share)), 13.0 * p.size, 0.34, tint)
+        }
+        fx.spray(at, way, Spray { count: 11, speed: 2300.0 * p.size, spread: 15.0, radius: 11.0 * p.size, tint: .None, slot: p.slot })
+    }
+    let beads = (far / 80.0).clamp(8.0, 22.0).to_u64()
+    for k in 0..beads {
+        let u = (k.to_f32() + fx.dice.unit()) / beads.to_f32()
+        let side = if fx.dice.unit() < 0.5 { 90.0 } else { -90.0 }
+        // The closer to the break, the harder it shakes.
+        let speed = 320.0 + 760.0 * (1.0 - (u - p.cut).abs())
+        fx.spray(
+            mix(p.from, p.to, u),
+            along + side,
+            Spray { count: 1, speed, spread: 30.0, radius: 15.0 * p.size, tint: .Some(pigment), slot: p.slot },
+        )
+    }
+}
+
+fn Effects.draw_strands(fx: Effects, mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, mut brush: Brush) {
+    let thinnest = 1.6 / list.view().scale().max(0.05)
+    for p in fx.strands.items {
+        list.pigment = p.slot
+        if p.age < 0.0 {
+            list.to_pigment = 1.0
+            draw_taut(mut list, mut brush, p, thinnest)
+            if p.quill { draw_torn(mut list, atlas, parts, p.from, p.way + 5.0 * (p.age * 260.0).sin(), p.size, 1.0) }
+            continue
+        }
+        let left = 1.0 - smoothstep(0.55, 1.0, p.age / p.life)
+        let at = mix(p.from, p.to, p.cut)
+        let along = angle_of(sub(p.to, p.from))
+        // The pull goes into the quill: out of its hole after the thread, then down.
+        let eye = p.from
+        let turn: f32 = 0.0
+        if p.quill {
+            let gone = polar(along, TORN * p.age * (-1.6 * p.age).exp())
+            eye = add(add(p.from, gone), [0.0, TORN_FALL * 0.5 * p.age * p.age - 520.0 * p.age])
+            turn = (if gone[0] < 0.0 { -1.0 } else { 1.0 }) * 900.0 * p.age
+        }
+        list.to_pigment = 1.0
+        list.alpha = left
+        draw_end(mut list, mut brush, eye, sub(at, p.from), p, thinnest, 1.0)
+        draw_end(mut list, mut brush, p.to, sub(at, p.to), p, thinnest, -1.0)
+        if p.quill { draw_torn(mut list, atlas, parts, eye, p.way + turn, p.size, left) }
+    }
+    list.reset()
+}
+
+/// Still whole, and about to go: thinner in the middle the closer it gets.
+priv fn draw_taut(mut list: draw.DrawList, mut brush: Brush, p: Strand, thinnest: f32) {
+    let across = polar(angle_of(sub(p.to, p.from)) + 90.0, 1.0)
+    brush.clear()
+    for k in 0..=STRAND_ROWS {
+        let u = k.to_f32() / STRAND_ROWS.to_f32()
+        let hum = 16.0 * p.size * (p.age * 420.0 + p.seed).sin() * (u * 19.0).sin() * 4.0 * u * (1.0 - u)
+        let at = mix(p.from, p.to, u)
+        let neck = 1.0 - 0.6 * (1.0 - ((u - p.cut) * 5.0).abs()).max(0.0)
+        brush.row([at[0] + across[0] * hum, at[1] + across[1] * hum], (9.0 * p.size * neck).max(thinnest), 0.04)
+    }
+    brush.paint(mut list, p.seed, 1.0)
+}
+
+/// One end, held at `root`. The whip runs down to its loose tip while it shrinks back and drops.
+priv fn draw_end(mut list: draw.DrawList, mut brush: Brush, root: [f32; 2], reach: [f32; 2], p: Strand, thinnest: f32, side: f32) {
+    let whole = length(reach)
+    let way = angle_of(reach)
+    let across = polar(way + 90.0, side)
+    let back = ease_out((p.age / 0.5).min(1.0))
+    let long = whole * (1.0 - 0.62 * back)
+    // What it lost in length went into the lash.
+    let lash = (whole * 0.2).min(200.0 * p.size) * (p.age * 16.0).min(1.0) * (-2.4 * p.age).exp()
+    let u_old = p.age / p.life
+    brush.clear()
+    for k in 0..=STRAND_ROWS {
+        let u = k.to_f32() / STRAND_ROWS.to_f32()
+        let wave = lash * u * (u * 8.5 - p.age * 21.0 + p.seed).sin()
+        let drop = 1500.0 * p.age * p.age * u * u
+        let at = add(add(root, polar(way, long * u)), [across[0] * wave, across[1] * wave + drop])
+        let width = (9.0 * p.size * (1.0 - 0.5 * u_old) * (1.0 - u * u * 0.85)).max(thinnest * (1.0 - 0.5 * u))
+        brush.row(at, width, 0.05 + 0.7 * u_old * u_old + 0.15 * u)
+    }
+    brush.paint(mut list, p.seed + side, 1.0)
+}
+
+priv fn draw_torn(mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, eye: [f32; 2], way: f32, size: f32, left: f32) {
+    list.to_pigment = 0.0
+    list.alpha = left
+    if parts.needle is .Some(part) { list.sprite(atlas, part, eye, way, [QUILL_SCALE * size.sqrt(), QUILL_THICK * size]) }
+    list.alpha = 1.0
+}

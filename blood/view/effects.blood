@@ -253,6 +253,7 @@ pub struct Effects {
     pub slashes: Pool<Slash>
     pub swells: Pool<Swell>
     pub slips: Pool<Slip>
+    pub strands: Pool<Strand>
     pub trails: Vec<Trail>
     serial: u32
     pub dice: Dice

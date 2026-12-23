@@ -20,6 +20,8 @@ pub fn Effects.new() -> Effects {
         slashes: Pool.new(32),
         swells: Pool.new(32),
         slips: Pool.new(8),
+        // Every quill of four fighters.
+        strands: Pool.new(20),
         trails: Vec.from_fn(TRAILS) { _ => Trail {
             rows: Vec.with_capacity<TrailRow>(TRAIL_ROWS),
             style,
@@ -49,6 +51,7 @@ pub fn Effects.clear(mut fx: Effects) {
     fx.slashes.clear()
     fx.swells.clear()
     fx.slips.clear()
+    fx.strands.clear()
     for t in mut fx.trails {
         t.rows.clear()
         t.live = false
@@ -79,6 +82,7 @@ pub fn Effects.step(mut fx: Effects, floors: [sim.Floor], lowest: f32, dt: f32) 
     }
     fx.rings.keep { p => older(mut p.age, p.life, dt) }
     fx.flashes.keep { p => older(mut p.age, p.life, dt) }
+    fx.step_strands(dt)
     fx.slashes.keep { p => older(mut p.age, p.life, dt) }
     fx.slips.keep { p =>
         p.age += dt
