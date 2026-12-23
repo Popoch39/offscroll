@@ -1,0 +1,5 @@
+Package {
+    name: "tool_bench_tick"
+    entry: "tool_bench_tick.main"
+    deps: [Dep { name: "sim" }, Dep { name: "sim_fixture" }]
+}

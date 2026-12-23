@@ -1,0 +1,94 @@
+/// Cost of one tick with 4 fighters, against the 0.5 ms budget. Build with `--release`.
+namespace tool_bench_tick
+
+priv const TICKS: u64 = 200_000
+/// Each tick runs again from the same state, so its best time leaves out what the system did meanwhile.
+priv const RUNS: u64 = 5
+priv const BUDGET_US: u64 = 500
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = sim_fixture.data()
+    let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { training: true, final_smash: true }, seed: 1 }
+    let line_up: [u8; 4] = [0, 1, 2, 0]
+    for i in 0..4u64 { setup.entrants[i] = .Some(sim.Entrant { fighter: line_up[i] }) }
+    let start = sim.new_match(data, setup)
+
+    std.sys.Stdio.write_out("state: ${std.mem.size_of<sim.MatchState>()} bytes\n")?
+    std.sys.Stdio.write_out(report("random play", data, start, false))?
+    std.sys.Stdio.write_out(report("worst case", data, start, true))?
+}
+
+/// Everyone on the same spot with every hitbox out, and every projectile slot in use.
+priv fn crowd(mut state: sim.MatchState, tick: u64) {
+    for i in 0..sim.MAX_FIGHTERS { swing(mut state.fighters[i], i, tick) }
+    for i in 0..sim.MAX_PROJECTILES {
+        state.projectiles[i] = sim.Projectile {
+            active: true,
+            owner: (i % sim.MAX_FIGHTERS).to_u8(),
+            source: 0,
+            def: 0,
+            mv: sim.Slot.SpecialNeutral.index().to_u8(),
+            pos: sim.vec2(i.to_f32() - 8.0, 7.0),
+            last_pos: sim.vec2(i.to_f32() - 9.0, 7.0),
+            vel: sim.vec2(1.0, 0.0),
+            life: 100,
+        }
+    }
+}
+
+priv fn swing(mut f: sim.Fighter, i: u64, tick: u64) {
+    f.pos = sim.vec2(i.to_f32() - 2.0, 0.0)
+    f.floor = 0
+    f.hitlag = 0
+    f.partner = sim.NONE
+    f.ledge = sim.NONE
+    if f.action != .Move {
+        f.start_late(.Move, 45)
+        let slot: sim.Slot = if (tick + i) % 2 == 0 { .AirNeutral } else { .SmashDown }
+        f.mv = slot.index().to_u8()
+        f.frame = 7
+    }
+}
+
+priv fn report(name: str, data: sim.GameData, start: sim.MatchState, crowded: bool) -> str {
+    let state = start
+    let rng = sim.Rng.new(7)
+    let events = sim.Events {}
+    let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+    let first: Vec<f64> = []
+    let best: Vec<f64> = []
+    let happened: u64 = 0
+    for tick in 0..TICKS {
+        if tick % 6 == 0 { for i in 0..4u64 { inputs[i] = sim.Input.from_bits(rng.draw()) } }
+        if crowded { crowd(mut state, tick) }
+        let saved = state
+        let shortest = std.f64.INFINITY
+        for run in 0..RUNS {
+            state = saved
+            let before = std.perf.now_ns()
+            sim.step(data, mut state, inputs, mut events)
+            let time = (std.perf.now_ns() - before).to_f64() / 1000.0
+            if run == 0 { first.push(time) }
+            shortest = shortest.min(time)
+        }
+        best.push(shortest)
+        happened += events.as_slice().len()
+    }
+    let per_tick = std.text.fmt_f64_fixed_ties_even(happened.to_f64() / TICKS.to_f64(), 1)
+    let title = "$name, $per_tick events per tick, budget $BUDGET_US us\n"
+    "$title${percentiles("first run", first)}${percentiles("best of runs", best)}"
+}
+
+priv fn percentiles(label: str, times: Vec<f64>) -> str {
+    let sorted = times.clone()
+    sorted.sort()
+    let p50 = at(sorted, 0.5)
+    let p99 = at(sorted, 0.99)
+    let p999 = at(sorted, 0.999)
+    let most = at(sorted, 1.0)
+    "  $label: p50 $p50 us, p99 $p99 us, p99.9 $p999 us, max $most us\n"
+}
+
+priv fn at(sorted: Vec<f64>, share: f64) -> str {
+    std.text.fmt_f64_fixed_ties_even(sorted[((TICKS - 1).to_f64() * share).to_u64()], 2)
+}
