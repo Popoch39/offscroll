@@ -90,11 +90,13 @@ priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> {
             .Airborne => !moment.grounded,
         }
         if !blocked && !(right_target && moment.body.overlaps(hitbox.shape)) { continue }
-        let away = sim.sign(moment.body.center().x - f.pos.x)
+        let side = sim.sign(moment.body.center().x - f.pos.x)
+        let away = if side == 0.0 { f.facing } else { side }
         let direction = match hitbox.hit.direction {
             .Forward => f.facing,
             .Backward => -f.facing,
-            .Away => if away == 0.0 { f.facing } else { away },
+            .Away => away,
+            .Toward => -away,
         }
         best_id = hitbox.id
         best = .Some(Landed { at: t, hit: hitbox.hit, kind: hitbox.kind, mv: f.mv, direction, blocked, shot: false })

@@ -260,6 +260,10 @@ priv fn incoming_shot(world: World, shadow: Shadow, delay: u64) -> Option<Threat
 priv fn arrival(def: sim.ProjectileDef, shot: sim.Projectile, shadow: Shadow) -> Option<u16> {
     let s = shot
     for t in 1..ALERT + 1 {
+        if s.wait > 0 {
+            s.wait -= 1
+            continue
+        }
         s.age += 1
         if s.age > s.life { return .None }
         if s.age <= def.delay { continue }
