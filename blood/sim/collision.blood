@@ -71,6 +71,7 @@ priv fn floor_crossed(stage: StageDef, from: Vec2, to: Vec2, passes: u8 -> bool)
 pub fn push_out(stage: StageDef, mut pos: Vec2, body: Body, mut contact: Contact) {
     let middle = body.height * 0.5
     for solid in stage.solids {
+        if is_clear(solid, pos, body) { continue }
         probe_out(solid, mut pos, vec2(body.half_width, middle), mut contact)
         probe_out(solid, mut pos, vec2(-body.half_width, middle), mut contact)
         probe_out(solid, mut pos, vec2(0.0, body.height), mut contact)
@@ -92,6 +93,22 @@ pub fn push_out(stage: StageDef, mut pos: Vec2, body: Body, mut contact: Contact
             }
         }
     }
+}
+
+/// The box of the diamond lies wholly beside the box of the solid, with some room for rounding. Computer players ask for
+/// thousands of steps in the open air.
+priv fn is_clear(solid: [Vec2], pos: Vec2, body: Body) -> bool {
+    let low = vec2(std.f32.MAX, std.f32.MAX)
+    let high = vec2(std.f32.MIN, std.f32.MIN)
+    for c in solid {
+        low = vec2(low.x.min(c.x), low.y.min(c.y))
+        high = vec2(high.x.max(c.x), high.y.max(c.y))
+    }
+    let room: f32 = 0.1
+    pos.x - body.half_width > high.x + room
+        || pos.x + body.half_width < low.x - room
+        || pos.y > high.y + room
+        || pos.y + body.height < low.y - room
 }
 
 priv fn probe_out(solid: [Vec2], mut pos: Vec2, probe: Vec2, mut contact: Contact) {
