@@ -1,0 +1,57 @@
+/// Tells which attack has just landed, whatever it hits with: a move, each part of a chain, a throw or a shot. The combo
+/// trials read a combo through it, and so does the tool that searches for them.
+namespace view
+
+@derive(Copy, Eq)
+pub struct Landed {
+    /// The action that landed last, and its move.
+    serial: Option<u16> = .None
+    attack: u8 = sim.NONE
+    mv: u8 = sim.NONE
+}
+
+/// The move with which `me` has just started to hit or to hold `victim`, once for each use of an attack: the other hits
+/// of a multi-hit, the next moves of a chain and an echo say nothing.
+pub fn Landed.tick(mut l: Landed, data: sim.GameData, before: sim.MatchState, state: sim.MatchState, events: [sim.Event], me: u8, victim: u8) -> Option<u8> {
+    let struck = false
+    let caught = false
+    for e in events {
+        match e {
+            sim.Event.Hit { attacker, victim: v, damage, .. } => {
+                if attacker == me && v == victim && damage > 0.0 { struck = true }
+            }
+            sim.Event.Grabbed { attacker, victim: v, .. } => { if attacker == me && v == victim { caught = true } }
+            _ => {}
+        }
+    }
+    if !struck && !caught { return .None }
+    let f = state.fighters[me.to_u64()]
+    // A plain grab is already over when it catches: the fighter holds.
+    if caught && f.action != sim.Action.Move { f = before.fighters[me.to_u64()] }
+    let kind = kind_of(data, f)
+    let acts = f.action == sim.Action.Move && f.attack != sim.NONE && (f.connected || caught || kind == .Some(sim.MoveKind.Throw))
+    if acts && l.serial != .Some(f.action_serial) {
+        let goes_on = l.serial.is_some() && l.attack == f.attack && l.mv != f.mv
+        l = Landed { serial: .Some(f.action_serial), attack: f.attack, mv: f.mv }
+        return if goes_on { .None } else { .Some(f.mv) }
+    }
+    if struck { shot(data, before, state, me) } else { .None }
+}
+
+priv fn kind_of(data: sim.GameData, f: sim.Fighter) -> Option<sim.MoveKind> {
+    let def: view sim.FighterDef = data.fighters[f.def.to_u64()]
+    if f.mv.to_u64() < def.moves.len() { .Some(def.moves[f.mv.to_u64()].kind) } else { .None }
+}
+
+/// The move that fired the shot of `me` which has just hit. An echo belongs to the blow that left it.
+priv fn shot(data: sim.GameData, before: sim.MatchState, state: sim.MatchState, me: u8) -> Option<u8> {
+    for i in 0..state.projectiles.len {
+        let (was, now) = (before.projectiles[i], state.projectiles[i])
+        if !was.active || was.owner != me { continue }
+        let spent = !now.active || now.serial != was.serial
+        if !spent && now.hit_mask == was.hit_mask { continue }
+        let echo = if data.fighters[was.source.to_u64() % data.fighters.len()].mechanic is .Echo { projectile } { projectile == was.def } else { false }
+        if !echo { return .Some(was.mv) }
+    }
+    .None
+}

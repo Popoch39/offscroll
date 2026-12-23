@@ -1,0 +1,52 @@
+/// How to press an attack, in the words of the player's own device.
+namespace game
+
+/// The buttons a route needs, as they are written on the device.
+pub struct Labels { pub attack: str, pub special: str, pub grab: str, pub taunt: str }
+
+pub fn Labels.of(shared: Shared, source: Source, profile: u64) -> Labels {
+    let own: view Profile = shared.store.settings.profiles[profile]
+    let (bindings, kind, style) = match source {
+        .Pad(id) => (own.pad_bindings(shared.devices.style(id)), 0u64, shared.devices.style(id)),
+        .Keys(seat) => (own.keys_bindings(seat), 1u64, input.PadStyle.Xbox),
+    }
+    let layout = shared.devices.layout
+    Labels {
+        attack: bound_names(bindings, .Attack, kind, style, layout)[0].clone(),
+        special: bound_names(bindings, .Special, kind, style, layout)[0].clone(),
+        grab: bound_names(bindings, .Grab, kind, style, layout)[0].clone(),
+        taunt: bound_names(bindings, .Taunt, kind, style, layout)[0].clone(),
+    }
+}
+
+/// How to press the move with this name in its data file. Nothing for a move that no button starts.
+pub fn Labels.press(l: Labels, id: str) -> str {
+    let a: view str = l.attack
+    let b: view str = l.special
+    match id {
+        "Jab" => "$a",
+        "DashAttack" => "Dash + $a",
+        "TiltForward" => "Tilt side + $a",
+        "TiltUp" => "Tilt up + $a",
+        "TiltDown" => "Tilt down + $a",
+        "SmashForward" => "Smash side + $a",
+        "SmashUp" => "Smash up + $a",
+        "SmashDown" => "Smash down + $a",
+        "AirNeutral" => "$a in the air",
+        "AirForward" => "Forward + $a",
+        "AirBack" => "Back + $a",
+        "AirUp" => "Up + $a",
+        "AirDown" => "Down + $a",
+        "Grab" | "DashGrab" | "PivotGrab" => "${l.grab}",
+        "ThrowForward" => "Forward",
+        "ThrowBack" | "MooringBack" => "Back",
+        "ThrowUp" | "MooringUp" => "Up",
+        "ThrowDown" => "Down",
+        "SpecialNeutral" => "$b",
+        "SpecialSide" | "MooringSlam" | "MooringPull" => "Side + $b",
+        "SoundingHaul" => "Side + $b, then down",
+        "SpecialUp" | "SpecialUpGround" => "Up + $b",
+        "SpecialDown" | "SpecialDownGround" | "SpecialDownLand" => "Down + $b",
+        _ => "",
+    }
+}

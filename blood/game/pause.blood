@@ -17,6 +17,10 @@ pub enum PauseItem {
     Percent,
     Hold,
     Fighters,
+    /// Combo trials: the demonstration, and the other routes.
+    Demo,
+    NextRoute,
+    PreviousRoute,
     Leave,
 }
 
@@ -41,6 +45,8 @@ priv const TRAINING_ITEMS: [PauseItem; 15] = [
     .Leave,
 ]
 
+priv const TRIAL_ITEMS: [PauseItem; 8] = [.Resume, .Demo, .Restart, .Speed, .Boxes, .NextRoute, .PreviousRoute, .Leave]
+
 pub struct Pause {
     pub items: Vec<PauseItem>
     pub list: List
@@ -53,6 +59,8 @@ pub fn Play.open_pause(mut p: Play) {
     p.paused = true
     p.pause = if p.online {
         Pause.new(ONLINE_ITEMS)
+    } else if !p.trial.is_empty() {
+        Pause.new(TRIAL_ITEMS)
     } else if p.training.is_some() {
         Pause.new(TRAINING_ITEMS)
     } else if p.bout.is_playback() {
@@ -91,7 +99,15 @@ pub fn Play.pause_menu(mut p: Play, mut shared: Shared, dt: f32) -> Go {
             p.paused = false
             .Stay
         },
+        .Demo => {
+            p.begin(mut shared, true)
+            p.paused = false
+            .Stay
+        },
+        .NextRoute => .Trial(p.trial[0].choice.moved(shared.content, 1)),
+        .PreviousRoute => .Trial(p.trial[0].choice.moved(shared.content, -1)),
         .Fighters => .Reselect,
+        .Leave if !p.trial.is_empty() => .Combos,
         .Leave => if p.online { .Online } else if p.bout.is_playback() { .Replays } else { .Menu },
         _ => .Stay,
     }
@@ -152,7 +168,7 @@ priv fn Play.adjust(mut p: Play, shared: Shared, item: PauseItem, by: i32) -> bo
     true
 }
 
-priv fn banner_line(ui: Ui, mut list: draw.DrawList, text: str) {
+fn banner_line(ui: Ui, mut list: draw.DrawList, text: str) {
     let half = ui.width(text, 54.0) * 0.5 + 60.0
     stroke(mut list, [-half, -598.0], [half, -602.0], 44.0, 1.0, 5.0, .Ink, [0.0, 0.15])
     let _ = ui.text(mut list, text, [0.0, -582.0], 54.0, .Center, .Paper)
@@ -210,6 +226,9 @@ priv fn Play.pause_label(p: Play, item: PauseItem) -> str {
         .Percent => "Partner damage",
         .Hold => "Keep that damage",
         .Fighters => "Fighters",
+        .Demo => "Watch it done",
+        .NextRoute => "Next combo",
+        .PreviousRoute => "Previous combo",
         .Leave => if p.online { "Leave the match" } else { "Leave" },
     }
 }
@@ -242,7 +261,7 @@ fn Play.draw_pause(p: Play, above: Ui, mut list: draw.DrawList, shared: Shared) 
     list.alpha = 0.72 * ease_out(p.pause.age / 0.12)
     list.screen(.Paper, [-1.0, 1.0], 1.0, 0.0)
     list.reset()
-    ui.title(mut list, if p.training.is_some() { "Training" } else { "Pause" })
+    ui.title(mut list, if !p.trial.is_empty() { "Combos" } else if p.training.is_some() { "Training" } else { "Pause" })
     let long = p.pause.items.len() > 6
     let rows = Rows {
         left: -760.0,

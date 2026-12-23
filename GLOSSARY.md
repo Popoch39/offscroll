@@ -8,6 +8,14 @@ The language of the game's own fighters and mechanics. Genre terms (tilt, smash,
 Hits in a row that the victim had no frame to escape between. Two hits with one free frame between them are not a combo.
 _Avoid_: String, chain
 
+**Route**:
+A combo written down in advance: who takes it, at which percent, and the attacks to land in order. Each one comes with a demonstration.
+_Avoid_: Recipe, sequence
+
+**Combo trial**:
+A route to play in training. It is cleared when every attack lands in order in one combo.
+_Avoid_: Challenge, mission
+
 **Tally**:
 The brush strokes over a victim's damage plate that count the hits of a combo, one stroke for each.
 _Avoid_: Combo counter, score

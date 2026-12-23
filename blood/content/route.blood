@@ -1,0 +1,175 @@
+/// Combos written down in advance for the combo trials: where they start, what must land, and a demonstration.
+///
+/// `tools/combo_lab` finds the demonstrations, and finds them again after a change of frame data.
+namespace content
+
+/// One attack of a route.
+@derive(Eq)
+pub struct RouteStep {
+    /// Index into `FighterDef.moves`.
+    pub mv: u8
+    /// How to get there from the attack before, such as "Dash, short hop". Can be empty.
+    pub how: str
+}
+
+pub struct Route {
+    pub name: str
+    /// One sentence of advice.
+    pub tip: str
+    /// From 1, for a first lesson, to 5.
+    pub level: u8
+    /// Index into `GameData.fighters`.
+    pub victim: u8
+    pub percent: u16
+    /// Where the player stands, and how far the victim is.
+    pub at: f32
+    pub gap: f32
+    pub steps: Vec<RouteStep>
+    /// What the demonstration does, up to the end of the combo.
+    pub hits: u16
+    pub damage: f32
+    /// The last attack takes the stock.
+    pub ko: bool
+    /// The inputs of the player, one per tick.
+    pub demo: Vec<sim.Input>
+}
+
+/// The match a route is played in: training, on the first stage without platforms.
+pub fn Content.route_setup(c: Content, fighter: u8, route: Route) -> sim.MatchSetup {
+    sim.MatchSetup {
+        stage: c.stage_in(0, .Flat),
+        rules: sim.Rules { training: true },
+        entrants: [
+            .Some(sim.Entrant { fighter }),
+            .Some(sim.Entrant { fighter: route.victim }),
+            .None,
+            .None,
+        ],
+        seed: 1,
+    }
+}
+
+/// Puts both fighters face to face, where the route starts.
+pub fn Route.place(r: Route, mut state: sim.MatchState) {
+    for i in 0..2u64 {
+        state.fighters[i].pos = sim.vec2(r.at + r.gap * i.to_f32(), 0.0)
+        state.fighters[i].last_pos = state.fighters[i].pos
+        state.fighters[i].facing = if i == 0 { 1.0 } else { -1.0 }
+    }
+    state.fighters[1].percent = r.percent.to_f32()
+}
+
+// ---------------------------------------------------------------- file
+
+priv struct RoutesFile { routes: Vec<RouteFile> }
+
+priv struct RouteFile {
+    name: str
+    tip: str
+    level: u8
+    /// A fighter, as named in the roster.
+    victim: str
+    percent: u16
+    at: f32
+    gap: f32
+    /// (move, how), see `RouteStep`.
+    steps: Vec<(str, str)>
+    hits: u16
+    damage: f32
+    ko: bool
+    demo: Vec<Stretch>
+}
+
+/// An input held for some ticks: `(ticks, stick, C-stick, buttons)`.
+@derive(Copy)
+priv struct Stretch { ticks: u16, input: sim.Input }
+
+/// Both axes of a stick, as the simulation stores them.
+priv fn read_stick(v: ron.Value) -> [i8; 2] fails { ron.Bad } {
+    let items = v.tuple_of(2)?
+    let out: [i8; 2] = [0, 0]
+    for i in 0..2u64 {
+        let n = items[i].as_i64()?
+        if n < -120 || n > 120 { fail bad("a stick goes from -120 to 120") }
+        out[i] = n.to_i8()
+    }
+    out
+}
+
+impl Read for Stretch {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        let items = v.tuple_of(4)?
+        let buttons: u16 = Read.read(items[3])?
+        if buttons > sim.button.ALL { fail bad("no such button") }
+        Stretch {
+            ticks: Read.read(items[0])?,
+            input: sim.Input { stick: read_stick(items[1])?, cstick: read_stick(items[2])?, buttons },
+        }
+    }
+}
+
+impl Read for RouteFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "RouteFile",
+            ["name", "tip", "level", "victim", "percent", "at", "gap", "steps", "hits", "damage", "ko", "demo"],
+            ["name", "tip", "level", "victim", "percent", "at", "gap", "steps"],
+        )?
+        RouteFile {
+            name: need(v, "name")?,
+            tip: need(v, "tip")?,
+            level: need(v, "level")?,
+            victim: need(v, "victim")?,
+            percent: need(v, "percent")?,
+            at: need(v, "at")?,
+            gap: need(v, "gap")?,
+            steps: need(v, "steps")?,
+            hits: opt(v, "hits", 0)?,
+            damage: opt(v, "damage", 0.0)?,
+            ko: opt(v, "ko", false)?,
+            demo: opt(v, "demo", [])?,
+        }
+    }
+}
+
+impl Read for RoutesFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("RoutesFile", ["routes"], ["routes"])?
+        RoutesFile { routes: need(v, "routes")? }
+    }
+}
+
+/// The routes of one fighter. `moves` are the names of its moves, `roster` those of the fighters.
+priv fn build_routes(file: RoutesFile, moves: [str], roster: [str], report: Report) -> Vec<Route> fails { Error } {
+    let out: Vec<Route> = Vec.with_capacity(file.routes.len())
+    for i in 0..file.routes.len() {
+        let r: view RouteFile = file.routes[i]
+        let at = "routes[$i]"
+        check(report, r.level >= 1 && r.level <= 5, "$at.level", "goes from 1 to 5")?
+        check(report, r.steps.len() >= 2, "$at.steps", "a combo has at least two attacks")?
+        check(report, r.steps.len() <= MOST_STEPS, "$at.steps", "at most $MOST_STEPS attacks fit on the screen")?
+        for other in out { check(report, other.name != r.name, "$at.name", "is used twice")? }
+        let steps: Vec<RouteStep> = []
+        for s in r.steps { steps.push(RouteStep { mv: find(moves, s.0, "$at.steps", "move", report)?, how: s.1.clone() }) }
+        let demo: Vec<sim.Input> = []
+        for held in r.demo { for _ in 0..held.ticks { demo.push(held.input) } }
+        out.push(Route {
+            name: r.name.clone(),
+            tip: r.tip.clone(),
+            level: r.level,
+            victim: find(roster, r.victim, "$at.victim", "fighter", report)?,
+            percent: r.percent,
+            at: r.at,
+            gap: r.gap,
+            steps,
+            hits: r.hits,
+            damage: r.damage,
+            ko: r.ko,
+            demo,
+        })
+    }
+    out
+}
+
+/// What the panel of the combo trials has room for.
+pub const MOST_STEPS: u64 = 12

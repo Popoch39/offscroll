@@ -12,6 +12,8 @@ pub struct Content {
     /// Indexed like `GameData.stages`: every stage of the roster in its original form, then all of them again in each
     /// competitive form.
     pub stages: Vec<StageLook>
+    /// The combo trials of each fighter, from the easiest to the hardest. Indexed like `GameData.fighters`.
+    pub routes: Vec<Vec<Route>>
 }
 
 /// Fingerprint of `game`. Two players can only fight if theirs are equal. It takes 20 ms: ask when it is needed.
@@ -32,6 +34,8 @@ pub struct FighterLook {
     pub palettes: Vec<Palette>
     pub title: str
     pub portrait: Vec<Portrait>
+    /// Names of the moves in the data file, indexed like `FighterDef.moves`.
+    pub moves: Vec<str>
     /// Names behind `sim.Event.Cue`.
     pub cues: Vec<str>
 }
@@ -171,7 +175,13 @@ priv fn Start.finish(move s: Start, move cast: Vec<(sim.FighterDef, FighterLook)
             stages.push(look)
         }
     }
-    Content { game, atlas: s.atlas, fighters, stages }
+    let routes: Vec<Vec<Route>> = []
+    for i in 0..fighters.len() {
+        let at = Report { file: std.path.join(s.root, "data/routes/${s.roster.fighters[i]}.ron") }
+        let file: RoutesFile = parse(at)?
+        routes.push(build_routes(file, fighters[i].moves, s.roster.fighters, at)?)
+    }
+    Content { game, atlas: s.atlas, fighters, stages, routes }
 }
 
 /// A fighter of the roster, to be loaded beside the others.

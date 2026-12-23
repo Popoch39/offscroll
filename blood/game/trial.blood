@@ -1,0 +1,178 @@
+/// Combo trials: a route to play in training, step by step, with a demonstration to watch.
+namespace game
+
+/// A route of the content.
+@derive(Copy, Eq)
+pub struct RouteChoice { pub fighter: u8 = 0, pub route: u64 = 0 }
+
+/// Its name in the settings, once it has been cleared.
+pub fn RouteChoice.key(c: RouteChoice, content: content.Content) -> str {
+    "${fighter_name(content, c.fighter)}/${content.routes[c.fighter][c.route].name}"
+}
+
+pub fn RouteChoice.is_cleared(c: RouteChoice, shared: Shared) -> bool {
+    let key = c.key(shared.content)
+    shared.store.settings.cleared.any({ k => k == key })
+}
+
+/// Ticks between the end of a try and the next one: a failure is over at once, a success is worth a look.
+priv const AFTER_FAILURE: u16 = 45
+priv const AFTER_SUCCESS: u16 = 150
+
+/// What the panel says of an attack, written once.
+pub struct StepText { pub name: str, pub press: str }
+
+pub struct Trial {
+    pub choice: RouteChoice
+    pub attempt: view.Attempt = view.Attempt {}
+    /// Next input of the demonstration, while it plays.
+    pub demo: Option<u64> = .None
+    /// Ticks since the verdict.
+    pub after: u16 = 0
+    pub steps: Vec<StepText>
+    pub start: str
+    pub help: str
+}
+
+pub fn Trial.new(shared: Shared, choice: RouteChoice, source: Source) -> Trial {
+    let route: view content.Route = shared.content.routes[choice.fighter][choice.route]
+    let moves: view Vec<sim.MoveDef> = shared.content.game.fighters[choice.fighter].moves
+    let labels = Labels.of(shared, source, 0)
+    let steps: Vec<StepText> = []
+    for s in route.steps {
+        let press = labels.press(shared.content.fighters[choice.fighter].moves[s.mv])
+        if !s.how.is_empty() { press = "${s.how} · $press" }
+        steps.push(StepText { name: moves[s.mv].name.clone(), press: sentence(press) })
+    }
+    Trial {
+        choice,
+        steps,
+        start: "On ${fighter_name(shared.content, route.victim)} at ${route.percent}%",
+        help: "${labels.taunt} · watch it done",
+    }
+}
+
+/// With a capital.
+priv fn sentence(s: str) -> str {
+    let out = ""
+    if s.is_empty() { return out }
+    let first = s[..1].clone()
+    out.push(std.text.ascii_upper_str(first))
+    out.push(s[1..])
+    out
+}
+
+/// The match of a route: the player against a dummy that never escapes on purpose.
+pub fn Play.practise(shared: Shared, choice: RouteChoice) -> Play {
+    let route: view content.Route = shared.content.routes[choice.fighter][choice.route]
+    let source = shared.leader()
+    let plan = Plan.empty()
+    plan.setup = shared.content.route_setup(choice.fighter, route)
+    if route.victim == choice.fighter { plan.palettes[1] = 1 }
+    plan.drivers[0] = .Some(.Human { source, profile: 0 })
+    plan.drivers[1] = .Some(.Dummy)
+    let play = Play.local(shared, plan)
+    play.training = .Some(TrainingOptions { frame_data: false })
+    play.trial.push(Trial.new(shared, choice, source))
+    play.set_trial(shared, false)
+    play.bout.restart(shared.content.game)
+    route.place(mut play.bout.state)
+    play.view.reset(play.bout.state)
+    play
+}
+
+/// Gets ready for a new try, by the player or by the demonstration. The demonstration was found with the default
+/// controls, so it needs them.
+fn Play.set_trial(mut p: Play, shared: Shared, demo: bool) {
+    p.trial[0].attempt = view.Attempt {}
+    p.trial[0].after = 0
+    p.trial[0].demo = if demo { .Some(0) } else { .None }
+    let .Some(driver) = p.bout.plan.drivers[0] else { return }
+    let .Human { source, profile } = driver else { return }
+    p.bout.set_driver(0, driver, if demo { sim.Controls {} } else { shared.controls(source, profile) })
+}
+
+/// One tick of a trial. Taunt starts the demonstration, and any button gives the fighter back.
+fn Play.tick_trial(mut p: Play, mut shared: Shared) -> bool {
+    let .Some(.Human { source, profile }) = p.bout.plan.drivers[0] else { return false }
+    let held = shared.devices.read(source, shared.store.settings.profiles[profile])
+    let watching = p.trial[0].demo.is_some()
+    let rest = if p.trial[0].attempt.verdict is .Cleared { AFTER_SUCCESS } else { AFTER_FAILURE }
+    let given = held
+    if held.holds(sim.button.TAUNT) && !watching {
+        p.begin(mut shared, true)
+    } else if watching && held.buttons != 0 || p.trial[0].after > rest {
+        p.begin(mut shared, false)
+        // What ended the last try is not the start of this one.
+        given = sim.Input {}
+    }
+    let choice = p.trial[0].choice
+    let route: view content.Route = shared.content.routes[choice.fighter][choice.route]
+    if p.trial[0].demo is .Some(at) {
+        given = if at < route.demo.len() { route.demo[at] } else { sim.Input {} }
+        p.trial[0].demo = .Some(at + 1)
+    }
+    let before = p.bout.state
+    if !p.bout.tick_with(shared.content.game, { _, _ => given }) { return false }
+    let landed = p.trial[0].attempt.tick(shared.content.game, route.steps, before, p.bout.state, p.bout.events.as_slice())
+    if p.trial[0].attempt.verdict.is_over() { p.trial[0].after += 1 }
+    if landed && p.trial[0].attempt.verdict is .Cleared && p.trial[0].demo.is_none() {
+        shared.sound.play(.MenuStart)
+        if !choice.is_cleared(shared) { shared.store.settings.cleared.push(choice.key(shared.content)) }
+    }
+    true
+}
+
+/// The route after this one, or before it, for the same fighter.
+pub fn RouteChoice.moved(c: RouteChoice, content: content.Content, by: i32) -> RouteChoice {
+    RouteChoice { fighter: c.fighter, route: moved_by(c.route, by, content.routes[c.fighter].len()) }
+}
+
+/// The paper of the panel, and its negative.
+priv const DAY: [f32; 4] = [0.95, 0.92, 0.85, 0.8]
+priv const NIGHT: [f32; 4] = [0.05, 0.05, 0.05, 0.8]
+priv const PANEL_LEFT: f32 = -1230.0
+priv const PANEL_WIDTH: f32 = 640.0
+
+/// The steps on the left, in colour once they have landed, the next one under the brush, and the verdict at the top.
+fn Play.draw_trial(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared) {
+    let trial: view Trial = p.trial[0]
+    let route: view content.Route = shared.content.routes[trial.choice.fighter][trial.choice.route]
+    let left = PANEL_LEFT
+    ui.fitted(mut list, route.name, [left, -610.0], 84.0, PANEL_WIDTH, .Left, .Ink)
+    ui.fitted(mut list, trial.start, [left, -556.0], 42.0, PANEL_WIDTH, .Left, .Wash)
+    let step = (860.0 / std.num.max(trial.steps.len(), 1).to_f32()).min(98.0)
+    let size = step * 0.5
+    for i in 0..trial.steps.len() {
+        let y = -478.0 + step * i.to_f32()
+        let next = i == trial.attempt.done && !trial.attempt.verdict.is_over()
+        let done = i < trial.attempt.done
+        if next {
+            stroke(mut list, [left - 40.0, y + step * 0.02], [left + PANEL_WIDTH, y + step * 0.02], step * 0.56, 1.0, 1.0 + i.to_f32() * 1.7, .Pigment(0), [0.0, 0.2])
+        }
+        // Paper under the words, for when the stage passes behind.
+        if !next {
+            let width = ui.width(trial.steps[i].name, size).max(ui.width(trial.steps[i].press, size * 0.68)).min(PANEL_WIDTH - 40.0)
+            list.line([left + 6.0, y + step * 0.03], [left + width - 6.0, y + step * 0.03], step * 0.84, if list.negative > 0.0 { NIGHT } else { DAY })
+        }
+        let ink: Tint = if next { .Paper } else if done { .Pigment(0) } else { .Ink }
+        ui.fitted(mut list, trial.steps[i].name, [left, y], size, PANEL_WIDTH - 40.0, .Left, ink)
+        ui.fitted(mut list, trial.steps[i].press, [left, y + step * 0.36], size * 0.68, PANEL_WIDTH - 40.0, .Left, if next { .Paper } else { .Wash })
+    }
+    if trial.demo.is_none() {
+        let y = -478.0 + step * trial.steps.len().to_f32() + 14.0
+        list.line([left + 6.0, y - 12.0], [left + ui.width(trial.help, 36.0) - 6.0, y - 12.0], 52.0, if list.negative > 0.0 { NIGHT } else { DAY })
+        let _ = ui.text(mut list, trial.help, [left, y], 36.0, .Left, .Wash)
+    }
+    match trial.attempt.verdict {
+        .Cleared if trial.demo.is_none() => {
+            let _ = ui.seal(mut list, [-ui.width("Cleared", 150.0) * 0.5 - 52.0, -430.0], "Cleared", 150.0, .Pigment(0))
+        },
+        .Dropped => banner_line(ui, mut list, "Too late: they got out"),
+        .Wrong(mv) => {
+            banner_line(ui, mut list, shared.content.game.fighters[trial.choice.fighter].moves[mv].name)
+            let _ = ui.text(mut list, "is not the next attack", [0.0, -500.0], 48.0, .Center, .Wash)
+        },
+        _ => { if trial.demo.is_some() { banner_line(ui, mut list, "Demonstration · any button to play") } },
+    }
+}

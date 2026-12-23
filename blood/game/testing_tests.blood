@@ -61,6 +61,7 @@ priv fn page_name(p: Page) -> str {
         .Controls => "controls",
         .Online => "online",
         .Replays => "replays",
+        .Combos => "combos",
         .Versus => "versus",
         .Play => "match",
         .Results => "results",

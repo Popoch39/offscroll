@@ -136,6 +136,8 @@ pub fn Settings.from_ron(text: str) -> Settings fails { ron.Bad } {
             for i in 0..PLAYERS { out.profiles[i] = read_profile(items[i])? }
         } else if name == "address" {
             out.address = f.value.as_str()?.to_owned()
+        } else if name == "cleared" {
+            for key in f.value.as_list()? { out.cleared.push(key.as_str()?.to_owned()) }
         }
     }
     out
@@ -162,6 +164,8 @@ pub fn Settings.to_ron(s: Settings) -> str {
             field("keys_right", write_bindings(p.keys_right)),
         ]))
     }
+    let cleared: Vec<ron.Value> = []
+    for key in s.cleared { cleared.push(.Text(key.clone())) }
     ron.write(ron.Value.record([
         field("video", ron.Value.record([
             field("fullscreen", .Bool(v.fullscreen)),
@@ -187,5 +191,6 @@ pub fn Settings.to_ron(s: Settings) -> str {
         // An array with a fixed length is a tuple for the Rust game.
         field("profiles", ron.Value.tuple(profiles)),
         field("address", .Text(s.address.clone())),
+        field("cleared", .List(cleared)),
     ]))
 }

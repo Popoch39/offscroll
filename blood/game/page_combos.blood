@@ -1,0 +1,89 @@
+/// The combo trials: a list of routes for each fighter, from the easiest to the hardest.
+namespace game
+
+priv const DABS: str = "/////"
+
+pub struct CombosPage {
+    pub choice: RouteChoice
+    pub list: List
+    pub fighter: Portrait
+    pub saved: bool = false
+}
+
+/// Opens where the player left.
+pub fn CombosPage.new(shared: Shared) -> CombosPage { CombosPage.at(shared, shared.trial) }
+
+priv fn CombosPage.at(shared: Shared, choice: RouteChoice) -> CombosPage {
+    let list = List.new(shared.content.routes[choice.fighter].len())
+    list.cursor = choice.route
+    CombosPage { choice, list, fighter: Portrait.new(shared.content, choice.fighter.to_u64(), .Idle) }
+}
+
+pub fn CombosPage.update(mut p: CombosPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Stdio } {
+    if !p.saved {
+        // What the last trial cleared.
+        shared.save()
+        p.saved = true
+    }
+    p.fighter.update(shared.content, time.dt)
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    let by = sideways(menu)
+    if menu.has(.Next) { by = 1 }
+    if menu.has(.Previous) { by = -1 }
+    if by != 0 {
+        p = CombosPage.at(shared, RouteChoice { fighter: next_fighter(shared.content, p.choice.fighter, by) })
+        p.saved = true
+        moved = true
+    }
+    click(mut shared, menu, moved)
+    p.choice.route = p.list.cursor
+    shared.trial = p.choice
+    if menu.has(.Cancel) { return .Menu }
+    let chosen = menu.has(.Confirm) || menu.has(.Start)
+    if chosen && p.list.len() > 0 { .Trial(p.choice) } else { .Stay }
+}
+
+/// The next fighter that has routes, or the same one if no other has any.
+priv fn next_fighter(content: content.Content, from: u8, by: i32) -> u8 {
+    let at = from.to_u64()
+    for _ in 0..content.routes.len() {
+        at = moved_by(at, by, content.routes.len())
+        if !content.routes[at].is_empty() { break }
+    }
+    at.to_u8()
+}
+
+pub fn CombosPage.draw(p: CombosPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.6)
+    ui.title(mut list, "Combos")
+    let look: view content.FighterLook = shared.content.fighters[p.choice.fighter]
+    let routes: view Vec<content.Route> = shared.content.routes[p.choice.fighter]
+    list.pigments[0] = look.palettes[0].pigment
+    p.fighter.draw_centred(shared.content, mut list, [760.0, 470.0], p.fighter.fit(820.0, 820.0), -1.0, 0)
+    let _ = ui.text(mut list, "<  ${fighter_name(shared.content, p.choice.fighter)}  >", [760.0, -540.0], 110.0, .Center, .Ink)
+    let cleared: u64 = 0
+    let rows = Rows { left: -1110.0, right: 190.0, top: -400.0, step: (900.0 / std.num.max(routes.len(), 1).to_f32()).min(84.0), size: 58.0, list: p.list }
+    for i in 0..routes.len() {
+        ui.row(mut list, rows, i, routes[i].name, .None, true)
+        let y = rows.top + rows.step * i.to_f32()
+        let ink: Tint = if p.list.focus_of(i) > 0.5 { .Paper } else { .Ink }
+        // One dab of the brush for each level.
+        let _ = ui.faded_text(mut list, DABS[..routes[i].level.to_u64()], [rows.right - 270.0, y], 54.0, .Left, ink, ui.enter(i + 1))
+        let shown = RouteChoice { fighter: p.choice.fighter, route: i }
+        if shown.is_cleared(shared) {
+            cleared += 1
+            let _ = ui.faded_text(mut list, "Cleared", [rows.right - 310.0, y], 40.0, .Right, if ink == Tint.Paper { .Paper } else { .Pigment(0) }, ui.enter(i + 1))
+        }
+    }
+    let _ = ui.text(mut list, "${cleared} of ${routes.len()} cleared", [760.0, -470.0], 48.0, .Center, .Wash)
+    if p.list.cursor < routes.len() {
+        let r: view content.Route = routes[p.list.cursor]
+        let facts = "On ${fighter_name(shared.content, r.victim)} at ${r.percent}% · ${r.steps.len()} attacks, ${r.hits} hits, ${percent_text(r.damage)}"
+        if r.ko { facts.push(" · KO") }
+        ui.fitted(mut list, facts, [760.0, 540.0], 48.0, 900.0, .Center, .Ink)
+        ui.fitted(mut list, r.tip, [760.0, 600.0], 44.0, 900.0, .Center, .Wash)
+    }
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Play"), hint(.Cancel, "Back"), hint(.Right, "Fighter")])
+}

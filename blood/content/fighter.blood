@@ -99,7 +99,7 @@ priv fn build_fighter(
 
     (
         sim.FighterDef { name, attributes, moves: defs, projectiles, animations, mechanic },
-        FighterLook { rig: body, clips, timelines, palettes, title, portrait, cues },
+        FighterLook { rig: body, clips, timelines, palettes, title, portrait, moves: names.moves, cues },
     )
 }
 

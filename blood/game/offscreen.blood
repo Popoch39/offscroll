@@ -1,7 +1,7 @@
 /// Captures and benchmarks without a window.
 namespace game
 
-pub const SCENES: [str; 15] = [
+pub const SCENES: [str; 17] = [
     "title",
     "menu",
     "rules",
@@ -11,6 +11,8 @@ pub const SCENES: [str; 15] = [
     "controls",
     "online",
     "replays",
+    "combos",
+    "trial",
     "versus",
     "match",
     "training",
@@ -111,6 +113,16 @@ priv fn stage_scene(mut app: App, mut list: draw.DrawList, scene: str, tick: Opt
         "controls" => app.open(.Controls),
         "online" => app.open(.Online),
         "replays" => app.open(.Replays),
+        "combos" => app.open(.Combos),
+        "trial" => {
+            // The demonstration of the hardest route of the first fighter, or of the one named in the lineup.
+            ticks = tick ?? 260
+            let choice = RouteChoice {}
+            if lineup.is_some() { choice.fighter = (demo(app, lineup, 2, 1, 0)?.setup.entrants[0] ?? sim.Entrant { fighter: 0 }).fighter }
+            choice.route = app.shared.content.routes[choice.fighter].len() - 1
+            app.open(.Trial(choice))
+            app.page.play[0].begin(mut app.shared, true)
+        },
         "versus" => {
             ticks = tick ?? 45
             app.open(.Fight(demo(app, lineup, 2, 3, 420)?))

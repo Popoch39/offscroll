@@ -1,0 +1,17 @@
+namespace content
+
+test "every fighter has trials from the first lesson to the hardest" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        assert content.routes.len() == content.game.fighters.len()
+        for routes in content.routes {
+            // A fighter without combo trials yet.
+            if routes.is_empty() { continue }
+            assert routes.len() >= 8
+            assert routes[0].level == 1
+            assert routes[routes.len() - 1].level == 5
+            for i in 1..routes.len() { assert routes[i].level >= routes[i - 1].level }
+            for r in routes { assert !r.demo.is_empty() && r.hits > 0 && r.victim.to_u64() < content.game.fighters.len() }
+        }
+    }
+}

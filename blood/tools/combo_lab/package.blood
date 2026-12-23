@@ -1,0 +1,5 @@
+Package {
+    name: "tool_combo_lab"
+    entry: "tool_combo_lab.main"
+    deps: [Dep { name: "content" }, Dep { name: "ron" }, Dep { name: "sim" }, Dep { name: "view" }, Dep { name: "num" }]
+}

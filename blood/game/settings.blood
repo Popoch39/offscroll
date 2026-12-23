@@ -107,6 +107,8 @@ pub struct Settings {
     pub profiles: Vec<Profile> = [Profile {}, Profile {}, Profile {}, Profile {}]
     /// Last address joined online.
     pub address: str = ""
+    /// Combo trials that were cleared: "fighter/route".
+    pub cleared: Vec<str> = []
 }
 
 pub const FRAME_LIMITS: [u32; 9] = [0, 60, 90, 120, 144, 165, 180, 240, 360]
