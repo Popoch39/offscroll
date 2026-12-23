@@ -8,6 +8,8 @@ pub fn definition(data: GameData, shot: Projectile) -> Option<view ProjectileDef
 }
 
 pub fn shape(def: ProjectileDef, shot: Projectile) -> Capsule {
+    // The whole thread of a quill on its way home cuts, from its point to the hand that pulls.
+    if shot.thread is .Recalled { return Capsule { a: shot.pos, b: shot.pos.add(shot.anchor), r: def.radius } }
     let grown = def.radius + def.growth * num.sat_sub_u16(shot.age, def.delay).to_f32()
     let tail = shot.vel.normalized().scale(-def.length)
     Capsule { a: shot.pos.add(tail), b: shot.pos, r: grown }

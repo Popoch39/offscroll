@@ -252,6 +252,7 @@ pub fn Effects.draw_front(fx: Effects, mut list: draw.DrawList, atlas: draw.Atla
         list.shape(draw.Mode.Drop, p.at, half, angle_of(p.velocity), [(v * 0.001).min(1.0), wet, 0.0])
     }
     fx.draw_glints(mut list, 0.62)
+    fx.draw_strands(mut list, atlas, parts, mut brush)
     list.reset()
 }
 

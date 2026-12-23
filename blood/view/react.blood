@@ -256,7 +256,10 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             v.camera.shake(90.0, 260.0 * count.to_f32())
         }
         sim.Event.Caught { fighter, at } => v.effects.glint(paint(at), fighter),
-        sim.Event.Knockout { fighter, at, kind, .. } => v.knock_out(fighter, paint(at), kind),
+        sim.Event.Knockout { fighter, at, kind, .. } => {
+            v.snap_threads(content, fighter, paint(at))
+            v.knock_out(fighter, paint(at), kind)
+        }
         sim.Event.Respawned { fighter, at } => {
             v.effects.arrive(paint(at), fighter)
         }
@@ -268,6 +271,33 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         | sim.Event.SuddenDeath
         | sim.Event.MatchEnded { .. } => {}
     }
+}
+
+/// Every thread tied to a fighter that a blast line takes breaks: the ones it held, and the ones it was sewn with.
+fn View.snap_threads(mut v: View, content: content.Content, fighter: u8, at: [f32; 2]) {
+    // The end that is lost can be far off screen. The thread breaks where it can be seen.
+    let half = v.seen.half_extent()
+    let c = v.seen.center
+    let edge = [at[0].clamp(c[0] - half[0], c[0] + half[0]), at[1].clamp(c[1] - half[1], c[1] + half[1])]
+    let size = (half[1] / 1100.0).clamp(1.0, 2.4)
+    let rank: u64 = 0
+    for i in 0..v.before.projectiles.len {
+        let shot = v.before.projectiles[i]
+        if !shot.is_visible() || shot.thread is .Loose || shot.thread is .Falling { continue }
+        let mine = shot.owner == fighter
+        if !mine && shot.host != fighter { continue }
+        let slot = std.num.min(shot.owner, 3)
+        if mine {
+            let place = v.quill_at(content, shot, shot, 1.0)
+            v.effects.snap(place.eye, edge, place.way, true, rank, size, slot)
+        } else {
+            let owner = v.actors[slot.to_u64()]
+            let look = content.fighters[v.now.fighters[slot.to_u64()].def.to_u64()]
+            v.effects.snap(owner.point(look, "far").unwrap_or(owner.at), edge, 0.0, false, rank, size, slot)
+        }
+        rank += 1
+    }
+    if rank > 0 { v.camera.shake(0.0, 900.0 * rank.to_f32()) }
 }
 
 fn View.knock_out(mut v: View, fighter: u8, at: [f32; 2], kind: sim.Knockout) {

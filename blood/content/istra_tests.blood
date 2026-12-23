@@ -41,16 +41,16 @@ test "her moves keep their frame data" {
         let content = shipped()?
         assert needle_sheet(content, .Jab) == "4-5 of 19"
         assert needle_sheet(content, .DashAttack) == "10-15 10-15 of 39"
-        assert needle_sheet(content, .TiltForward) == "9-11 9-11 of 31"
-        assert needle_sheet(content, .TiltUp) == "7-11 7-11 of 28"
-        assert needle_sheet(content, .TiltDown) == "6-7 of 23"
+        assert needle_sheet(content, .TiltForward) == "8-10 8-10 of 29"
+        assert needle_sheet(content, .TiltUp) == "6-10 6-10 of 26"
+        assert needle_sheet(content, .TiltDown) == "5-7 of 21"
         assert needle_sheet(content, .SmashForward) == "17-19 17-19 17-19 of 53"
         assert needle_sheet(content, .SmashUp) == "12-16 12-16 12-16 12-16 of 47"
         assert needle_sheet(content, .SmashDown) == "10-12 16-18 of 47"
-        assert needle_sheet(content, .AirNeutral) == "7-9 10-20 of 42"
-        assert needle_sheet(content, .AirForward) == "9-12 of 38"
-        assert needle_sheet(content, .AirBack) == "10-13 10-13 of 40"
-        assert needle_sheet(content, .AirUp) == "8-13 8-13 of 39"
+        assert needle_sheet(content, .AirNeutral) == "6-8 9-18 of 38"
+        assert needle_sheet(content, .AirForward) == "8-10 16-18 16-18 of 40"
+        assert needle_sheet(content, .AirBack) == "9-12 9-12 of 38"
+        assert needle_sheet(content, .AirUp) == "7-12 7-12 of 36"
         assert needle_sheet(content, .AirDown) == "16-18 16-18 of 50"
         assert needle_sheet(content, .SpecialNeutral) == "of 33"
         assert needle_sheet(content, .SpecialSide) == "13-17 of 42"
@@ -118,5 +118,53 @@ test "quills in the floor come home through whoever stands in between" {
         duel.start(0, id(.SpecialDown))
         assert hits_within(mut duel, 40) == 1
         assert planted(duel) == 0
+    }
+}
+
+/// Spacing pays: the point sews, the arm does not.
+test "only the point of Lancet leaves a quill" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = istra(content)
+        let sewn: u64 = 0
+        let plain: u64 = 0
+        for step in 0..30u64 {
+            let duel = Duel.new(content, arena(content, me, me, 0.0, 5.0 + step.to_f32()))
+            duel.start(0, id(.TiltForward))
+            if hits_within(mut duel, 12) == 0 { continue }
+            if lodged(duel) == 1 { sewn += 1 } else { plain += 1 }
+        }
+        assert sewn >= 2 && plain >= 4
+    }
+}
+
+/// A pull brings them to her, in a tumble, from as far as a held throw goes.
+test "a pull draws the opponent in and makes them tumble" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = istra(content)
+        for victim in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, me, victim, 0.0, 30.0))
+            duel.start(0, id(.SpecialSide))
+            duel.wait(80)
+            assert lodged(duel) == 2
+            duel.lift(0, sim.vec2(-40.0, 0.0))
+            duel.lift(1, sim.vec2(5.0, 0.0))
+            duel.state.fighters[0].facing = 1.0
+            duel.wait(20)
+            let gap = (duel.state.fighters[1].pos.x - duel.state.fighters[0].pos.x).abs()
+            for i in 0..sim.MAX_PROJECTILES { if duel.state.projectiles[i].host == 1 { duel.state.projectiles[i].age = 60 } }
+            duel.start(0, id(.SpecialDown))
+            let highest: f32 = 0.0
+            let tumbled = false
+            for _ in 0..45 {
+                duel.tick(IDLE, IDLE)
+                if duel.state.fighters[1].tumble { tumbled = true }
+                highest = highest.max(duel.state.fighters[1].pos.y)
+            }
+            let after = (duel.state.fighters[1].pos.x - duel.state.fighters[0].pos.x).abs()
+            assert after < gap - 15.0
+            assert tumbled && highest > 6.0
+        }
     }
 }

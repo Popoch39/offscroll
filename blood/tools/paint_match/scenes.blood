@@ -177,6 +177,19 @@ fn scenes() -> Vec<Scene> {
                 Hold { player: 0, from: 4, to: 30, stick: U, buttons: sim.button.SPECIAL },
             ])
         },
+        // Smashed off the stage with quills planted behind her: every thread stretches, then snaps.
+        Scene {
+            rules: sim.Rules { time: 0 },
+            shots: every(130, 230, 2),
+            ..versus("istra_snap", [3, 2], Setup { fight: true, percents: [230.0, 0.0], ..facing(45.0, 53.0) }, [
+                Hold { player: 0, from: 5, to: 6, stick: L },
+                Hold { player: 0, from: 14, to: 15, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 50, to: 58, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 92, to: 110, buttons: sim.button.SPECIAL },
+                Hold { player: 1, from: 96, to: 102, stick: L },
+                Hold { player: 1, from: 128, to: 129, stick: L, buttons: sim.button.ATTACK },
+            ])
+        },
         Scene {
             rules: sim.Rules { final_smash: true },
             shots: every(4, 220, 4),

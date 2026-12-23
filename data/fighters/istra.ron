@@ -59,7 +59,7 @@
         (
             name: "recall", look: Quill, radius: 1.5, speed: 4.5, lifetime: 120,
             on_ground: Pass, pierces: true, reflectable: false,
-            hit: (damage: 5.5, angle: 361, growth: 100, set: 42, hitlag: 0.4, clank: Transcendent, direction: Toward),
+            hit: (damage: 5.5, angle: 58, growth: 100, set: 90, weight_independent: true, hitlag: 0.4, clank: Transcendent, direction: Toward),
         ),
         (
             // The third quill through the same body.
@@ -96,26 +96,28 @@
         ),
         (
             // Her best spacing tool, as thin as a needle.
-            id: "TiltForward", name: "Lancet", clip: "tilt_forward", total: 31,
+            id: "TiltForward", name: "Lancet", clip: "tilt_forward", total: 29,
             hits: [
-                (frames: (9, 11), point: "tip", radius: 1.5, hit: (damage: 10, angle: 361, growth: 90, base: 40, hitlag: 1.25, effect: Slash, direction: Forward)),
-                (frames: (9, 11), point: "mid", to: "elbow", radius: 1.5, hit: (damage: 7, angle: 361, growth: 78, base: 36, effect: Slash, direction: Forward)),
+                // The very point leaves a quill behind. The arm only pushes.
+                (frames: (8, 10), point: "tip", radius: 1.8, hit: (damage: 10, angle: 361, growth: 90, base: 40, hitlag: 1.25, effect: Slash, direction: Forward, stitches: 1)),
+                (frames: (8, 10), point: "mid", to: "elbow", radius: 1.8, hit: (damage: 8, angle: 361, growth: 80, base: 38, effect: Slash, direction: Forward)),
             ],
-            events: [(8, Cue("lunge"))],
+            events: [(6, Velocity(x: 1.7)), (6, Traction(0.6)), (7, Cue("lunge")), (11, Traction(1.4))],
         ),
         (
             // Wide above her, nothing in front.
-            id: "TiltUp", name: "Raised Hackles", clip: "tilt_up", total: 28,
+            id: "TiltUp", name: "Raised Hackles", clip: "tilt_up", total: 26,
             hits: [
-                (frames: (7, 11), point: "crest", to: "body", radius: 1.9, hit: (damage: 8, angle: 92, growth: 72, base: 54, hitlag: 1.2, effect: Slash)),
-                (frames: (7, 11), point: "back", to: "body", radius: 1.9, hit: (damage: 8, angle: 92, growth: 72, base: 54, hitlag: 1.2, effect: Slash)),
+                (frames: (6, 10), point: "crest", to: "body", radius: 2.2, hit: (damage: 7, angle: 90, growth: 66, base: 54, hitlag: 1.2, effect: Slash)),
+                (frames: (6, 10), point: "back", to: "body", radius: 2.2, hit: (damage: 7, angle: 88, growth: 66, base: 54, hitlag: 1.2, effect: Slash)),
             ],
-            events: [(6, Cue("rattle"))],
+            events: [(5, Cue("rattle"))],
         ),
         (
             // Pops up into a forward air at low percent.
-            id: "TiltDown", name: "Numb Foot", clip: "tilt_down", total: 23,
-            hits: [(frames: (6, 7), point: "tip", to: "near", radius: 1.35, hit: (damage: 6, angle: 78, growth: 42, base: 58, hitlag: 1.2, effect: Slash))],
+            id: "TiltDown", name: "Numb Foot", clip: "tilt_down", total: 21,
+            hits: [(frames: (5, 7), point: "tip", to: "near", radius: 1.6, hit: (damage: 7, angle: 76, growth: 40, base: 60, hitlag: 1.2, effect: Slash))],
+            events: [(4, Velocity(x: 1.3)), (4, Traction(0.6)), (9, Traction(1.3))],
         ),
         // ---------------------------------------------------------------- smashes
         (
@@ -149,36 +151,42 @@
         // ---------------------------------------------------------------- aerials
         (
             // Short, and out for long.
-            id: "AirNeutral", name: "Bristle", clip: "air_neutral", total: 42, landing_lag: 7, autocancel: (4, 32),
+            id: "AirNeutral", name: "Bristle", clip: "air_neutral", total: 38, landing_lag: 6, autocancel: (4, 28),
             hits: [
-                (frames: (7, 9), point: "body", radius: 7.2, hit: (damage: 9, angle: 361, growth: 80, base: 40, hitlag: 1.1, effect: Slash)),
-                (frames: (10, 20), point: "body", radius: 6.8, hit: (damage: 6.5, angle: 361, growth: 76, base: 38, effect: Slash)),
+                (frames: (6, 8), point: "body", radius: 7.2, hit: (damage: 9, angle: 361, growth: 80, base: 40, hitlag: 1.1, effect: Slash)),
+                (frames: (9, 18), point: "body", radius: 6.6, hit: (damage: 6.5, angle: 361, growth: 72, base: 40, effect: Slash)),
+            ],
+            events: [(5, Cue("rattle"))],
+        ),
+        (
+            id: "AirForward", name: "Cross-Stitch", clip: "air_forward", total: 40, landing_lag: 9, autocancel: (4, 34),
+            hits: [
+                // Lands on the first stitch, and whoever took it is still there for the next move.
+                (frames: (8, 10), point: "tip", to: "near", radius: 2.1, hit: (damage: 4, angle: 70, growth: 100, set: 34, hitlag: 0.7, sdi: 0.6, effect: Slash, direction: Forward)),
+                (frames: (16, 18), point: "tip", radius: 2.1, group: 1, hit: (damage: 9, angle: 48, growth: 94, base: 44, hitlag: 1.25, effect: Slash, direction: Forward, stitches: 1)),
+                (frames: (16, 18), point: "mid", to: "near", radius: 2.1, group: 1, hit: (damage: 7, angle: 50, growth: 84, base: 42, effect: Slash, direction: Forward)),
+            ],
+        ),
+        (
+            // Her KO move in the air, at the points only.
+            id: "AirBack", name: "Turned Back", clip: "air_back", total: 38, landing_lag: 10, autocancel: (4, 32),
+            hits: [
+                (frames: (9, 12), point: "fan", to: "low", radius: 2.3, hit: (damage: 14, angle: 361, growth: 97, base: 36, hitlag: 1.25, effect: Cleave, direction: Backward)),
+                (frames: (9, 12), point: "back", to: "body", radius: 2.6, hit: (damage: 11, angle: 361, growth: 86, base: 34, effect: Slash, direction: Backward)),
+            ],
+            events: [(8, Cue("rattle"))],
+        ),
+        (
+            id: "AirUp", name: "Crown Point", clip: "air_up", total: 36, landing_lag: 7, autocancel: (4, 30),
+            hits: [
+                (frames: (7, 12), point: "crest", to: "body", radius: 2.3, hit: (damage: 9, angle: 82, growth: 88, base: 42, hitlag: 1.15, effect: Slash)),
+                (frames: (7, 12), point: "back", to: "body", radius: 2.3, hit: (damage: 9, angle: 82, growth: 88, base: 42, hitlag: 1.15, effect: Slash)),
             ],
             events: [(6, Cue("rattle"))],
         ),
         (
-            id: "AirForward", name: "Cross-Stitch", clip: "air_forward", total: 38, landing_lag: 9, autocancel: (4, 33),
-            hits: [(frames: (9, 12), point: "tip", to: "near", radius: 1.8, hit: (damage: 10.5, angle: 361, growth: 90, base: 40, hitlag: 1.15, effect: Slash, direction: Forward))],
-        ),
-        (
-            // Her KO move in the air, at the points only.
-            id: "AirBack", name: "Turned Back", clip: "air_back", total: 40, landing_lag: 10, autocancel: (4, 34),
-            hits: [
-                (frames: (10, 13), point: "fan", to: "low", radius: 2.2, hit: (damage: 14, angle: 361, growth: 97, base: 36, hitlag: 1.25, effect: Cleave, direction: Backward)),
-                (frames: (10, 13), point: "back", to: "body", radius: 2.6, hit: (damage: 11, angle: 361, growth: 86, base: 34, effect: Slash, direction: Backward)),
-            ],
-        ),
-        (
-            id: "AirUp", name: "Crown Point", clip: "air_up", total: 39, landing_lag: 8, autocancel: (4, 33),
-            hits: [
-                (frames: (8, 13), point: "crest", to: "body", radius: 1.9, hit: (damage: 10, angle: 82, growth: 92, base: 44, hitlag: 1.15, effect: Slash)),
-                (frames: (8, 13), point: "back", to: "body", radius: 1.9, hit: (damage: 10, angle: 82, growth: 92, base: 44, hitlag: 1.15, effect: Slash)),
-            ],
-            events: [(7, Cue("rattle"))],
-        ),
-        (
             // Both hands on one quill. Only its point spikes.
-            id: "AirDown", name: "Deep Point", clip: "air_down", total: 50, landing_lag: 18, autocancel: (4, 43),
+            id: "AirDown", name: "Deep Point", clip: "air_down", total: 50, landing_lag: 15, autocancel: (4, 43),
             hits: [
                 (frames: (16, 18), point: "tip", radius: 1.8, hit: (damage: 13, angle: 270, growth: 84, base: 28, hitlag: 1.3, effect: Cleave)),
                 (frames: (16, 18), point: "mid", to: "near", radius: 1.9, hit: (damage: 10, angle: 50, growth: 74, base: 40, hitlag: 1.1, effect: Slash)),

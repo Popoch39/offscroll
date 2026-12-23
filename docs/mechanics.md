@@ -744,7 +744,7 @@ A bell hit of a smash, a throw or a special leaves an echo at its point of impac
 
 ### Quills on threads (our own rule)
 
-Istra carries five quills in her crest, each tied to her hand by a thread. A thrown quill plants, and a pull brings every planted one back in a straight line, through whoever stands in between.
+Istra carries five quills in her crest, each tied to her hand by a thread. A thrown quill plants, and a pull brings every planted one back in a straight line. The whole thread is the blade: it strikes everyone between the quill and her hand as soon as it goes taut.
 
 | Rule | Value |
 |---|---|
@@ -752,19 +752,21 @@ Istra carries five quills in her crest, each tied to her hand by a thread. A thr
 | Planted quill answers a pull | from 12 frames after it stuck |
 | Stays in the stage, or hanging in the air | 480 frames |
 | Stays in a body | 300 frames, at most 3 in the same one |
-| Grows again | 120 frames after it fell or broke, 240 after a reflector took it |
-| Pull | 4.5 units per frame, oldest first, one quill every 3 frames |
+| Grows again | 120 frames after it fell or broke, 45 after she reeled it in from the void, 240 after a reflector took it |
+| Pull | 4.5 units per frame, oldest first, one quill every 2 frames |
 | Hits of one pull on one victim | two that draw it in, then a burst that launches. Never a fourth |
+| Draws in | set knockback 90 toward her at 58 degrees, the same for every weight: always a tumble |
 | Throw held | up to 20 frames, 28 units for a tap to 60 for a full charge |
 | Shaken out | a hit of 10% or more on Istra drops every quill planted in a body |
 
 - A planted quill has no hitbox. It hurts on its way out and on its way back.
 - A thrown quill that hits a body stays in it, at the place it touched, and moves with it. On a shield, a counter or an invincible body it drops on the floor in front of them, and plants there.
-- One that finds neither floor nor wall falls until the blast line. The quill of Lifeline weighs nothing: it hangs where its flight ends, and an attack that touches it knocks it down. She follows it in 14 frames. When the underside of a stage stops it, she keeps the course she aimed for.
+- One thrown past the stage is reeled in once it is 5 units below the lowest floor. One that was knocked loose falls until the blast line. The quill of Lifeline weighs nothing: it hangs where its flight ends, and an attack that touches it knocks it down. She follows it in 14 frames. When the underside of a stage stops it, she keeps the course she aimed for.
 - A quill coming back passes through every victim, shields included, cannot be reflected and never clanks. It ignores a fighter whose launch will KO, as an echo does.
 - One pull is one use of the move for staling, whatever comes back.
 - Reflected, a quill loses its thread. It belongs to the reflector and ends like any other projectile.
-- Quills vanish with their owner. A quill in a fighter who is KO'd goes back to growing.
+- The point of Lancet and the second stitch of Cross-Stitch leave a quill in their victim. The rest of the arm does not.
+- Quills vanish with their owner, and their threads snap. A quill in a fighter who is KO'd goes back to growing.
 
 ## Armor and invulnerability
 

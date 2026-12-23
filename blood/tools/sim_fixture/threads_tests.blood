@@ -39,8 +39,8 @@ priv fn rearm(mut data: sim.GameData) {
         on_ground: .Plant,
         reflectable: true,
     }
-    let pulled = hit(3.5, 361, 100.0, 0.0)
-    pulled.set = 30.0
+    let pulled = hit(3.5, 58, 100.0, 0.0)
+    pulled.set = 84.0
     pulled.hitlag = 0.4
     pulled.direction = .Toward
     pulled.clank = .Transcendent
@@ -203,12 +203,12 @@ test "a pull brings every quill home through the opponent" {
     g.start_move(0, .SpecialDown)
     g.run(7)
     assert thread(g) == .Planted
-    g.step()
-    assert g.saw({ e => (e is .Pulled { fighter: 0, count: 3 }) })
+    // The first thread cuts on the very tick it goes taut.
     let damage: Vec<f32> = []
     let caught: u64 = 0
-    for _ in 0..90u64 {
+    for t in 0..90u64 {
         g.step()
+        if t == 0 { assert g.saw({ e => (e is .Pulled { fighter: 0, count: 3 }) }) }
         for e in g.events.as_slice() {
             if e is .Hit { damage: d, victim, attacker, .. } {
                 assert victim == 1 && attacker == 0
@@ -237,6 +237,39 @@ test "one quill alone only drags" {
     g.run(25)
     assert g.f(1).pos.x < from
     assert !g.f(1).action.is_absent() && g.f(1).percent < 5.0
+}
+
+/// The thread is the blade: nobody has to wait for the quill itself to come by.
+test "a taut thread strikes everyone along it at once, and makes them tumble" {
+    let g = needles()
+    g.stand(0, -30.0, 0.0, 1.0)
+    g.stand(1, -10.0, 0.0, -1.0)
+    put(mut g, 0, 50.0, 0.0)
+    g.start_move(0, .SpecialDown)
+    let pulled: u64 = 0
+    let struck: u64 = 0
+    for t in 1..=20u64 {
+        g.step()
+        if g.saw({ e => (e is .Pulled { .. }) }) { pulled = t }
+        if struck == 0 && g.saw({ e => (e is .Hit { victim: 1, .. }) }) { struck = t }
+    }
+    assert pulled > 0 && struck > 0 && struck <= pulled + 2
+    assert g.f(1).action == .Tumble || g.f(1).action == .Hitstun
+    assert g.f(1).pos.y > 0.0 && g.f(1).launch.x < 0.0
+}
+
+test "a quill thrown into the void is reeled in and grows again soon" {
+    let g = needles()
+    g.stand(0, 0.0, 0.0, 1.0)
+    g.stand(1, -40.0, 0.0, 1.0)
+    g.start_move(0, .SpecialNeutral)
+    let _ = g.until("thrown", { now => now.shots() == 1 })
+    g.state.projectiles[0].pos = sim.vec2(140.0, 0.0)
+    let _ = g.until("reeled", { now => now.state.projectiles[0].is_reeled() })
+    assert g.state.projectiles[0].pos.y > -20.0
+    assert left(g) == 4
+    g.run(50)
+    assert left(g) == 5
 }
 
 test "four and five quills burst once" {

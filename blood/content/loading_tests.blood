@@ -115,7 +115,7 @@ test "the fingerprint only changes with the data" {
         let first = shipped()?
         let second = shipped()?
         assert first.hash() == second.hash()
-        assert first.hash() == 0xdab7_532b_5c2b_3770
+        assert first.hash() == 0xd34d_7a5a_794c_dd93
     }
 }
 

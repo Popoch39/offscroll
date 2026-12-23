@@ -39,7 +39,7 @@ Said of a quill stuck in the stage, in a body, or hanging in the air at the end 
 _Avoid_: Trap, mine, armed
 
 **Pull**:
-Istra's down special, Pull the Thread: every planted quill comes back to her hand through whoever stands in between.
+Istra's down special, Pull the Thread: every planted quill comes back to her hand, and its taut thread strikes whoever stands in between.
 _Avoid_: Recall move, detonate
 
 **Burst**:
