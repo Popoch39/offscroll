@@ -1,0 +1,5 @@
+Package {
+    name: "tool_bench_rollback"
+    entry: "tool_bench_rollback.main"
+    deps: [Dep { name: "sim" }, Dep { name: "net", allow_ffi: true }, Dep { name: "content" }]
+}

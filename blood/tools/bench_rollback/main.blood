@@ -1,0 +1,146 @@
+/// Cost of a full rollback with four fighters: a state restored, then eight ticks simulated and saved.
+///
+/// It goes through real sessions, so the prediction, the packets and the state hashes are counted too.
+/// Build with `--release`, and run from the root of the repository or give that root as the argument.
+namespace tool_bench_rollback
+
+priv const BUDGET_NS: u64 = 4_000_000
+priv const ROUNDS: u64 = 1500
+
+enum BenchError {
+    Net(net.Error)
+    Io(std.sys.IoError)
+    OverBudget
+}
+
+impl std.Show for BenchError {
+    fn show(x: Self, mut s: str) {
+        match x {
+            .Net(e) => s.push("$e"),
+            .Io(e) => s.push("$e"),
+            .OverBudget => s.push("over the budget of ${duration(BUDGET_NS)}"),
+        }
+    }
+}
+
+priv fn player(data: sim.GameData, i: u64) -> net.Player {
+    net.Player { fighter: (i % data.fighters.len()).to_u8(), ready: true }
+}
+
+priv fn is_full(players: [Option<net.Player>; 4]) -> bool {
+    for player in players { if player is .None { return false } }
+    true
+}
+
+priv fn leave_all(move sessions: Vec<net.Session>) needs { std.sys.Net } {
+    (move sessions).drain_with { move session => (move session).leave() }
+}
+
+priv fn close_all(move lobbies: Vec<net.Lobby>) needs { std.sys.Net, net.Names } {
+    (move lobbies).drain_with { move lobby => (move lobby).close() }
+}
+
+/// One session for each player, by seat.
+priv fn sessions(data: sim.GameData) -> Vec<net.Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } fails { net.Error } {
+    let identity = net.Identity.new("bench", 0, data)
+    let lobbies = Vec.new_linear<net.Lobby>()
+    defer close_all(move lobbies)
+    let sessions = Vec.new_linear<net.Session>()
+    errdefer leave_all(move sessions)
+    let host = net.Lobby.host(0, identity, player(data, 0))?
+    let address = "127.0.0.1:${host.port() ?? 0}"
+    lobbies.push_linear(move host)
+    for i in 1..sim.MAX_FIGHTERS {
+        let guest = net.Lobby.join(address, identity, player(data, i))?
+        lobbies.push_linear(move guest)
+    }
+    for i in 0..sim.MAX_FIGHTERS { lobbies[i].delay = 0 }
+    let has_session: [bool; 4] = [false; 4]
+    let started = false
+    while sessions.len_linear() < sim.MAX_FIGHTERS {
+        for s in 0..sessions.len_linear() { let _ = sessions[s].advance(data, sim.Input {}, { _, _ => })? }
+        for i in 0..sim.MAX_FIGHTERS {
+            if !has_session[i] {
+                if move lobbies[i].poll(data)? is .Some(session) {
+                    sessions.push_linear(move session)
+                    has_session[i] = true
+                }
+            }
+        }
+        if !started && is_full(lobbies[0].players()) {
+            lobbies[0].start(0, sim.Rules { stocks: 99, time: 0 })?
+            started = true
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+    }
+    move sessions
+}
+
+/// Lets one player run ahead until it has to wait, then gives it everyone's inputs at once.
+priv fn measure(name: str, data: sim.GameData) -> u64 needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Stdio, net.Names } fails { BenchError } {
+    let sessions = sessions(data) catch { e => fail BenchError.Net(e) }
+    defer leave_all(move sessions)
+    let mashers = [net.fixture.Masher.new(0), net.fixture.Masher.new(1), net.fixture.Masher.new(2), net.fixture.Masher.new(3)]
+    let times: Vec<u64> = Vec.with_capacity(ROUNDS)
+    let deepest: u32 = 0
+    while times.len() < ROUNDS {
+        while advance(mut sessions, 0, data, mut mashers)?.ticked {}
+        for other in 1..sim.MAX_FIGHTERS {
+            for _ in 0..net.MAX_ROLLBACK { let _ = advance(mut sessions, other, data, mut mashers)? }
+        }
+        let start = std.perf.now_ns()
+        let status = advance(mut sessions, 0, data, mut mashers)?
+        let time = std.perf.now_ns() - start
+        deepest = std.num.max(deepest, status.rolled_back)
+        if status.rolled_back + 1 == net.MAX_ROLLBACK { times.push(time) }
+        still_playing(sessions[0].state())
+    }
+    times.sort()
+    let line = "$name: ${deepest + 1} ticks in one call, median ${duration(at(times, 50))}, 99% ${duration(at(times, 99))}, "
+    let rest = "worst ${duration(at(times, 100))}, state ${std.mem.size_of<sim.MatchState>()} bytes\n"
+    std.sys.Stdio.write_out("$line$rest") catch { e => fail BenchError.Io(e) }
+    at(times, 99)
+}
+
+/// A match that ends before the measure would only measure waiting.
+priv fn still_playing(state: sim.MatchState) { assert state.phase != .Over }
+
+priv fn advance(mut sessions: Vec<net.Session>, i: u64, data: sim.GameData, mut mashers: [net.fixture.Masher; 4]) -> net.Status needs { std.sys.Net, std.sys.Clock } fails { BenchError } {
+    sessions[i].advance(data, mashers[i].play(), { _, _ => }) catch { e => fail BenchError.Net(e) }
+}
+
+priv fn at(times: Vec<u64>, percent: u64) -> u64 { times[std.num.min(times.len() * percent / 100, times.len() - 1)] }
+
+/// Written like Rust's durations: `4ms`, `1.234567ms`, `987.654µs`.
+priv fn duration(ns: u64) -> str {
+    if ns >= 1_000_000_000 { return with_decimals(ns, 1_000_000_000, "s") }
+    if ns >= 1_000_000 { return with_decimals(ns, 1_000_000, "ms") }
+    if ns >= 1000 { return with_decimals(ns, 1000, "µs") }
+    "${ns}ns"
+}
+
+priv fn with_decimals(ns: u64, unit: u64, name: str) -> str {
+    let digits = ""
+    let rest = ns % unit
+    let place = unit / 10
+    while rest > 0 {
+        digits.push("${rest / place}")
+        rest = rest % place
+        place = place / 10
+    }
+    if digits.is_empty() { "${ns / unit}$name" } else { "${ns / unit}.$digits$name" }
+}
+
+pub fn main() needs { std.sys.Host } fails { BenchError } {
+    provide { net.ResolverSys, net.Names.Live } {
+        let args = std.os.args()
+        let root = if args.len() > 0 { args[0].clone() } else { "." }
+        let slowest = measure("test roster", net.fixture.game())?
+        let loaded = try content.load(root)
+        if loaded is .Ok(real) {
+            slowest = std.num.max(slowest, measure("real roster", real.game)?)
+        }
+        if loaded is .Err(e) { std.sys.Stdio.write_out("real roster not measured: $e\n") catch { io => fail BenchError.Io(io) } }
+        if slowest > BUDGET_NS { fail BenchError.OverBudget }
+    }
+}
