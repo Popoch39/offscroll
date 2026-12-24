@@ -61,9 +61,11 @@
             len: 11, fx: [(6, "dust", 0.5)],
             keys: [
                 (0, (like: "stand", yaw: -1)),
-                (1, (like: "ready", py: -300, yaw: -0.6), lin),
+                (1, (like: "ready", px: -38, py: -296, a2: -76, a3: -70, k1: -66, k2: -58, hd: 26, yaw: -0.6), lin),
                 (2, (yaw: 0.6), lin),
-                (4, (py: -276, tw: 0.5, nA: 70, sA: -16, fA: 90, k1: -48, yaw: 1), out),
+                // He lands on the new side with his back folded, and comes up from the hips.
+                (4, (px: -14, py: -264, a1: -76, a2: -58, a3: -44, k1: -38, k2: -28, hd: 30, tw: 0.9, nA: 80, sA: -8, fA: 86, yaw: 1), out),
+                (7.5, (px: -32, py: -322, a1: -89, a2: -84, a3: -78, k1: -70, k2: -62, hd: 7, tw: -0.6, nA: 37, sA: -52, fA: 163)),
                 (11, (like: "stand")),
             ],
         ),
@@ -103,7 +105,9 @@
             len: 16, air: true,
             keys: [
                 (1, (like: "apex")),
-                (16, (like: "drop")),
+                // Gathered over the top of the jump, then he opens up and the air takes his arms and hooves.
+                (7, (py: -372, a1: -77, a2: -58, a3: -43, k1: -36, k2: -26, hd: 26, nA: 54, nR: 0.78, sA: -34, fA: 170, fR: 0.8, lx: 98, ly: -136, la: 8, rx: -72, ry: -92, ra: 28)),
+                (16, (like: "drop", a1: -91, a2: -86, a3: -80, k1: -70, k2: -60, hd: 26, nA: 6, nR: 0.92, sA: -80, fA: 214, fR: 0.97, lx: 74, ly: -16, la: 26, rx: -156, ry: -70, ra: 56)),
             ],
         ),
         "air_jump": (

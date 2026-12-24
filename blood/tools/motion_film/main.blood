@@ -13,6 +13,7 @@ namespace tool_motion_film
 const SIZE: [u32; 2] = [2560, 1440]
 const KEPT: [u32; 2] = [800, 600]
 
+@derive(Copy)
 struct Step { ticks: u32, held: sim.Input }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {

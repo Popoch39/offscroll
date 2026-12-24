@@ -93,6 +93,7 @@ fn strain(before: sim.Fighter, f: sim.Fighter, def: sim.FighterDef) -> rig.Strai
     let pace = sim.TICKS_PER_SECOND.to_f32()
     rig.Strain {
         velocity: [moved[0] * pace * f.facing, moved[1] * pace],
+        facing: f.facing,
         planted: f.grounded(),
         striking: strikes(f, def),
         holding: f.action is .LedgeSnap | .LedgeHang | .LedgeGetup | .LedgeRoll | .LedgeJump,
@@ -101,7 +102,7 @@ fn strain(before: sim.Fighter, f: sim.Fighter, def: sim.FighterDef) -> rig.Strai
 }
 
 /// On an active frame, or on the one before it.
-priv fn strikes(f: sim.Fighter, def: sim.FighterDef) -> bool {
+fn strikes(f: sim.Fighter, def: sim.FighterDef) -> bool {
     if f.action != sim.Action.Move || f.mv.to_u64() >= def.moves.len() { return false }
     let mv: view sim.MoveDef = def.moves[f.mv.to_u64()]
     for h in mv.hitboxes {

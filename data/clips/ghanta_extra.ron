@@ -119,10 +119,11 @@
             len: 11, fx: [(6, "dust", 0.6)],
             keys: [
                 (0, (yaw: -1)),
-                (1, (yaw: -0.62, px: -66, py: -318, body: -72, by: -300, cape: 14), lin),
+                (1, (yaw: -0.62, px: -66, py: -314, body: -74, headAng: 34, by: -300, cape: 14), lin),
                 (2, (yaw: 0.62), lin),
-                (3.5, (px: -56, py: -300, body: -74, nx: 122, ny: 14, headAng: 40, by: -322, nA: 50, nR: 0.5, lx: -140, rx: 70, cape: 38, tail: 150, yaw: 1), out),
-                (6.5, (by: -276, py: -316, cape: -8), in2),
+                (3.5, (px: -56, py: -292, body: -57, nx: 124, ny: 16, headAng: 46, by: -322, nA: 50, nR: 0.5, lx: -140, rx: 70, cape: 38, tail: 150, yaw: 1), out),
+                (6.5, (by: -276), in2),
+                (7.5, (px: -72, py: -342, body: -75, ny: -26, headAng: 12, cape: -12)),
                 (11, (like: "stand")),
             ],
         ),
@@ -170,7 +171,8 @@
             len: 16, air: true,
             keys: [
                 (1, (like: "apex")),
-                (16, (like: "drop")),
+                (7, (px: -66, py: -334, body: -57, nx: 132, ny: -4, headAng: 36, nA: -8, fA: -30, lx: -164, ly: -138, la: 32, rx: 104, ry: -184, ra: 2, bA: 58, cape: -22, tail: 80)),
+                (16, (like: "drop", body: -84, ny: -38, headAng: 30, nA: -42, fA: -78, lx: -200, ly: -34, la: 26, rx: 88, ry: -96, ra: 22)),
             ],
         ),
         // One full turn of the bell heaves her up again.

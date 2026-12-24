@@ -44,6 +44,11 @@ draw ─> render ─> platform ────────┴─> game
 - **Effects**: `tools/fx/film.sh` films each effect on a staged scene, and `tools/fx/index.html` (served by
   `tools/clips/serve.mjs`) plays the videos and reloads them. What a hit throws hangs while its fighters are frozen, then
   flies off with the victim: `view.Beat`.
+- **Motion**: hitboxes and hurtboxes come from the clips alone. What makes a body supple is added when it is drawn, and never
+  reaches the simulation: `rig.Supple` gives a weight to each part of a fighter its player controls, `rig.Limp` to those of a
+  thrown one, `rig.Bow` bends limbs behind their swing, and `Pose.blend` joins two animations from the hips outward. All of
+  it firms up on active frames, so that the limb covers its hitbox. `tools/motion/film.sh` films the same inputs before and
+  after a change, and `tools/motion/index.html` plays both side by side.
 - **Combo trials**: `data/routes/<fighter>.ron`. Write the name, the level, the tip, the start, `ko` and the steps by hand, then
   `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. Run it
   again after a change of frame data: a test replays every demonstration. `explore <fighter index> <length>` searches for new

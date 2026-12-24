@@ -166,9 +166,10 @@
             keys: [
                 // The crest arrives last.
                 (0, (yaw: -1)),
-                (1.2, (yaw: -0.5, hy: -190, a2: -60, hd: 12), lin),
+                (1.2, (yaw: -0.5, hy: -184, a2: -66, a3: -58, hd: 14), lin),
                 (2.6, (yaw: 0.6), lin),
-                (4, (like: "low", hx: -4, hy: -164, a1: -84, a2: -56, a3: -52, hd: 10, nA: 90, fA: 60, yaw: 1, qu: 0.55, qs: 1.05, qa: 16, qk: 0.1, sx: 1, sy: 0.98), out),
+                (4, (like: "low", hx: 0, hy: -156, a1: -79, a2: -45, a3: -32, hd: 20, nA: 90, fA: 60, yaw: 1, qu: 0.55, qs: 1.05, qa: 16, qk: 0.1, sx: 1, sy: 0.98), out),
+                (7.5, (hx: -10, hy: -198, a1: -93, a2: -74, a3: -62, hd: -4, qu: 0.3, qa: -6)),
                 (11, (like: "stand")),
             ],
         ),
@@ -217,7 +218,8 @@
             keys: [
                 // Top of the jump first, full falling speed last: the crest catches the air like a parasol.
                 (1, (like: "apex")),
-                (16, (like: "drop")),
+                (7, (hy: -206, a1: -76, a2: -46, a3: -26, hd: 18, lx: -50, ly: -92, la: 52, rx: 48, ry: -112, ra: 14, qu: 0.6, qs: 0.95)),
+                (16, (like: "drop", a1: -95, a2: -86, a3: -68, hd: 16, lx: -58, ly: -20, la: 44, rx: 28, ry: -54, ra: 36)),
             ],
         ),
         "air_jump": (

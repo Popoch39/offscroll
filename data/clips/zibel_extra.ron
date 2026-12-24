@@ -135,7 +135,11 @@
             len: 16, air: true,
             keys: [
                 (1, (like: "apex")),
-                (16, (like: "drop")),
+                // His back curls over the top of the jump, then he opens like a sail, arms up. It uncurls early: faster than that, a curled
+                // chest would slip out of the first hit of his own up special.
+                (4, (a1: -76, a2: -40, a3: -56, hd: 15, nR: 0.78, fR: 0.8)),
+                (10, (a1: -86, a2: -64, a3: -84, hd: 10, tA: 186, tB: 236, tC: 280, tD: 238)),
+                (16, (like: "drop", a1: -91, a2: -80, a3: -98, hd: 24, lx: -84, ly: -40, la: 52, rx: 36, ry: -90, ra: 38)),
             ],
         ),
         "air_jump": (
