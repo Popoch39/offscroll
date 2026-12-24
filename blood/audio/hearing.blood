@@ -27,10 +27,12 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
             // The great bell is kept for the hit that will KO. On any other it would tire the ear and mean nothing.
             let knell = lethal && (kit_of(data, state, attacker).knell || effect == .Toll)
             let bell: Option<u8> = if knell { .Some(attacker) } else { .None }
-            hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker, victim), bell)
+            let fresh = count_hit(mut c, state, attacker, victim)
+            let part = part_of(c, data, state, attacker, victim, damage)
+            hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker, victim), bell, part)
             hurt(mut c, data, state, victim, power, lethal)
             // A finishing hit has its own ending.
-            if !lethal && victim.to_u64() < sim.MAX_FIGHTERS { hear_chain(mut c, c.chains[victim.to_u64()], shape.pan) }
+            if !lethal && fresh { hear_chain(mut c, c.watch[victim.to_u64()].flurry.moves, shape.pan) }
             if signed {
                 // The signature is spent: the next strokes are new, even within the same attack.
                 if victim.to_u64() < sim.MAX_FIGHTERS {
@@ -263,14 +265,85 @@ priv fn hear_shot(
     emit(mut c, sound, Shape { gain: 0.75 + 0.45 * x, pitch: 1.12 - 0.27 * x, pan })
 }
 
-/// The scale a combo climbs, from its second hit: D, F, G, A, C and on, in the key of the music.
+/// The scale a combo climbs, from its second move: D, F, G, A, C and on, in the key of the music.
 const LADDER: [f32; 8] = [1.0, 1.1892, 1.3348, 1.4983, 1.7818, 2.0, 2.3784, 2.6697]
 
-/// The note of one hit of a combo. The last ones stay at the top, where only the drum keeps going.
-priv fn hear_chain(mut c: Control, hits: u16, pan: f32) {
-    if hits < 2 { return }
-    let step = std.num.min(hits.to_u64() - 2, LADDER.len - 1)
+/// The note of one move of a combo. Past the top of the scale it goes round the last three, so none is stuck.
+priv fn hear_chain(mut c: Control, moves: u16, pan: f32) {
+    if moves < 2 { return }
+    let step = moves.to_u64() - 2
+    if step >= LADDER.len { step = LADDER.len - 3 + (step - LADDER.len) % 3 }
     emit(mut c, .Chain, Shape { gain: 0.55 + 0.05 * step.to_f32(), pitch: LADDER[step], pan: pan * 0.5 })
+}
+
+/// Where a hit stands in its move. As in Ultimate, the hits that only hold the victim are small whatever they add up to,
+/// and the one that launches is big however little it deals: the difference is what makes a multi-hit land.
+@derive(Copy, Eq)
+priv enum Part {
+    /// The only hit of its move.
+    Single,
+    /// One of the small hits, counted from 0.
+    Link(u16),
+    /// The one they lead to.
+    Last,
+}
+
+/// A hit this strong counts for itself, even when others follow.
+const LINK_DAMAGE: f32 = 5.0
+/// Level of the small hits, and of what touches the victim: the drum leads.
+const LINK_GAIN: f32 = 0.74
+const LINK_LAYER: f32 = 0.3
+/// The small hits roll like two hands on a drum, instead of repeating one stroke.
+const ROLL: [f32; 4] = [1.0, 0.9, 1.05, 0.86]
+/// Least power that the last hit sounds like: the bottom of the heavy blows.
+const LAST_POWER: f32 = 0.6
+
+/// Counts a hit on its victim. True for the first one of a move.
+priv fn count_hit(mut c: Control, state: sim.MatchState, attacker: u8, victim: u8) -> bool {
+    let a = attacker.to_u64()
+    let v = victim.to_u64()
+    if a >= sim.MAX_FIGHTERS || v >= sim.MAX_FIGHTERS { return false }
+    let last = c.watch[v].flurry
+    let serial = state.fighters[a].action_serial
+    let fresh = last.moves == 0 || last.by != attacker || last.serial != serial
+    if fresh {
+        let moves: u16 = if c.chains[v] < 2 { 1 } else { std.num.min(last.moves, 999) + 1 }
+        c.watch[v].flurry = Flurry { by: attacker, serial, hits: 1, moves }
+    } else {
+        c.watch[v].flurry.hits = std.num.min(last.hits, 999) + 1
+    }
+    fresh
+}
+
+/// Call after `count_hit`.
+priv fn part_of(c: Control, data: sim.GameData, state: sim.MatchState, attacker: u8, victim: u8, damage: f32) -> Part {
+    let a = attacker.to_u64()
+    let v = victim.to_u64()
+    if a >= sim.MAX_FIGHTERS || v >= sim.MAX_FIGHTERS { return .Single }
+    // A projectile does not stop its owner, and is no part of the move under way.
+    if state.fighters[a].action != .Move || state.fighters[a].hitlag == 0 { return .Single }
+    // The blows of a throw have their own level.
+    if throwing(data, state, attacker) { return .Single }
+    let .Some(place) = move_at(data, state, attacker, state.fighters[a].mv) else { return .Single }
+    let hits = c.watch[v].flurry.hits
+    let mv: view sim.MoveDef = data.fighters[place.def].moves[place.mv]
+    if damage < LINK_DAMAGE && leads_on(mv, state.fighters[a].grounded(), state.fighters[a].frame) {
+        return .Link(num.sat_sub_u16(hits, 1))
+    }
+    if hits > 1 { .Last } else { .Single }
+}
+
+/// Whether what is out on this frame hits again, or gives way to another blow of the same move.
+priv fn leads_on(mv: sim.MoveDef, grounded: bool, frame: u16) -> bool {
+    for h in mv.hitboxes {
+        if h.kind != .Strike || !h.when.allows(grounded) || frame < h.frames.0 || frame > h.frames.1 { continue }
+        if h.rehit > 0 { return true }
+        for next in mv.hitboxes {
+            let later = next.frames.0 > frame && next.group != h.group
+            if later && next.kind == .Strike && next.when.allows(grounded) { return true }
+        }
+    }
+    false
 }
 
 /// What touched the victim.
@@ -319,9 +392,12 @@ priv fn hear_hit(
     lethal: bool,
     touch: Touch,
     bell: Option<u8>,
+    part: Part,
 ) {
     let shape = Shape { lethal, ..plain }
     let size = shape.pitch
+    let power = if part == .Last { power.max(LAST_POWER) } else { power }
+    let linked: Option<u16> = if part is .Link(n) && !lethal { .Some(n) } else { .None }
     if bell is .Some(owner) {
         // One note whatever the hit, in tune with the music, which almost stops to let it ring.
         let pan = shape.pan * 0.5
@@ -331,6 +407,8 @@ priv fn hear_hit(
     let room: f32 = if bell.is_some() { 0.7 } else { 1.0 }
     if lethal {
         emit(mut c, .Finish, Shape { gain: room, pan: shape.pan * 0.5, duck: 0.65, ..shape })
+    } else if linked is .Some(n) {
+        emit(mut c, .HitLight, Shape { gain: LINK_GAIN, pitch: size * ROLL[n.to_u64() % ROLL.len], ..shape })
     } else {
         let body = Sound.HitHeavy
         let from: f32 = 0.55
@@ -356,6 +434,10 @@ priv fn hear_hit(
         .Slash => touch.edge,
         .Cleave => touch.cleave,
         .Electric => .Spark,
+    }
+    if linked is .Some(n) {
+        emit(mut c, layer, Shape { gain: LINK_LAYER, pitch: pitch * 0.9 * ROLL[n.to_u64() % ROLL.len], ..shape })
+        return
     }
     emit(mut c, layer, Shape { gain: (0.5 + 0.6 * power) * room * shape.gain, pitch, ..shape })
 }

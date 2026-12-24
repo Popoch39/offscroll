@@ -173,7 +173,7 @@ fn deliver(move ready: std.sync.Sink<Bank>, move bank: Bank)   // from any threa
 fn Control.release(move c: Control)
 fn Control.cues(mut c: Control, def: u64, names: [str])   // names behind Event.Cue
 fn Control.events(mut c: Control, data: sim.GameData, state: sim.MatchState, events: [sim.Event])   // after every tick, even with no events
-fn Control.chains(mut c: Control, hits: [u16; 4])   // before events: each hit of a combo plays a higher note
+fn Control.chains(mut c: Control, hits: [u16; 4])   // before events: each move of a combo plays a higher note
 fn Control.play(mut c: Control, sound: Sound)
 fn Control.pick(mut c: Control, fighter: str)   // fighter confirmed on the select screen
 fn Control.cheer(mut c: Control, fighter: str)   // winner's animation starts on the results screen
