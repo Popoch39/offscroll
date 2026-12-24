@@ -5,6 +5,12 @@
 (
     name: "Kawara",
     title: "The Roof That Fell",
+    // The words of the move list. No numbers here: the list reads them in the moves and the mechanic below.
+    style: (
+        mechanic: "Rows of scales",
+        rule: "Rolling lights the rows of scales on his back, one at a time, and so does a blow stopped by his closed shutters. His next smash or Ridge Punch spends every lit row at once for more damage and knockback. Tilts and aerials keep them.",
+        weakness: "Slow to start and slow in the air. A shield stops his roll dead, a grab opens his shutters and puts out every row, and he has nothing to throw.",
+    ),
     portrait: [
         (part: "kw.sc2a", at: (-226, 34), angle: 176, scale: (0.42, 0.42)),
         (part: "kw.sc2b", at: (-224, 24), angle: 192, scale: (0.42, 0.42)),
@@ -155,10 +161,12 @@
         (
             // Shut on 6. What he stops lights his rows; a grab puts them all out. Letting go throws the scales open.
             id: "SpecialNeutral", name: "Storm Shutters", clip: "special_neutral", total: 66, landing: Continue,
+            about: "Shuts his scales for as long as you hold. Blows glance off and light his rows, but a grab gets through.",
             events: [(5, Cue("clack")), (6, Shell(next: "Opening"))],
         ),
         (
             id: "Opening", kind: Special, name: "Shutters Open", clip: "special_neutral_open", total: 30, landing: Continue,
+            about: "Throws the shutters open and sends away whoever leaned on them, on both sides.",
             hits: [
                 (frames: (5, 7), point: "body", reach: (3.4, 0.6), radius: 5, hit: (damage: 7, angle: 42, growth: 44, base: 92, hitlag: 1.2, direction: Forward)),
                 (frames: (5, 7), point: "body", reach: (-3.4, 0.6), radius: 5, hit: (damage: 7, angle: 42, growth: 44, base: 92, hitlag: 1.2, direction: Backward)),
@@ -168,6 +176,7 @@
         (
             // Weak on purpose: what matters is how it ends. A shield stops it dead.
             id: "SpecialSide", name: "Rooffall", clip: "special_side", total: 105, landing: Continue, once_per_air: true, ledge_from: 20,
+            about: "Curls up and rolls faster and faster, lighting his rows. A shield stops him dead, and he can roll once in the air.",
             hits: [(frames: (15, 104), point: "ball", radius: 5, hit: (damage: 5, angle: 70, growth: 26, base: 66, hitlag: 0.8, direction: Forward))],
             events: [
                 (4, InAir(Velocity(x: 1.4, y: 1.2))),
@@ -188,6 +197,7 @@
         (
             // Beats jumps, and spends the rows of the roll it came from.
             id: "RidgePunch", kind: Special, name: "Ridge Punch", clip: "ridge_punch", total: 46, landing: Continue, ledge_from: 24,
+            about: "Comes out of the ball fist first and spends every lit row. It follows a hit of the ball.",
             hits: [
                 (frames: (8, 11), point: "fist", to: "elbow", radius: 3.3, hit: (damage: 11, angle: 76, growth: 74, base: 58, hitlag: 1.3, direction: Forward)),
                 (frames: (8, 11), point: "chest", to: "head", radius: 3, hit: (damage: 11, angle: 76, growth: 74, base: 58, hitlag: 1.3, direction: Forward)),
@@ -197,6 +207,7 @@
         (
             // Beats shields, and lands right in front of him.
             id: "RidgeSlam", kind: Special, name: "Ridge Slam", clip: "ridge_slam", total: 50, landing: Continue, ledge_from: 26,
+            about: "Comes out of the ball with the tail, and wears down a shield like nothing else he has.",
             hits: [
                 (frames: (11, 13), point: "tail", to: "tailMid", radius: 2.8, hit: (damage: 13, angle: 58, growth: 80, base: 62, hitlag: 1.3, shield_damage: 10, direction: Forward)),
                 (frames: (11, 13), point: "tailMid", to: "tailRoot", radius: 2.8, hit: (damage: 13, angle: 58, growth: 80, base: 62, hitlag: 1.3, shield_damage: 10, direction: Forward)),
@@ -208,6 +219,7 @@
         (
             // Straight up, and hardly sideways. Every lit row makes it higher.
             id: "SpecialUp", name: "Chimney", clip: "special_up", total: 60, helpless: true, landing_lag: 26, ledge_from: 23,
+            about: "Climbs straight up and rakes at the top. It is his recovery, higher for each lit row, and he falls helpless after it.",
             hits: [
                 (frames: (10, 21), point: "ball", radius: 4.4, hit: (damage: 6, angle: 78, growth: 50, base: 70)),
                 (frames: (24, 28), point: "fist", to: "elbow", radius: 2.6, group: 1, hit: (damage: 9, angle: 82, growth: 82, base: 60, hitlag: 1.4, effect: Slash)),
@@ -226,6 +238,7 @@
         (
             // Everyone's first answer to a rolling ball is a shield. This is the reason not to hold it.
             id: "SpecialDown", name: "Under the Eaves", clip: "special_down", total: 52, landing: Continue,
+            about: "Hooks them, shield or not, and rolls away with them. A miss leaves him open for a long time.",
             hits: [(frames: (9, 11), kind: Grab, point: "both", to: "body", radius: 2.2)],
             follow_up: (next: "EavesRide", window: (9, 12), trigger: Hit),
             events: [(1, Air(gravity: 0.6, drift: 0.4))],
@@ -233,6 +246,7 @@
         (
             // They travel together. The stick of the victim brakes the roll or feeds it.
             id: "EavesRide", kind: Throw, name: "Rolled Away", clip: "eaves_ride", total: 54, landing: Continue,
+            about: "They travel together, further with lit rows, unless the victim leans against the roll.",
             throw: (
                 release: 31,
                 holds: [
@@ -343,6 +357,7 @@
         (
             // The boulder never leaves the floor: it stops at the edge, and the tail comes down there.
             id: "FinalSmash", name: "The Whole Roof", clip: "final_smash", total: 160, landing_lag: 20,
+            about: "Grows into a boulder that rolls over everyone ahead, then finishes with one swing of the tail.",
             hits: [
                 (frames: (41, 81), point: "ball", radius: 10.8, rehit: 6, hit: (damage: 3, angle: 367, set: 20, hitlag: 0.5, sdi: 0, clank: Transcendent)),
                 (frames: (97, 102), point: "tail", to: "tailMid", radius: 6, group: 1, hit: (damage: 20, angle: 48, growth: 86, base: 50, hitlag: 1.4, clank: Transcendent, direction: Forward)),

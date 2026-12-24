@@ -18,16 +18,15 @@ priv fn has_digit(s: str) -> bool {
     false
 }
 
-test "every move of the four fighters is listed once, with its button, damage and startup" {
+test "every move of the five fighters is listed once, with its button, damage and startup" {
     provide { TestWorld } {
         let app = test_app()?
-        assert app.shared.content.fighters.len() == 4
+        assert app.shared.content.fighters.len() == 5
         for source in [Source.Pad(1), Source.Keys(.Alone)] {
             let labels = Labels.of(app.shared, source, 0)
-            for f in 0..4u64 {
+            for f in 0..5u64 {
                 let def: view sim.FighterDef = app.shared.content.game.fighters[f]
                 let rows = all_rows(app, f, labels)
-                assert rows.len() == def.moves.len()
                 for mv in 0..def.moves.len() {
                     let listed: u64 = 0
                     for r in rows {
@@ -37,7 +36,8 @@ test "every move of the four fighters is listed once, with its button, damage an
                         if r.press.is_empty() || r.damage.is_empty() || r.startup == "-" { std.sys.Stdio.eprintln("${def.name}: ${r.name}") }
                         assert !r.press.is_empty() && !r.damage.is_empty() && r.startup != "-"
                     }
-                    assert listed == 1
+                    // The brake of a roll and its bounce are not moves of the player.
+                    assert listed == (if ends_a_roll(def, mv) { 0 } else { 1 })
                 }
             }
         }
@@ -71,6 +71,11 @@ test "the startup of the list is the one of the frame data" {
             for mv in 0..def.moves.len() {
                 let counted = view.count_move(app.shared.content.game, sim.Fighter { def: f.to_u8(), mv: mv.to_u8() }).hits_on
                 let shoots = def.moves[mv].events.any({ e => e.kind is .Projectile { .. } | .Pull })
+                // A closed stance has a startup too, and no hit.
+                if def.moves[mv].events.any({ e => e.kind is .Shell(_) }) {
+                    assert startup_of(def, mv) == 6
+                    continue
+                }
                 assert startup_of(def, mv) == counted || shoots && (counted == 0 || startup_of(def, mv) <= counted)
             }
         }

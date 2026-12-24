@@ -25,7 +25,7 @@ pub struct Fact { pub what: str, pub value: str }
 
 /// How a move that has no slot comes out of another one.
 @derive(Copy, Eq)
-priv enum Link { Attack, Special, Catch, Hit, Always, Land, Counter, Ground, AimDown, Back, Up, Down }
+priv enum Link { Attack, Special, Catch, Hit, Always, Land, Counter, Ground, AimDown, Back, Up, Down, BallAttack, BallDown, LetGo }
 
 @derive(Copy)
 priv struct Origin { from: u64, link: Link }
@@ -59,8 +59,24 @@ priv fn link_to(m: sim.MoveDef, mv: u64) -> Option<Link> {
         if c.up.next.to_u64() == mv { return .Some(.Up) }
         if c.down.next.to_u64() == mv { return .Some(.Down) }
     }
-    for e in m.events { if e.kind is .Counter { next, .. } { if next.to_u64() == mv { return .Some(.Counter) } } }
+    for e in m.events {
+        match e.kind {
+            .Counter { next, .. } if next.to_u64() == mv => { return .Some(.Counter) },
+            .Roll(r) if r.punch.to_u64() == mv => { return .Some(.BallAttack) },
+            .Roll(r) if r.slam.to_u64() == mv => { return .Some(.BallDown) },
+            .Shell(s) if s.next.to_u64() == mv => { return .Some(.LetGo) },
+            _ => {},
+        }
+    }
     .None
+}
+
+/// A roll that ends without a blow, by its brake or on a shield. The player never starts it, so no page lists it.
+priv fn ends_a_roll(def: sim.FighterDef, mv: u64) -> bool {
+    for m in def.moves {
+        for e in m.events { if e.kind is .Roll(r) { if r.brake.to_u64() == mv || r.bounce.to_u64() == mv { return true } } }
+    }
+    false
 }
 
 priv fn catches(m: sim.MoveDef) -> bool { m.hitboxes.any({ h => h.kind == .Grab }) }
@@ -95,6 +111,9 @@ priv fn Labels.start_anywhere(l: Labels, def: sim.FighterDef, names: [str], mv: 
         .Back => "Back on a catch",
         .Up => "${sentence(l.up)} on a catch",
         .Down => "${sentence(l.down)} on a catch",
+        .BallAttack => "${l.attack} as a ball",
+        .BallDown => "${sentence(l.down)} as a ball",
+        .LetGo => "Let go of ${l.special}",
     }
 }
 
@@ -172,13 +191,14 @@ fn damage_text(def: sim.FighterDef, mv: u64) -> str {
                     text.push(between(def.projectiles[rules.recall].hit.damage, def.projectiles[rules.burst].hit.damage))
                 }
             },
+            .Shell(_) => text.push("Closed"),
             _ => {},
         }
     }
     text
 }
 
-/// First frame that can hurt or catch, counted from 1 like the frame data of training mode. 0 without any.
+/// First frame that can hurt, catch or stop a blow, counted from 1 like the frame data of training mode. 0 without any.
 fn startup_of(def: sim.FighterDef, mv: u64) -> u16 {
     let m: view sim.MoveDef = def.moves[mv]
     let first: u16 = 0xffff
@@ -186,7 +206,7 @@ fn startup_of(def: sim.FighterDef, mv: u64) -> u16 {
     for h in m.hitboxes { if h.frames.0 > 0 { first = std.num.min(first, h.frames.0) } }
     for e in m.events {
         match e.kind {
-            .Blow(_) | .Release | .Pull => { first = std.num.min(first, e.frame) },
+            .Blow(_) | .Release | .Pull | .Shell(_) => { first = std.num.min(first, e.frame) },
             .Projectile { id, .. } => { first = std.num.min(first, e.frame + def.projectiles[id].delay) },
             _ => {},
         }
@@ -248,6 +268,12 @@ fn mechanic_facts(def: sim.FighterDef) -> Vec<Fact> {
             Fact { what: "Damage of a pulled quill", value: short_number(def.projectiles[rules.recall].hit.damage) },
             Fact { what: "Quills in one pull for a burst", value: "${rules.burst_at}" },
             Fact { what: "Damage of the burst", value: short_number(def.projectiles[rules.burst].hit.damage) },
+        ],
+        .Downhill(rules) => [
+            Fact { what: "Rows of scales", value: "${rules.rows}" },
+            Fact { what: "Frames of roll that light one", value: "${rules.every}" },
+            Fact { what: "Damage added by each row", value: "+${short_number(rules.damage * 100.0)}%" },
+            Fact { what: "Knockback added by each row", value: "+${short_number(rules.knockback * 100.0)}%" },
         ],
         .None => blade_facts(def),
     }
