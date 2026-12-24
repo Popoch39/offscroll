@@ -120,14 +120,14 @@ priv fn fingerprints(fighter: str) -> [u64; 3] needs { std.sys.Fs } fails { Bad 
 @timeout(ms: 300000)
 test "every clip of every fighter keeps its bits" {
     provide { std.sys.Host } {
-        assert fingerprints("zibel")? == [0x5979_318b_998f_3a65, 0x8b4b_bc36_2f3b_f182, 0xa105_4169_7363_021f]
+        assert fingerprints("zibel")? == [0x3233_8362_e5d8_50fd, 0x78df_621e_711c_717b, 0xf64c_c9ba_8105_79ec]
 
-        assert fingerprints("ghanta")? == [0x8a3f_43db_cd8c_09c9, 0x88ed_85b6_e40d_1d69, 0xb69b_81f8_cf20_da49]
+        assert fingerprints("ghanta")? == [0xbc80_f9e4_df1d_4ebd, 0xbd63_9367_ae69_5eb0, 0xf8e3_2c13_24ae_d2bb]
 
-        assert fingerprints("istra")? == [0xc4e4_5009_53df_e596, 0x3e38_8162_6ed7_8fd2, 0x7291_8f88_f1e2_1014]
+        assert fingerprints("istra")? == [0xe8a1_aa21_bc51_f046, 0x64dd_a99b_2e35_9465, 0xef85_a663_9003_54d4]
 
-        assert fingerprints("brame")? == [0xb1ee_a061_a5f9_4ec6, 0x81eb_bd37_86c6_5c81, 0x2e78_fd07_cd33_ff39]
+        assert fingerprints("brame")? == [0x2da1_f531_7559_e81e, 0xa131_191d_96de_d5a1, 0xa15e_5538_3d7b_ad07]
 
-        assert fingerprints("kawara")? == [1182071643241679588, 15628342897133729128, 1915483415840427556]
+        assert fingerprints("kawara")? == [12260475838601589092, 6505537911804069173, 16308274306770496203]
     }
 }

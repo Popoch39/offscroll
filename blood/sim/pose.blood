@@ -101,18 +101,10 @@ priv fn stand_from_trip(f: Fighter, def: FighterDef) -> Pose {
     Pose.new(.Trip, TRIP_SEATED + t * (frames_of(def, .Trip) - TRIP_SEATED).max(0.0))
 }
 
-/// Holds the recoil while the hit freezes the body, then follows the flight: the clip has a pose for every direction, and
-/// its lowest point is the position of the fighter, so the body itself meets the ground.
+/// Folds around the blow while the hit freezes the body, then follows the flight: the clip has a pose for every direction,
+/// and its lowest point is the position of the fighter, so the body itself meets the ground.
 priv fn thrown(f: Fighter) -> Pose {
-    // Crushed against the floor it is about to bounce off.
-    if f.pending_di && f.untechable { return Pose.new(.Bounce, 1.0) }
-    if f.pending_di && !f.meteor { return Pose.new(.HurtHeavy, 1.0) }
+    if f.pending_di { return struck(f) }
     if f.launch.y > 0.0 && f.launch.length() >= BODY_SPIN_SPEED && f.hitlag == 0 { return once(f, .Spin) }
     Pose.new(.Launched, 1.0 + f.heading * (HEADING_FRAMES / 360.0))
-}
-
-/// The recoil is held during hitlag, then plays through hitstun.
-priv fn hurt(f: Fighter, def: FighterDef) -> Pose {
-    let t = f.frame.to_f32() / std.num.max(f.length, 1).to_f32()
-    along(def, .HurtLight, t.min(1.0))
 }

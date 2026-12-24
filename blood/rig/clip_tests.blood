@@ -40,6 +40,55 @@ test "every pose of a fighter has the same number of hurtboxes" {
     }
 }
 
+/// How far two poses are from each other, in paint units: the mean over the joints.
+priv fn apart(r: Rig, a: Pose, b: Pose) -> f32 fails { Bad } {
+    let names: [str; 8] = ["head", "chest", "hip", "near", "far", "foot", "farFoot", "knee"]
+    let sum: f32 = 0.0
+    for name in names {
+        let p = point_named(r, a, name)?
+        let q = point_named(r, b, name)?
+        let gap: [f32; 2] = [p[0] - q[0], p[1] - q[1]]
+        sum += (gap[0] * gap[0] + gap[1] * gap[1]).sqrt()
+    }
+    sum / 8.0
+}
+
+/// A blow is told from another by the pose alone, and so are two of the same kind in a row.
+test "no two reactions to a blow look alike" {
+    provide { std.sys.Host } {
+        let kinds: [str; 14] = [
+            "hurt_head", "hurt_body", "hurt_legs", "hurt_head_behind", "hurt_body_behind", "hurt_legs_behind",
+            "struck_up_head", "struck_up_body", "struck_away_head", "struck_away_body", "struck_away_legs", "struck_behind",
+            "struck_down_head", "struck_down_body",
+        ]
+        let alike = ""
+        for fighter in FIGHTERS {
+            let r = load_fighter(fighter)?
+            let names: Vec<str> = []
+            for kind in kinds {
+                names.push(kind.clone())
+                names.push("${kind}2")
+            }
+            let poses: Vec<Pose> = []
+            for name in names {
+                let pose = Pose {}
+                r.sample(clip_named(r, name)?, 0.0, mut pose)
+                poses.push(pose)
+            }
+            for i in 0..names.len() {
+                for j in 0..i {
+                    // The second version of a blow is a variation on the first.
+                    let same = i / 2 == j / 2
+                    let least: f32 = if same { 20.0 } else { 35.0 }
+                    let d = apart(r, poses[i], poses[j])?
+                    if d < least { alike.push("$fighter ${names[i]} and ${names[j]}: $d\n") }
+                }
+            }
+        }
+        assert alike == ""
+    }
+}
+
 /// The simulation puts a fighter that attacks from the ledge on the stage at once, so the clip has to start where the
 /// body hung: `ledge_hang` of data/fighters away from the corner, itself 3 units behind the feet.
 test "an attack from the ledge starts where the fighter hung" {

@@ -1,0 +1,200 @@
+/// How the shipped fighters take a blow: `sim/reaction.blood` picks the pose, and nothing else follows from it.
+namespace content
+
+/// Heights of the head, the belly and the legs, as shares of a fighter's own.
+const HEIGHTS: [f32; 3] = [0.86, 0.5, 0.1]
+
+const LIGHT: sim.HitDef = sim.HitDef { damage: 5.0, angle: 361, base: 24.0, growth: 10.0 }
+
+fn strong(angle: u16) -> sim.HitDef { sim.HitDef { damage: 16.0, angle, base: 70.0, growth: 40.0 } }
+
+/// Two fighters next to each other, the attacker on the right. Its jab becomes the blow, level with a part of the victim.
+struct Bout {
+    content: Content
+    state: sim.MatchState
+    events: sim.Events = sim.Events {}
+}
+
+fn Bout.new(move content: Content, victim: u64, facing: f32) -> Bout {
+    let state = arena(content, victim, victim, 50.0, -70.0)
+    state.fighters[0].facing = -1.0
+    state.fighters[1].facing = facing
+    Bout { content, state }
+}
+
+/// The pose right after a blow.
+fn Bout.strike(mut b: Bout, height: f32, hit: sim.HitDef) -> u64 {
+    let who = b.state.fighters[0].def.to_u64()
+    let at = b.state.fighters[1].pos.add(sim.vec2(0.0, height * b.content.game.fighters[who].attributes.height))
+    let middle = at.sub(b.state.fighters[0].pos).faced(-1.0)
+    // Wide, to find a head that leans to either side, and thin, to touch nothing else.
+    let shape = sim.Capsule { a: middle.sub(sim.vec2(6.0, 0.0)), b: middle.add(sim.vec2(6.0, 0.0)), r: 2.0 }
+    let jab = sim.Slot.Jab.index()
+    b.content.game.fighters[who].moves[jab].hitboxes = [sim.HitboxDef { frames: (1, 1), shapes: [shape], hit }]
+    b.state.fighters[0].hitlag = 0
+    b.state.fighters[0].start_late(.Move, 30)
+    b.state.fighters[0].mv = jab.to_u8()
+    b.state.fighters[0].attack = jab.to_u8()
+    sim.step(b.content.game, mut b.state, [IDLE; 4], mut b.events)
+    b.pose()
+}
+
+fn Bout.pose(b: Bout) -> u64 {
+    let f = b.state.fighters[1]
+    sim.pose(f, b.content.game.fighters[f.def.to_u64()]).anim
+}
+
+/// Damage, knockback, angle and hitlag of the blow that just landed, and the hitstun of its victim.
+fn Bout.numbers(b: Bout) -> str {
+    for e in b.events.as_slice() {
+        if e is .Hit { damage, knockback, angle, hitlag, .. } {
+            return "$damage $knockback $angle $hitlag ${b.state.fighters[1].length}"
+        }
+    }
+    "missed"
+}
+
+test "a light blow shows where it lands and which side it comes from" {
+    provide { std.sys.Host } {
+        let front: [sim.Anim; 3] = [.HurtHead2, .HurtBody2, .HurtLegs2]
+        let back: [sim.Anim; 3] = [.HurtHeadBehind2, .HurtBodyBehind2, .HurtLegsBehind2]
+        let wrong = ""
+        let shared = shipped()?
+        for victim in 0..shared.game.fighters.len() {
+            for part in 0..3u64 {
+                for (facing, wanted) in [(1.0f32, front[part]), (-1.0, back[part])] {
+                    let bout = Bout.new(shared.clone(), victim, facing)
+                    let seen = bout.strike(HEIGHTS[part], LIGHT)
+                    if seen != wanted.index() { wrong.push("fighter $victim: $seen for ${wanted.name()}\n") }
+                }
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+test "a strong blow shows where it sends the body" {
+    provide { std.sys.Host } {
+        let cases: [(f32, u16, f32, sim.Anim); 8] = [
+            (0.86, 88, 1.0, .StruckUpHead2), (0.5, 88, 1.0, .StruckUpBody2),
+            (0.86, 36, 1.0, .StruckAwayHead2), (0.5, 36, 1.0, .StruckAwayBody2), (0.1, 36, 1.0, .StruckAwayLegs2),
+            (0.5, 36, -1.0, .StruckBehind2),
+            (0.86, 270, 1.0, .StruckDownHead2), (0.5, 270, 1.0, .StruckDownBody2),
+        ]
+        let wrong = ""
+        let shared = shipped()?
+        for victim in 0..shared.game.fighters.len() {
+            for (height, angle, facing, wanted) in cases {
+                let bout = Bout.new(shared.clone(), victim, facing)
+                let seen = bout.strike(height, strong(angle))
+                if seen != wanted.index() { wrong.push("fighter $victim: $seen for ${wanted.name()}\n") }
+                // It lasts as long as the freeze, then the body follows its flight.
+                while bout.state.fighters[1].hitlag > 1 {
+                    sim.step(bout.content.game, mut bout.state, [IDLE; 4], mut bout.events)
+                    assert bout.pose() == wanted.index()
+                }
+                for _ in 0..2 { sim.step(bout.content.game, mut bout.state, [IDLE; 4], mut bout.events) }
+                assert bout.pose() != wanted.index()
+            }
+        }
+        assert wrong == ""
+    }
+}
+
+test "two blows in a row never play the same pose" {
+    provide { std.sys.Host } {
+        let shared = shipped()?
+        for victim in 0..shared.game.fighters.len() {
+            let bout = Bout.new(shared.clone(), victim, 1.0)
+            let last = bout.strike(HEIGHTS[0], LIGHT)
+            for _ in 0..6 {
+                bout.state.fighters[1].hitlag = 0
+                let next = bout.strike(HEIGHTS[0], LIGHT)
+                assert bout.numbers() != "missed"
+                assert next != last
+                last = next
+            }
+        }
+    }
+}
+
+test "where a blow lands changes the pose and no number" {
+    provide { std.sys.Host } {
+        let shared = shipped()?
+        for victim in 0..shared.game.fighters.len() {
+            for hit in [LIGHT, strong(36)] {
+                let first = ""
+                for height in HEIGHTS {
+                    let bout = Bout.new(shared.clone(), victim, 1.0)
+                    let _ = bout.strike(height, hit)
+                    if first.is_empty() { first = bout.numbers() }
+                    assert bout.numbers() == first
+                    assert first != "missed"
+                }
+            }
+        }
+    }
+}
+
+/// A launch towards the attacker is no blow in the back.
+test "a victim that is drawn in does not show its back" {
+    provide { std.sys.Host } {
+        let hit = LIGHT
+        hit.direction = .Toward
+        let bout = Bout.new(shipped()?, 0, 1.0)
+        assert bout.strike(HEIGHTS[1], hit) == sim.Anim.HurtHead2.index()
+        assert bout.state.fighters[1].launch.x > 0.0
+    }
+}
+
+/// Every fighter against every other, with reactions of every kind: the same inputs give the same match, a saved one goes on
+/// the same way, and nothing is allocated.
+test "reactions are the same twice, saved or not" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let seen: [bool; 128] = [false; 128]
+        for first in 0..content.game.fighters.len() {
+            let setup = sim.MatchSetup { stage: 0, rules: sim.Rules { time: 0, stocks: 99 }, seed: first }
+            for i in 0..4u64 {
+                setup.entrants[i] = .Some(sim.Entrant { fighter: ((first + i) % content.game.fighters.len()).to_u8() })
+            }
+            let state = sim.new_match(content.game, setup)
+            let twin = state
+            let rng = sim.Rng.new(first + 40)
+            let inputs: [sim.Input; 4] = [IDLE; 4]
+            let events = sim.Events {}
+            let quiet = sim.Events {}
+            let allocated: u64 = 0
+            for tick in 0..4000u64 {
+                for i in 0..4u64 {
+                    if !rng.chance(15) { continue }
+                    let sticks: [[f32; 2]; 6] = [[1.0, 0.0], [-1.0, 0.0], [0.7, 0.0], [-0.7, 0.0], [0.0, 1.0], [0.0, -1.0]]
+                    let s = sticks[rng.below(6).to_u64()]
+                    let buttons: u16 = if rng.chance(50) { sim.button.ATTACK } else { 1u16 << rng.below(7).to_u16() }
+                    inputs[i] = sim.Input.new(sim.vec2(s[0], s[1]), buttons)
+                }
+                let before = std.perf.heap_allocs()
+                sim.step(content.game, mut state, inputs, mut events)
+                allocated += std.perf.heap_allocs() - before
+                sim.step(content.game, mut twin, inputs, mut quiet)
+                assert state.hash() == twin.hash()
+                if tick % 100 == 99 { state = twin }
+                for i in 0..4u64 {
+                    let f = state.fighters[i]
+                    if f.action is .Hitstun { seen[sim.pose(f, content.game.fighters[f.def.to_u64()]).anim] = true }
+                }
+            }
+            assert allocated == 0
+        }
+        // Both versions of most of them came up.
+        let kinds: u64 = 0
+        for i in sim.Anim.HurtHead.index()..sim.Anim.COUNT { if seen[i] { kinds += 1 } }
+        assert kinds >= 20
+        // The hash that online play compares knows them.
+        let setup = sim.MatchSetup { entrants: [.Some(sim.Entrant {}), .Some(sim.Entrant {}), .None, .None] }
+        let state = sim.new_match(content.game, setup)
+        let other = state
+        other.fighters[1].reaction.second = !other.fighters[1].reaction.second
+        assert state.hash() != other.hash()
+    }
+}

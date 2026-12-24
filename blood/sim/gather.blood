@@ -83,11 +83,12 @@ priv fn fighter_hit(
             if source.direction is .Toward { -away } else { away }
         }
     }
+    let links = source.angle >= 363 && source.angle <= 368
     if source.angle == 362 {
         let (angle, side) = aimed(center_of(data, victim).sub(touch.center))
         def.angle = angle
         direction = side
-    } else if source.angle >= 363 && source.angle <= 368 {
+    } else if links {
         direction = autolink(mut def, attacker, touch.center, center_of(data, victim))
     }
     Hit {
@@ -112,6 +113,7 @@ priv fn fighter_hit(
         short_hop: attacker.short_hop_attack,
         signed: false,
         direction,
+        pulls: links || source.direction is .Toward,
         outcome: touch.outcome,
         holder: held_by(victim),
     }

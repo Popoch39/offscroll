@@ -211,17 +211,6 @@
             ],
         ),
         // ------------------------------------------------------------ hurt
-        "hurt_heavy": (
-            len: 24, air: true,
-            keys: [
-                (0, (like: "flung", px: -50, py: -350, a2: -130, a3: -146, k1: -164, k2: -178, hd: -96, nA: -4, nR: 1.02, sA: -20, fA: 24, fR: 1.02, lx: 190, ly: -110, rx: 150, ry: -50, sx: 1.01, sy: 0.88)),
-                (6, (a1: -96, a2: -96, sx: 0.93, sy: 0.93, nA: -30, sA: -56)),
-                // The chest folds back over the blow, and the head whips after it.
-                (11, (a1: -92, a2: -90, a3: -92, k1: -108, k2: -128, hd: -70, nA: -52, sA: -84, fA: -20, lx: 120, ly: -170, rx: 60, ry: -120)),
-                (16, (a1: -98, a2: -104, a3: -106, k1: -106, k2: -108, hd: -26)),
-                (24, (like: "flung")),
-            ],
-        ),
         "tumble": (
             len: 46, loop: true, lift: true, air: true,
             keys: [
@@ -879,7 +868,6 @@
     },
     aliases: {
         "wall_jump": (clip: "air_jump"),
-        "hurt_light": (clip: "flinch"),
         "smash_forward": (clip: "fsmash"),
         "smash_up": (clip: "usmash"),
         "smash_down": (clip: "dsmash"),

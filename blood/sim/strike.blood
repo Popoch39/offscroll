@@ -246,6 +246,7 @@ priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut event
     let thrown = thrown_by(state.fighters[v], a, hit, force)
     let trips = thrown.stays_grounded && !thrown.meteor && state.fighters[v].action != .Trip && force > TRIP_KB &&
         state.fighters[v].trip_lock == 0 && state.rng.chance(TRIP_CHANCE + hit.def.trip.to_u32())
+    let reaction = reaction_to(data, state.fighters[v], thrown, hit)
     release_ties(mut state, v)
     let launch = thrown.launch
     stop_body(mut state.fighters[v], thrown, a.air_jumps, lag, trips)
@@ -254,6 +255,7 @@ priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut event
         state.fighters[v].vel.x = launch.x
     } else {
         launch_body(mut state.fighters[v], thrown, hit, force)
+        state.fighters[v].reaction = reaction
         lethal = will_die(stage, state.fighters[v], victim_def)
     }
     events.push(hit_event(hit, damage, force, angle_of(launch), lag, lethal))

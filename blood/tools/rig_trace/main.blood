@@ -47,6 +47,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { dra
     for e in expected {
         let body = rig.Rig.parse(std.sys.Fs.read_text("../data/clips/${e.fighter}.ron")?)?
         body.extend(std.sys.Fs.read_text("../data/clips/${e.fighter}_extra.ron")?)?
+        body.extend(std.sys.Fs.read_text("../data/clips/${e.fighter}_hurt.ron")?)?
         let (vertices, limp) = trace(body, atlas, by_clip)?
         let same = vertices == e.vertices && limp == e.limp
         if !same { wrong = 1 }

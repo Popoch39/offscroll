@@ -280,16 +280,6 @@
             ],
         ),
         // ------------------------------------------------------------ being hit
-        "hurt_heavy": (
-            len: 24, air: true,
-            keys: [
-                (0, (like: "flung", px: -70, py: -372, body: -134, nx: -10, ny: -88, headAng: -86, nA: 6, nR: 1.04, fA: 30, fR: 1.05, bA: 4, rl: 230, lx: 170, ly: -120, la: -46, rx: 250, ry: -220, ra: -56, cape: -72, tail: 0, sx: 1.09, sy: 0.94)),
-                (6, (body: -112, sx: 1, sy: 1)),
-                (12, (body: -100, nx: 34, ny: -92, headAng: -72, nA: -34, fA: -4, lx: 120, ly: -190, rx: 200, ry: -270, cape: -30)),
-                (17, (body: -108, headAng: -30)),
-                (24, (like: "flung")),
-            ],
-        ),
         // One pose per direction of flight, 5 degrees a tick: forward, up, backward, down. The back leads, the limbs and
         // the bell trail behind it. Its lowest point is what meets the ground.
         "launched": (
@@ -1176,7 +1166,6 @@
     },
     aliases: {
         "wall_jump": (clip: "air_jump"),
-        "hurt_light": (clip: "flinch"),
         "smash_up": (clip: "usmash"),
     },
 )

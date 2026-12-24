@@ -6,11 +6,11 @@
 namespace net
 
 /// Long enough to go through nearly everything, short enough to be over before anyone reaches the online page.
-priv const REFERENCE_TICKS: u32 = 3600
+priv const REFERENCE_TICKS: u32 = 7200
 /// A difference may fade, for instance when the fighter it touched is KO'd, so the state is hashed all along.
 priv const HASH_EVERY: u32 = 20
 
-/// Hash of one match of four on each stage, where all the fighters take turns. It takes about a tenth of a second.
+/// Hash of one match of four on each stage, where all the fighters take turns. It takes about a fifth of a second.
 pub fn simulation_print(data: sim.GameData) -> u64 {
     let print = sim.Digester {}
     let events = sim.Events {}
@@ -33,7 +33,7 @@ fn reference_setup(data: sim.GameData, stage: u64) -> sim.MatchSetup {
     let sticks: [sim.CStick; 4] = [.Smash, .Tilt, .Special, .Smash]
     for i in 0..sim.MAX_FIGHTERS {
         let controls = sim.Controls { tap_jump: i % 2 == 0, cstick: sticks[i], smash_shortcut: i < 2 }
-        setup.entrants[i] = .Some(sim.Entrant { fighter: ((stage + i) % data.fighters.len()).to_u8(), controls })
+        setup.entrants[i] = .Some(sim.Entrant { fighter: ((stage * sim.MAX_FIGHTERS + i) % data.fighters.len()).to_u8(), controls })
     }
     setup
 }

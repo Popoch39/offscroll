@@ -40,7 +40,7 @@ pub fn busy_inputs(tick: u32) -> [sim.Input; 4] {
 }
 
 test "the fingerprint of the same data never changes" {
-    assert fingerprint(test_data()) == 0x3e27_4b65_67b0_9a10
+    assert fingerprint(test_data()) == 0x6830_08aa_44bd_8cee
 }
 
 test "the fingerprint follows the frame data" {

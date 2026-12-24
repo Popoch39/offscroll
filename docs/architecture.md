@@ -53,6 +53,11 @@ draw ─> render ─> platform ────────┴─> game
   gone on the first frame of any other. `rig.Neck` and `rig.Sag` say how each skeleton turns its head and gives in to
   fatigue, and a test keeps the drawn head and trunk close to their hurtboxes. `tools/motion/film.sh` films the same inputs before and
   after a change, and `tools/motion/index.html` plays both side by side.
+- **Reactions**: `sim.Reaction` keeps where the last blow landed, which side it came from and where it sends its victim, and
+  `sim.pose` turns it into one of the 28 clips of `data/clips/<fighter>_hurt.ron`: 6 for light blows and 8 for strong ones, each
+  in two versions that take turns. Hurtboxes follow the clip, so a pose decides whether the next blow of a combo lands: keep the
+  body where the fighter stands, and run the tests of `content` and `game` after a change. The whole body leans away from the
+  blow, and a strong one takes it off its feet. `tools/blows/film.sh` films every blow.
 - **Combo trials**: `data/routes/<fighter>.ron`. Write the name, the level, the tip, the start, `ko` and the steps by hand, then
   `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. `plant`
   is how many quills Istra throws behind her before the first attack, and all the quills of one pull count as one attack. Run it

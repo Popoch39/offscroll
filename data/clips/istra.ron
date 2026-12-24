@@ -319,25 +319,6 @@
                 (44, (like: "drop")),
             ],
         ),
-        "hurt_light": (
-            len: 26,
-            keys: [
-                (0, (like: "stand", hx: -52, hy: -184, a1: -108, a2: -108, a3: -96, hd: -40, nA: 8, nR: 0.9, nH: 20, fA: -24, fR: 0.9, lx: -86, rx: 70, ry: -14, ra: -16, qu: 0.9, qs: 1.4, qa: -16, qk: 0, face: "headHurt", nh: "open", fh: "open", sx: 1.03, sy: 0.96)),
-                (5, (hx: -60, hy: -178, a2: -114, hd: -28, nA: 24, fA: -10, sx: 1, sy: 1), out),
-                (13, (hx: -38, hy: -176, a1: -98, a2: -82, a3: -66, hd: 6, ry: 0, ra: 0, qu: 0.6, qs: 1.1, qa: 0, face: "headHard")),
-                (26, (like: "stand")),
-            ],
-        ),
-        "hurt_heavy": (
-            len: 24, air: true,
-            keys: [
-                (0, (like: "flung", hx: -44, hy: -196, a1: -122, a2: -160, a3: -184, hd: -80, nA: 6, nR: 1.02, fA: 30, fR: 1.02, lx: 112, ly: -88, la: -46, rx: 146, ry: -140, ra: -54, qs: 1.6, sx: 1.08, sy: 0.94)),
-                (6, (a1: -104, a2: -124, sx: 1, sy: 1)),
-                (12, (a1: -96, a2: -104, a3: -116, hd: -66, nA: -36, fA: -6, lx: 74, ly: -140, rx: 96, ry: -110, qs: 1.2)),
-                (17, (a1: -100, a2: -112, a3: -116, hd: -16)),
-                (24, (like: "flung")),
-            ],
-        ),
         "launched": (
             len: 72, loop: true, lift: true, air: true,
             keys: [

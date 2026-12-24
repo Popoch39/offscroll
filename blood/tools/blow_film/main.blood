@@ -1,0 +1,201 @@
+/// Films how a fighter takes every kind of blow, twice in a row for each. `tools/blows/film.sh` turns the raw pictures into
+/// videos.
+///
+/// blood run --release tool_blow_film.main -- [--bare] [--stills] <root> <folder> <fighter> [blow]
+///
+/// The root holds `data` and `assets`, so an older copy can be filmed next to this one. The simulation plays real hits, from
+/// an attacker who stands out of the picture, on the right. With `--bare`, no effect is painted. With `--stills`, only the end
+/// of each hitlag and a few moments after it are kept. It prints, for each blow, the pictures that end the hitlags.
+namespace tool_blow_film
+
+const SIZE: [u32; 2] = [1920, 1080]
+const KEPT: [u32; 2] = [560, 480]
+/// Simulation units from the victim to the attacker, and pictures before the first hit.
+const GAP: f32 = 70.0
+const START: u32 = 4
+
+@derive(Copy)
+struct Mode { bare: bool = false, stills: bool = false }
+
+/// Moments after a hitlag that stills show.
+priv fn is_still(ticks: u32) -> bool { ticks == 3 || ticks == 7 || ticks == 13 }
+
+/// Heights are shares of the victim's.
+@derive(Copy)
+struct Blow { height: f32, angle: u16, strong: bool = false, behind: bool = false, airborne: bool = false }
+
+const NAMES: [str; 16] = [
+    "light-head", "light-body", "light-legs", "light-head-behind", "light-body-behind", "light-legs-behind",
+    "strong-up-head", "strong-up-body", "strong-away-head", "strong-away-body", "strong-away-legs", "strong-away-behind",
+    "strong-down-head", "strong-down-body", "strong-down-air-head", "strong-down-air-body",
+]
+
+/// What a name says.
+priv fn blow_named(name: str) -> Blow {
+    Blow {
+        height: if name.contains("head") { 0.86 } else if name.contains("legs") { 0.1 } else { 0.5 },
+        angle: if name.contains("up") { 88 } else if name.contains("down") { 270 } else if name.contains("away") { 36 } else { 361 },
+        strong: name.starts_with("strong"),
+        behind: name.ends_with("behind"),
+        airborne: name.contains("air"),
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
+    let args: Vec<str> = []
+    let mode = Mode {}
+    for arg in std.os.args() {
+        match arg {
+            "--bare" => mode.bare = true,
+            "--stills" => mode.stills = true,
+            _ => args.push(arg.clone()),
+        }
+    }
+    if args.len() < 3 {
+        std.sys.Stdio.eprintln("usage: blow_film [--bare] [--stills] <root> <folder> <fighter> [blow]")
+        return 2
+    }
+    let data = content.load(args[0])?
+    for i in 0..data.game.fighters.len() {
+        if !data.game.fighters[i].name.eq_ignore_ascii_case(args[2]) { continue }
+        // Every name contains the empty text.
+        let only = if args.len() > 3 { args[3].clone() } else { "" }
+        provide { render.Gpu, std.tasks.PoolTasks } { run(mut data, args[0], args[1], i.to_u8(), only, mode)? }
+        return 0
+    }
+    std.sys.Stdio.eprintln("no fighter has that name")
+    1
+}
+
+priv fn run(
+    mut data: content.Content,
+    root: str,
+    folder: str,
+    who: u8,
+    only: str,
+    mode: Mode,
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
+    let pages = render.AtlasImage.load(data.atlas, std.path.join(root, "assets"))?
+    let instance = render.Instance.from_env()
+    defer (move instance).destroy()
+    let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    defer (move renderer).destroy()
+    for name in NAMES {
+        if !name.contains(only) { continue }
+        let ends = film(mut data, mut renderer, std.path.join(folder, name), who, blow_named(name), mode)?
+        std.sys.Stdio.write_out("$name$ends\n")?
+        renderer.check()?
+    }
+}
+
+priv fn film(
+    mut data: content.Content,
+    mut renderer: render.Renderer,
+    folder: str,
+    who: u8,
+    blow: Blow,
+    mode: Mode,
+) -> str needs { render.Gpu, std.sys.Fs } fails { render.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..2u64 { entrants[i] = .Some(sim.Entrant { fighter: who }) }
+    let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
+    state.phase = .Fight
+    state.phase_ticks = 500
+    set_up(data.game, mut state, blow)
+    let shown = view.View.new(data, state, [view.PlayerLook {}, view.PlayerLook { palette: 0 }, view.PlayerLook {}, view.PlayerLook {}])
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    // Light blows follow each other as in a combo. A strong one sends the victim away, so the second starts again.
+    let second: u32 = if blow.strong { 110 } else { 26 }
+    let focus = view.paint(state.fighters[1].pos)
+    let held = false
+    let since: u32 = 1000
+    let ends = ""
+    for tick in 0..START + second * 2 + 10 {
+        if tick == START + second && (blow.strong || blow.behind) {
+            set_up(data.game, mut state, blow)
+            shown.reset(state)
+        }
+        if tick == START || tick == START + second { strike(mut data.game, mut state, blow) }
+        events.clear()
+        sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
+        // Bare, the attacker shows no strike.
+        let seen = state
+        if mode.bare {
+            events.clear()
+            seen.fighters[0].start(.Idle, 0)
+        }
+        shown.tick(data, seen, events.as_slice())
+        shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
+        since += 1
+        if held && state.fighters[1].hitlag == 0 {
+            ends.push(" ${tick - 1}")
+            since = 1
+        }
+        held = state.fighters[1].hitlag > 0
+        let wanted = view.paint(state.fighters[1].pos)
+        for k in 0..2u64 { focus[k] += (wanted[k] - focus[k]) * 0.3 }
+        if mode.stills && state.fighters[1].hitlag != 1 && !is_still(since) { continue }
+        let name = "$tick"
+        while name.len() < 4 { name = "0$name" }
+        let picture = renderer.capture(list)?
+        std.sys.Fs.write(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), [focus[0], focus[1] - 230.0]))?
+    }
+    ends
+}
+
+/// The victim in the middle, and an attacker out of the picture.
+priv fn set_up(data: sim.GameData, mut state: sim.MatchState, blow: Blow) {
+    let height: f32 = if blow.airborne { 34.0 } else { 0.0 }
+    let places: [sim.Vec2; 2] = [sim.vec2(GAP - 20.0, 0.0), sim.vec2(-20.0, height)]
+    for i in 0..2u64 {
+        let f = state.fighters[i]
+        f.start(if i == 1 && blow.airborne { .Air } else { .Idle }, 0)
+        f.clear_launch()
+        f.hitlag = 0
+        f.intangible = 0
+        f.invincible = 0
+        f.vel = sim.Vec2.ZERO
+        f.floor = if i == 1 && blow.airborne { sim.NONE } else { 0 }
+        f.pos = places[i]
+        f.last_pos = f.pos
+        f.facing = if i == 0 || (i == 1 && blow.behind) { -1.0 } else { 1.0 }
+        f.percent = 30.0
+        state.fighters[i] = f
+    }
+}
+
+/// The attacker's jab becomes the blow, right where the victim is.
+priv fn strike(mut data: sim.GameData, mut state: sim.MatchState, blow: Blow) {
+    let def = state.fighters[0].def.to_u64()
+    let mv = sim.Slot.Jab.index()
+    let at = state.fighters[1].pos.add(sim.vec2(0.0, blow.height * data.fighters[def].attributes.height))
+    let middle = at.sub(state.fighters[0].pos).faced(-1.0)
+    // Wide, to find a head that leans to either side, and thin, to touch nothing else.
+    let shape = sim.Capsule { a: middle.sub(sim.vec2(6.0, 0.0)), b: middle.add(sim.vec2(6.0, 0.0)), r: 2.0 }
+    let hit = if blow.strong {
+        sim.HitDef { damage: 16.0, angle: blow.angle, base: 70.0, growth: 40.0 }
+    } else {
+        sim.HitDef { damage: 5.0, angle: blow.angle, base: 24.0, growth: 10.0 }
+    }
+    data.fighters[def].moves[mv].hitboxes = [sim.HitboxDef { frames: (1, 2), shapes: [shape, shape], hit }]
+    state.fighters[0].start_late(.Move, 30)
+    state.fighters[0].mv = mv.to_u8()
+    state.fighters[0].attack = mv.to_u8()
+}
+
+/// The part of a picture around a point, as raw bytes.
+priv fn crop(picture: render.Image, seen: draw.View, focus: [f32; 2]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(KEPT[0].to_u64() * KEPT[1].to_u64() * 4)
+    let corner: [u64; 2] = [0; 2]
+    for k in 0..2u64 {
+        let at = SIZE[k].to_f32() * 0.5 + (focus[k] - seen.center[k]) * seen.scale() - KEPT[k].to_f32() * 0.5
+        corner[k] = at.clamp(0.0, (SIZE[k] - KEPT[k]).to_f32()).to_u64()
+    }
+    for y in 0..KEPT[1].to_u64() {
+        let from = ((corner[1] + y) * SIZE[0].to_u64() + corner[0]) * 4
+        out.push_bytes(picture.rgba[from..from + KEPT[0].to_u64() * 4])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}

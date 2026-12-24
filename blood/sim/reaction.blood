@@ -1,0 +1,110 @@
+/// How a body takes a blow. Only the pose follows from it: damage, knockback, hitstun and hitlag are settled elsewhere.
+namespace sim
+
+/// The part of the body that a blow is level with.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Zone { Head, Body, Legs }
+
+/// Where a strong blow sends its victim.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Way { Up, Away, Down }
+
+/// The last blow that a fighter took.
+@derive(Copy, Eq)
+pub struct Reaction {
+    pub zone: Zone = Zone.Body
+    pub way: Way = Way.Away
+    /// Struck in the back. The fighter already faces its attacker, but its pose still shows the back.
+    pub behind: bool = false
+    /// Changes with every blow, so that two in a row never play the same pose.
+    pub second: bool = false
+}
+
+pub fn Reaction.digest(r: Reaction, mut h: Digester) {
+    h.write(r.zone.index())
+    h.write(r.way.index())
+    h.flag(r.behind)
+    h.flag(r.second)
+}
+
+/// Launches steeper than this one, in degrees from the floor, go up or down rather than away.
+priv const STEEP: f32 = 58.0
+/// Where the legs end and where the head starts, as shares of the height of the body.
+priv const KNEES: f32 = 0.33
+priv const SHOULDERS: f32 = 0.75
+/// Share of a light reaction to a blow in the back after which the clip turns the body around.
+priv const TURNS_AT: f32 = 0.5
+
+/// The part of a body that is level with a point.
+priv fn zone_at(data: GameData, f: Fighter, at: Vec2) -> Zone {
+    let low = std.f32.MAX
+    let high = std.f32.MIN
+    for c in hurtboxes(data, f) {
+        low = low.min(c.a.y.min(c.b.y) - c.r)
+        high = high.max(c.a.y.max(c.b.y) + c.r)
+    }
+    let level = (at.y - low) / (high - low).max(1.0)
+    if level > SHOULDERS { .Head } else if level < KNEES { .Legs } else { .Body }
+}
+
+/// Where a launch goes, from its angle once it is turned to the side of the hit.
+priv fn way_of(thrown: Thrown) -> Way {
+    // Bounced off the floor it stands on: the blow itself went down.
+    if thrown.untechable || thrown.meteor || (thrown.angle > 180.0 + STEEP && thrown.angle < 360.0 - STEEP) { return .Down }
+    if thrown.angle > STEEP && thrown.angle < 180.0 - STEEP { .Up } else { .Away }
+}
+
+/// Its pose shows its back to where it faces.
+priv fn shows_back(f: Fighter) -> bool {
+    if !(f.action is .Hitstun) || !f.reaction.behind { return false }
+    if f.tumble { f.pending_di } else { f.frame.to_f32() < f.length.to_f32() * TURNS_AT }
+}
+
+/// Judged before the blow changes anything in its victim.
+priv fn reaction_to(data: GameData, f: Fighter, thrown: Thrown, hit: Hit) -> Reaction {
+    let looks = if shows_back(f) { -f.facing } else { f.facing }
+    Reaction {
+        // Drawn in, the whole body leans the way it is pulled, and does not jump from one pose to another on every turn.
+        zone: if hit.pulls { .Head } else { zone_at(data, f, hit.at) },
+        way: way_of(thrown),
+        behind: !hit.pulls && thrown.launch.x * looks > 0.0,
+        second: !f.reaction.second,
+    }
+}
+
+/// A light blow. The recoil is held during hitlag, then plays through hitstun.
+priv fn hurt(f: Fighter, def: FighterDef) -> Pose {
+    let r = f.reaction
+    let first: Anim = match r.zone {
+        .Head => if r.behind { .HurtHeadBehind } else { .HurtHead },
+        .Body => if r.behind { .HurtBodyBehind } else { .HurtBody },
+        .Legs => if r.behind { .HurtLegsBehind } else { .HurtLegs },
+    }
+    let share = (f.frame.to_f32() / std.num.max(f.length, 1).to_f32()).min(1.0)
+    let anim = nth(first, r)
+    let frames = def.animations.get_view(anim)
+    let length: f32 = if frames is .Some(a) { std.num.max(a.frames, 1).to_f32() } else { 1.0 }
+    Pose { anim, frame: 1.0 + share * (length - 1.0) }
+}
+
+/// A strong blow, while its hitlag lasts: the body folds around the place where it was struck.
+priv fn struck(f: Fighter) -> Pose {
+    let r = f.reaction
+    let first: Anim = match r.way {
+        .Up => if r.zone is .Head { .StruckUpHead } else { .StruckUpBody },
+        .Down => if r.zone is .Head { .StruckDownHead } else { .StruckDownBody },
+        .Away => if r.behind {
+            .StruckBehind
+        } else {
+            match r.zone {
+                .Head => .StruckAwayHead,
+                .Body => .StruckAwayBody,
+                .Legs => .StruckAwayLegs,
+            }
+        },
+    }
+    Pose { anim: nth(first, r), frame: 1.0 + num.sat_sub_u16(f.hitlag_total, f.hitlag).to_f32() }
+}
+
+/// Every reaction is followed by its second version.
+priv fn nth(first: Anim, r: Reaction) -> u64 { first.index() + (if r.second { 1 } else { 0 }) }

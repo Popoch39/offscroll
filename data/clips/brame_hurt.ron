@@ -1,0 +1,267 @@
+// Brame's reactions to a blow, by where it lands and where it sends the body: `sim/reaction.blood` picks one.
+// Hitlag holds frame 1 of a light one, then hitstun plays the rest, whatever its length. A strong one plays through hitlag
+// and holds its end. The blow comes from the front, on the right. Struck in the back, yaw -1 shows the back.
+// The sword is heavier than he is: it goes on where the blow sends it, and takes the arm and the shoulders along.
+(
+    skeleton: brame,
+    poses: {
+        "hurt_head": (px: -118, py: -298, a1: -108, a2: -118, a3: -126, k1: -122, k2: -118, hd: -30, jw: 0.9, ear: 1, tw: 0.8, nA: 28, nR: 0.95, sA: 32, fA: -16, fR: 0.95, lx: 12, ly: 0, la: 0, rx: -211, ry: 0, ra: 0),
+        "hurt_body": (px: -105, py: -285, a1: -86, a2: -62, a3: -38, k1: -30, k2: -22, hd: 20, jw: 0.5, ear: 1, tw: 0.3, nA: 12, nR: 0.95, sA: 16, gd: 1, fA: -14, fR: 0.95, lx: 130, rx: 0, sx: 0.96, sy: 0.91, ly: 0, la: 0, ry: 0, ra: 0),
+        "hurt_legs": (px: -37, py: -205, a1: -104, a2: -97, a3: -90, k1: -82, k2: -74, hd: 14, jw: 0.4, ear: 0.8, tw: 0.9, nA: 22, nR: 0.95, sA: 26, gd: 1, fA: -22, fR: 0.95, lx: 205, ly: -81, la: -40, rx: 31, ry: 0, ra: 0),
+        "hurt_head_behind": (px: -31, py: -298, a1: -60, a2: -48, a3: -34, k1: -26, k2: -18, hd: 30, jw: 0.5, ear: 1, tw: 0.6, nA: 204, nR: 0.95, sA: 208, gd: 0, fA: 174, fR: 0.95, lx: 25, rx: -273, ry: -68, ra: 54, ly: 0, la: 0),
+        "hurt_body_behind": (px: 19, py: -285, a1: -60, a2: -76, a3: -90, k1: -86, k2: -82, hd: -22, jw: 0.9, ear: 1, tw: 0.7, nA: 178, nR: 0.95, sA: 182, fA: 202, fR: 0.95, lx: 43, rx: -198, ry: -81, ra: 58, ly: 0, la: 0),
+        "hurt_legs_behind": (px: 10, py: -186, a1: -56, a2: -60, a3: -66, k1: -62, k2: -58, hd: -20, jw: 0.4, ear: 0.8, tw: 0.4, nA: 160, nR: 0.95, sA: 150, fA: 192, fR: 0.95, lx: -62, ly: 0, la: 36, rx: -205, ry: -56, ra: 58),
+        "struck_up_head": (px: -26, py: -396, a1: -92, a2: -102, a3: -114, k1: -130, k2: -150, hd: -92, jw: 0.9, ear: 1, tw: 0.5, nA: 96, nR: 1, sA: 84, gd: 1, fA: 72, fR: 1, lx: 44, ly: -60, la: 58, rx: -54, ry: -84, ra: 60, sx: 0.89, sy: 0.99),
+        "struck_up_body": (px: -81, py: -545, a1: -38, a2: 6, a3: 42, k1: 52, k2: 62, hd: 72, jw: 0.6, ear: 1, tw: 0.4, nA: 120, nR: 0.95, sA: 140, gd: 1, fA: 86, fR: 0.95, lx: -104, ly: -300, la: 84, rx: -160, ry: -322, ra: 80, sx: 0.92, sy: 0.96),
+        "struck_away_head": (px: -50, py: -344, a1: -118, a2: -138, a3: -154, k1: -172, k2: -188, hd: -104, jw: 0.9, ear: 1, tw: 0.6, nA: -4, nR: 1.02, sA: -6, fA: 24, fR: 1.02, lx: 190, ly: -130, la: -46, rx: 112, ry: -54, ra: -32, sx: 0.99, sy: 0.89),
+        "struck_away_body": (px: -155, py: -330, a1: -92, a2: -60, a3: -26, k1: -22, k2: -16, hd: 14, jw: 0.6, ear: 1, tw: 0.5, nA: 4, nR: 0.95, sA: 8, fA: -12, fR: 0.95, lx: 140, ly: -190, la: -58, rx: 100, ry: -110, ra: -50, sx: 0.98, sy: 0.9),
+        "struck_away_legs": (px: -37, py: -205, a1: -114, a2: -106, a3: -98, k1: -90, k2: -82, hd: 6, jw: 0.5, ear: 0.8, tw: 0.8, nA: 10, nR: 0.95, sA: 14, gd: 1, fA: -58, fR: 0.95, lx: 229, ly: -254, la: -70, rx: 211, ry: -143, ra: -60, sx: 0.98, sy: 0.9),
+        "struck_behind": (px: 136, py: -310, a1: -48, a2: -74, a3: -102, k1: -94, k2: -86, hd: -50, jw: 0.9, ear: 1, tw: 0.7, nA: 182, nR: 0.95, sA: 186, fA: 204, fR: 0.95, lx: -99, ly: -167, la: 78, rx: -155, ry: -248, ra: 84, sx: 0.98, sy: 0.9),
+        "struck_down_head": (px: -40, py: -190, a1: -54, a2: -4, a3: 32, k1: 64, k2: 86, hd: 112, jw: 0.4, ear: 1, tw: 0.4, nA: 226, nR: 1, sA: 238, fA: 252, fR: 1, lx: 104, rx: -190, sx: 1.02, sy: 0.84),
+        "struck_down_body": (px: -20, py: -92, a1: -6, a2: 8, a3: -6, k1: -30, k2: -44, hd: -10, jw: 0.8, ear: 1, tw: 0.4, nA: -66, nR: 1, sA: -62, fA: -120, fR: 1, lx: -200, ly: -130, la: 66, rx: -230, ry: -50, ra: 56, sx: 1, sy: 0.86),
+    },
+    clips: {
+        "hurt_head": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head", fh: "open", face: "headPain")),
+                (4, (px: -130, py: -296, a1: -111, a2: -124, a3: -134, k1: -131, k2: -127, hd: -36, nA: 30, fA: 10, face: "headPain"), out),
+                (11, (px: -56, py: -308, a1: -93, a2: -89, a3: -85, k1: -79, k2: -72, hd: 2, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_head2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head", px: -143, py: -285, a1: -110, a2: -122, a3: -132, hd: -36, nA: 44, fA: 18, nR: 0.95, fR: 0.95, lx: -6, ly: 0, la: 0, rx: -242, ry: 0, ra: 0, k1: -130, k2: -126, sA: 48, fh: "open", face: "headPain")),
+                (4, (px: -159, py: -281, a1: -113, a2: -128, a3: -141, k1: -140, k2: -136, hd: -43, nA: 44, fA: 38, face: "headPain"), out),
+                (11, (px: -64, py: -304, a1: -93, a2: -90, a3: -87, k1: -81, k2: -74, hd: 0, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body", fh: "open", face: "headPain")),
+                (4, (px: -115, py: -281, a1: -86, a2: -60, a3: -34, k1: -26, k2: -18, hd: 21, nA: 17, fA: 11, face: "headPain"), out),
+                (11, (px: -52, py: -304, a1: -86, a2: -72, a3: -59, k1: -51, k2: -43, hd: 17, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body", px: -93, py: -291, a1: -82, a2: -54, a3: -28, hd: 30, nA: 122, fA: 4, nR: 0.5, fR: 0.95, lx: 143, ly: -81, la: -34, rx: -19, ry: 0, ra: 0, k1: -20, k2: -12, sA: 126, fh: "open", face: "headPain")),
+                (4, (px: -102, py: -288, a1: -81, a2: -51, a3: -22, k1: -14, k2: -6, hd: 32, nA: 110, fA: 27, face: "headPain"), out),
+                (11, (px: -49, py: -306, a1: -85, a2: -69, a3: -56, k1: -48, k2: -40, hd: 20, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs", fh: "open", face: "headPain")),
+                (4, (px: -38, py: -190, a1: -107, a2: -100, a3: -93, k1: -85, k2: -77, hd: 14, nA: 25, fA: 4, face: "headPain"), out),
+                (11, (px: -32, py: -280, a1: -91, a2: -82, a3: -75, k1: -67, k2: -59, hd: 15, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs", px: 0, py: -280, a1: -116, a2: -108, a3: -100, hd: 20, nA: 52, fA: -34, nR: 0.95, fR: 0.95, lx: 93, ly: -112, la: 44, rx: -31, ry: 0, ra: 0, k1: -92, k2: -84, sA: 56, fh: "open", face: "headPain")),
+                (4, (px: 4, py: -276, a1: -120, a2: -112, a3: -104, k1: -96, k2: -88, hd: 21, nA: 51, fA: -6, face: "headPain"), out),
+                (11, (px: -21, py: -302, a1: -95, a2: -86, a3: -78, k1: -70, k2: -62, hd: 17, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_head_behind": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head_behind", yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: -31, py: -296, a1: -56, a2: -44, a3: -29, k1: -21, k2: -13, hd: 32, nA: 180, fA: 171, face: "headPain"), out),
+                (8, (yaw: -1)),
+                (13, (px: -30, py: -308, a1: -78, a2: -68, a3: -58, k1: -50, k2: -42, hd: 20, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_head_behind2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head_behind", px: -43, py: -291, a1: -58, a2: -42, a3: -24, hd: 46, nA: 176, fA: 208, nR: 0.95, fR: 0.95, lx: 12, ly: 0, la: 0, rx: -298, ry: -31, ra: 38, k1: -16, k2: -8, sA: 180, yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: -45, py: -288, a1: -54, a2: -37, a3: -18, k1: -10, k2: -2, hd: 50, nA: 156, fA: 200, face: "headPain"), out),
+                (8, (yaw: -1)),
+                (13, (px: -34, py: -306, a1: -78, a2: -66, a3: -55, k1: -47, k2: -39, hd: 25, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body_behind": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body_behind", yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: 26, py: -281, a1: -56, a2: -76, a3: -93, k1: -90, k2: -86, hd: -27, nA: 158, fA: 195, face: "headPain"), out),
+                (8, (yaw: -1)),
+                (13, (px: -15, py: -304, a1: -78, a2: -76, a3: -75, k1: -68, k2: -61, hd: 5, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body_behind2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body_behind", px: 6, py: -273, a1: -54, a2: -68, a3: -80, hd: -6, nA: 216, fA: 158, nR: 0.95, fR: 0.95, lx: 31, ly: 0, la: 0, rx: -279, ry: -37, ra: 42, k1: -76, k2: -72, sA: 220, yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: 11, py: -268, a1: -50, a2: -67, a3: -82, k1: -78, k2: -75, hd: -9, nA: 190, fA: 157, face: "headPain"), out),
+                (8, (yaw: -1)),
+                (13, (px: -19, py: -300, a1: -76, a2: -74, a3: -72, k1: -65, k2: -58, hd: 9, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs_behind": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs_behind", yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: 16, py: -168, a1: -52, a2: -58, a3: -66, k1: -62, k2: -59, hd: -25, nA: 143, fA: 186, face: "headPain"), out),
+                (8, (yaw: -1)),
+                (13, (px: -18, py: -274, a1: -77, a2: -71, a3: -67, k1: -61, k2: -54, hd: 5, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs_behind2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs_behind", px: 16, py: -216, a1: -58, a2: -66, a3: -74, hd: -26, nA: 186, fA: -10, nR: 0.95, fR: 0.95, lx: -10, ly: 0, la: 0, rx: -190, ry: 0, ra: 20, k1: -70, k2: -66, sA: 176, yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: 22, py: -203, a1: -54, a2: -65, a3: -75, k1: -71, k2: -68, hd: -32, nA: 165, fA: 15, face: "headPain"), out),
+                (8, (yaw: -1)),
+                (13, (px: -16, py: -283, a1: -78, a2: -73, a3: -70, k1: -63, k2: -56, hd: 3, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "struck_up_head": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_up_head", fh: "open", face: "headPain")),
+                (4, (px: -26, py: -406, a1: -93, a2: -105, a3: -120, k1: -138, k2: -162, hd: -105, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 100, fA: 65, sA: 94, face: "headPain")),
+            ],
+        ),
+        "struck_up_head2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_up_head", a1: -84, a2: -108, a3: -126, k1: -146, k2: -160, hd: -72, nA: 130, sA: 110, fA: 44, lx: 70, ly: -110, la: 26, rx: -110, ry: -140, ra: 66, fh: "open", face: "headPain")),
+                (4, (px: -26, py: -406, a1: -84, a2: -112, a3: -133, k1: -156, k2: -173, hd: -83, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 137, fA: 35, sA: 122, face: "headPain")),
+            ],
+        ),
+        "struck_up_body": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_up_body", fh: "open", face: "headPain")),
+                (4, (px: -87, py: -573, a1: -32, a2: 16, a3: 55, k1: 65, k2: 76, hd: 79, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 126, fA: 81, sA: 155, face: "headPain")),
+            ],
+        ),
+        "struck_up_body2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_up_body", px: -81, py: -552, a1: -32, a2: 12, a3: 48, hd: 62, nA: 134, fA: 74, nR: 0.95, fR: 0.95, lx: -62, ly: -318, la: 70, rx: -178, ry: -296, ra: 86, k1: 58, k2: 68, sA: 156, fh: "open", face: "headPain")),
+                (4, (px: -87, py: -581, a1: -26, a2: 23, a3: 62, k1: 72, k2: 82, hd: 68, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 141, fA: 68, sA: 172, face: "headPain")),
+            ],
+        ),
+        "struck_away_head": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_away_head", fh: "open", face: "headPain")),
+                (4, (px: -52, py: -348, a1: -122, a2: -145, a3: -164, k1: -185, k2: -204, hd: -118, sx: 0.93, sy: 0.93), out),
+                (16, (nA: -8, fA: 14, sA: -3, face: "headPain")),
+            ],
+        ),
+        "struck_away_head2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_away_head", a1: -110, a2: -128, a3: -140, k1: -156, k2: -172, hd: -116, nA: -46, sA: -44, fA: 52, lx: 176, ly: -180, rx: -90, ry: 0, ra: 0, fh: "open", face: "headPain")),
+                (4, (px: -52, py: -348, a1: -113, a2: -134, a3: -149, k1: -168, k2: -186, hd: -132, sx: 0.93, sy: 0.93), out),
+                (16, (nA: -53, fA: 44, sA: -44, face: "headPain")),
+            ],
+        ),
+        "struck_away_body": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_body", fh: "open", face: "headPain")),
+                (4, (px: -170, py: -332, a1: -93, a2: -58, a3: -21, k1: -17, k2: -12, hd: 14, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 1, fA: -25, sA: 12, face: "headPain")),
+            ],
+        ),
+        "struck_away_body2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_body", px: -149, py: -310, a1: -86, a2: -50, a3: -20, hd: 14, nA: 22, fA: -26, nR: 0.95, fR: 0.95, lx: 155, ly: -161, la: -50, rx: 136, ry: -248, ra: -62, k1: -16, k2: -8, sA: 26, fh: "open", face: "headPain")),
+                (4, (px: -163, py: -310, a1: -86, a2: -47, a3: -14, k1: -11, k2: -3, hd: 14, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 20, fA: -40, sA: 32, face: "headPain")),
+            ],
+        ),
+        "struck_away_legs": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_legs", fh: "open", face: "headPain")),
+                (4, (px: -38, py: -192, a1: -117, a2: -110, a3: -102, k1: -94, k2: -86, hd: 5, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 7, fA: -75, sA: 19, face: "headPain")),
+            ],
+        ),
+        "struck_away_legs2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_legs", px: -19, py: -222, a1: -122, a2: -116, a3: -106, hd: -4, nA: -34, fA: 204, nR: 0.95, fR: 0.95, lx: 246, ly: -210, la: -64, rx: 214, ry: -290, ra: -72, k1: -98, k2: -90, sA: -30, fh: "open", face: "headPain")),
+                (4, (px: -18, py: -211, a1: -126, a2: -121, a3: -111, k1: -103, k2: -95, hd: -6, sx: 0.93, sy: 0.93), out),
+                (16, (nA: -40, fA: 208, sA: -29, face: "headPain")),
+            ],
+        ),
+        "struck_behind": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_behind", yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: 156, py: -310, a1: -43, a2: -74, a3: -106, k1: -98, k2: -90, hd: -58, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 193, fA: 208, sA: 204, face: "headPain")),
+            ],
+        ),
+        "struck_behind2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_behind", px: 136, py: -291, a1: -42, a2: -62, a3: -82, hd: -22, nA: 160, fA: 222, nR: 0.95, fR: 0.95, lx: -62, ly: -112, la: 64, rx: -161, ry: -205, ra: 84, k1: -74, k2: -66, sA: 164, yaw: -1, fh: "open", face: "headPain")),
+                (4, (px: 156, py: -288, a1: -37, a2: -60, a3: -84, k1: -76, k2: -68, hd: -27, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 169, fA: 227, sA: 181, face: "headPain")),
+            ],
+        ),
+        "struck_down_head": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_head", fh: "open", face: "headPain")),
+                (4, (px: -41, a1: -50, a2: 5, a3: 44, k1: 79, k2: 103, hd: 124, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 241, fA: 260, sA: 261, face: "headPain")),
+            ],
+        ),
+        "struck_down_head2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_head", py: -220, a1: -40, a2: 12, a3: 50, k1: 84, k2: 104, hd: 128, nA: 196, sA: 204, fA: -60, lx: 80, rx: -160, fh: "open", face: "headPain")),
+                (4, (px: -41, a1: -34, a2: 23, a3: 64, k1: 101, k2: 123, hd: 141, sx: 0.93, sy: 0.93), out),
+                (16, (nA: 208, fA: -77, sA: 224, face: "headPain")),
+            ],
+        ),
+        "struck_down_body": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_body", fh: "open", face: "headPain")),
+                (4, (px: -19, a1: 4, a2: 18, a3: 1, k1: -26, k2: -43, hd: -13, sx: 0.93, sy: 0.93), out),
+                (16, (nA: -75, fA: -142, sA: -63, face: "headPain")),
+            ],
+        ),
+        "struck_down_body2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_body", py: -104, a1: -14, a2: 14, a3: 12, k1: 10, k2: 4, hd: 30, nA: -108, sA: -118, fA: -30, lx: -160, ly: -190, rx: -250, ry: -70, fh: "open", face: "headPain")),
+                (4, (px: -19, a1: -5, a2: 25, a3: 22, k1: 18, k2: 11, hd: 32, sx: 0.93, sy: 0.93), out),
+                (16, (nA: -120, fA: -45, sA: -124, face: "headPain")),
+            ],
+        ),
+    },
+)

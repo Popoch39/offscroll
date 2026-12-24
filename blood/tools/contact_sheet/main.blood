@@ -105,7 +105,7 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { Bad } {
 priv fn fighters() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let ids: Vec<str> = []
     for entry in std.sys.Fs.list("../data/clips")? {
-        if entry.name.ends_with("_extra.ron") || entry.name.ends_with("_life.ron") { continue }
+        if entry.name.ends_with("_extra.ron") || entry.name.ends_with("_hurt.ron") || entry.name.ends_with("_life.ron") { continue }
         let id = std.text.strip_suffix(entry.name, ".ron") catch { std.NotFound { .. } => continue }
         ids.push(id)
     }
@@ -116,7 +116,7 @@ priv fn fighters() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
 priv fn load_rig(id: str, atlas: draw.Atlas) -> rig.Rig needs { std.sys.Fs } fails { Bad } {
     let main = read("../data/clips/$id.ron")?
     let body = rig.Rig.parse(main) catch { rig.Bad { message } => fail Bad { message: "$id: $message" } }
-    for part in ["extra", "life"] {
+    for part in ["extra", "hurt", "life"] {
         let more = read("../data/clips/${id}_$part.ron")?
         body.extend(more) catch { rig.Bad { message } => fail Bad { message: "${id}_$part: $message" } }
     }
