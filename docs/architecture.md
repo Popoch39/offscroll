@@ -51,6 +51,10 @@ draw ─> render ─> platform ────────┴─> game
 - **Move lists**: `game/move_list.blood` reads names, damage and startup in `sim.GameData`, and buttons in the player's bindings.
   Only the prose is written by hand, in `data/fighters/<fighter>.ron`: `style` for the mechanic and the weakness, `about` for
   each special. It goes to `content.FighterLook`, outside the fingerprint, and never quotes a number of the frame data.
+- **Music**: `music` in a stage file names its battle music (`audio.Track.named`), the same in every form. A piece is a
+  `Style`: tempo, metre, key, scale, players, phrases and form, in `audio/score*.blood`. From `blood/`,
+  `blood run tool_sounds.main --release -- <folder> 2 music` writes two minutes of each, from the beginning and around the
+  return of the form. After a change, `audio/track_tests.blood` checks that all are equally loud.
 - **HUD**: `blood run tool_hud_sheet.main --release -- <folder>`, from `blood/`, draws the damage plates and the timer at every stage of a match.
 
 ## Startup and what is kept
@@ -62,7 +66,7 @@ The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 - Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
   (0.1 s). The sound is silent until `audio.deliver`.
 - `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
-  without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (63 MB) holds every sound, is
+  without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (78 MB) holds every sound, is
   mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
   of all cores, and plays no sound for the first half second.
 - A change to `render/bc7.blood` or `render/atlas_image.blood` that gives other bytes needs another `VERSION` there.
@@ -162,6 +166,7 @@ fn Cpu.think(mut c: Cpu, data: sim.GameData, state: sim.MatchState, me: u8) -> s
 // audio
 fn Mixer.release(move m: Mixer)
 fn Mixer.fill(mut m: Mixer, mut stereo: [f32])
+fn Mixer.track(m: Mixer) -> Option<Track>   // the music that plays now
 fn mixer(sample_rate: u32) -> (Control, Mixer) needs { std.tasks.Tasks }   // Control: main thread. Mixer: audio thread, no lock, no allocation
 fn silent_mixer(sample_rate: u32) -> (Control, Mixer, std.sync.Sink<Bank>)   // plays once `deliver` gives the recordings
 fn deliver(move ready: std.sync.Sink<Bank>, move bank: Bank)   // from any thread

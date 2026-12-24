@@ -26,6 +26,8 @@ pub fn Form.title(f: Form) -> view str {
 pub struct StageLook {
     /// The same in every form.
     pub title: str
+    /// Name of the battle music, as `audio.Track.named` knows it. The same in every form.
+    pub music: str
     pub form: Form
     /// Back to front.
     pub sprites: Vec<Sprite>
@@ -147,7 +149,7 @@ priv fn build_stage(file: StageFile, atlas: draw.Atlas, report: Report) -> (sim.
     }
     check_ground(def, report)?
     let sprites = build_sprites(file.sprites, "sprites", atlas, report)?
-    (def, StageLook { title: file.name.clone(), form: .Original, sprites, hours: build_hours(file, report)? })
+    (def, StageLook { title: file.name.clone(), music: file.music.clone(), form: .Original, sprites, hours: build_hours(file, report)? })
 }
 
 /// A stage on the shared ground of a competitive form, in front of its own distance.
@@ -194,7 +196,7 @@ priv fn build_form(
         }
     }
     for s in build_sprites(file.forms.front, "forms.front", atlas, report)? { sprites.push(s) }
-    (def, StageLook { title: file.name.clone(), form, sprites, hours: build_hours(file, report)? })
+    (def, StageLook { title: file.name.clone(), music: file.music.clone(), form, sprites, hours: build_hours(file, report)? })
 }
 
 priv fn Sprite.moved(s: Sprite, by: [f32; 2]) -> Sprite {

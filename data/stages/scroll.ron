@@ -1,6 +1,7 @@
 // Main floor and three soft platforms. Sizes from "KOs, stocks and respawn" in docs/mechanics.md.
 (
     name: "Unfinished Scroll",
+    music: "scroll",
     floors: [
         (x0: -80, x1: 80, y: 0, soft: false),
         (x0: -59.4, x1: -24.8, y: 24.1, soft: true),

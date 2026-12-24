@@ -109,3 +109,18 @@ test "four forgers play the same match twice" {
         assert hashes[0] == hashes[1]
     }
 }
+
+test "a clap on closed shutters still costs him the moult" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = Duel.new(content, arena(content, vellum(content), fighter_named(content, "Kawara"), -10.0, 10.0))
+        duel.state.moults[0] = skin_at(duel.state.fighters[1].pos.x + 20.0)
+        let holds = sim.Input.new(sim.Vec2.ZERO, sim.button.SPECIAL)
+        duel.start(1, id(.SpecialNeutral))
+        for _ in 0..8u32 { duel.tick(IDLE, holds) }
+        duel.start(0, id(.SpecialSide))
+        for _ in 0..30u32 { duel.tick(IDLE, holds) }
+        assert duel.state.fighters[1].percent > 0.0 && duel.state.fighters[1].percent < 8.0
+        assert duel.state.moults[0].stage == .Regrowing
+    }
+}

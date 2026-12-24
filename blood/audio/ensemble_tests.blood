@@ -1,7 +1,7 @@
 namespace audio
 
-priv fn well_formed(bar: str, allowed: str) -> bool {
-    if bar.len() != 16 { return false }
+priv fn well_formed(bar: str, steps: u64, allowed: str) -> bool {
+    if bar.len() != steps { return false }
     for i in 0..bar.len() {
         let known = false
         for k in 0..allowed.len() { if allowed.byte(k) == bar.byte(i) { known = true } }
@@ -11,22 +11,24 @@ priv fn well_formed(bar: str, allowed: str) -> bool {
 }
 
 test "every line of the score is well formed" {
-    for track in [Track.Menu, Track.Battle] {
+    for track in Track.ALL {
         let style = Style.of(track)
+        let steps = style.steps
+        let notes: str = if style.scale.len() == 5 { "abcdefghijk" } else { "abcdefghijklmnopq" }
         for place in style.form { assert place < style.sections.len() }
         for section in style.sections {
-            for phrase in section.theme { for bar in phrase { assert well_formed(bar, "abcdefghijk.") } }
-            for phrase in section.lead { for bar in phrase { assert well_formed(bar, "abcdefghijk.-") } }
+            for phrase in section.theme { for bar in phrase { assert well_formed(bar, steps, "$notes.") } }
+            for phrase in section.lead { for bar in phrase { assert well_formed(bar, steps, "$notes.-") } }
             for i in 0..section.chords.len() {
                 let known = false
                 for chord in style.chords { if chord.letter == section.chords.byte(i) { known = true } }
                 assert known
             }
-            for groove in section.grooves { for i in 0..groove.len() { assert well_formed(groove[i].1, "123456789.") } }
-            for groove in section.fills { for i in 0..groove.len() { assert well_formed(groove[i].1, "123456789.") } }
+            for groove in section.grooves { for i in 0..groove.len() { assert well_formed(groove[i].1, steps, "123456789.") } }
+            for groove in section.fills { for i in 0..groove.len() { assert well_formed(groove[i].1, steps, "123456789.") } }
         }
-        for chord in style.chords { for figure in chord.figures { assert figure.len() == 16 } }
-        for figure in style.bass { assert figure.len() == 16 }
+        for chord in style.chords { for figure in chord.figures { assert well_formed(figure, steps, "$notes.") } }
+        for figure in style.bass { assert well_formed(figure, steps, "rfo.") }
     }
 }
 
@@ -37,7 +39,7 @@ priv fn fold(h: u64, n: Note) -> u64 {
 }
 
 test "ten minutes never repeat a section exactly" {
-    for track in [Track.Menu, Track.Battle] {
+    for track in Track.ALL {
         let style = Style.of(track)
         let band = Ensemble.new(style, track)
         let seen: Vec<u64> = []

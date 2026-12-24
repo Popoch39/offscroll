@@ -78,6 +78,9 @@ pub const MEMBRANE: [(f32, f32, f32); 5] =
 pub const WOOD: [(f32, f32, f32); 4] =
     [(1.0, 1.0, 0.034), (2.57, 0.5, 0.017), (4.35, 0.28, 0.009), (6.1, 0.12, 0.006)]
 
+/// A bar of bamboo, thinned in the middle so that its second mode falls two octaves up.
+pub const SLAT: [(f32, f32, f32); 3] = [(1.0, 1.0, 0.36), (3.98, 0.3, 0.09), (9.4, 0.14, 0.035)]
+
 /// A cast bell, relative to its strike note. The founder tunes the first five (hum, prime, tierce, quint and
 /// nominal). The rim modes above follow the metal, and they are what makes a bell sound like bronze and not like
 /// an organ pipe. Decays are for a strike note of 294 Hz.
@@ -475,16 +478,27 @@ priv fn Filter.split(mut f: Filter, x: f32) -> (f32, f32, f32) {
     (low, mid, high)
 }
 
-/// Loudest 100 ms in LUFS, with the K weighting of ITU-R BS.1770: a bass cut and a 4 dB treble shelf.
+/// Loudest 100 ms in LUFS.
 pub fn loudness(wave: [f32], rate: f32) -> f32 {
+    let hops = weighted_hops(wave, rate)
+    let best: f64 = 0.0
+    for i in 0..hops.len() {
+        let sum: f64 = 0.0
+        for j in i..std.num.min(i + 8, hops.len()) { sum += hops[j] }
+        best = best.max(sum)
+    }
+    10.0 * (best / (0.1 * rate).to_u64().to_f64()).max(0.000000000001).log10().to_f32() - 0.691
+}
+
+/// Energy of every eighth of 100 ms, with the K weighting of ITU-R BS.1770: a bass cut and a 4 dB treble shelf.
+priv fn weighted_hops(wave: [f32], rate: f32) -> Vec<f64> {
     let cut = Filter {}
     let shelf = Filter {}
     cut.tune(38.135, 0.5003, rate)
     shelf.tune(1681.97, 0.7072, rate)
     let lift = powf(10.0, 4.0 / 20.0)
     let bend = shelf.k * (lift.sqrt() - lift)
-    let window = (0.1 * rate).to_u64()
-    let hop = window / 8
+    let hop = (0.1 * rate).to_u64() / 8
     let hops: Vec<f64> = Vec.filled(wave.len() / hop + 1, 0.0)
     for i in 0..wave.len() {
         let x = cut.next(wave[i], .High)
@@ -492,11 +506,5 @@ pub fn loudness(wave: [f32], rate: f32) -> f32 {
         let y = lift * x + bend * mid + (1.0 - lift) * low
         hops[i / hop] += (y * y).to_f64()
     }
-    let best: f64 = 0.0
-    for i in 0..hops.len() {
-        let sum: f64 = 0.0
-        for j in i..std.num.min(i + 8, hops.len()) { sum += hops[j] }
-        best = best.max(sum)
-    }
-    10.0 * (best / window.to_f64()).max(0.000000000001).log10().to_f32() - 0.691
+    hops
 }

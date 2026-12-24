@@ -1,4 +1,4 @@
-/// Cost of `Mixer.fill` against real time, with every effect voice busy and the battle music on.
+/// Cost of `Mixer.fill` against real time, with every effect voice busy and each battle music on.
 namespace tool_mix_bench
 
 const RATE: u32 = 48_000
@@ -26,8 +26,12 @@ priv fn measure_all(
     std.sys.Stdio.write_out("synthesis ${synthesis / 1_000_000} ms\n")?
     let buffer: Vec<f32> = Vec.filled(FRAMES * 2, 0.0)
     measure("idle              ", .None, 0, mut control, mut mixer, mut buffer)?
-    measure("music             ", .Some(.Battle), 0, mut control, mut mixer, mut buffer)?
-    measure("music + 64 voices ", .Some(.Battle), 64, mut control, mut mixer, mut buffer)?
+    measure("scroll            ", .Some(.Scroll), 0, mut control, mut mixer, mut buffer)?
+    measure("scroll + 64 voices", .Some(.Scroll), 64, mut control, mut mixer, mut buffer)?
+    measure("raft              ", .Some(.Raft), 0, mut control, mut mixer, mut buffer)?
+    measure("raft + 64 voices  ", .Some(.Raft), 64, mut control, mut mixer, mut buffer)?
+    measure("gorge             ", .Some(.Gorge), 0, mut control, mut mixer, mut buffer)?
+    measure("gorge + 64 voices ", .Some(.Gorge), 64, mut control, mut mixer, mut buffer)?
     measure("silence after     ", .None, 0, mut control, mut mixer, mut buffer)?
 }
 

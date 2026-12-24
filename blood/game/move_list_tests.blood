@@ -19,8 +19,8 @@ priv fn has_digit(s: str) -> bool {
 }
 
 /// Moves that hurt nobody.
-priv const HARMLESS: [str; 9] = [
-    "Storm Shutters", "Brake", "Bounced Back", "Second Skin", "Trade Places", "Stuck", "Let Go", "On the Wall", "Off the Wall",
+priv const HARMLESS: [str; 6] = [
+    "Second Skin", "Trade Places", "Stuck", "Let Go", "On the Wall", "Off the Wall",
 ]
 
 /// Never asked for by a player: what the moult plays alone, and the shrug of Vellum when he has nothing left to shed.
@@ -46,7 +46,9 @@ test "every move of every fighter is listed once, with its button, damage and st
                         assert !r.press.is_empty() && !r.damage.is_empty()
                         assert (r.damage == "None") == harmless && (r.startup == "-") == harmless
                     }
-                    assert listed == if HIDDEN.any({ n => n == def.moves[mv].name }) { 0 } else { 1 }
+                    // The brake of a roll and its bounce are not moves of the player.
+                    let hidden = ends_a_roll(def, mv) || HIDDEN.any({ n => n == def.moves[mv].name })
+                    assert listed == (if hidden { 0 } else { 1 })
                 }
             }
         }
@@ -80,6 +82,11 @@ test "the startup of the list is the one of the frame data" {
             for mv in 0..def.moves.len() {
                 let counted = view.count_move(app.shared.content.game, sim.Fighter { def: f.to_u8(), mv: mv.to_u8() }).hits_on
                 let shoots = def.moves[mv].events.any({ e => e.kind is .Projectile { .. } | .Pull })
+                // A closed stance has a startup too, and no hit.
+                if def.moves[mv].events.any({ e => e.kind is .Shell(_) }) {
+                    assert startup_of(def, mv) == 6
+                    continue
+                }
                 assert startup_of(def, mv) == counted || shoots && (counted == 0 || startup_of(def, mv) <= counted)
             }
         }
@@ -145,7 +152,7 @@ test "the buttons follow a remapping on every fighter" {
             for i in 0..before.len() {
                 let id: view str = app.shared.content.fighters[f].moves[before[i].mv]
                 // Only what a button starts can change, and all of it does.
-                let pressed = !(before[i].press.starts_with("On ") || before[i].press.starts_with("After ") || before[i].press.contains(" on a catch") || id.starts_with("Throw"))
+                let pressed = !(before[i].press.starts_with("On ") || before[i].press.starts_with("After ") || before[i].press.starts_with("Down as") || before[i].press.contains(" on a catch") || id.starts_with("Throw"))
                 if (before[i].press != after[i].press) != pressed { std.sys.Stdio.eprintln("$id: ${before[i].press} / ${after[i].press}") }
                 assert (before[i].press != after[i].press) == pressed
             }

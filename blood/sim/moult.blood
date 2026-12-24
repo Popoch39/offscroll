@@ -309,7 +309,7 @@ priv fn close_pages(data: GameData, mut state: MatchState, mut hits: Hits) {
     for i in 0..hits.len {
         let o = hits.list[i].owner.to_u64()
         if state.moults[o].stage != .Standing || !state.moults[o].folding { continue }
-        if !(hits.list[i].outcome is .Strike | .Shield) { continue }
+        if !(hits.list[i].outcome is .Strike | .Shield | .Shell) { continue }
         let .Some(rules) = moult_of(data, state.fighters[o].def) else { continue }
         let side: u64 = match hits.list[i].source {
             .Fighter(_) => if state.fighters[o].action_serial == state.moults[o].serial { 0 } else { continue },

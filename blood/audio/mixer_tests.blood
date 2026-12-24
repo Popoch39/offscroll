@@ -87,7 +87,7 @@ test "every recording starts and ends without a click" {
 
 priv fn everything_in_blocks(block: u64) -> Vec<f32> needs { std.tasks.Tasks } {
     let (control, mixer) = mixer(LOW_RATE)
-    control.music(.Some(.Battle))
+    control.music(.Some(.Scroll))
     play_everything(mut control)
     let out = seconds(mut mixer, 4.0, block)
     control.release()
@@ -108,7 +108,7 @@ test "the size of the blocks changes nothing" {
 test "nothing passes the ceiling and everything ends" {
     provide { std.tasks.PoolTasks } {
         let (control, mixer) = mixer(LOW_RATE)
-        control.music(.Some(.Battle))
+        control.music(.Some(.Scroll))
         let loudest: f32 = 0.0
         for _ in 0..20u64 {
             play_everything(mut control)
@@ -226,7 +226,7 @@ test "the music changes and stops" {
         let (control, mixer) = mixer(LOW_RATE)
         control.music(.Some(.Menu))
         let menu = power_of(seconds(mut mixer, 2.0, 256))
-        control.music(.Some(.Battle))
+        control.music(.Some(.Scroll))
         let _ = seconds(mut mixer, 1.0, 256)
         let track = mixer.player.track
         let battle = power_of(seconds(mut mixer, 2.0, 256))
@@ -236,7 +236,7 @@ test "the music changes and stops" {
         control.release()
         mixer.release()
         assert menu > 0.01
-        assert track == .Some(.Battle)
+        assert track == .Some(.Scroll)
         assert battle > 0.01
         assert rest < 0.00001
     }
@@ -264,7 +264,7 @@ test "the audio thread never allocates" {
         control.music(.Some(.Menu))
         let before = std.perf.heap_allocs()
         for i in 0..6_000u64 {
-            if i == 3_000 { control.music(.Some(.Battle)) }
+            if i % 1_500 == 0 { control.music(.Some(Track.ALL[i / 1_500])) }
             if i % 400 == 0 { play_everything(mut control) }
             mixer.fill(mut buffer)
         }
@@ -285,7 +285,7 @@ priv fn play_on_a_thread(ends: std.sync.Channel<Mixer>) -> f32 {
 test "the mixer can move to another thread" {
     provide { std.tasks.PoolTasks } {
         let (control, mixer) = mixer(LOW_RATE)
-        control.music(.Some(.Battle))
+        control.music(.Some(.Scroll))
         let power: f32 = 0.0
         scope {
             let ends: std.sync.Channel<Mixer> = std.sync.Channel.new(1)
@@ -335,7 +335,7 @@ priv fn is_refused(bytes: Vec<u8>, rate: f32, key: u64) -> bool {
 test "a mixer without its recordings is silent, then plays" {
     provide { std.tasks.PoolTasks } {
         let (control, mixer, ready) = silent_mixer(LOW_RATE)
-        control.music(.Some(.Battle))
+        control.music(.Some(.Scroll))
         control.play(.Finish)
         let before = loudest_of(seconds(mut mixer, 0.5, 256))
         deliver(move ready, Bank.new(LOW_RATE.to_f32()))
