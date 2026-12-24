@@ -1,7 +1,7 @@
 /// Writes every sound, every track and a scripted fight as WAV files, to listen to or to measure. Each track has two files:
 /// from its beginning, and around the moment when it starts again, which falls in the middle.
 ///
-/// Arguments: <folder> [minutes of music] [music: nothing but the tracks]
+/// Arguments: <folder> [minutes of music] [music: nothing but the tracks | reactive: a short match on each stage]
 namespace tool_sounds
 
 const RATE: u32 = 48_000
@@ -10,17 +10,22 @@ const BLOCK: u64 = 480
 
 pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
-    if args.len() < 1 { fail std.sys.io(std.sys.IoKind.Invalid, "usage: sounds <folder> [minutes of music] [music]") }
+    if args.len() < 1 { fail std.sys.io(std.sys.IoKind.Invalid, "usage: sounds <folder> [minutes of music] [music | reactive]") }
     let folder = args[0].clone()
     let minutes: f32 = 3.0
     if args.len() > 1 { minutes = (try std.num.parse_f32(args[1])).ok().unwrap_or(3.0) }
     let only_music = args.len() > 2 && args[2] == "music"
+    let reactive = args.len() > 2 && args[2] == "reactive"
     std.sys.Fs.make_dir_all(folder)?
     provide { std.tasks.PoolTasks } {
         let started = std.perf.now_ns()
         let (control, mixer) = audio.mixer(RATE)
         let spent = std.perf.now_ns() - started
-        let done = try write_all(folder, minutes, only_music, spent, mut control, mut mixer)
+        let done = if reactive {
+            try write_reactive(folder, mut control, mut mixer)
+        } else {
+            try write_all(folder, minutes, only_music, spent, mut control, mut mixer)
+        }
         control.release()
         mixer.release()
         done?

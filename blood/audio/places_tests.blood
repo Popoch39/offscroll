@@ -1,0 +1,118 @@
+namespace audio
+
+const PLACES: [Track; 3] = [Track.Scroll, Track.Raft, Track.Gorge]
+
+/// A flat stage of 80 on each side, with its blast lines at 240 and 140 below.
+priv fn far_scene(track: Track) -> Scene {
+    let s = plain_scene()
+    s.data.stages[0].floors.push(sim.Floor { x0: -80.0, x1: 80.0, y: 0.0 })
+    s.data.stages[0].floors.push(sim.Floor { x0: -300.0, x1: 300.0, y: 30.0, soft: true })
+    s.data.stages[0].blast = sim.Bounds { left: -240.0, right: 240.0, top: 190.0, bottom: -140.0 }
+    for i in 0..2u64 {
+        s.state.fighters[i].stocks = 3
+        s.state.fighters[i].action = .Idle
+        s.state.fighters[i].floor = 0
+    }
+    s.control.music(.Some(track))
+    s
+}
+
+priv fn heard_of(sounds: [Sound], wanted: Option<Answers>) -> [u64; 3] {
+    let .Some(a) = wanted else { return [0; 3] }
+    [count_of(sounds, a.knockout), count_of(sounds, a.combo), count_of(sounds, a.back)]
+}
+
+/// Goes to `at` for some ticks, then comes back to the floor.
+priv fn Scene.trip(mut s: Scene, at: sim.Vec2, ticks: u64) -> Vec<Sound> {
+    let heard: Vec<Sound> = []
+    s.state.fighters[0].action = .Air
+    s.state.fighters[0].floor = sim.NONE
+    s.state.fighters[0].pos = at
+    for _ in 0..ticks { for sound in s.tick([]) { heard.push(sound) } }
+    s.state.fighters[0].action = .Idle
+    s.state.fighters[0].floor = 0
+    s.state.fighters[0].pos = sim.Vec2.ZERO
+    for _ in 0..4u64 { for sound in s.tick([]) { heard.push(sound) } }
+    heard
+}
+
+test "every stage answers a KO with its own matter" {
+    let seen: Vec<Sound> = []
+    for track in PLACES {
+        let s = far_scene(track)
+        s.look([sim.Event.Knockout { fighter: 0, by: 1, at: sim.vec2(240.0, 0.0), kind: .Side }])
+        let .Some(answers) = answers_of(.Some(track)) else { return assert false }
+        for p in s.plays() {
+            if p.sound != answers.knockout { continue }
+            // After the blow, and without making the music step back.
+            assert p.delay >= 0.4 && p.duck == 0.0
+            seen.push(p.sound)
+        }
+        s.end()
+    }
+    assert seen.len() == 3
+    assert seen[0] != seen[1] && seen[1] != seen[2] && seen[0] != seen[2]
+    // The menus have no stage.
+    let s = far_scene(.Menu)
+    let heard = s.tick([sim.Event.Knockout { fighter: 0, by: 1, at: sim.Vec2.ZERO, kind: .Side }])
+    for track in PLACES { assert heard_of(heard, answers_of(.Some(track))) == [0; 3] }
+    s.end()
+}
+
+test "a stage answers a return from very far, once" {
+    for track in PLACES {
+        let place = answers_of(.Some(track))
+        let s = far_scene(track)
+        assert heard_of(s.trip(sim.vec2(200.0, -20.0), 30), place) == [0, 0, 1]
+        assert heard_of(s.trip(sim.vec2(-200.0, 40.0), 30), place) == [0, 0, 1]
+        assert heard_of(s.trip(sim.vec2(90.0, -100.0), 30), place) == [0, 0, 1]
+        // An ordinary recovery, a high jump, and a place that a correction took back.
+        assert heard_of(s.trip(sim.vec2(110.0, -30.0), 30), place) == [0; 3]
+        assert heard_of(s.trip(sim.vec2(0.0, 170.0), 30), place) == [0; 3]
+        assert heard_of(s.trip(sim.vec2(200.0, -20.0), REACH.to_u64() - 1), place) == [0; 3]
+        s.end()
+    }
+}
+
+test "whoever comes back by the respawn platform has not come back" {
+    let s = far_scene(.Raft)
+    s.state.fighters[0].action = .Air
+    s.state.fighters[0].floor = sim.NONE
+    s.state.fighters[0].pos = sim.vec2(230.0, 0.0)
+    for _ in 0..20u64 { let _ = s.tick([]) }
+    s.state.fighters[0].action = .Dead
+    let _ = s.tick([])
+    let heard = s.trip(sim.vec2(0.0, 60.0), 20)
+    assert heard_of(heard, answers_of(.Some(.Raft))) == [0; 3]
+    s.end()
+}
+
+test "a stage answers a long combo, not every blow" {
+    for track in PLACES {
+        let s = far_scene(track)
+        s.state.fighters[0].hitlag = 5
+        let heard: Vec<Sound> = []
+        for i in 0..11u16 {
+            s.state.fighters[0].action_serial = i + 1
+            s.control.chains([0, i + 1, 0, 0])
+            for sound in s.tick([hit(6.0, .Normal, false)]) { heard.push(sound) }
+        }
+        s.end()
+        // At the fifth move and at the tenth.
+        assert heard_of(heard, answers_of(.Some(track))) == [0, 2, 0]
+    }
+}
+
+test "the answers are quieter than what they answer" {
+    let rate: f32 = 24_000.0
+    for track in PLACES {
+        let .Some(a) = answers_of(.Some(track)) else { return assert false }
+        for sound in [a.knockout, a.combo, a.back] {
+            for take in 0..sound.takes() {
+                let quiet = loudness(render_sound(sound, take, rate).wave, rate)
+                assert quiet > -30.0
+                assert quiet < loudness(render_sound(.HitMedium, 0, rate).wave, rate) - 6.0
+            }
+        }
+    }
+}

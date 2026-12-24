@@ -268,11 +268,21 @@ pub enum Sound {
     TileWhole,
     TilePick,
     TileCheer,
+    // What the stages answer, last for the same reason.
+    ScrollShudder,
+    ScrollRuffle,
+    ScrollSettle,
+    RaftSurge,
+    RaftRipple,
+    RaftLap,
+    GorgeGutter,
+    GorgeCatch,
+    GorgeGlow,
 }
 
-pub const Sound.COUNT: u64 = 242
+pub const Sound.COUNT: u64 = 251
 
-pub const Sound.ALL: [Sound; 242] = [
+pub const Sound.ALL: [Sound; 251] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -515,6 +525,15 @@ pub const Sound.ALL: [Sound; 242] = [
     Sound.TileWhole,
     Sound.TilePick,
     Sound.TileCheer,
+    Sound.ScrollShudder,
+    Sound.ScrollRuffle,
+    Sound.ScrollSettle,
+    Sound.RaftSurge,
+    Sound.RaftRipple,
+    Sound.RaftLap,
+    Sound.GorgeGutter,
+    Sound.GorgeCatch,
+    Sound.GorgeGlow,
 ]
 
 @derive(Copy)
@@ -529,7 +548,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 242] = [
+priv const TRAITS: [Traits; 251] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -772,6 +791,15 @@ priv const TRAITS: [Traits; 242] = [
     Traits { bus: .Effects, priority: 9, send: 0.35, takes: 1 }, // TileWhole
     Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // TilePick
     Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // TileCheer
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // ScrollShudder
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 3 }, // ScrollRuffle
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // ScrollSettle
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // RaftSurge
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 3 }, // RaftRipple
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // RaftLap
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // GorgeGutter
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 3 }, // GorgeCatch
+    Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // GorgeGlow
 ]
 
 pub fn Sound.name(s: Sound) -> str {
@@ -1018,6 +1046,15 @@ pub fn Sound.name(s: Sound) -> str {
         .TileWhole => "TileWhole",
         .TilePick => "TilePick",
         .TileCheer => "TileCheer",
+        .ScrollShudder => "ScrollShudder",
+        .ScrollRuffle => "ScrollRuffle",
+        .ScrollSettle => "ScrollSettle",
+        .RaftSurge => "RaftSurge",
+        .RaftRipple => "RaftRipple",
+        .RaftLap => "RaftLap",
+        .GorgeGutter => "GorgeGutter",
+        .GorgeCatch => "GorgeCatch",
+        .GorgeGlow => "GorgeGlow",
     }
 }
 

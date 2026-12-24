@@ -1,0 +1,184 @@
+/// One short match per stage, to hear the music and the stage follow it: calm, tension, a KO, the last stock, the end.
+/// The match is written by hand, but the music reads it as in the game.
+namespace tool_sounds
+
+const PLACES: [(str, audio.Track); 3] = [("scroll", .Scroll), ("raft", .Raft), ("gorge", .Gorge)]
+const TICKS: u32 = 5_280
+/// When the big moments happen, in ticks.
+const COMBO: u32 = 1_620
+const FIRST_BLOW: u32 = 2_340
+const RETURN: u32 = 3_080
+const LAST_BLOW: u32 = 4_620
+/// Ticks that a victim stays frozen, then flies.
+const FREEZE: u32 = 22
+const FLIGHT: u32 = 40
+
+/// Percentages of the two fighters along the way, as straight lines between these ticks.
+const FIRST_PERCENT: [(u32, f32); 7] =
+    [(0, 0.0), (840, 14.0), (1_500, 60.0), (2_340, 104.0), (3_000, 104.0), (3_600, 118.0), (4_620, 135.0)]
+const SECOND_PERCENT: [(u32, f32); 7] =
+    [(0, 0.0), (840, 12.0), (1_500, 48.0), (2_340, 126.0), (2_341, 0.0), (3_600, 70.0), (4_620, 132.0)]
+
+priv fn along(points: [(u32, f32)], tick: u32) -> f32 {
+    for i in 1..points.len() {
+        let (from, low) = points[i - 1]
+        let (to, high) = points[i]
+        if tick <= to { return low + (high - low) * (tick - from).to_f32() / (to - from).to_f32() }
+    }
+    points[points.len() - 1].1
+}
+
+priv fn write_reactive(
+    folder: str,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    for (name, track) in PLACES {
+        let (sound, notes) = play_match(track, mut control, mut mixer)
+        save("$folder/$name.wav", sound)?
+        std.sys.write_text("$folder/$name.txt", notes)?
+        std.sys.Stdio.write_out("$folder/$name.wav\n$notes\n")?
+    }
+}
+
+priv fn stage() -> sim.StageDef {
+    sim.StageDef {
+        floors: [sim.Floor { x0: -80.0, x1: 80.0 }],
+        blast: sim.Bounds { left: -240.0, right: 240.0, top: 190.0, bottom: -140.0 },
+        camera: sim.Bounds { left: -170.0, right: 170.0, top: 130.0, bottom: -80.0 },
+    }
+}
+
+/// The sound of the match, and the time of each thing to listen for.
+priv fn play_match(track: audio.Track, mut control: audio.Control, mut mixer: audio.Mixer) -> (Vec<f32>, str) {
+    let data = sim.GameData { fighters: [fighter(82.0), fighter(127.0)], stages: [stage()] }
+    let state = sim.MatchState { time_left: 20_000 }
+    state.fighters[1].def = 1
+    // The second fighter has already lost a stock, so that the match is short.
+    state.fighters[0].stocks = 3
+    state.fighters[1].stocks = 2
+    for i in 0..2u64 {
+        state.fighters[i].action = .Idle
+        state.fighters[i].floor = 0
+    }
+
+    control.silence()
+    control.music(.None)
+    let rest: Vec<f32> = []
+    for _ in 0..500u64 { add_block(mut mixer, mut rest, BLOCK) }
+    control.music(.Some(track))
+
+    let out: Vec<f32> = []
+    let notes = ""
+    let now: Vec<sim.Event> = []
+    let before = mixer.mood()
+    for tick in 1..TICKS + 1 {
+        state.tick = tick
+        now.clear()
+        happen(tick, mut state, mut now, mut notes)
+        control.chains([0, combo_at(tick), 0, 0])
+        control.events(data, state, now)
+        add_block(mut mixer, mut out, RATE.to_u64() / 60)
+        let mood = mixer.mood()
+        let changed = heard(before, mood)
+        if tick == 1 {
+            changed = "the music begins, level ${mood.level}"
+        }
+        if !changed.is_empty() { note(mut notes, tick, "  $changed") }
+        before = mood
+    }
+    (move out, notes)
+}
+
+/// What the music has just done.
+priv fn heard(before: audio.Mood, now: audio.Mood) -> str {
+    if now.over && !before.over { return "music: the cadence begins" }
+    if now.hushed != before.hushed { return if now.hushed { "music: muffled" } else { "music: clear again" } }
+    if now.last_stock != before.last_stock { return "music: the variation of the last stock, level ${now.level}" }
+    if now.level != before.level { return "music: level ${before.level} to ${now.level}" }
+    ""
+}
+
+/// Minutes, seconds and tenths, then the text.
+priv fn note(mut notes: str, tick: u32, text: str) {
+    let tenths = tick / 6
+    let seconds = tenths / 10 % 60
+    let gap = if seconds < 10 { "0" } else { "" }
+    notes.push("${tenths / 600}:$gap$seconds.${tenths % 10}  $text\n")
+}
+
+/// Hits in a row that the second fighter has taken.
+priv fn combo_at(tick: u32) -> u16 {
+    if tick >= COMBO && tick < COMBO + 6 * 24 { ((tick - COMBO) / 24 + 1).to_u16() } else { 0 }
+}
+
+priv fn happen(tick: u32, mut state: sim.MatchState, mut now: Vec<sim.Event>, mut notes: str) {
+    state.fighters[0].percent = along(FIRST_PERCENT, tick)
+    if state.fighters[1].stocks > 0 { state.fighters[1].percent = along(SECOND_PERCENT, tick) }
+    for i in 0..2u64 { if state.fighters[i].hitlag > 0 { state.fighters[i].hitlag -= 1 } }
+    if tick == 1 || tick == 61 || tick == 121 || tick == 181 { now.push(.Countdown((3 - tick / 60).to_u8())) }
+    if tick == 181 {
+        state.phase = .Fight
+        note(mut notes, tick, "CALM: the fight begins")
+    }
+    if tick == 840 { note(mut notes, tick, "TENSION: the percentages climb") }
+    exchange(tick, mut now)
+    if combo_at(tick) > 0 && (tick - COMBO) % 24 == 0 {
+        state.fighters[0].action_serial += 1
+        now.push(hit(0, 20.0, 4.0 + combo_at(tick).to_f32(), .Slash, false))
+        if combo_at(tick) == 5 { note(mut notes, tick, "long combo: the stage answers") }
+    }
+    if tick == RETURN - 90 {
+        state.fighters[0].action = .Air
+        state.fighters[0].floor = sim.NONE
+        state.fighters[0].pos = sim.vec2(-195.0, -30.0)
+    }
+    if tick == RETURN {
+        state.fighters[0].action = .Idle
+        state.fighters[0].floor = 0
+        state.fighters[0].pos = sim.vec2(-60.0, 0.0)
+        now.push(.Landed { fighter: 0, at: state.fighters[0].pos, hard: false })
+        note(mut notes, tick, "back from very far: the stage answers")
+    }
+    blow(tick, FIRST_BLOW, mut state, mut now, mut notes)
+    blow(tick, LAST_BLOW, mut state, mut now, mut notes)
+    if tick == FIRST_BLOW + FREEZE + FLIGHT + 60 {
+        state.fighters[1].action = .Idle
+        now.push(.Respawned { fighter: 1, at: sim.vec2(0.0, 60.0) })
+    }
+}
+
+/// A hit that KOs the second fighter: the freeze, the flight, the blast line.
+priv fn blow(tick: u32, at: u32, mut state: sim.MatchState, mut now: Vec<sim.Event>, mut notes: str) {
+    let last = at == LAST_BLOW
+    if tick == at {
+        for i in 0..2u64 { state.fighters[i].hitlag = FREEZE.to_u16() }
+        now.push(hit(0, 40.0, 19.0, .Slash, true))
+        note(mut notes, tick, if last { "FINAL HIT: the freeze" } else { "HIT THAT WILL KO: the freeze" })
+    }
+    if tick != at + FREEZE + FLIGHT { return }
+    state.fighters[1].action = .Dead
+    state.fighters[1].stocks -= 1
+    now.push(.Knockout { fighter: 1, by: 0, at: sim.vec2(240.0, 60.0), kind: .Side })
+    note(mut notes, tick, if last { "KO, END OF THE MATCH" } else { "KO: the stage answers. LAST STOCK" })
+    if last {
+        state.phase = .Finish
+        now.push(.MatchEnded { winner: 0 })
+    }
+}
+
+/// A steady exchange underneath, so that the music is heard as in a match.
+priv fn exchange(tick: u32, mut now: Vec<sim.Event>) {
+    let busy = tick > 200 && tick < LAST_BLOW - 40 && (tick < COMBO - 30 || tick > COMBO + 170)
+    let resting = tick > FIRST_BLOW - 40 && tick < FIRST_BLOW + 200 || tick > RETURN - 60 && tick < RETURN + 60
+    if !busy || resting || tick % 74 != 0 { return }
+    let i = tick / 74
+    let who = (i % 2).to_u8()
+    let x = -60.0 + (i * 37 % 120).to_f32()
+    let damage = 2.0 + (i * 7 % 13).to_f32()
+    if i % 4 == 0 {
+        now.push(.Shielded { attacker: who, victim: 1 - who, at: sim.vec2(x, 8.0), damage })
+    } else {
+        now.push(hit(who, x, damage, if i % 3 == 0 { .Normal } else { .Slash }, false))
+    }
+}
