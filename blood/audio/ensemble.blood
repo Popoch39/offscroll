@@ -33,7 +33,29 @@ pub struct Ensemble {
     bass: u64 = 0
     groove: u64 = 0
     fill: u64 = 0
+    /// This bar announces the next one.
+    lifts: bool = false
+    /// Level of the whole band.
+    gain: f32 = 1.0
+    /// How it plays now.
+    level: u8 = WRITTEN
+    last_stock: bool = false
+    /// How it was last asked to play: it changes when a phrase begins.
+    asked: Mood = Mood {}
+    ending: Ending = Ending.No
 }
+
+@derive(Copy, Eq)
+priv enum Ending {
+    No,
+    /// Plays the cadence.
+    Closing,
+    /// Has nothing more to play.
+    Done,
+}
+
+/// Bars in a phrase: every tune is written as questions and answers of two bars.
+const PHRASE: u64 = 2
 
 /// Drums have one pitch.
 const NO_KEY: f32 = 62.0
@@ -43,31 +65,107 @@ pub fn Ensemble.new(style: Style, track: Track) -> Ensemble {
     Ensemble { step_length: style.step_length(), rng: sim.Rng.new(track.index() + 11) }
 }
 
+/// Begins in this mood, with nothing to turn from.
+fn Ensemble.start_as(mut b: Ensemble, mood: Mood) {
+    b.level = mood.level
+    b.last_stock = mood.last_stock
+    b.asked = mood
+}
+
+/// Asks for a mood. The band turns to it when the next phrase begins, and concludes from the next bar. The end is asked
+/// once: the next page can come before that bar.
+@inline
+pub fn Ensemble.ask(mut b: Ensemble, mood: Mood) { b.asked = Mood { over: b.asked.over || mood.over, ..mood } }
+
+/// Whether the match is over for the band: it concludes, and must not be cut.
+fn Ensemble.is_closing(b: Ensemble) -> bool { b.ending != .Done && (b.asked.over || b.ending == .Closing) }
+
+/// Whether another way of playing waits for the next phrase.
+priv fn Ensemble.turns(b: Ensemble) -> bool { b.asked.level != b.level || b.asked.last_stock != b.last_stock }
+
+/// Takes what was asked, when a bar begins.
+priv fn Ensemble.turn(mut b: Ensemble) {
+    if b.ending != .No { return }
+    if b.asked.over {
+        b.ending = .Closing
+        b.bar = 0
+        return
+    }
+    if b.bar % PHRASE != 0 || !b.turns() { return }
+    b.level = b.asked.level
+    if b.last_stock == b.asked.last_stock { return }
+    b.last_stock = b.asked.last_stock
+    // The variation begins with the theme. Back from it, the introduction is left out.
+    b.section = if b.last_stock { 0 } else { 1 }
+    b.bar = 0
+}
+
+priv fn Ensemble.section_of(b: Ensemble, style: Style) -> view Section from { style } {
+    if b.ending != .No { return style.cadence }
+    if b.last_stock { style.sections[style.last_form[b.section]] } else { style.sections[style.form[b.section]] }
+}
+
+/// The bar that announces the next one: the last of a section, or of a phrase before the band turns.
+priv fn Ensemble.leads_in(b: Ensemble, section: Section) -> bool {
+    if b.ending != .No { return b.bar == 0 }
+    b.bar + 1 == section.bars || b.bar % PHRASE == PHRASE - 1 && b.turns()
+}
+
 /// Plays one step into `out` and moves to the next.
 pub fn Ensemble.step(mut b: Ensemble, style: Style, mut out: Vec<Note>) {
-    let section = style.sections[style.form[b.section]]
-    if b.step == 0 { b.choose(style, section) }
-    let chord = style.chords[chord_index(b, style, section)]
+    if b.step == 0 { b.turn() }
+    if b.ending == .Done { return }
+    let section: view Section = b.section_of(style)
+    let layer: view Layer = style.layers[if b.ending == .No { b.level.to_u64() } else { WRITTEN.to_u64() }]
+    if b.step == 0 {
+        b.choose(style, section)
+        // Decided when the bar begins: a fill does not start halfway.
+        b.lifts = b.leads_in(section)
+        b.gain = if b.last_stock { layer.last_gain } else { layer.gain }
+    }
+    let home = b.ending == .Closing && b.bar == 1
+    let chord: view Chord = style.chords[chord_index(b, style, section)]
     // Off-beats lean back a little.
     let late = if b.step % 2 == 1 { style.swing * b.step_length } else { 0.0 }
 
-    if b.step == 0 { b.downbeat(style, section, chord.root, mut out) }
-    if b.theme < section.theme.len() {
-        b.play_theme(style, section, section.theme[b.theme][b.bar % 8], late, mut out)
+    if b.step == 0 { b.downbeat(style, section, layer, chord.root, mut out) }
+    let tune = b.theme < section.theme.len()
+    if tune { b.play_theme(style, section, layer, section.theme[b.theme], late, mut out) }
+    if b.lead < section.lead.len() {
+        if layer.answers || !tune { b.play_lead(style, section.lead[b.lead], mut out) }
+    } else if tune && (section.sung || layer.sung) {
+        b.sing(style, section.theme[b.theme], mut out)
     }
-    if b.lead < section.lead.len() { b.play_lead(style, section.lead[b.lead], mut out) }
-    if section.figures > 0.0 {
-        let degree = letter(chord.figures[b.figure % chord.figures.len()], b.step)
-        if degree is .Some(degree) {
-            let accent: f32 = if b.step == 0 { 1.0 } else { 0.8 }
-            let gain = section.figures * accent * 0.75
-            let midi = scale_note(style, degree) - 12.0
-            b.play(style, mut out, style.figures, midi, gain, late, LET_RING)
-        }
+    if home {
+        if b.step == 0 { b.come_home(style, mut out) }
+    } else {
+        b.play_figures(style, section.figures.max(layer.figures), chord, late, mut out)
     }
-    if section.bass > 0.0 { b.play_bass(style, section.bass, chord.root, late, mut out) }
-    b.play_drums(style, section, late, mut out)
+    let bass = section.bass.max(layer.bass)
+    // On the pedal, the first chord stays under the others until the phrase that closes the section.
+    let root = if section.pedal && b.bar + PHRASE < section.bars { style.chords[0].root } else { chord.root }
+    if home {
+        if b.step == 0 { b.play(style, mut out, .Bass, root, bass, 0.0, LET_RING) }
+    } else if bass > 0.0 {
+        b.play_bass(style, bass, root, late, mut out)
+    }
+    b.play_drums(style, section, layer, late, mut out)
     b.advance(style, section.bars)
+}
+
+priv fn Ensemble.play_figures(mut b: Ensemble, style: Style, level: f32, chord: Chord, late: f32, mut out: Vec<Note>) {
+    if level <= 0.0 { return }
+    let .Some(degree) = letter(chord.figures[b.figure % chord.figures.len()], b.step) else { return }
+    let accent: f32 = if b.step == 0 { 1.0 } else { 0.8 }
+    b.play(style, mut out, style.figures, scale_note(style, degree) - 12.0, level * accent * 0.75, late, LET_RING)
+}
+
+/// The last chord, spread from the bottom by one hand.
+priv fn Ensemble.come_home(mut b: Ensemble, style: Style, mut out: Vec<Note>) {
+    for i in 0..style.home.len() {
+        let .Some(degree) = letter(style.home, i) else { continue }
+        b.play(style, mut out, style.figures, scale_note(style, degree), 0.8, 0.03 * i.to_f32(), LET_RING)
+    }
 }
 
 /// Picks what to play when a bar begins.
@@ -102,22 +200,45 @@ priv fn scale_note(style: Style, degree: u64) -> f32 {
 }
 
 /// Long notes and accents that mark the form.
-priv fn Ensemble.downbeat(mut b: Ensemble, style: Style, section: Section, root: f32, mut out: Vec<Note>) {
+priv fn Ensemble.downbeat(
+    mut b: Ensemble,
+    style: Style,
+    section: Section,
+    layer: Layer,
+    root: f32,
+    mut out: Vec<Note>,
+) {
     let bar_length = b.step_length * style.steps.to_f32()
-    if section.reeds > 0.0 {
+    let reeds = section.reeds.max(layer.reeds)
+    if reeds > 0.0 {
         // Root, fifth and octave in the middle register: open enough for every phrase above.
         let base = if root < 41.0 { root + 12.0 } else { root }
         for (interval, gain) in [(0.0f32, 0.8f32), (7.0, 0.7), (12.0, 0.6)] {
-            b.play(style, mut out, .Reeds, base + interval, section.reeds * gain, 0.0, bar_length)
+            b.play(style, mut out, .Reeds, base + interval, reeds * gain, 0.0, bar_length)
         }
     }
-    if b.bar + 1 == section.bars && section.fills.len() > 0 {
+    if b.lifts && section.fills.len() > 0 {
         b.play(style, mut out, .Sweep, NO_KEY, 0.8, bar_length - SWEEP_LENGTH, LET_RING)
     }
 }
 
-priv fn Ensemble.play_theme(mut b: Ensemble, style: Style, section: Section, bar: str, late: f32, mut out: Vec<Note>) {
-    let .Some(degree) = letter(bar, b.step) else { return }
+priv fn Ensemble.play_theme(
+    mut b: Ensemble,
+    style: Style,
+    section: Section,
+    layer: Layer,
+    phrase: [str; 8],
+    late: f32,
+    mut out: Vec<Note>,
+) {
+    let bar: view str = phrase[b.bar % 8]
+    let .Some(degree) = letter(bar, b.step) else {
+        if !section.echoed || b.step == 0 { return }
+        if letter(bar, b.step - 1) is .Some(last) {
+            b.play(style, mut out, style.theme, scale_note(style, last), 0.5, late, LET_RING)
+        }
+        return
+    }
     let accent: f32 = if b.step % (style.pulse * 2) == 0 { 1.0 } else { 0.84 }
     let delay = late
     // A quick upper neighbour before the note, as a player's left hand would add.
@@ -127,7 +248,9 @@ priv fn Ensemble.play_theme(mut b: Ensemble, style: Style, section: Section, bar
     }
     let midi = scale_note(style, degree)
     b.play(style, mut out, style.theme, midi, accent, delay, LET_RING)
-    if section.doubled { b.play(style, mut out, style.theme, midi - 12.0, accent * 0.6, delay + 0.008, LET_RING) }
+    if section.doubled || layer.doubled {
+        b.play(style, mut out, style.theme, midi - 12.0, accent * 0.6, delay + 0.008, LET_RING)
+    }
 }
 
 priv fn Ensemble.play_lead(mut b: Ensemble, style: Style, phrase: [str; 8], mut out: Vec<Note>) {
@@ -142,6 +265,16 @@ priv fn Ensemble.play_lead(mut b: Ensemble, style: Style, phrase: [str; 8], mut 
     let length = b.step_length * (held.to_f32() + 0.86)
     let gain: f32 = if held >= 6 { 1.0 } else { 0.88 }
     b.play(style, mut out, style.lead, scale_note(style, degree), gain, 0.0, length)
+}
+
+/// The theme in the mouth of the lead: each note lasts until the next one, or until the bar ends.
+priv fn Ensemble.sing(mut b: Ensemble, style: Style, phrase: [str; 8], mut out: Vec<Note>) {
+    let bar: view str = phrase[b.bar % 8]
+    let .Some(degree) = letter(bar, b.step) else { return }
+    let next = b.step + 1
+    while next < bar.len() && bar.byte(next) == '.' { next += 1 }
+    let length = b.step_length * ((next - b.step).to_f32() - 0.14)
+    b.play(style, mut out, style.lead, scale_note(style, degree), 0.8, 0.0, length)
 }
 
 priv fn Ensemble.play_bass(mut b: Ensemble, style: Style, level: f32, root: f32, late: f32, mut out: Vec<Note>) {
@@ -160,24 +293,37 @@ priv fn Ensemble.play_bass(mut b: Ensemble, style: Style, level: f32, root: f32,
     b.play(style, mut out, .Bass, root + interval, level * accent, late, length)
 }
 
-priv fn Ensemble.play_drums(mut b: Ensemble, style: Style, section: Section, late: f32, mut out: Vec<Note>) {
-    if b.bar + 1 == section.bars && b.fill < section.fills.len() {
-        b.play_groove(style, section.fills[b.fill], late, mut out)
+priv fn Ensemble.play_drums(
+    mut b: Ensemble,
+    style: Style,
+    section: Section,
+    layer: Layer,
+    late: f32,
+    mut out: Vec<Note>,
+) {
+    // The cadence has its roll first, and one stroke at home.
+    let fills = if b.ending == .No { b.lifts } else { !b.lifts }
+    if fills && b.fill < section.fills.len() {
+        b.play_groove(style, section.fills[b.fill], layer.drums, late, mut out)
     } else if b.groove < section.grooves.len() {
-        b.play_groove(style, section.grooves[b.groove], late, mut out)
+        b.play_groove(style, section.grooves[b.groove], layer.drums, late, mut out)
     }
+    if b.ending == .No { b.play_groove(style, layer.pulse, layer.drums, late, mut out) }
 }
 
+/// Only the drums of `allowed` play, or all of them when it is empty.
 priv fn Ensemble.play_groove(
     mut b: Ensemble,
     style: Style,
     groove: [(Instrument, str)],
+    allowed: [Instrument],
     late: f32,
     mut out: Vec<Note>,
 ) {
     for i in 0..groove.len() {
         let strength = groove[i].1.byte(b.step)
         if strength < '0' || strength > '9' { continue }
+        if !allowed.is_empty() && !allowed.any({ drum => drum == groove[i].0 }) { continue }
         let gain = powf((strength - '0').to_f32() / 9.0, 1.4)
         b.play(style, mut out, groove[i].0, NO_KEY, gain, late, LET_RING)
     }
@@ -201,7 +347,7 @@ priv fn Ensemble.play(
         instrument,
         midi,
         take: b.rng.below(12).to_u64(),
-        gain: gain * (0.9 + 0.1 * touch) * seat.gain * style.level,
+        gain: gain * (0.9 + 0.1 * touch) * seat.gain * style.level * b.gain,
         pan: seat.pan,
         delay: delay + loose * 0.006,
         length,
@@ -216,7 +362,15 @@ priv fn Ensemble.advance(mut b: Ensemble, style: Style, bars: u64) {
     }
     if b.bar == bars {
         b.bar = 0
+        if b.ending == .Closing {
+            b.ending = .Done
+            return
+        }
         b.section += 1
+    }
+    if b.last_stock {
+        if b.section == style.last_form.len() { b.section = 0 }
+        return
     }
     // The introduction is only for the first time.
     if b.section == style.form.len() { b.section = 1 }

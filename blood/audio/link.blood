@@ -65,6 +65,7 @@ priv struct Common {
     music: Atomic<u32>
     interface: Atomic<u32>
     track: Atomic<u32>
+    mood: Atomic<u32>
     /// Grows each time the effects must stop.
     silences: Atomic<u32>
 }
@@ -90,6 +91,7 @@ pub fn link() -> (Sender, Receiver) {
         music: Atomic.new(full),
         interface: Atomic.new(full),
         track: Atomic.new(0),
+        mood: Atomic.new(pack_mood(Mood {})),
         silences: Atomic.new(0),
     })
     let other = common.share()
@@ -153,6 +155,21 @@ priv fn load_track(c: Common) -> Option<Track> {
     .Some(Track.ALL[code - 1])
 }
 
+priv fn pack_mood(m: Mood) -> u32 {
+    m.level.to_u32() | flag(m.last_stock, 8) | flag(m.over, 9) | flag(m.hushed, 10)
+}
+
+priv fn flag(on: bool, place: u32) -> u32 { if on { 1u32 << place } else { 0 } }
+
+priv fn unpack_mood(word: u32) -> Mood {
+    Mood {
+        level: std.num.min((word & 0xff).to_u8(), TENSEST),
+        last_stock: word >> 8 & 1 == 1,
+        over: word >> 9 & 1 == 1,
+        hushed: word >> 10 & 1 == 1,
+    }
+}
+
 priv fn add_silence(c: Common) { let _ = c.silences.fetch_add(1, .Release) }
 
 priv fn load_silences(c: Common) -> u32 { c.silences.load(.Acquire) }
@@ -163,6 +180,8 @@ pub fn Sender.play(mut s: Sender, play: Play) -> bool { s.common.with { c => pus
 pub fn Sender.volumes(mut s: Sender, v: Volumes) { s.common.with { c => store_volumes(c, v) } }
 
 pub fn Sender.track(mut s: Sender, track: Option<Track>) { s.common.with { c => store_track(c, track) } }
+
+pub fn Sender.mood(mut s: Sender, mood: Mood) { s.common.with { c => c.mood.store(pack_mood(mood), .Relaxed) } }
 
 pub fn Sender.silence(mut s: Sender) { s.common.with { c => add_silence(c) } }
 
@@ -176,6 +195,8 @@ pub fn Receiver.next(mut r: Receiver) -> Option<Play> { r.common.with { c => pop
 pub fn Receiver.volumes(r: Receiver) -> Volumes { r.common.with { c => load_volumes(c) } }
 
 pub fn Receiver.track(r: Receiver) -> Option<Track> { r.common.with { c => load_track(c) } }
+
+pub fn Receiver.mood(r: Receiver) -> Mood { r.common.with { c => unpack_mood(c.mood.load(.Relaxed)) } }
 
 pub fn Receiver.silences(r: Receiver) -> u32 { r.common.with { c => load_silences(c) } }
 

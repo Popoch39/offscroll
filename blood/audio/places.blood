@@ -1,0 +1,265 @@
+/// How each stage answers the great moments of a match, with what it is made of: the paper of Unfinished Scroll, the
+/// water around Drifting Raft, the flames of Lantern Gorge. Quiet, a moment after the blow, and never a human crowd.
+namespace audio
+
+/// What a stage answers with.
+@derive(Copy)
+priv struct Answers {
+    /// Someone has lost a stock.
+    knockout: Sound
+    /// A combo goes on and on.
+    combo: Sound
+    /// Someone is back from very far.
+    back: Sound
+}
+
+/// The stage where a battle music plays: each one belongs to a stage, in all its forms.
+priv fn answers_of(track: Option<Track>) -> Option<Answers> {
+    let .Some(playing) = track else { return .None }
+    match playing {
+        .Menu => .None,
+        .Scroll => .Some(Answers { knockout: .ScrollShudder, combo: .ScrollRuffle, back: .ScrollSettle }),
+        .Raft => .Some(Answers { knockout: .RaftSurge, combo: .RaftRipple, back: .RaftLap }),
+        .Gorge => .Some(Answers { knockout: .GorgeGutter, combo: .GorgeCatch, back: .GorgeGlow }),
+    }
+}
+
+/// Moves of a combo before the stage answers, and again after as many more.
+const LONG_COMBO: u16 = 5
+/// Seconds that a stage waits, so that the blow is heard first.
+const AFTER_KNOCKOUT: f32 = 0.55
+const AFTER_MOVE: f32 = 0.12
+/// How far is far: a part of the way from the edge of the stage to the blast line.
+const FAR: f32 = 0.6
+
+priv fn answer_knockout(mut c: Control, pan: f32) {
+    if answers_of(c.track) is .Some(a) { emit(mut c, a.knockout, Shape { pan: pan * 0.5, delay: AFTER_KNOCKOUT }) }
+}
+
+/// Call for each new move of a combo.
+priv fn answer_combo(mut c: Control, moves: u16, pan: f32) {
+    if moves == 0 || moves % LONG_COMBO != 0 { return }
+    if answers_of(c.track) is .Some(a) { emit(mut c, a.combo, Shape { pan: pan * 0.5, delay: AFTER_MOVE }) }
+}
+
+/// Fighters who come back to the stage from beside or below it, close to the blast line.
+priv fn follow_returns(mut c: Control, data: sim.GameData, state: sim.MatchState) {
+    let stage = state.stage.to_u64()
+    if stage >= data.stages.len() { return }
+    for i in 0..sim.MAX_FIGHTERS {
+        let f: view sim.Fighter = state.fighters[i]
+        if f.action is .Out | .Dead | .StarKo | .ScreenKo | .RespawnDescent | .RespawnWait {
+            c.watch[i].away = 0
+            continue
+        }
+        if !f.grounded() && f.ledge == sim.NONE {
+            if way_out(data.stages[stage], f.pos) >= FAR { c.watch[i].away = std.num.min(c.watch[i].away, REACH) + 1 }
+            continue
+        }
+        // A correction can take back a shorter trip.
+        let came_back = c.watch[i].away >= REACH
+        c.watch[i].away = 0
+        if !came_back || !is_new(mut c, state.tick, 0xfc00_0000 | i.to_u32()) { continue }
+        if answers_of(c.track) is .Some(a) {
+            emit(mut c, a.back, Shape { pan: side_of(data, state, state.fighters[i].pos), delay: AFTER_MOVE })
+        }
+    }
+}
+
+/// How far out of the stage this is, sideways or below: 0 over the floor, 1 on the blast line.
+priv fn way_out(stage: sim.StageDef, at: sim.Vec2) -> f32 {
+    let left = std.f32.INFINITY
+    let right = -std.f32.INFINITY
+    let ground = std.f32.INFINITY
+    for floor in stage.floors {
+        if floor.soft { continue }
+        left = left.min(floor.x0)
+        right = right.max(floor.x1)
+        ground = ground.min(floor.y)
+    }
+    if left > right { return 0.0 }
+    let out = part_way(at.x, right, stage.blast.right).max(part_way(-at.x, -left, -stage.blast.left))
+    out.max(part_way(-at.y, -ground, -stage.blast.bottom))
+}
+
+priv fn part_way(at: f32, from: f32, to: f32) -> f32 {
+    if to > from { ((at - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 }
+}
+
+priv fn place_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
+    let n = take.to_f32()
+    let clip = match sound {
+        .ScrollShudder => {
+            // The whole sheet shakes from one end to the other, then hangs still.
+            let t = recipe(sound, take, rate, 2.0)
+            t.air(Air {
+                band: .Low,
+                path: [260.0, 420.0, 180.0],
+                length: 0.9,
+                rise: 0.25,
+                gain: 0.9,
+                grain: (0.9, 17.0 + n),
+            })
+            t.air(Air { path: [900.0, 2100.0, 1100.0], length: 1.3, rise: 0.2, gain: 0.6, grain: (0.95, 23.0) })
+            t.crackle(0.05, 1.2, 90, (1500.0, 6200.0), 0.55)
+            t.aside { mut t =>
+                t.air(Air { path: [1500.0, 3200.0, 1300.0], length: 1.4, rise: 0.4, gain: 0.5, grain: (0.9, 19.0) })
+            }
+            t.finish(-22.0)
+        }
+        .ScrollRuffle => {
+            // The corner of the sheet flutters, faster and faster.
+            let t = recipe(sound, take, rate, 1.2)
+            let at: f32 = 0.0
+            let gap: f32 = 0.13
+            for i in 0..8u64 {
+                let k = 1.0 + 0.07 * i.to_f32() + 0.04 * n
+                t.air(Air {
+                    at,
+                    path: [1300.0 * k, 2700.0 * k, 1700.0 * k],
+                    length: 0.075,
+                    rise: 0.3,
+                    gain: 0.5 + 0.06 * i.to_f32(),
+                })
+                t.crackle(at, 0.05, 7, (2200.0, 7000.0), 0.5)
+                at += gap
+                gap *= 0.86
+            }
+            t.finish(-24.0)
+        }
+        .ScrollSettle => {
+            // The sheet rolls back open, and its wooden rod touches the table.
+            let t = recipe(sound, take, rate, 1.5)
+            t.air(Air {
+                path: [700.0, 1500.0, 3000.0 + 200.0 * n],
+                length: 0.75,
+                rise: 0.75,
+                gain: 0.8,
+                grain: (0.6, 48.0),
+            })
+            t.crackle(0.1, 0.6, 34, (1400.0, 5000.0), 0.4)
+            wood(mut t, 0.74, 310.0 * (1.0 + 0.04 * n), 0.8)
+            wood(mut t, 0.86, 290.0 * (1.0 + 0.04 * n), 0.35)
+            t.finish(-24.0)
+        }
+        .RaftSurge => {
+            // The river heaves under the planks, and drops fall back.
+            let t = recipe(sound, take, rate, 2.4)
+            t.air(Air {
+                band: .Low,
+                path: [180.0, 520.0, 210.0],
+                q: 0.9,
+                length: 1.3,
+                rise: 0.35,
+                gain: 1.0,
+                grain: (0.4, 9.0),
+            })
+            t.air(Air {
+                at: 0.25,
+                path: [600.0, 1500.0, 500.0],
+                length: 1.2,
+                rise: 0.3,
+                gain: 0.45,
+                grain: (0.6, 31.0),
+            })
+            t.bubbles(0.35, 1.5, 34, (380.0, 1500.0 + 90.0 * n), 0.28)
+            t.aside { mut t => t.bubbles(0.5, 1.6, 30, (500.0, 1900.0), 0.24) }
+            t.finish(-22.0)
+        }
+        .RaftRipple => {
+            // Drops skip across the water, each one higher.
+            let t = recipe(sound, take, rate, 1.4)
+            for i in 0..6u64 {
+                let f = 520.0 * powf(1.17, i.to_f32()) * (1.0 + 0.03 * n)
+                let at = 0.095 * i.to_f32()
+                t.tone(Tone {
+                    at,
+                    from: f,
+                    to: f * 1.8,
+                    glide: 0.03,
+                    attack: 0.002,
+                    decay: 0.045,
+                    gain: 0.5 + 0.05 * i.to_f32(),
+                })
+                t.air(Air { at, path: [1800.0, 2600.0, 1500.0], length: 0.05, rise: 0.1, gain: 0.12 })
+            }
+            t.bubbles(0.5, 0.6, 9, (700.0, 1900.0), 0.14)
+            t.finish(-24.0)
+        }
+        .RaftLap => {
+            // Two waves lap against the logs.
+            let t = recipe(sound, take, rate, 1.7)
+            for (at, gain) in [(0.0f32, 1.0f32), (0.52, 0.6)] {
+                t.air(Air {
+                    at,
+                    band: .Low,
+                    path: [320.0, 900.0, 300.0 + 20.0 * n],
+                    length: 0.55,
+                    rise: 0.3,
+                    gain,
+                    grain: (0.5, 26.0),
+                })
+                t.bubbles(at + 0.18, 0.35, 10, (420.0, 1300.0), 0.2 * gain)
+                wood(mut t, at + 0.17, 190.0 * (1.0 + 0.03 * n), 0.3 * gain)
+            }
+            t.finish(-24.0)
+        }
+        .GorgeGutter => {
+            // Every flame bends in the wind of the blast, and the lanterns knock on their hooks.
+            let t = recipe(sound, take, rate, 2.2)
+            t.air(Air {
+                band: .Low,
+                path: [240.0, 640.0, 200.0],
+                length: 1.4,
+                rise: 0.2,
+                gain: 1.0,
+                grain: (0.95, 13.0 + n),
+            })
+            t.air(Air { path: [500.0, 1300.0, 600.0], length: 1.2, rise: 0.25, gain: 0.5, grain: (0.95, 21.0) })
+            for i in 0..5u64 {
+                let at = 0.28 + 0.24 * i.to_f32() * t.vary(1.0, 0.12)
+                wood(mut t, at, t.vary(760.0, 0.2), 0.42 - 0.06 * i.to_f32())
+            }
+            t.aside { mut t =>
+                t.air(Air { path: [700.0, 1700.0, 800.0], length: 1.5, rise: 0.3, gain: 0.5, grain: (0.9, 16.0) })
+            }
+            t.finish(-22.0)
+        }
+        .GorgeCatch => {
+            // One lantern after another catches fire.
+            let t = recipe(sound, take, rate, 1.4)
+            for i in 0..5u64 {
+                let k = 1.0 + 0.16 * i.to_f32() + 0.04 * n
+                let at = 0.13 * i.to_f32()
+                t.air(Air {
+                    at,
+                    band: .Low,
+                    path: [300.0 * k, 900.0 * k, 420.0 * k],
+                    length: 0.24,
+                    rise: 0.12,
+                    gain: 0.7 + 0.08 * i.to_f32(),
+                    grain: (0.5, 40.0),
+                })
+                t.crackle(at, 0.16, 6, (1600.0, 5200.0), 0.35)
+            }
+            t.finish(-24.0)
+        }
+        .GorgeGlow => {
+            // A flame that was almost out stands up again.
+            let t = recipe(sound, take, rate, 1.5)
+            t.air(Air {
+                band: .Low,
+                path: [220.0, 520.0, 980.0 + 60.0 * n],
+                length: 0.9,
+                rise: 0.7,
+                gain: 1.0,
+                grain: (0.8, 15.0),
+            })
+            t.crackle(0.35, 0.7, 16, (1500.0, 4800.0), 0.35)
+            wood(mut t, 0.62, 820.0 * (1.0 + 0.04 * n), 0.3)
+            t.finish(-24.0)
+        }
+        _ => { return .None },
+    }
+    .Some(move clip)
+}

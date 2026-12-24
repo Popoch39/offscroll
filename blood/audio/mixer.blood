@@ -5,7 +5,7 @@ namespace audio
 const BLOCK: u64 = 128
 /// Effects heard at the same time. Music has its own voices, so a busy fight never eats a melody.
 const EFFECT_VOICES: u64 = 64
-const MUSIC_VOICES: u64 = 56
+const MUSIC_VOICES: u64 = 72
 const INTERFACE_VOICES: u64 = 8
 /// Room for voices that are fading out after losing their place.
 const SPARE: u64 = 24
@@ -215,6 +215,7 @@ pub linear struct Mixer {
     /// Master, effects, music, interface.
     volumes: [Glide; 4]
     duck: Duck
+    hush: Hush
     silences: u32
     hall: Hall
     limiter: Limiter
@@ -249,6 +250,7 @@ pub fn Mixer.new(move receiver: Receiver, move ready: std.sync.Channel<Bank>, sa
         stems: [[[0.0; 128]; 3]; 3],
         volumes: [Glide.new(1.0, 0.02, rate); 4],
         duck: Duck.new(rate),
+        hush: Hush.new(rate),
         silences: 0,
         hall: Hall.new(rate),
         limiter: Limiter.new(rate),
@@ -265,6 +267,17 @@ pub fn Mixer.release(move m: Mixer) {
 
 /// The music that plays now. The one asked for takes its place once it has faded out.
 pub fn Mixer.track(m: Mixer) -> Option<Track> { m.player.track }
+
+/// How the music plays now. What was asked for waits for the next phrase.
+pub fn Mixer.mood(m: Mixer) -> Mood {
+    let band = m.player.band
+    Mood {
+        level: band.level,
+        last_stock: band.last_stock,
+        over: band.ending != .No,
+        hushed: m.hush.depth.target > 0.0,
+    }
+}
 
 /// Overwrites `stereo` with interleaved left and right samples.
 pub fn Mixer.fill(mut m: Mixer, mut stereo: [f32]) {
@@ -337,13 +350,23 @@ priv fn Mixer.conduct(mut m: Mixer, frames: u64) -> u64 {
     // The music begins with its recordings.
     if m.bank.is_empty() { return frames }
     let wanted = m.receiver.track()
-    if wanted != m.player.track {
+    let mood = m.receiver.mood()
+    m.hush.set(mood.hushed)
+    m.player.band.ask(mood)
+    // The end of a match is heard to its last note, even if the next page has its own music. A piece that has ended
+    // starts again for another match.
+    let playing = m.player.track.is_some()
+    let again = playing && m.player.band.ending == .Done && !mood.over
+    if (wanted != m.player.track || again) && !(playing && m.player.band.is_closing()) {
         if m.player.fade > 0.0 && m.player.track.is_some() {
             m.player.fade_step = 1.0 / (SWITCH * m.rate)
         } else {
             pool_stop(mut m.music)
             m.player.track = wanted
-            if wanted is .Some(track) { m.player.band = Ensemble.new(m.player.styles[track.index()], track) }
+            if wanted is .Some(track) {
+                m.player.band = Ensemble.new(m.player.styles[track.index()], track)
+                m.player.band.start_as(mood)
+            }
             m.player.wait = 0.0
             m.player.fade = 1.0
             m.player.fade_step = 0.0
@@ -374,10 +397,11 @@ priv fn Mixer.mix(mut m: Mixer, mut out: [f32]) {
         m.player.fade = (m.player.fade - m.player.fade_step).max(0.0)
         let effects = m.volumes[1].next() * master * EFFECTS_LEVEL
         let interface = m.volumes[3].next() * master * INTERFACE_LEVEL
+        let song = m.hush.next([m.stems[2][0][i], m.stems[2][1][i], m.stems[2][2][i]])
         let music = m.volumes[2].next() * master * MUSIC_LEVEL * m.duck.next() * m.player.fade
-        let left = m.stems[0][0][i] * effects + m.stems[1][0][i] * interface + m.stems[2][0][i] * music
-        let right = m.stems[0][1][i] * effects + m.stems[1][1][i] * interface + m.stems[2][1][i] * music
-        let send = m.stems[0][2][i] * effects + m.stems[1][2][i] * interface + m.stems[2][2][i] * music
+        let left = m.stems[0][0][i] * effects + m.stems[1][0][i] * interface + song[0] * music
+        let right = m.stems[0][1][i] * effects + m.stems[1][1][i] * interface + song[1] * music
+        let send = m.stems[0][2][i] * effects + m.stems[1][2][i] * interface + song[2] * music
         let wet = m.hall.next(send)
         let done = m.limiter.next([left + wet[0], right + wet[1]])
         out[i * 2] = done[0]

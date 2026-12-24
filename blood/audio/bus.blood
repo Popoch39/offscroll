@@ -45,6 +45,79 @@ pub fn Duck.next(mut d: Duck) -> f32 {
     d.smooth.next()
 }
 
+/// The music under water while a blow that will KO holds its victim: dark at once, clear again as the victim leaves.
+@derive(Copy)
+pub struct Hush {
+    /// 0 for the open sound, 1 for the muffled one.
+    depth: Glide
+    down: f32
+    up: f32
+    dark: f32
+    /// Two gentle slopes one after the other, for left, right and what goes to the hall.
+    first: [f32; 3]
+    second: [f32; 3]
+    /// Samples left before it opens by itself: a match can be paused in the middle of a blow.
+    left: u32
+    longest: u32
+}
+
+/// Above this the muffled music fades away, in Hz.
+const HUSH_PITCH: f32 = 420.0
+/// Level of the muffled music.
+const HUSH_LEVEL: f32 = 0.8
+/// Longer than any freeze, slow motion included, in seconds.
+const HUSH_LONGEST: f32 = 2.5
+
+pub fn Hush.new(rate: f32) -> Hush {
+    let up = Glide.new(0.0, 0.07, rate)
+    Hush {
+        depth: up,
+        down: Glide.new(0.0, 0.012, rate).speed,
+        up: up.speed,
+        dark: 1.0 - expf(-TAU * HUSH_PITCH / rate),
+        first: [0.0; 3],
+        second: [0.0; 3],
+        left: 0,
+        longest: (HUSH_LONGEST * rate).to_u32(),
+    }
+}
+
+pub fn Hush.set(mut h: Hush, on: bool) {
+    if !on {
+        h.left = 0
+        h.depth.target = 0.0
+        h.depth.speed = h.up
+    } else if h.depth.target == 0.0 && h.left == 0 {
+        h.left = h.longest
+        h.depth.target = 1.0
+        h.depth.speed = h.down
+    }
+}
+
+@inline
+pub fn Hush.next(mut h: Hush, input: [f32; 3]) -> [f32; 3] {
+    if h.depth.now == 0.0 && h.depth.target == 0.0 { return input }
+    if h.left > 1 {
+        h.left -= 1
+    } else if h.left == 1 {
+        // Stays at 1 until `set` says that the blow is over.
+        h.depth.target = 0.0
+        h.depth.speed = h.up
+    }
+    let depth = h.depth.next()
+    let out: [f32; 3] = [0.0; 3]
+    for i in 0..3u64 {
+        h.first[i] += (input[i] - h.first[i]) * h.dark + FLOOR
+        h.second[i] += (h.first[i] - h.second[i]) * h.dark
+        out[i] = input[i] + (h.second[i] * HUSH_LEVEL - input[i]) * depth
+    }
+    if depth == 0.0 {
+        h.first = [0.0; 3]
+        h.second = [0.0; 3]
+    }
+    out
+}
+
 priv struct Delay {
     line: Vec<f32>
     at: u64

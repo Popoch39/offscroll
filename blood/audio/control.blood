@@ -61,6 +61,8 @@ priv struct Watch {
     charging: bool = false
     /// Tick of the last dash that was heard.
     dash: Option<u32> = .None
+    /// Ticks spent far from the stage since the feet last touched it.
+    away: u16 = 0
     /// The blows this fighter is taking.
     flurry: Flurry = Flurry {}
 }
@@ -104,6 +106,9 @@ pub linear struct Control {
     watch: [Watch; 4]
     /// Hits in a row each fighter has taken, see `Control.chains`.
     chains: [u16; 4]
+    /// The music asked for.
+    track: Option<Track>
+    gauge: Gauge
 }
 
 /// How one sound is played.
@@ -135,6 +140,8 @@ pub fn Control.new(move sender: Sender) -> Control {
         heard_at: 0,
         watch: [Watch {}; 4],
         chains: [0; 4],
+        track: .None,
+        gauge: Gauge {},
     }
 }
 
@@ -170,6 +177,7 @@ pub fn Control.events(mut c: Control, data: sim.GameData, state: sim.MatchState,
     if tick < c.latest && !c.replaying {
         for h in mut c.heard { h = Heard {} }
         c.watch = [Watch {}; 4]
+        c.gauge.fresh = true
     }
     if !c.replaying { c.latest = tick }
     begin_tick(mut c, crowd(state))
@@ -179,6 +187,8 @@ pub fn Control.events(mut c: Control, data: sim.GameData, state: sim.MatchState,
     }
     for i in 0..sim.MAX_FIGHTERS { follow(mut c, data, state, i) }
     follow_waiting_shots(mut c, data, state)
+    follow_returns(mut c, data, state)
+    follow_mood(mut c, state, events)
 }
 
 /// For menus.
@@ -193,13 +203,31 @@ pub fn Control.pick(mut c: Control, fighter: str) { c.play(kit(fighter).pick) }
 /// For the results: a fighter won, at the start of its victory animation.
 pub fn Control.cheer(mut c: Control, fighter: str) { c.play(kit(fighter).cheer) }
 
-/// Changes the music. The track that was playing fades out first. `None` stops it.
-pub fn Control.music(mut c: Control, track: Option<Track>) { c.sender.track(track) }
+/// Changes the music. The track that was playing fades out first, or ends its cadence. `None` stops it.
+/// A battle music then follows the match by itself, see `Control.events`.
+pub fn Control.music(mut c: Control, track: Option<Track>) {
+    // The same music on another page goes on as it is, unless it has concluded.
+    let mood = if track == c.track { Mood { over: false, hushed: false, ..c.gauge.sent } } else { Mood {} }
+    c.track = track
+    // In this order, or a new piece could begin with the end of the last one.
+    c.mood(mood)
+    c.sender.track(track)
+}
+
+/// Sets the mood of the music, until the next tick of a match decides. `Control.events` does this during a match.
+pub fn Control.mood(mut c: Control, mood: Mood) {
+    c.gauge = Gauge { sent: mood, wanted: mood }
+    c.sender.mood(mood)
+}
 
 pub fn Control.volumes(mut c: Control, volumes: Volumes) { c.sender.volumes(volumes) }
 
 /// Fades out every effect, for leaving a match.
-pub fn Control.silence(mut c: Control) { c.sender.silence() }
+pub fn Control.silence(mut c: Control) {
+    c.gauge.fresh = true
+    c.gauge.doomed = 0
+    c.sender.silence()
+}
 
 priv fn begin_tick(mut c: Control, room: f32) {
     for n in mut c.started { n = 0 }

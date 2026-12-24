@@ -300,6 +300,81 @@ priv fn raft_build() -> Section {
     }
 }
 
+priv fn raft_last_grooves() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9.....9..9.."),
+            (.Chu, "..66..66..66"),
+            (.Rim, "...8.....8.."),
+            (.Shaker, "4.44.44.44.4"),
+        ],
+        [
+            (.Odaiko, "9..9..9....."),
+            (.Chu, "....66...666"),
+            (.Rim, "...8.....8.."),
+            (.Drop, "..6..6..6..6"),
+        ],
+    ]
+}
+
+/// The theme on the last stock: the fiddle carries it, and the bamboo strikes every note twice.
+priv fn raft_last_a() -> Section {
+    Section { sung: true, echoed: true, pedal: true, lead: [], grooves: raft_last_grooves(), hold: 2, ..raft_a() }
+}
+priv fn raft_last_b() -> Section { Section { grooves: raft_last_grooves(), hold: 2, ..raft_b() } }
+
+const RAFT_REST: str = "............"
+
+/// D, then G: the raft touches the shore.
+priv fn raft_cadence() -> Section {
+    Section {
+        bars: 2,
+        chords: "DG",
+        theme: [["l..k..j.ii..", "h...........", RAFT_REST, RAFT_REST, RAFT_REST, RAFT_REST, RAFT_REST, RAFT_REST]],
+        doubled: true,
+        lead: [["k-----i-----", "h-----------", RAFT_REST, RAFT_REST, RAFT_REST, RAFT_REST, RAFT_REST, RAFT_REST]],
+        figures: 0.6,
+        bass: 1.0,
+        reeds: 1.0,
+        grooves: [[(.Odaiko, "9.....6..7.8"), (.Chu, "......4.5678"), (.Shaker, "3.23.23.34.4")]],
+        fills: [[(.Odaiko, "9..........."), (.Chu, "8..........."), (.Drop, "8.....5..3..")]],
+    }
+}
+
+priv fn raft_layers() -> [Layer; 4] {
+    [
+        Layer {
+            gain: 1.128,
+            last_gain: 0.911,
+            drums: [.Odaiko, .Shaker, .Drop],
+            figures: 0.5,
+            bass: 0.6,
+            reeds: 0.45,
+            answers: false,
+        },
+        Layer { last_gain: 0.864 },
+        Layer {
+            gain: 0.943,
+            last_gain: 0.828,
+            pulse: [(.Shime, "4.44.44.44.4")],
+            figures: 0.65,
+            bass: 0.9,
+            reeds: 0.55,
+            doubled: true,
+        },
+        Layer {
+            gain: 0.868,
+            last_gain: 0.801,
+            pulse: [(.Shime, "644644644644"), (.Gong, "7..7..7..7..")],
+            figures: 0.85,
+            bass: 1.0,
+            reeds: 0.75,
+            doubled: true,
+            sung: true,
+        },
+    ]
+}
+
 priv fn raft_style() -> Style {
     Style {
         tempo: 112.0,
@@ -328,7 +403,13 @@ priv fn raft_style() -> Style {
             raft_drums(),
             raft_c(),
             raft_build(),
+            raft_last_a(),
+            raft_last_b(),
         ],
         form: [0, 1, 2, 3, 4, 1, 3, 5, 6, 2, 3, 4, 2, 6],
+        last_form: [7, 8, 7, 6],
+        layers: raft_layers(),
+        cadence: raft_cadence(),
+        home: "aceh",
     }
 }

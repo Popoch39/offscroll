@@ -36,6 +36,26 @@ _Avoid_: Variant, version, omega
 A moment of the match that a stage has its own colours for. The scenery blends from one to the next as the timer runs.
 _Avoid_: Phase, time of day
 
+**Tension**:
+How close a match is to a KO or to its end, in four levels. The battle music gains or loses players with it.
+_Avoid_: Intensity, danger, excitement
+
+**Mood**:
+What the music is asked to be: a tension, the last stock or not, over or not, hushed or not.
+_Avoid_: Music state, layer
+
+**Variation**:
+The way a stage's own theme is played on the last stock.
+_Avoid_: Remix, second track
+
+**Hush**:
+The music muffled while a hit that will KO freezes its victim.
+_Avoid_: Duck, mute
+
+**Answer**:
+The quiet sound a stage makes, with its own matter, after a KO, a long combo or a return from very far.
+_Avoid_: Crowd, cheer
+
 ## Istra
 
 **Quill**:
