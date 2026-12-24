@@ -6,7 +6,7 @@ const KEPT: u64 = 400
 
 /// The easiest line that lands the attacks of a route, or how many attacks the search got through.
 priv fn solve(content: content.Content, fighter: u8, route: content.Route) -> Result<Line, u64> needs { std.tasks.Tasks } {
-    let scene = Scene { fighter, victim: route.victim, percent: route.percent, at: route.at, gap: route.gap }
+    let scene = Scene { fighter, victim: route.victim, percent: route.percent, at: route.at, gap: route.gap, plant: .Some(route.plant) }
     let lines: Vec<Line> = [opening(content, scene)]
     for i in 0..route.steps.len() {
         let all: Vec<Line> = []
@@ -80,7 +80,7 @@ priv fn write_route(content: content.Content, fighter: u8, roster: [str], r: con
     let out = "        (\n"
     out.push("            name: ${quoted(r.name)}, level: ${r.level},\n")
     out.push("            tip: ${quoted(r.tip)},\n")
-    out.push("            victim: ${quoted(roster[r.victim.to_u64()])}, percent: ${r.percent}, at: $at, gap: $gap,\n")
+    out.push("            victim: ${quoted(roster[r.victim.to_u64()])}, percent: ${r.percent}, at: $at, gap: $gap,${if r.plant > 0 { " plant: ${r.plant}," } else { "" }}\n")
     out.push("            steps: [$steps\n            ],\n")
     out.push("            hits: ${combo.hits}, damage: $damage, ko: ${l.lethal},\n")
     out.push("            demo: [${write_demo(l.inputs)}\n            ],\n")

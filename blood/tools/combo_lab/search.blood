@@ -3,13 +3,17 @@ namespace tool_combo_lab
 
 /// Longest wait for the first hit.
 const PATIENCE: u64 = 90
+/// And how much longer for each quill planted before it.
+const PLANTING: u64 = 50
+/// Most quills planted before the first hit.
+const MOST_PLANTED: u8 = 3
 /// Combos kept at each length, and how many of them may end on the same three attacks.
-const BEAM: u64 = 2500
+const BEAM: u64 = 9000
 const ALIKE: u64 = 2
 
 /// Where a combo starts.
 @derive(Copy)
-struct Scene { fighter: u8, victim: u8, percent: u16, at: f32, gap: f32 }
+struct Scene { fighter: u8, victim: u8, percent: u16, at: f32, gap: f32, plant: Option<u8> = .None }
 
 struct Line {
     scene: Scene
@@ -24,6 +28,8 @@ struct Line {
     /// Ticks each link can be late, at most `LENIENT`.
     slack: Vec<u8>
     lethal: bool
+    /// Damage of the quills of a pull that are still on their way.
+    coming: f32
     score: f32
 }
 
@@ -42,6 +48,7 @@ fn opening(content: content.Content, scene: Scene) -> Line {
         inputs: [],
         slack: [],
         lethal: false,
+        coming: 0.0,
         score: 0.0,
     }
 }
@@ -75,12 +82,12 @@ fn play(content: content.Content, from: Line, way: Way, late: u16) -> Option<Lin
     let combos = from.combos.clone()
     let landed = from.landed
     let hand = Hand { way, late }
-    let inputs: [sim.Input; 200] = [sim.Input {}; 200]
+    let inputs: [sim.Input; 400] = [sim.Input {}; 400]
     let events = sim.Events {}
     let lethal = from.lethal
     let first = from.moves.is_empty()
-    for t in 0..200u64 {
-        if first && t > PATIENCE { return .None }
+    let patience = PATIENCE + PLANTING * way.plant.to_u64()
+    for t in 0..(if first { patience + 1 } else { 200 }) {
         let before = state
         inputs[t] = hand.next(state)
         sim.step(content.game, mut state, [inputs[t], sim.Input {}, sim.Input {}, sim.Input {}], mut events)
@@ -102,8 +109,12 @@ fn play(content: content.Content, from: Line, way: Way, late: u16) -> Option<Lin
                 inputs: from.inputs.clone(),
                 slack: from.slack.clone(),
                 lethal,
+                coming: 0.0,
                 score: 0.0,
             }
+            let rest = pull_through(content, state)
+            next.coming = rest.0
+            next.lethal = lethal || rest.1
             next.moves.push(mv)
             next.how.push(way.describe(!from.state.fighters[0].grounded()))
             for i in 0..t + 1 { next.inputs.push(inputs[i]) }
@@ -114,6 +125,34 @@ fn play(content: content.Content, from: Line, way: Way, late: u16) -> Option<Lin
         if state.fighters[1].action.is_absent() || state.fighters[0].action.is_absent() { return .None }
     }
     .None
+}
+
+/// What the quills of a pull that has just touched the victim still do: their damage, and whether they take the stock.
+priv fn pull_through(content: content.Content, from: sim.MatchState) -> (f32, bool) {
+    let (state, events, damage, lethal) = (from, sim.Events {}, 0.0f32, false)
+    for _ in 0..60 {
+        if !state.projectiles.any({ p => p.active && p.owner == 0 && p.thread is .Recalled }) { break }
+        sim.step(content.game, mut state, [sim.Input {}; 4], mut events)
+        for e in events.as_slice() {
+            if e is .Hit { attacker, victim, damage: d, lethal: l, .. } {
+                if attacker == 0 && victim == 1 {
+                    damage += d
+                    lethal = lethal || l
+                }
+            }
+        }
+    }
+    (damage, lethal)
+}
+
+/// Quills in the victim, and quills planted anywhere else: each one is a hit the next pull can add.
+priv fn quills(state: sim.MatchState) -> (u64, u64) {
+    let (inside, outside) = (0u64, 0u64)
+    for p in state.projectiles {
+        if !p.active || p.owner != 0 || !(p.thread is .Planted) { continue }
+        if p.host == 1 { inside += 1 } else { outside += 1 }
+    }
+    (inside, outside)
 }
 
 /// How many ticks later the same link still lands the same move.
@@ -129,7 +168,8 @@ priv fn slack(content: content.Content, from: Line, way: Way, mv: u8) -> u8 {
 
 /// Damage, variety, room for error. A repeated attack is dull, and one repeated in a row is duller.
 priv fn judge(l: Line) -> f32 {
-    let score = l.combo().damage + if l.lethal { 15.0 } else { 0.0 }
+    let (inside, outside) = quills(l.state)
+    let score = l.combo().damage + l.coming + 6.0 * inside.to_f32() + 1.5 * outside.to_f32() + if l.lethal { 15.0 } else { 0.0 }
     let n = l.moves.len()
     for i in 0..n {
         let seen: u64 = 0
@@ -148,7 +188,16 @@ fn extend(content: content.Content, from: Line, wanted: Option<u8>) -> Vec<Line>
     let def: view sim.FighterDef = content.game.fighters[from.scene.fighter.to_u64()]
     let me = from.state.fighters[0]
     let throws = me.action == sim.Action.Move && def.moves[me.mv.to_u64()].kind == sim.MoveKind.Throw
-    for way in ways(me, def.attributes.air_jumps, me.partner != sim.NONE && !throws) {
+    let list = ways(me, def.attributes.air_jumps, me.partner != sim.NONE && !throws)
+    if from.moves.is_empty() && def.mechanic is .Threads(_) {
+        let plain = list.clone()
+        let (least, most) = (from.scene.plant ?? 0, from.scene.plant ?? MOST_PLANTED)
+        if least > 0 { list.clear() }
+        for plant in std.num.max(least, 1)..=most {
+            for w in plain { if w.second.is_none() { list.push(Way { plant, ..w }) } }
+        }
+    }
+    for way in list {
         let .Some(next) = play(content, from, way, 0) else { continue }
         let mv = next.moves[next.moves.len() - 1]
         if wanted is .Some(w) { if w != mv { continue } }
@@ -168,6 +217,8 @@ fn best(move lines: Vec<Line>, most: u64, alike: u64) -> Vec<Line> {
     for l in move lines {
         if out.len() >= most { break }
         let tail: u64 = (l.scene.percent.to_u64() / 10 * 8 + l.scene.victim.to_u64()) * 4 + (if l.scene.at > 0.0 { 2 } else { 0 }) + if l.lethal { 1 } else { 0 }
+        let (inside, outside) = quills(l.state)
+        tail = tail * 8 + std.num.min(inside + outside, 7)
         let n = l.moves.len()
         for k in 0..std.num.min(n, 3) { tail = tail * 256 + l.moves[n - 1 - k].to_u64() }
         let seen: u64 = 0

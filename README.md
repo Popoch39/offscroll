@@ -38,7 +38,7 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
 - **Online with rollback**: host a match, or join one by address.
 - **A real training mode**: hitboxes and hurtboxes, startup, active and recovery frames, true combo counter, slow
   motion, frame advance, and a dummy that can crouch, shield, DI and tech.
-- **Combo trials**: twelve combos each for Zibel, Ghanta and Brame, from the first link to the wildest, with a
+- **Combo trials**: twelve combos each for Zibel, Ghanta, Brame and Istra, from the first link to the wildest, with a
   demonstration to watch and every step on screen.
 - **Move lists** in the pause menu: every move with your own buttons, its damage and its startup, and what makes each
   fighter different.

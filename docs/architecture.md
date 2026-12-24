@@ -50,7 +50,8 @@ draw ─> render ─> platform ────────┴─> game
   it firms up on active frames, so that the limb covers its hitbox. `tools/motion/film.sh` films the same inputs before and
   after a change, and `tools/motion/index.html` plays both side by side.
 - **Combo trials**: `data/routes/<fighter>.ron`. Write the name, the level, the tip, the start, `ko` and the steps by hand, then
-  `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. Run it
+  `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. `plant`
+  is how many quills Istra throws behind her before the first attack, and all the quills of one pull count as one attack. Run it
   again after a change of frame data: a test replays every demonstration. `explore <fighter index> <length>` searches for new
   combos in real matches. `view.Attempt` judges a try. Routes are not in `sim.GameData`, so they do not change its fingerprint.
 - **Move lists**: `game/move_list.blood` reads names, damage and startup in `sim.GameData`, and buttons in the player's bindings.

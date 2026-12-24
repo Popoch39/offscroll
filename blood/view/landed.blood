@@ -35,7 +35,7 @@ pub fn Landed.tick(mut l: Landed, data: sim.GameData, before: sim.MatchState, st
         l = Landed { serial: .Some(f.action_serial), attack: f.attack, mv: f.mv }
         return if goes_on { .None } else { .Some(f.mv) }
     }
-    if struck { shot(data, before, state, me) } else { .None }
+    if struck { shot(data, before, state, me, victim) } else { .None }
 }
 
 priv fn kind_of(data: sim.GameData, f: sim.Fighter) -> Option<sim.MoveKind> {
@@ -43,13 +43,20 @@ priv fn kind_of(data: sim.GameData, f: sim.Fighter) -> Option<sim.MoveKind> {
     if f.mv.to_u64() < def.moves.len() { .Some(def.moves[f.mv.to_u64()].kind) } else { .None }
 }
 
-/// The move that fired the shot of `me` which has just hit. An echo belongs to the blow that left it.
-priv fn shot(data: sim.GameData, before: sim.MatchState, state: sim.MatchState, me: u8) -> Option<u8> {
+/// The move that fired the shot of `me` which has just hit. An echo belongs to the blow that left it, and all the quills
+/// of one pull are one attack.
+priv fn shot(data: sim.GameData, before: sim.MatchState, state: sim.MatchState, me: u8, victim: u8) -> Option<u8> {
     for i in 0..state.projectiles.len {
         let (was, now) = (before.projectiles[i], state.projectiles[i])
-        if !was.active || was.owner != me { continue }
+        if !was.active || was.owner != me || was.thread is .Regrowing { continue }
         let spent = !now.active || now.serial != was.serial
         if !spent && now.hit_mask == was.hit_mask { continue }
+        if was.thread is .Recalled {
+            if before.fighters[me.to_u64()].pulled[victim.to_u64()] > 0 { continue }
+        } else if now.active && now.serial == was.serial && now.thread is .Recalled {
+            // Pulled and already through the victim, on the same tick.
+            return .Some(now.mv)
+        }
         let echo = if data.fighters[was.source.to_u64() % data.fighters.len()].mechanic is .Echo { projectile } { projectile == was.def } else { false }
         if !echo { return .Some(was.mv) }
     }

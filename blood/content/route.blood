@@ -24,6 +24,8 @@ pub struct Route {
     /// Where the player stands, and how far the victim is.
     pub at: f32
     pub gap: f32
+    /// Quills the demonstration plants behind the player before the first attack.
+    pub plant: u8
     pub steps: Vec<RouteStep>
     /// What the demonstration does, up to the end of the combo.
     pub hits: u16
@@ -72,6 +74,7 @@ priv struct RouteFile {
     percent: u16
     at: f32
     gap: f32
+    plant: u8
     /// (move, how), see `RouteStep`.
     steps: Vec<(str, str)>
     hits: u16
@@ -112,7 +115,7 @@ impl Read for RouteFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         v.check_fields(
             "RouteFile",
-            ["name", "tip", "level", "victim", "percent", "at", "gap", "steps", "hits", "damage", "ko", "demo"],
+            ["name", "tip", "level", "victim", "percent", "at", "gap", "plant", "steps", "hits", "damage", "ko", "demo"],
             ["name", "tip", "level", "victim", "percent", "at", "gap", "steps"],
         )?
         RouteFile {
@@ -123,6 +126,7 @@ impl Read for RouteFile {
             percent: need(v, "percent")?,
             at: need(v, "at")?,
             gap: need(v, "gap")?,
+            plant: opt(v, "plant", 0)?,
             steps: need(v, "steps")?,
             hits: opt(v, "hits", 0)?,
             damage: opt(v, "damage", 0.0)?,
@@ -161,6 +165,7 @@ priv fn build_routes(file: RoutesFile, moves: [str], roster: [str], report: Repo
             percent: r.percent,
             at: r.at,
             gap: r.gap,
+            plant: r.plant,
             steps,
             hits: r.hits,
             damage: r.damage,

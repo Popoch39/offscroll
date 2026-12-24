@@ -18,6 +18,8 @@ enum Strike {
 /// How to get from one hit to the next.
 @derive(Copy)
 struct Way {
+    /// Quills thrown behind before anything else, to be pulled back through the victim.
+    plant: u8 = 0
     /// Still in the air after a hit: comes down first, as fast as it can.
     land: bool = false
     /// Ticks of dash toward the victim.
@@ -39,6 +41,7 @@ struct Way {
 /// What a player has to know of it, such as "Dash, short hop".
 fn Way.describe(w: Way, flies: bool) -> str {
     let parts: Vec<str> = []
+    if w.plant > 0 { parts.push(if w.plant == 1 { "plant a quill behind" } else { "plant ${w.plant} quills behind" }) }
     if w.land && flies { parts.push("land") }
     if w.chase > 0 { parts.push(if w.settle { "dash, stop" } else { "dash" }) }
     if w.turn { parts.push("turn around") }
@@ -55,6 +58,7 @@ fn Way.describe(w: Way, flies: bool) -> str {
 @derive(Copy)
 struct Hand {
     way: Way
+    planted: u8 = 0
     chased: u16 = 0
     turned: u16 = 0
     jumped: bool = false
@@ -97,6 +101,12 @@ fn Hand.next(mut h: Hand, state: sim.MatchState) -> sim.Input {
     if h.late > 0 {
         h.late -= 1
         return if grounded { sim.Input {} } else { toward }
+    }
+    if grounded && h.planted < h.way.plant {
+        if f.facing == side { return sim.Input.new(sim.vec2(-side * 0.5, 0.0), 0) }
+        // The stick comes back to the center first: held, it would make this a side special.
+        h.planted += 1
+        return sim.Input.new(sim.Vec2.ZERO, sim.button.SPECIAL)
     }
     if grounded {
         if h.chased < h.way.chase {
