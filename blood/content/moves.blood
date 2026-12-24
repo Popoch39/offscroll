@@ -110,6 +110,7 @@ priv fn build_move(m: MoveFile, baker: Baker, names: Names, mut cues: Vec<str>) 
         on_ground,
         aim_down,
         tailless,
+        tilts: if m.tilts is .Some(at) { .Some(sim.vec2(at.0, at.1)) } else { .None },
     }
     check_move(def, m, report)?
     def

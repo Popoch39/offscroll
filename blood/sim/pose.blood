@@ -61,7 +61,7 @@ pub fn pose(f: Fighter, def: FighterDef) -> Pose {
         }
         .WallJump => once(f, .WallJump),
         .Helpless => once(f, .Helpless),
-        .Move => Pose { anim: def.move_animation(f.mv), frame: std.num.max(f.frame, 1).to_f32() },
+        .Move => Pose { anim: def.move_animation(f.mv), frame: std.num.max(f.frame, 1).to_f32(), tilt: body_tilt(f, def) },
         .GrabHold => once(f, .GrabHold),
         .Shield | .ShieldStun | .ShieldDrop => once(f, .Shield),
         .SpotDodge => fitted(f, def, .SpotDodge),
@@ -94,6 +94,24 @@ pub fn pose(f: Fighter, def: FighterDef) -> Pose {
         .RespawnDescent | .RespawnWait => once(f, .Respawn),
         .Taunt => once(f, .Taunt),
     }
+}
+
+/// Frames that a body needs to stand up again once it stops following its way.
+priv const UPRIGHT: f32 = 10.0
+
+/// A move that goes any way the stick says is drawn going up: this turns the body, and all its boxes, to the way it goes.
+priv fn body_tilt(f: Fighter, def: FighterDef) -> f32 {
+    let mv: view MoveDef = def.moves[f.mv.to_u64()]
+    if !mv.tilts.is_some() { return 0.0 }
+    let from = comes_out(mv)
+    let off = wrap_degrees(f.heading - 90.0)
+    if from == 0 { return off * (1.0 - f.frame.to_f32() / UPRIGHT).max(0.0) }
+    if f.frame >= from { off } else { 0.0 }
+}
+
+/// Where the body turns, in the fighter's local space.
+priv fn tilt_pivot(f: Fighter, def: FighterDef) -> Vec2 {
+    if def.moves.get_view(f.mv.to_u64()) is .Some(m) { m.tilts ?? Vec2.ZERO } else { Vec2.ZERO }
 }
 
 priv fn stand_from_trip(f: Fighter, def: FighterDef) -> Pose {

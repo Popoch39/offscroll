@@ -713,6 +713,8 @@ pub struct Pose {
     /// Index into `FighterDef.animations`.
     pub anim: u64 = 0
     pub frame: f32 = 0.0
+    /// Degrees the whole body is turned by, counterclockwise when it faces right, about `MoveDef.tilts`.
+    pub tilt: f32 = 0.0
 }
 
 pub fn Pose.new(anim: Anim, frame: f32) -> Pose { Pose { anim: anim.index(), frame } }

@@ -280,6 +280,11 @@ priv fn put_move(mut f: Fnv, m: sim.MoveDef) {
         whole(mut f, ", tailless: Some(", next.to_u64())
         text(mut f, ")")
     }
+    if m.tilts is .Some(pivot) {
+        float(mut f, ", tilts: Some(", pivot.x)
+        float(mut f, ", ", pivot.y)
+        text(mut f, ")")
+    }
     text(mut f, ", aim_down: ")
     if m.aim_down is .Some(aim) {
         whole(mut f, "Some(AimDown { next: ", aim.next.to_u64())

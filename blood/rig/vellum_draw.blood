@@ -1,0 +1,127 @@
+/// How Vellum and his moult are painted, from the leaf behind him to the hand in front.
+namespace rig
+
+/// One set of drawings: his own, or the blank paper of the skin.
+@derive(Copy)
+struct VellumSkin {
+    torso: Option<draw.PartId>
+    collar: Option<draw.PartId>
+    leg: Option<draw.PartId>
+    sole: Option<draw.PartId>
+    arm: Option<draw.PartId>
+    palm: Option<draw.PartId>
+    toe: Option<draw.PartId>
+    tail: Option<draw.PartId>
+    seals: Option<draw.PartId>
+    tube: Option<draw.PartId>
+}
+
+@derive(Copy)
+struct VellumParts {
+    /// Him, then the moult.
+    skins: [VellumSkin; 2]
+    stump: Option<draw.PartId>
+    faces: [Option<draw.PartId>; 11]
+    hollow: Option<draw.PartId>
+}
+
+/// Which places of `VellumSprings.paws` a limb has.
+priv const NEAR_HAND: u64 = 0
+priv const FAR_HAND: u64 = 1
+priv const NEAR_FOOT: u64 = 2
+priv const FAR_FOOT: u64 = 3
+
+pub fn VellumParts.new(atlas: draw.Atlas) -> VellumParts {
+    VellumParts {
+        skins: [vellum_skin(atlas, "v."), vellum_skin(atlas, "m.")],
+        stump: atlas.part("v.stump"),
+        faces: painted_faces(atlas, "v."),
+        hollow: atlas.part("m.head"),
+    }
+}
+
+priv fn vellum_skin(atlas: draw.Atlas, prefix: str) -> VellumSkin {
+    VellumSkin {
+        torso: atlas.part("${prefix}torso"),
+        collar: atlas.part("${prefix}collar"),
+        leg: atlas.part("${prefix}leg"),
+        sole: atlas.part("${prefix}sole"),
+        arm: atlas.part("${prefix}arm"),
+        palm: atlas.part("${prefix}palm"),
+        toe: atlas.part("${prefix}toe"),
+        tail: atlas.part("${prefix}tail"),
+        seals: atlas.part("${prefix}seals"),
+        tube: atlas.part("${prefix}tube"),
+    }
+}
+
+/// Five toes from the knuckles to their pads. A toe that is pushed bows, one that is pulled goes straight and thin.
+priv fn draw_paw(skin: VellumSkin, atlas: draw.Atlas, paw: Paw, k: f32, wrist: [f32; 2], angle: f32, splay: Splay, foot: bool, mut list: draw.DrawList) {
+    let root = vellum_knuckle(wrist, angle)
+    let size: f32 = if foot { 1.12 } else { 1.2 }
+    let line: [[f32; 2]; 5] = [[0.0; 2]; 5]
+    for i in 0..5u64 {
+        let pad = paw.pads[i]
+        let to = mix(pad.before, pad.at, k)
+        let length = splay.toes[i].1
+        let stretch = distance(root, to) / length
+        let bow = (1.0 - stretch).clamp(-0.1, 0.6) * length * (if splay.toes[i].0 < 0.0 { -0.7 } else { 0.7 })
+        let across = Frame.new(mix(root, to, 0.5), angle_between(root, to)).at(0.0, bow)
+        for n in 0..5u64 {
+            let t = n.to_f32() / 4.0
+            line[n] = mix(mix(root, across, t), mix(across, to, t), t)
+        }
+        let grip: f32 = if pad.stuck { 1.1 } else { 1.0 }
+        let width = (size * grip / stretch.max(0.7).sqrt()).min(1.35)
+        ribbon(mut list, atlas, skin.toe, line, [0.0, 62.0]) { t => if t > 0.7 { size * grip } else { width } }
+    }
+    sprite(mut list, atlas, if foot { skin.sole } else { skin.palm }, wrist, angle, 1.26)
+}
+
+priv fn draw_vellum_leg(skin: VellumSkin, atlas: draw.Atlas, s: VellumSprings, k: f32, leg: [[f32; 2]; 3], angle: f32, paw: u64, mut list: draw.DrawList) {
+    ribbon(mut list, atlas, skin.leg, bent(leg[0], leg[1], leg[2], 0.8), [0.0, 304.0]) { _ => VELLUM_SIZE }
+    draw_paw(skin, atlas, s.paws[paw], k, leg[2], angle, SPLAY_FOOT, true, mut list)
+}
+
+priv fn draw_vellum_arm(skin: VellumSkin, atlas: draw.Atlas, s: VellumSprings, k: f32, arm: [[f32; 2]; 3], angle: f32, hand: Hand, paw: u64, mut list: draw.DrawList) {
+    ribbon(mut list, atlas, skin.arm, bent(arm[0], arm[1], arm[2], 0.75), [0.0, 260.0]) { _ => VELLUM_SIZE }
+    draw_paw(skin, atlas, s.paws[paw], k, arm[2], angle, vellum_splay(hand), false, mut list)
+}
+
+priv fn VellumParts.draw_tail(p: VellumParts, s: VellumSprings, atlas: draw.Atlas, q: Pose, j: VellumJoints, k: f32, mut list: draw.DrawList) {
+    let skin = p.skins[if s.empty { 1u64 } else { 0 }]
+    let line: [[f32; 2]; 13] = [[0.0; 2]; 13]
+    if s.grown > 0.14 {
+        s.leaf(q, j, k, mut line)
+        let wide = q.get(.Tw)
+        let grown = s.grown
+        ribbon(mut list, atlas, skin.tail, line, [4.0, 470.0]) { t => VELLUM_SIZE * grown * (if t < 0.22 { 1.0 } else { wide }) }
+    } else if !s.empty {
+        sprite(mut list, atlas, p.stump, j.tail, vellum_tail_goal(q, j.turn, 0.0), VELLUM_SIZE)
+    }
+}
+
+pub fn VellumParts.draw(p: VellumParts, s: VellumSprings, atlas: draw.Atlas, q: Pose, k: f32, mut list: draw.DrawList) {
+    let j = vellum_joints(s.limber(q, k))
+    let skin = p.skins[if s.empty { 1u64 } else { 0 }]
+    // Paper stays pale in the shade.
+    let shade: f32 = if s.empty { 0.36 } else { 0.8 }
+    let in_front = q.get(.Tf) > 0.5
+    if !in_front { p.draw_tail(s, atlas, q, j, k, mut list) }
+    list.far = shade
+    draw_vellum_arm(skin, atlas, s, k, j.far_arm, j.paws[1], q.far_hand, FAR_HAND, mut list)
+    draw_vellum_leg(skin, atlas, s, k, j.far_leg, j.paws[3], FAR_FOOT, mut list)
+    list.far = 0.0
+    sprite(mut list, atlas, skin.tube, j.tube, j.angles[1] + 12.0, VELLUM_SIZE)
+    sprite(mut list, atlas, skin.collar, j.spine[3], j.angles[2], VELLUM_SIZE)
+    let line: [[f32; 2]; 19] = [[0.0; 2]; 19]
+    let n = through(mut line, j.spine, 6)
+    ribbon(mut list, atlas, skin.torso, line[0..n], [0.0, 232.0]) { _ => VELLUM_SIZE }
+    let stamps: [[f32; 2]; 5] = [[0.0; 2]; 5]
+    s.seals.build(mut stamps, j.seals, k, 1.0, s.floor)
+    ribbon(mut list, atlas, skin.seals, stamps, [0.0, 104.0]) { _ => VELLUM_SIZE }
+    draw_vellum_leg(skin, atlas, s, k, j.near_leg, j.paws[2], NEAR_FOOT, mut list)
+    if in_front { p.draw_tail(s, atlas, q, j, k, mut list) }
+    sprite(mut list, atlas, if s.empty { p.hollow } else { p.faces[q.face.index()] }, j.head, j.head_angle, 1.17)
+    draw_vellum_arm(skin, atlas, s, k, j.near_arm, j.paws[0], q.near_hand, NEAR_HAND, mut list)
+}

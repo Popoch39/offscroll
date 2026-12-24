@@ -77,6 +77,8 @@ struct MoveFile {
     aim_down: Option<(str, u16)>
     /// The move played instead while its user has no tail.
     tailless: Option<str>
+    /// The body turns to the way that `Aim` gave it, about this point.
+    tilts: Option<(f32, f32)>
     /// Throws only: what the released fighter takes.
     throw: Option<ThrowFile>
 }

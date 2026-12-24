@@ -130,6 +130,8 @@ pub struct MoveDef {
     pub aim_down: Option<AimDown> = .None
     /// Shorter version of the move, for a user whose tail is gone, see `Mechanic.Moult`. Both count as the same attack.
     pub tailless: Option<u8> = .None
+    /// The body turns to the way that `Aim` gave it, about this point.
+    pub tilts: Option<Vec2> = .None
 }
 
 /// Both versions count as the same attack, and share their frames until the choice is over.

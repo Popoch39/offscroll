@@ -15,10 +15,11 @@ enum P {
     SA, Az, Aw, Sp, Gp, Fo, Pl, Plx, Sb, Gd,
     Rot, Sx, Sy, Yaw, Vis, Mx, My,
     Qu, Qs, Ql, Qk, Qa, Nq, Nd,
+    NG, FG, FX, FY,
 }
 
 /// The name of each value in the files, in the order of [[P]].
-priv const PARAMS: [str; 76] = [
+priv const PARAMS: [str; 80] = [
     "hx", "hy", "a1", "a2", "a3", "st", "hd",
     "nA", "nR", "nH", "nB", "fA", "fR", "fH", "fB",
     "lx", "ly", "la", "lb", "rx", "ry", "ra", "rb",
@@ -29,6 +30,7 @@ priv const PARAMS: [str; 76] = [
     "sA", "az", "aw", "sp", "gp", "fo", "pl", "plx", "sb", "gd",
     "rot", "sx", "sy", "yaw", "vis", "mx", "my",
     "qu", "qs", "ql", "qk", "qa", "nq", "nd",
+    "nG", "fG", "fx", "fy",
 ]
 
 pub fn P.parse(name: str) -> Option<P> {
@@ -85,7 +87,7 @@ pub fn Hand.parse(name: str) -> Option<Hand> {
 @derive(Copy, Eq)
 pub struct Pose {
     /// Indexed by [[P]].
-    pub values: [f32; 76] = [0.0; 76]
+    pub values: [f32; 80] = [0.0; 80]
     pub face: Face = Face.Calm
     pub near_hand: Hand = Hand.Fist
     pub far_hand: Hand = Hand.Fist

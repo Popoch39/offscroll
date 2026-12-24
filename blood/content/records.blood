@@ -183,7 +183,7 @@ impl Read for MoveFile {
             [
                 "id", "name", "clip", "kind", "total", "sync", "hits", "events", "landing_lag", "autocancel",
                 "charge", "follow_up", "landing", "helpless", "ledge_from", "once_per_air", "on_ground",
-                "aim_down", "tailless", "throw",
+                "aim_down", "tailless", "tilts", "throw",
             ],
             ["id", "name", "clip", "total"],
         )?
@@ -207,6 +207,7 @@ impl Read for MoveFile {
             on_ground: opt(v, "on_ground", .None)?,
             aim_down: opt(v, "aim_down", .None)?,
             tailless: opt(v, "tailless", .None)?,
+            tilts: opt(v, "tilts", .None)?,
             throw: opt(v, "throw", .None)?,
         }
     }

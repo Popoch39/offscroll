@@ -44,6 +44,8 @@ pub struct FighterLook {
 pub fn FighterLook.sample(l: FighterLook, pose: sim.Pose, mut out: rig.Pose) {
     let tick = l.timelines[pose.anim].tick(pose.frame)
     l.rig.sample(l.clips[pose.anim], tick, mut out)
+    // Paint turns the other way: its Y goes down.
+    if pose.tilt != 0.0 { l.rig.roll(mut out, -pose.tilt) }
 }
 
 /// A painted part of the head shown on a damage plate, around the centre of the plate, Y down.

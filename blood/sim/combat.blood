@@ -249,6 +249,8 @@ pub struct ActiveHitboxes {
     priv last_pos: Vec2
     priv facing: f32
     priv grounded: bool
+    priv tilt: f32
+    priv pivot: Vec2
 }
 
 impl std.Iter<ActiveHitbox> for sim.ActiveHitboxes {
@@ -262,10 +264,10 @@ impl std.Iter<ActiveHitbox> for sim.ActiveHitboxes {
             }
             let count = h.shapes.len()
             let k = (s.frame - h.frames.0).to_u64()
-            let shape = h.shapes[std.num.min(k, count - 1)].placed(s.pos, s.facing)
+            let shape = h.shapes[std.num.min(k, count - 1)].tilted(s.pivot, s.tilt).placed(s.pos, s.facing)
             let swept = shape
             if k > 0 && k - 1 < count {
-                let before = h.shapes[k - 1].placed(s.last_pos, s.facing)
+                let before = h.shapes[k - 1].tilted(s.pivot, s.tilt).placed(s.last_pos, s.facing)
                 swept = Capsule { a: before.center(), b: shape.center(), r: before.r.min(shape.r) }
             }
             return .Some(ActiveHitbox { index, shape, swept })
@@ -289,6 +291,8 @@ priv fn shown_hitboxes(data: GameData, f: Fighter) -> ActiveHitboxes from { data
         last_pos: f.last_pos,
         facing: f.facing,
         grounded: f.grounded(),
+        tilt: if live { body_tilt(f, def) } else { 0.0 },
+        pivot: tilt_pivot(f, def),
     }
 }
 
@@ -345,6 +349,8 @@ pub struct Hurtboxes {
     priv end: u64
     priv pos: Vec2
     priv facing: f32
+    priv tilt: f32
+    priv pivot: Vec2
 }
 
 impl std.Iter<Capsule> for sim.Hurtboxes {
@@ -352,7 +358,7 @@ impl std.Iter<Capsule> for sim.Hurtboxes {
         if s.at >= s.end { return .None }
         let i = s.at
         s.at += 1
-        .Some(s.def.animations[s.anim].hurtboxes[i].placed(s.pos, s.facing))
+        .Some(s.def.animations[s.anim].hurtboxes[i].tilted(s.pivot, s.tilt).placed(s.pos, s.facing))
     }
 }
 
@@ -361,7 +367,7 @@ pub fn hurtboxes(data: GameData, f: Fighter) -> Hurtboxes from { data } {
     let def: view FighterDef = data.fighters[f.def.to_u64()]
     let shown = pose(f, def)
     let (at, end) = if shown.anim < def.animations.len() { def.animations[shown.anim].span_at(shown.frame) } else { (0u64, 0u64) }
-    Hurtboxes { def, anim: shown.anim, at, end, pos: f.pos, facing: f.facing }
+    Hurtboxes { def, anim: shown.anim, at, end, pos: f.pos, facing: f.facing, tilt: shown.tilt, pivot: tilt_pivot(f, def) }
 }
 
 pub fn shield_shape(data: GameData, f: Fighter) -> Option<Capsule> {

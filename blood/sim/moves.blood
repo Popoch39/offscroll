@@ -142,7 +142,9 @@ priv fn run_event(mut f: Fighter, mut ctx: Ctx, mut events: Events, event: Event
             }
         }
         .Aim { speed, angle, spread } => {
-            f.vel = polar(steered(f, angle, spread), speed).faced(f.facing)
+            let way = steered(f, angle, spread)
+            if current_move(ctx.data, f).tilts.is_some() { f.heading = wrap_degrees(way) }
+            f.vel = polar(way, speed).faced(f.facing)
             f.move_speed = vec2(f.vel.x.abs(), f.vel.y.abs())
             f.fast_fall = false
             f.jump_rise = 0
