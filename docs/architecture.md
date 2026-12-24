@@ -48,6 +48,8 @@ draw ─> render ─> platform ────────┴─> game
   parts, a ledge pulls down, a tech lies flat, a guard stands up, an armor splits the blow. No ring and no even burst.
   `game/feel.blood` holds the rumble of every event, from the weakest to the strongest. A controller plays one thing at a
   time: only the strongest of a tick is kept, and a contact never cuts a stronger rumble short. Tests hold the order.
+- **Written strokes**: some of Zibel's moves cue a stroke of their own from their clip, in `view/writing.blood`: ink that spills one
+  way, a stroke that climbs from the tail, a line under a low kick, a tall letter. `Paint.is_written` then leaves out the usual slash.
 - **Motion**: hitboxes and hurtboxes come from the clips alone. What makes a body supple is added when it is drawn, and never
   reaches the simulation: `rig.Supple` gives a weight to each part of a fighter its player controls, `rig.Limp` to those of a
   thrown one, `rig.Bow` bends limbs behind their swing, and `Pose.blend` joins two animations from the hips outward. All of

@@ -641,7 +641,14 @@ priv fn Actor.play_cues(
                 fx.fetch(add(back, [-1150.0 * a.facing, -330.0]), back, 12, 0.26, a.slot)
                 fx.fetch(add(back, [-1350.0 * a.facing, 60.0]), back, 12, 0.3, a.slot)
             }
-            "splash" => fx.splash(a.at, cue.strength, a.slot),
+            "spill" => fx.spill(a.at, a.facing, cue.strength, a.slot),
+            "upstroke" => fx.upstroke(a.point(look, "tail").unwrap_or(a.at), a.at, cue.strength, a.slot),
+            "underline" => fx.underline(a.at, a.facing, cue.strength, a.slot),
+            "letter" => {
+                let tip = a.point(look, "tail").unwrap_or(a.at)
+                fx.letter(a.at[1], tip, a.facing, cue.strength, a.slot)
+            }
+            "stems" => fx.stems(a.at, a.facing, cue.strength, a.slot),
             "whirl" => fx.whirl([a.at[0], a.at[1] - 190.0 * cue.strength], cue.strength, a.slot),
             "thrust" => {
                 let from = a.point(look, "chest").unwrap_or(a.at)

@@ -1,0 +1,212 @@
+/// What Zibel writes with her tail, and the ink she spills. Everything leans one way, and none of it is a ring.
+namespace view
+
+/// Points along a tongue of spilled ink, from where it left to its heavy end.
+const TONGUE: u64 = 6
+/// Cross-sections between two of them.
+const TONGUE_STEPS: u64 = 7
+
+/// Outlines of a tongue one unit long and one unit high that falls to the right: as it is thrown, then flat on the floor.
+/// Heights go up.
+const THROWN: [[f32; 2]; 6] = [[-0.2, 0.03], [0.02, 0.24], [0.28, 0.53], [0.62, 0.78], [0.98, 0.74], [1.2, 0.46]]
+const FALLEN: [[f32; 2]; 6] = [[-0.3, 0.02], [-0.04, 0.09], [0.24, 0.17], [0.55, 0.22], [0.86, 0.17], [1.06, 0.08]]
+/// Half the thickness at each of these points. The weight is at the end.
+const THROWN_FLESH: [f32; 6] = [0.02, 0.09, 0.13, 0.18, 0.23, 0.16]
+const FALLEN_FLESH: [f32; 6] = [0.02, 0.07, 0.11, 0.14, 0.13, 0.07]
+/// Runs of ink that hang under a tongue: the place of each one along it, and its share of the way down to the floor.
+const RUNS: [(f32, f32); 5] = [(2.5, 0.7), (3.3, 1.0), (3.85, 0.5), (4.25, 0.9), (4.7, 0.6)]
+
+/// A mass of ink that has been tipped over: it goes up, falls ahead and runs down.
+@derive(Copy)
+pub struct Spill {
+    /// Where it left from, on the floor.
+    pub at: [f32; 2]
+    /// The way it falls: 1 to the right, -1 to the left.
+    pub way: f32
+    pub long: f32
+    pub height: f32
+    pub slot: u8
+    pub seed: f32
+    /// Below 0, it has not left yet.
+    pub age: f32
+    pub life: f32
+}
+
+/// 0 while it is in the air, 1 once it lies on the floor.
+fn Spill.fallen(s: Spill) -> f32 { smoothstep(0.26, 0.64, s.age / s.life) }
+
+fn Spill.dryness(s: Spill) -> f32 { 0.06 + 1.1 * squared(smoothstep(0.5, 1.0, s.age / s.life)) }
+
+priv fn Spill.point(s: Spill, i: u64) -> [f32; 2] { mix(THROWN[i], FALLEN[i], s.fallen()) }
+
+priv fn Spill.flesh(s: Spill, i: u64) -> f32 { lerp(THROWN_FLESH[i], FALLEN_FLESH[i], s.fallen()) * s.height }
+
+/// The middle of the tongue between two of its points, and half its thickness there.
+priv fn Spill.body(s: Spill, t: f32) -> ([f32; 2], f32) {
+    let i = std.num.min(t.max(0.0).to_u64(), TONGUE - 2)
+    let u = t - i.to_f32()
+    let (a, b) = (s.point(i.saturating_sub(1)), s.point(i))
+    let (c, d) = (s.point(i + 1), s.point(std.num.min(i + 2, TONGUE - 1)))
+    let half = lerp(s.flesh(i), s.flesh(i + 1), u)
+    let up = spline(a[1], b[1], c[1], d[1], u) * s.height
+    // It lies on the floor and never sinks into it.
+    let at = [s.at[0] + s.way * spline(a[0], b[0], c[0], d[0], u) * s.long, s.at[1] - up.max(half * 0.9)]
+    (at, half)
+}
+
+fn Effects.draw_spills(fx: Effects, mut list: draw.DrawList, mut brush: Brush) {
+    for s in fx.spills.items {
+        if s.age >= 0.0 { brush.tongue(mut list, s) }
+    }
+    list.reset()
+}
+
+/// The mass, the shadow of its belly, and the runs that drop from it.
+priv fn Brush.tongue(mut b: Brush, mut list: draw.DrawList, s: Spill) {
+    let dry = s.dryness()
+    let out = ease_out((s.age / 0.1).min(1.0))
+    load(mut list, Tint.pigment(s.slot))
+    for k in 0..RUNS.len {
+        let (place, share) = RUNS[k]
+        if place > out * (TONGUE - 1).to_f32() { continue }
+        let (root, half) = s.body(place)
+        let fall = share * ease_in((s.age / (s.life * 0.36)).min(1.0))
+        let foot = [root[0] + s.way * 14.0, lerp(root[1], s.at[1] - 8.0, fall)]
+        b.run(mut list, root, foot, half * (0.22 + 0.06 * (k % 3).to_f32()), dry + 0.05, s.seed + k.to_f32())
+    }
+    b.trace_tongue(s, out, 1.0, 0.0, dry)
+    b.paint(mut list, s.seed, 1.0)
+    load(mut list, Tint.ink(s.slot))
+    b.trace_tongue(s, out * 0.93, 0.26, 0.5, dry + 0.3)
+    b.paint(mut list, s.seed + 7.0, 1.0)
+}
+
+/// Fills the brush with a tongue painted up to `out` (0 to 1). `low` moves the stroke toward its belly.
+priv fn Brush.trace_tongue(mut b: Brush, s: Spill, out: f32, share: f32, low: f32, dry: f32) {
+    let n = (TONGUE - 1) * TONGUE_STEPS
+    let long = out * (TONGUE - 1).to_f32()
+    b.clear()
+    for k in 0..=n {
+        let u = k.to_f32() / n.to_f32()
+        let (at, half) = s.body(u * long)
+        let ripple = 1.0 + 0.07 * (u * 17.0 + s.seed + s.age * 9.0).sin()
+        let end = round_end((1.0 - u) * long * s.long * 0.24, half)
+        b.row([at[0], (at[1] + half * low).min(s.at[1] - half * share * 0.9)], half * share * ripple * end, dry + 0.22 * squared(1.0 - u))
+    }
+}
+
+/// A run of ink: a thin neck, and a drop at its foot.
+priv fn Brush.run(mut b: Brush, mut list: draw.DrawList, root: [f32; 2], foot: [f32; 2], half: f32, dry: f32, seed: f32) {
+    let n: u64 = 14
+    let long = length(sub(foot, root))
+    if long < half * 2.0 { return }
+    b.clear()
+    for i in 0..=n {
+        let u = i.to_f32() / n.to_f32()
+        let neck = lerp(1.5, 0.42, smoothstep(0.0, 0.45, u)) + 0.62 * smoothstep(0.7, 0.92, u)
+        b.row(mix(root, foot, u), half * neck * round_end((1.0 - u) * long, half), dry)
+    }
+    b.paint(mut list, seed, 1.0)
+}
+
+/// An inkwell knocked over: most of it falls ahead in one heavy tongue, and a low backwash runs out behind.
+pub fn Effects.spill(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    for (side, from, long, height, delay, life) in [
+        (-1.0f32, -20.0f32, 760.0f32, 210.0f32, 0.03f32, 0.52f32),
+        (1.0, 150.0, 560.0, 330.0, 0.05, 0.6),
+        (1.0, 20.0, 800.0, 640.0, 0.0, 0.8),
+    ] {
+        let seed = fx.dice.range(0.0, 5.0)
+        fx.spills.push(Spill {
+            at: [at[0] + way * from * strength, at[1]],
+            way: way * side,
+            long: long * strength,
+            height: height * strength,
+            slot,
+            seed,
+            age: -delay,
+            life,
+        })
+    }
+    // What the rim throws: heavy drops ahead, a few behind.
+    let ahead = Spray { count: 26, speed: 2500.0 * strength, spread: 17.0, radius: 21.0, tint: .None, slot }
+    fx.spray([at[0] + way * 200.0, at[1] - 200.0 * strength], -90.0 + way * 48.0, ahead)
+    let behind = Spray { count: 7, speed: 1500.0 * strength, spread: 14.0, radius: 13.0, tint: .None, slot }
+    fx.spray([at[0] - way * 160.0, at[1] - 60.0], -90.0 - way * 62.0, behind)
+    fx.dust(at, 0.9 * strength, way * 0.6)
+}
+
+/// A stroke that crosses her on its way up, from the tip of the tail to the other side.
+pub fn Effects.upstroke(mut fx: Effects, tip: [f32; 2], at: [f32; 2], strength: f32, slot: u8) {
+    let center = at[0]
+    // It starts under the tip, so that it goes across her and not over her head.
+    let from = [tip[0], (tip[1] + 230.0 * strength).min(at[1] - 90.0)]
+    let way = if from[0] < center { 1.0f32 } else { -1.0 }
+    let rise = 640.0 * strength
+    for (across, down, height, width, ink, delay) in
+        [(0.86f32, 0.0f32, 1.0f32, 56.0f32, false, 0.0f32), (0.66, 90.0, 0.8, 13.0, true, 0.02)]
+    {
+        let foot = [from[0] + way * down, from[1] + down * 0.3]
+        let to = [center + (center - from[0]) * across, from[1] - rise * height]
+        // The belly is under the stroke, so it ends going up.
+        let bow = way * 0.1 * length(sub(to, foot))
+        let seed = fx.dice.range(0.0, 5.0)
+        fx.slashes.push(Slash {
+            from: foot, to, bow, jag: 0.0, flick: false, width, tint: Tint { slot, ink }, seed, age: -delay, life: 0.32,
+        })
+    }
+    let flung = [center + (center - from[0]) * 0.7, from[1] - rise * 0.8]
+    fx.spray(flung, -90.0 + way * 24.0, Spray { count: 7, speed: 1700.0, spread: 14.0, radius: 11.0, tint: .None, slot })
+}
+
+/// A line drawn under a word: flat along the floor, from behind her to where the kick is about to end.
+pub fn Effects.underline(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    for (back, ahead, rise, width, ink, delay) in
+        [(300.0f32, 430.0f32, 46.0f32, 66.0f32, false, 0.0f32), (90.0, 470.0, 104.0, 12.0, true, 0.015)]
+    {
+        let from = [at[0] - way * back * strength, at[1] - rise]
+        let to = [at[0] + way * ahead * strength, at[1] - rise - 34.0]
+        let seed = fx.dice.range(0.0, 5.0)
+        fx.slashes.push(Slash {
+            from, to, bow: way * 22.0, jag: 0.0, flick: true, width: width * strength, tint: Tint { slot, ink }, seed, age: -delay, life: 0.24,
+        })
+    }
+    fx.spray([at[0] + way * 380.0 * strength, at[1] - 60.0], -90.0 + way * 66.0, Spray { count: 6, speed: 1500.0, spread: 14.0, radius: 9.0, tint: .None, slot })
+}
+
+/// A single tall letter: one heavy stem from the floor to `tip` and past it, its hairline, and the flick of the pen at its foot.
+pub fn Effects.letter(mut fx: Effects, floor: f32, tip: [f32; 2], way: f32, strength: f32, slot: u8) {
+    let top = [tip[0] - way * 150.0 * strength, tip[1] - 330.0 * strength]
+    for (foot, to, bow, width, ink, delay) in [
+        ([tip[0] - way * 40.0, floor - 10.0], top, 44.0f32, 76.0f32, false, 0.0f32),
+        ([tip[0] + way * 50.0, floor - 170.0], [top[0] + way * 110.0, top[1] + 190.0], 34.0, 14.0, true, 0.02),
+        ([tip[0] - way * 280.0, floor - 70.0], [tip[0] - way * 10.0, floor - 22.0], -30.0, 30.0, false, 0.0),
+    ] {
+        let seed = fx.dice.range(0.0, 5.0)
+        fx.slashes.push(Slash {
+            from: foot, to, bow: way * bow, jag: 0.0, flick: true, width: width * strength, tint: Tint { slot, ink }, seed, age: -delay, life: 0.44,
+        })
+    }
+    fx.spray(top, -90.0 + way * 8.0, Spray { count: 14, speed: 2300.0, spread: 13.0, radius: 13.0, tint: .None, slot })
+}
+
+/// The end of a whirl: a row of tall upstrokes that all lean ahead, like a line of writing.
+pub fn Effects.stems(mut fx: Effects, at: [f32; 2], way: f32, strength: f32, slot: u8) {
+    for (x, height, width, ink, delay) in [
+        (-690.0f32, 330.0f32, 26.0f32, false, 0.03f32),
+        (-430.0, 600.0, 18.0, true, 0.015),
+        (-240.0, 940.0, 46.0, false, 0.0),
+        (150.0, 1330.0, 74.0, false, 0.0),
+        (400.0, 800.0, 18.0, true, 0.02),
+        (600.0, 520.0, 40.0, false, 0.035),
+    ] {
+        let foot = [at[0] + way * x * strength, at[1] - 12.0]
+        let top = [foot[0] + way * height * 0.2 * strength, foot[1] - height * strength]
+        let bow = way * height * 0.07 * strength
+        let seed = fx.dice.range(0.0, 5.0)
+        fx.slashes.push(Slash {
+            from: foot, to: top, bow, jag: 0.0, flick: true, width: width * strength, tint: Tint { slot, ink }, seed, age: -delay, life: 0.42,
+        })
+    }
+    fx.spray([at[0] + way * 200.0, at[1] - 500.0 * strength], -90.0 + way * 10.0, Spray { count: 22, speed: 2500.0, spread: 15.0, radius: 14.0, tint: .None, slot })
+}

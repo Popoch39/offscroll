@@ -19,6 +19,7 @@ pub fn Effects.new() -> Effects {
         flashes: Pool.new(12),
         slashes: Pool.new(32),
         swells: Pool.new(32),
+        spills: Pool.new(12),
         slips: Pool.new(8),
         // Every quill of four fighters.
         strands: Pool.new(20),
@@ -51,6 +52,7 @@ pub fn Effects.clear(mut fx: Effects) {
     fx.flashes.clear()
     fx.slashes.clear()
     fx.swells.clear()
+    fx.spills.clear()
     fx.slips.clear()
     fx.strands.clear()
     fx.tiles.clear()
@@ -71,6 +73,7 @@ pub fn Effects.step(mut fx: Effects, floors: [sim.Floor], lowest: f32, dt: f32) 
     fx.shocks.keep { p => older(mut p.age, p.life, dt) }
     fx.glints.keep { p => older(mut p.age, p.life, dt) }
     fx.stains.keep { p => older(mut p.age, p.life, dt) }
+    fx.spills.keep { p => older(mut p.age, p.life, dt) }
     fx.spikes.keep { p => older(mut p.age, p.life, dt) }
     fx.blooms.keep { p => older(mut p.age, p.life, dt) }
     // A new wash dilutes the older ones under it, or they would pile up behind the fight.
