@@ -1,0 +1,66 @@
+// What Ghanta does on her own, over the idle pose: two gestures for a long wait, one for a stock she took, one for a return from
+// far away. `view.Life` plays them. They are drawn only: the simulation never reads this file. Each one leaves the idle pose and
+// comes back to it, and keeps the head and the trunk close to it, since the fighter is still hit where it stands.
+(
+    skeleton: ghanta,
+    clips: {
+        // She knocks on her bell with a knuckle, and lowers an ear to hear how it answers.
+        "wait_a": (
+            len: 150,
+            keys: [
+                (0, (like: "stand")),
+                (18, (px: -64, body: -64, fA: 36, fR: 0.74, fH: 10, headAng: 28), io),
+                (26, (fA: 58, fR: 0.72), in2),
+                (32, (fA: 38, fR: 0.66), out),
+                (42, (fA: 58, fR: 0.72), in2),
+                (48, (fA: 40, fR: 0.66), out),
+                (68, (px: -63, py: -324, body: -63, nx: 128, ny: 6, headAng: 42, face: "headBlink"), io),
+                (96, (ny: 9, headAng: 46, tail: 96)),
+                (108, (face: "head")),
+                (116, (ny: 0, headAng: 26, fA: 50, fR: 0.68)),
+                (150, (like: "stand"), io),
+            ],
+        ),
+        // A buffalo out of the river: the shake starts at the horns and ends in the straw.
+        "wait_b": (
+            len: 116,
+            keys: [
+                (0, (like: "stand")),
+                (16, (px: -76, py: -322, body: -72, ny: 6, headAng: 36, cape: -8, face: "headBlink"), io),
+                (24, (headAng: 8, ny: -20, cape: 30, tail: 60)),
+                (31, (headAng: 38, ny: 2, body: -66, cape: -26, tail: 160)),
+                (38, (headAng: 8, ny: -18, body: -73, cape: 40, tail: 60)),
+                (45, (headAng: 36, ny: 0, body: -66, cape: -30, tail: 160)),
+                (52, (headAng: 12, ny: -16, body: -72, cape: 34, tail: 70)),
+                (59, (headAng: 30, ny: -4, body: -67, cape: -16, tail: 140)),
+                (68, (headAng: 16, ny: -22, body: -70, cape: 14, tail: 90, face: "headGrit")),
+                (82, (headAng: 20, cape: -4, face: "head")),
+                (116, (like: "stand"), io),
+            ],
+        ),
+        // One toss of the horns, and a breath through the nose.
+        "pride": (
+            len: 70,
+            keys: [
+                (0, (like: "stand")),
+                (10, (px: -62, py: -320, body: -62, ny: 14, headAng: 42, fR: 0.56, cape: 10, face: "headGrit"), out),
+                (20, (px: -80, py: -346, body: -76, ny: -40, nx: 122, headAng: -12, fA: 8, fR: 0.72, fH: -30, cape: -18, tail: 80, face: "headRoar"), out),
+                (40, (headAng: -6, fA: 12, cape: -4)),
+                (48, (face: "headGrit")),
+                (70, (like: "stand"), io),
+            ],
+        ),
+        // All her weight on the bell, for the time of a sigh.
+        "relief": (
+            len: 82,
+            keys: [
+                (0, (like: "stand")),
+                (16, (px: -62, py: -312, body: -62, nx: 128, ny: 10, headAng: 40, nR: 0.44, fA: 46, fR: 0.7, cape: 16, tail: 100, face: "headBlink"), io),
+                (40, (py: -309, ny: 13, headAng: 44, cape: 4)),
+                (52, (py: -326, body: -68, ny: -20, headAng: 14, cape: -10, face: "headGrit")),
+                (62, (face: "head")),
+                (82, (like: "stand"), io),
+            ],
+        ),
+    },
+)

@@ -295,7 +295,8 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             v.effects.clank(paint(at), 0.35)
             v.camera.shake(0.0, 1400.0)
         }
-        sim.Event.Knockout { fighter, at, kind, .. } => {
+        sim.Event.Knockout { fighter, by, at, kind } => {
+            if by.to_u64() < sim.MAX_FIGHTERS && by != fighter { v.actors[by.to_u64()].life.prevail() }
             v.snap_threads(content, fighter, paint(at))
             v.knock_out(fighter, paint(at), kind)
         }

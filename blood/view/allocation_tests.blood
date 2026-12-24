@@ -26,3 +26,32 @@ test "showing a match never allocates" {
         assert allocated == 0
     }
 }
+
+/// Four worn out fighters who are left alone: they breathe, look around, blink and busy their hands.
+test "waiting never allocates" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [1, 2, 3, 4], training())
+        for i in 0..4 {
+            state.fighters[i].pos = sim.vec2(i.to_f32() * 45.0 - 67.0, 0.0)
+            state.fighters[i].last_pos = state.fighters[i].pos
+            state.fighters[i].percent = 150.0
+        }
+        let view = View.new(data, state, plain_looks())
+        let list = draw.DrawList.new()
+        let events = sim.Events {}
+        let allocated: u64 = 0
+        let gestures: u64 = 0
+        for _ in 0..1800 {
+            events.clear()
+            sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
+            let before = std.perf.heap_allocs()
+            view.tick(data, state, events.as_slice())
+            view.frame(data, 1.0, 1.0 / 60.0, SIZE, Overlay {}, mut list)
+            allocated += std.perf.heap_allocs() - before
+            for actor in view.actors { if actor.life.act.is_some() { gestures += 1 } }
+        }
+        assert gestures > 0
+        assert allocated == 0
+    }
+}

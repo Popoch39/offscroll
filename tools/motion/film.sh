@@ -16,7 +16,9 @@ program="${MOTION_FILM:-$root/blood/out/motion_film}"
 data="${MOTION_ROOT:-$root}"
 [ -n "${MOTION_FILM:-}" ] || (cd blood && blood build tool_motion_film.main -o out/motion_film)
 
-# Name, distance of the opponent, and keys: see blood/tools/motion_film.
+# Name, distance of the opponent, keys, and if needed the percent of both and the keys of the opponent: see
+# blood/tools/motion_film.
+passes="50:- 22:b 50:- 3:J 12:b 3:J 26:b 40:- 40:- 3:J 12:w 3:J 26:w 40:- 40:-"
 scenes=(
     "walk_run|90|24:- 50:w 16:- 34:r 26:- 22:l 26:r 8:l 8:r 8:l 8:r 24:- 22:d 20:-"
     "jumps|90|14:- 12:J 16:r 8:rJ 44:- 2:J 40:- 12:J 14:- 6:lJ 50:- 12:J 16:- 30:d 20:-"
@@ -29,14 +31,20 @@ scenes=(
     "throw_down|11|10:- 2:G 40:- 3:d 100:-"
     "defence|60|10:- 30:H 2:Hr 40:- 2:Hl 44:- 14:H 2:Hd 34:- 10:J 2:H 50:- 10:J 4:- 2:rH 60:-"
     "hits_fight|12|10:- 2:A 20:- 2:xA 34:- 2:> 100:-"
+    "watch_0|40|370:-|0,0|$passes"
+    "watch_80|40|370:-|80,80|$passes"
+    "watch_150|40|370:-|150,150|$passes"
+    "wait|120|1080:-|0,0"
+    "ko|14|20:- 2:> 230:-|40,260"
+    "far_return|60|6:- 22:l 12:lJ 40:l 3:rJ 40:r 2:uS 60:r 110:-|60,60"
 )
 film() {
-    IFS='|' read -r name gap keys <<<"$2"
+    IFS='|' read -r name gap keys percents answer <<<"$2"
     frames="$out/frames-$1-$name"
     rm -rf "$frames"
     rival=brame
     [ "$1" = brame ] && rival=zibel
-    (cd blood && "$program" "$data" "$root/$frames" "$1" "$rival" "$gap" "$keys")
+    (cd blood && "$program" "$data" "$root/$frames" "$1" "$rival" "$gap" "$keys" "${percents:-30,30}" "$answer")
     cat "$frames"/*.rgba | ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s 800x600 -framerate 60 -i - \
         -c:v libx264 -crf 16 -pix_fmt yuv420p "$out/$1-$name.mp4"
     rm -r "$frames"

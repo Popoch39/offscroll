@@ -10,6 +10,35 @@ priv const KAWARA_PARTS: [str; 28] = [
     "kw.forearm", "kw.open", "kw.fist", "kw.thigh", "kw.shank", "kw.foot", "kw.disk", "kw.shade",
 ]
 
+priv const KAWARA_NECK: Neck = Neck {
+    head: P.Hd,
+    level: 12.0,
+    under: P.Kn,
+    share: 0.5,
+    up: 34.0,
+    down: 22.0,
+    axis: 8.0,
+    tuck: 0.0,
+    over: 20.0,
+    eye: [22.0, -36.0, 90.0, 14.0],
+    roll: [9.0, 6.0],
+}
+
+priv const KAWARA_SAGS: [Sag; 12] = [
+    Sag { param: P.Py, by: 18.0, breath: 3.0, late: 0.0 },
+    Sag { param: P.A2, by: 10.0, breath: 4.0, late: 0.2 },
+    Sag { param: P.A3, by: 12.0, breath: 4.0, late: 0.4 },
+    Sag { param: P.Kn, by: 12.0, breath: 4.0, late: 0.8 },
+    Sag { param: P.Hd, by: 13.0, breath: 4.0, late: 1.2 },
+    Sag { param: P.Jw, by: 0.40, breath: 0.28, late: 0.8 },
+    Sag { param: P.Br, by: 0.02, breath: 0.06, late: 0.2 },
+    Sag { param: P.Fl, by: 0.10, breath: 0.12, late: 0.4 },
+    Sag { param: P.NA, by: 14.0, breath: 3.0, late: 0.5 },
+    Sag { param: P.FA, by: 14.0, breath: 3.0, late: 0.6 },
+    Sag { param: P.TB, by: -20.0, breath: 3.0, late: 0.8 },
+    Sag { param: P.TC, by: 30.0, breath: 5.0, late: 1.2 },
+]
+
 /// The clips stretch him by this much, so whatever is not stretched with him has to be.
 priv const KAWARA_SIZE: f32 = 1.24
 /// Hips, waist, chest, neck.

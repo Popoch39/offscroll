@@ -1,0 +1,67 @@
+// What Zibel does on her own, over the idle pose: two gestures for a long wait, one for a stock she took, one for a return from
+// far away. `view.Life` plays them. They are drawn only: the simulation never reads this file. Each one leaves the idle pose and
+// comes back to it, and keeps the head and the trunk close to it, since the fighter is still hit where it stands.
+(
+    skeleton: zibel,
+    clips: {
+        // She brings the brush over her head and points its hair between two claws, as before writing.
+        "wait_a": (
+            len: 150,
+            keys: [
+                (0, (like: "stand")),
+                (20, (hx: -28, hy: -284, a1: -90, a2: -70, a3: -86, hd: 2, tA: 250, tB: 292, tC: 360, tD: 420, tk: 0.7, tf: 1, face: "headFocus"), io),
+                (30, (nA: -6, nR: 0.82, nH: -20, fA: 14, fR: 0.62, hd: 10)),
+                (42, (nA: 22, nR: 0.8, tD: 432, hd: 15)),
+                (54, (nA: -4, nR: 0.84, tD: 420, hd: 10)),
+                (66, (nA: 22, nR: 0.8, tD: 434, hd: 15)),
+                (78, (nA: -2, nR: 0.84, tD: 422, hd: 8)),
+                (92, (nA: 24, nR: 0.74, tC: 352, tD: 404, a2: -66, hd: 4)),
+                (104, (tA: 246, tB: 288, tC: 350, tD: 396, tk: 0.7, face: "head")),
+                (118, (hx: -26, nA: 40, nR: 0.66)),
+                (150, (like: "stand"), io),
+            ],
+        ),
+        // A character written in the air with one claw, then the head on one side to judge it.
+        "wait_b": (
+            len: 140,
+            keys: [
+                (0, (like: "stand")),
+                (16, (hx: -24, a2: -64, hd: 0, nA: -34, nR: 0.86, nH: -10, face: "headFocus"), io),
+                (26, (nA: 18, nR: 0.88, hd: 10, hy: -282), in2),
+                (34, (nA: -8, nR: 0.7)),
+                (44, (nA: -4, nR: 0.98, a2: -58, hd: 6), out),
+                (52, (nA: -26, nR: 0.82)),
+                (62, (nA: 24, nR: 0.92, hd: 12, hy: -278), in2),
+                (74, (nA: 34, nR: 0.66, nH: -40)),
+                (86, (hx: -40, hy: -290, a1: -94, a2: -76, a3: -92, hd: -8, face: "head"), io),
+                (104, (hd: -12, tC: 312, tD: 262)),
+                (114, (hd: 6, a2: -68)),
+                (140, (like: "stand"), io),
+            ],
+        ),
+        // The seal is stamped: the tail strikes the page, the chin goes up.
+        "pride": (
+            len: 66,
+            keys: [
+                (0, (like: "stand")),
+                (9, (hy: -272, a2: -54, hd: 10, nA: 40, nR: 0.56, tA: 200, tB: 250, tC: 300, tD: 330, tk: 0.8, face: "headFierce"), out),
+                (17, (hx: -26, hy: -300, a1: -92, a2: -76, a3: -92, hd: -16, nA: 96, nR: 0.8, nH: 0, fA: 60, fR: 0.8, tA: 236, tB: 268, tC: 284, tD: 300, tk: 0.9, nh: "fist"), out),
+                (44, (hy: -296, hd: -12, tD: 290, face: "headFocus")),
+                (66, (like: "stand"), io),
+            ],
+        ),
+        // The back of a paw across the brow.
+        "relief": (
+            len: 76,
+            keys: [
+                (0, (like: "stand")),
+                (12, (hy: -272, a1: -84, a2: -54, a3: -74, hd: 20, nA: 84, nR: 0.8, fA: 72, fR: 0.8, tC: 230, tD: 200, face: "headWide"), io),
+                (26, (hy: -268, hd: 23)),
+                (38, (hy: -282, a2: -62, a3: -84, hd: 2, nA: -44, nR: 0.74, nH: -70, face: "headBlink"), io),
+                (50, (nA: -58, nR: 0.62, hd: -4)),
+                (56, (face: "head")),
+                (76, (like: "stand"), io),
+            ],
+        ),
+    },
+)

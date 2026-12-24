@@ -47,7 +47,11 @@ draw ─> render ─> platform ────────┴─> game
 - **Motion**: hitboxes and hurtboxes come from the clips alone. What makes a body supple is added when it is drawn, and never
   reaches the simulation: `rig.Supple` gives a weight to each part of a fighter its player controls, `rig.Limp` to those of a
   thrown one, `rig.Bow` bends limbs behind their swing, and `Pose.blend` joins two animations from the hips outward. All of
-  it firms up on active frames, so that the limb covers its hitbox. `tools/motion/film.sh` films the same inputs before and
+  it firms up on active frames, so that the limb covers its hitbox. `view.Life` is what a fighter does on its own: it watches
+  the nearest opponent, blinks, slumps with its percent, and plays the clips of `data/clips/<fighter>_life.ron` (two gestures
+  for a long wait, one reaction to a stock taken, one to a return from far away). Only in the actions of `view.watches`: it is
+  gone on the first frame of any other. `rig.Neck` and `rig.Sag` say how each skeleton turns its head and gives in to
+  fatigue, and a test keeps the drawn head and trunk close to their hurtboxes. `tools/motion/film.sh` films the same inputs before and
   after a change, and `tools/motion/index.html` plays both side by side.
 - **Combo trials**: `data/routes/<fighter>.ron`. Write the name, the level, the tip, the start, `ko` and the steps by hand, then
   `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. `plant`

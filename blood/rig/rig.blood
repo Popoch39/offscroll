@@ -134,6 +134,7 @@ pub fn Rig.sample(r: Rig, clip: ClipId, tick: f32, mut out: Pose) {
     let c = r.clips[clip.index.to_u64()]
     let end = c.info.len.to_f32() - 1.0
     out.clip = clip
+    out.look = Look {}
     c.sample(if c.info.looping { tick } else { tick.clamp(0.0, end) }, r.base, mut out)
     if c.lift {
         let squash = out.get(.Sy)

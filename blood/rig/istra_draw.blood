@@ -157,6 +157,7 @@ pub fn IstraParts.draw(p: IstraParts, s: IstraSprings, atlas: draw.Atlas, q: Pos
     sprite(mut list, atlas, p.roll, j.roll, lerp(s.roll.before[1], s.roll.angle[1], k) - 90.0, 0.8)
 
     let head = Frame.new(j.head, j.head_angle)
+    let outside = face_about(mut list, head, ISTRA_NECK, q.look)
     for back in 0..5u64 {
         let i = (4 - back).to_f32()
         s.hair[4 - back].build(mut line, head.at(18.0 - i * 20.0, -66.0 + i * i * 2.4), k, 1.0, s.floor)
@@ -164,7 +165,9 @@ pub fn IstraParts.draw(p: IstraParts, s: IstraSprings, atlas: draw.Atlas, q: Pos
     }
     let sway = near_zero(lerp(s.ear.before[1], s.ear.angle[1], k) - (j.head_angle - 118.0))
     sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.12)
+    draw_gaze(mut list, atlas, p.faces[q.face.index()], Frame.scaled(j.head, j.head_angle, 1.12), ISTRA_NECK, q)
     sprite(mut list, atlas, p.ear, head.at(-34.0, -44.0), j.head_angle - 132.0 + sway, 1.0)
+    list.transform = outside
     if j.held > 0.02 {
         let butt = polar(j.near_arm[2], j.held_angle, -QUILL_BUTT * j.held)
         stretched(mut list, atlas, p.needle, butt, j.held_angle, [j.held, 0.4 + 0.6 * j.held])

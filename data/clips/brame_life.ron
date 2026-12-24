@@ -1,0 +1,73 @@
+// What Brame does on his own, over the idle pose: two gestures for a long wait, one for a stock he took, one for a return from
+// far away. `view.Life` plays them. They are drawn only: the simulation never reads this file. Each one leaves the idle pose and
+// comes back to it, and keeps the head and the trunk close to it, since the fighter is still hit where it stands.
+(
+    skeleton: brame,
+    clips: {
+        // The mended blade before his eyes: he lets the pieces part, looks at the gold, and closes them.
+        "wait_a": (
+            len: 160,
+            keys: [
+                (0, (like: "stand")),
+                (22, (px: -36, py: -318, a1: -90, a2: -82, a3: -74, k1: -62, k2: -50, hd: 14, tw: 0.1, nA: 4, nR: 0.74, sA: -84, fA: 120, fR: 0.7), io),
+                (40, (sp: 0)),
+                (54, (sp: 0.55, hd: 6, k2: -56, ear: 0.4), io),
+                (76, (sp: 0.5, hd: 18, k2: -46)),
+                (96, (sp: 0.6, hd: 8, k2: -54)),
+                (104, (sp: 0, ear: 1), in2),
+                (110, (ear: 0, nA: 8, hd: 14)),
+                (118, (nA: 6, sA: -82, tw: 0)),
+                (160, (like: "stand"), io),
+            ],
+        ),
+        // An ear hears something, then the other. He scrapes the ground with a hoof, and lifts his crown again.
+        "wait_b": (
+            len: 144,
+            keys: [
+                (0, (like: "stand")),
+                (12, (ear: 1), out),
+                (20, (ear: -0.4)),
+                (28, (ear: 0.9)),
+                (36, (ear: 0, hd: 10, k2: -58)),
+                (44, (lx: 112, ly: 0)),
+                (52, (px: -44, py: -314, lx: 128, ly: -44, la: -8, k1: -52, k2: -38, hd: 30), io),
+                (60, (lx: 150, ly: 0, la: 0), in2),
+                (70, (lx: 84, ly: 0, la: 10)),
+                (78, (lx: 126, ly: -40, la: -8)),
+                (86, (lx: 150, ly: 0, la: 0), in2),
+                (96, (lx: 88, ly: 0, la: 8, hd: 32)),
+                (108, (px: -36, a3: -76, k1: -70, k2: -66, hd: 2, lx: 112, ly: 0, la: 0, ear: 0.6)),
+                (118, (hd: 4, ear: 0)),
+                (144, (like: "stand"), io),
+            ],
+        ),
+        // A king salutes the one who fell.
+        "pride": (
+            len: 76,
+            keys: [
+                (0, (like: "stand")),
+                (12, (px: -36, py: -322, a1: -90, a2: -84, a3: -76, k1: -66, k2: -60, hd: 6, nA: -4, nR: 0.62, sA: -90, tw: 0.2, ear: 0.4, face: "headHard"), out),
+                (28, (sA: -88, hd: 4)),
+                (40, (k1: -52, k2: -36, hd: 30, a3: -68, face: "headShut"), io),
+                (50, (hd: 32, face: "headShut")),
+                (56, (face: "head", nA: 20, sA: -66)),
+                (76, (like: "stand"), io),
+            ],
+        ),
+        // He lets the breath go, then shakes the water out of his mane.
+        "relief": (
+            len: 84,
+            keys: [
+                (0, (like: "stand")),
+                (14, (px: -37, py: -302, a2: -71, a3: -60, k1: -49, k2: -34, hd: 32, jw: 0.4, br: 0.96, nA: 56, sA: -24, ear: 0.8, face: "headShut"), io),
+                (30, (py: -300, jw: 0.2, hd: 34, br: 1)),
+                (38, (k2: -48, hd: 8, ear: -0.4, jw: 0)),
+                (44, (k2: -34, hd: 30, ear: 1)),
+                (50, (k2: -50, hd: 8, ear: -0.4)),
+                (56, (k2: -40, hd: 24, ear: 0.8, face: "headHard")),
+                (64, (k2: -54, hd: 14, ear: 0, br: 1.03)),
+                (84, (like: "stand"), io),
+            ],
+        ),
+    },
+)

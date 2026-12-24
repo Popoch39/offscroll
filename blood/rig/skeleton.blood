@@ -81,6 +81,28 @@ pub fn Skeleton.has_face(s: Skeleton, face: Face) -> bool {
     }
 }
 
+/// How the fighter carries its head.
+pub fn Skeleton.neck(s: Skeleton) -> Neck {
+    match s {
+        .Zibel => ZIBEL_NECK,
+        .Ghanta => GHANTA_NECK,
+        .Brame => BRAME_NECK,
+        .Istra => ISTRA_NECK,
+        .Kawara => KAWARA_NECK,
+    }
+}
+
+/// How the fighter sinks when it is hurt.
+pub fn Skeleton.sags(s: Skeleton) -> [Sag; 12] {
+    match s {
+        .Zibel => ZIBEL_SAGS,
+        .Ghanta => GHANTA_SAGS,
+        .Brame => BRAME_SAGS,
+        .Istra => ISTRA_SAGS,
+        .Kawara => KAWARA_SAGS,
+    }
+}
+
 /// Every painted part the fighter needs.
 pub fn Skeleton.part_names(s: Skeleton) -> Vec<str> {
     let out: Vec<str> = []

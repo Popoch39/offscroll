@@ -1,0 +1,72 @@
+// What Istra does on her own, over the idle pose: two gestures for a long wait, one for a stock she took, one for a return from
+// far away. `view.Life` plays them. They are drawn only: the simulation never reads this file. Each one leaves the idle pose and
+// comes back to it, and keeps the head and the trunk close to it, since the fighter is still hit where it stands.
+(
+    skeleton: istra,
+    clips: {
+        // Two fingers put the glasses back in place, and she looks at her patient again.
+        "wait_a": (
+            len: 130,
+            keys: [
+                (0, (like: "stand")),
+                (18, (hx: -18, a2: -74, a3: -58, hd: 12, nA: -22, nR: 0.72, nH: -30), io),
+                (28, (nA: -34, nR: 0.82, nH: -40, hd: 14)),
+                (36, (nA: -40, nR: 0.82, hd: 4, qu: 0.4, face: "headBlink"), out),
+                (48, (nA: -39, nR: 0.81, hd: 2)),
+                (56, (face: "headWide", nA: -30, nR: 0.7)),
+                (70, (hx: -4, a2: -64, a3: -48, hd: 8, nA: 40, nR: 0.66, qu: 0.5, face: "headHard"), io),
+                (92, (hx: -2, hd: 10)),
+                (100, (face: "head")),
+                (130, (like: "stand"), io),
+            ],
+        ),
+        // A porcupine rattles before anything else: the crest opens, shivers and lies down, and one hand smooths it.
+        "wait_b": (
+            len: 136,
+            keys: [
+                (0, (like: "stand")),
+                (16, (hx: -20, hy: -194, a1: -98, a2: -78, a3: -62, hd: -4, qu: 0.95, qs: 1.3, qk: 0.4), io),
+                (22, (qs: 1.42)),
+                (26, (qs: 1.22)),
+                (30, (qs: 1.42)),
+                (34, (qs: 1.22)),
+                (38, (qs: 1.42)),
+                (42, (qs: 1.24)),
+                (46, (qs: 1.38, qk: 0.4)),
+                (58, (qu: 0.6, qs: 1, hd: 2)),
+                (72, (nA: -128, nR: 0.72, nH: 0, a2: -80, hd: -8, nh: "open"), io),
+                (84, (nA: -152, nR: 0.8, qu: 0.2, qs: 0.75)),
+                (96, (nA: -128, nR: 0.74, qu: 0.3)),
+                (108, (nA: -156, nR: 0.8, qu: 0.12, qk: 0)),
+                (136, (like: "stand"), io),
+            ],
+        ),
+        // One nod, as at the end of an operation, and she dusts her hands.
+        "pride": (
+            len: 72,
+            keys: [
+                (0, (like: "stand")),
+                (12, (hy: -206, a1: -98, a2: -80, a3: -66, hd: -8, qu: 0.95, qs: 1.3, nA: 40, nR: 0.62, fA: 30, fR: 0.66, nh: "open", fh: "open", face: "headHard"), out),
+                (22, (nA: 30, fA: 46)),
+                (30, (nA: 46, fA: 28)),
+                (38, (nA: 30, fA: 46, hd: -4)),
+                (46, (hd: 18, a3: -52, qu: 0.5, qs: 1, face: "headBlink"), io),
+                (54, (hd: 16, face: "head")),
+                (72, (like: "stand"), io),
+            ],
+        ),
+        // A hand on the heart until it slows down.
+        "relief": (
+            len: 80,
+            keys: [
+                (0, (like: "stand")),
+                (12, (hy: -186, a2: -60, a3: -42, hd: 20, nA: 40, nR: 0.36, nH: -20, fA: 80, fR: 0.84, qu: 0.8, qs: 1.4, nh: "open", face: "headWide"), io),
+                (28, (hy: -182, hd: 24, qu: 0.3, qs: 0.9)),
+                (34, (face: "headBlink")),
+                (48, (hy: -202, a2: -76, a3: -60, hd: 0, nA: 44, nR: 0.38, qu: 0.2)),
+                (56, (face: "head")),
+                (80, (like: "stand"), io),
+            ],
+        ),
+    },
+)

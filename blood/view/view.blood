@@ -215,6 +215,8 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
             tick: v.now.tick,
             alpha,
             dt,
+            rival: v.nearest_rival(i),
+            quiet: v.is_quiet(i),
         }
         v.actors[i].puppet.arm(sim.quills_left(content.game, v.now, i.to_u8()))
         v.actors[i].puppet.light(v.now.fighters[i].rows)
@@ -241,6 +243,30 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
     v.step_falls(content, alpha, dt)
     v.hud.step(dt)
     v.seen = v.camera.shot(v.options.shake).view(size, v.time)
+}
+
+/// The head of the opponent that this fighter watches: the nearest one. It only turns to another when that one is clearly
+/// nearer.
+priv fn View.nearest_rival(mut v: View, i: u64) -> Option<[f32; 2]> {
+    let here = v.actors[i].at
+    let nearest = std.f32.MAX
+    let found: Option<u8> = .None
+    for k in 0..sim.MAX_FIGHTERS {
+        if k == i || !v.now.fighters[k].is_present() { continue }
+        let far = length(sub(v.actors[k].at, here)) * (if v.actors[i].life.rival == .Some(k.to_u8()) { 0.75 } else { 1.0 })
+        if far < nearest {
+            nearest = far
+            found = .Some(k.to_u8())
+        }
+    }
+    v.actors[i].life.rival = found
+    if found is .Some(k) { .Some(v.actors[k.to_u64()].head) } else { .None }
+}
+
+/// Nobody else is blinking.
+priv fn View.is_quiet(v: View, i: u64) -> bool {
+    for k in 0..sim.MAX_FIGHTERS { if k != i && v.actors[k].visible && v.actors[k].life.blinks() { return false } }
+    true
 }
 
 fn View.paint_match(mut v: View, content: content.Content, alpha: f32, overlay: Overlay, mut list: draw.DrawList) {

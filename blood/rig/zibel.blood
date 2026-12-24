@@ -6,6 +6,35 @@ priv const ZIBEL_PARTS: [str; 19] = [
     "z.scarfWrap", "z.head", "z.headBlink", "z.headFierce", "z.headFocus", "z.headHurt", "z.headWide",
 ]
 
+priv const ZIBEL_NECK: Neck = Neck {
+    head: P.Hd,
+    level: 4.0,
+    under: P.A3,
+    share: 0.35,
+    up: 36.0,
+    down: 24.0,
+    axis: 14.0,
+    tuck: 0.0,
+    over: 0.0,
+    eye: [-8.0, -50.0, 84.0, 8.0],
+    roll: [15.0, 9.0],
+}
+
+priv const ZIBEL_SAGS: [Sag; 12] = [
+    Sag { param: P.Hy, by: 20.0, breath: 3.0, late: 0.0 },
+    Sag { param: P.A1, by: 5.0, breath: 1.5, late: 0.0 },
+    Sag { param: P.A2, by: 13.0, breath: 5.0, late: 0.3 },
+    Sag { param: P.A3, by: 16.0, breath: 6.0, late: 0.6 },
+    Sag { param: P.Hd, by: 14.0, breath: 5.0, late: 1.2 },
+    Sag { param: P.NA, by: 12.0, breath: 3.0, late: 0.5 },
+    Sag { param: P.NR, by: 0.10, breath: 0.03, late: 0.5 },
+    Sag { param: P.FA, by: 12.0, breath: 4.0, late: 0.7 },
+    Sag { param: P.FR, by: 0.10, breath: 0.03, late: 0.7 },
+    Sag { param: P.TB, by: -14.0, breath: 0.0, late: 0.0 },
+    Sag { param: P.TC, by: -60.0, breath: 4.0, late: 0.8 },
+    Sag { param: P.TD, by: -40.0, breath: 6.0, late: 1.2 },
+]
+
 priv const TAIL_LINKS: u64 = 16
 priv const TAIL_LENGTH: f32 = 752.0
 /// Sharpest bend between two links. More would crease the tail.
@@ -467,6 +496,7 @@ pub fn ZibelParts.draw(p: ZibelParts, s: ZibelSprings, atlas: draw.Atlas, q: Pos
     if in_front { draw_tail(p, s, atlas, q, j, k, mut list) }
     let head = Frame.new(j.head, j.head_angle)
     let sway = near_zero(lerp(s.ears.before[1], s.ears.angle[1], k) - (j.head_angle - 112.0))
+    let outside = face_about(mut list, head, ZIBEL_NECK, q.look)
     list.far = 0.5
     sprite(mut list, atlas, p.ear, head.at(-6.0, -74.0), j.head_angle - 98.0 + sway, 0.84)
     list.far = 0.0
@@ -474,8 +504,13 @@ pub fn ZibelParts.draw(p: ZibelParts, s: ZibelSprings, atlas: draw.Atlas, q: Pos
         s.locks[2 - i].build(mut line, head.at(-66.0, -44.0), k, 1.0, s.floor)
         ribbon(mut list, atlas, p.lock, line[0..6], [0.0, 186.0]) { _ => 1.0 }
     }
+    let about = list.transform
+    list.transform = outside
     sprite(mut list, atlas, p.wrap, Frame.new(j.neck, j.neck_angle).at(-26.0, 0.0), j.neck_angle, 1.02)
+    list.transform = about
     sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.18)
+    draw_gaze(mut list, atlas, p.faces[q.face.index()], Frame.scaled(j.head, j.head_angle, 1.18), ZIBEL_NECK, q)
     sprite(mut list, atlas, p.ear, head.at(-44.0, -62.0), j.head_angle - 126.0 + sway * 1.3, 0.98)
+    list.transform = outside
     draw_zibel_arm(p, atlas, j.near_arm, q.get(.NH), q.near_hand, mut list)
 }
