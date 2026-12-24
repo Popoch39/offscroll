@@ -234,9 +234,11 @@ priv fn start(mut c: Cpu, script: Script) -> sim.Input {
 
 priv fn play(mut c: Cpu, world: World, mut lab: Lab) -> sim.Input {
     let me: view sim.Fighter = world.state.fighters[world.me]
-    if carry_on(mut c, me) is .Some(input) { return input }
     let outside = is_offstage(world.stage, me)
-    if is_busy(me) && is_stuck(me, BUFFERED) && !outside && me.action != .ShieldStun {
+    let roll: Option<(sim.RollDef, u16)> = if outside || !me.grounded() { .None } else { roll_of(world, me) }
+    if roll.is_some() { c.mood.script = .None }
+    if carry_on(mut c, me) is .Some(input) { return input }
+    if roll.is_none() && is_busy(me) && is_stuck(me, BUFFERED) && !outside && me.action != .ShieldStun {
         // Busy without a script: only the drift matters.
         return if me.grounded() { sim.Input {} } else { sideways(inward(world, me)) }
     }
@@ -249,6 +251,7 @@ priv fn play(mut c: Cpu, world: World, mut lab: Lab) -> sim.Input {
         if me.grounded() { return sim.Input.new(head_for(world.stage, me, 0.0, false), 0) }
         return sideways(inward(world, me))
     }
+    if roll is .Some(rolling) { return steer_ball(mut c, world, me, foe, rolling) }
     judge_outing(mut c, world, foe)
     if outside { return go_outside(mut c, world, mut lab, me, foe) }
     if me.action is .Shield | .ShieldStun { return behind_shield(mut c, world, mut lab, me, foe, threat) }
@@ -369,6 +372,11 @@ priv fn try_strike(
     let plant: Option<Script> = if threat.is_none() { sow(hunt) } else { .None }
     if plant is .Some(script) {
         c.mood.reload = between(mut c, 25, 90)
+        return .Some(start(mut c, script))
+    }
+    let roll: Option<Script> = if threat.is_none() { roll_in(hunt) } else { .None }
+    if roll is .Some(script) {
+        c.mood.reload = between(mut c, 60, 200)
         return .Some(start(mut c, script))
     }
     // Slow players do not look at every opening.

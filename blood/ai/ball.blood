@@ -1,0 +1,101 @@
+/// A fighter who rolls downhill: when to start, and how to get out before a shield or the edge of the stage does it.
+namespace ai
+
+/// Distances from which a roll arrives with some speed, and somebody to arrive on.
+priv const RUN_UP: (f32, f32) = (30.0, 130.0)
+/// Stage left in front of him under which the roll has to end, on top of the ground covered while he decides.
+priv const BRINK: f32 = 20.0
+
+/// Most of the times when closing beats raising a shield: it lights a row, and the burst answers by itself.
+priv const TRUST: u32 = 60
+
+/// Closes on a blow seen coming, and opens in the face of whoever threw it.
+priv fn shut(mut c: Cpu, world: World, me: sim.Fighter, threat: Threat) -> Option<sim.Input> {
+    let def: view sim.FighterDef = def_of(world, me)
+    if sim.rows_of(def).is_none() || threat.grab || !me.grounded() || me.action is .Dash { return .None }
+    let .Some((shell, closed)) = shell_of(def) else { return .None }
+    // Too early, and there is time to be grabbed. Too late, and he is still open.
+    if threat.at < closed || threat.at > closed + 5 || !c.rng.chance(TRUST) { return .None }
+    let held = std.num.max(threat.until + 1, closed + shell.least)
+    .Some(start(mut c, loose(me.input.holds(sim.button.SPECIAL)).then(sim.Vec2.ZERO, sim.button.SPECIAL, held.to_u8())))
+}
+
+/// The closed stance of a fighter, with the frame on which it shuts.
+priv fn shell_of(def: sim.FighterDef) -> Option<(sim.ShellDef, u16)> {
+    let .Some(mv) = def.moves.get_view(sim.Slot.SpecialNeutral.index()) else { return .None }
+    for e in mv.events { if e.kind is .Shell(s) { return .Some((s, e.frame)) } }
+    .None
+}
+
+/// The roll of the move in progress, with the frame on which it starts.
+priv fn roll_of(world: World, f: sim.Fighter) -> Option<(sim.RollDef, u16)> {
+    if !(f.action is .Move) || sim.rows_of(def_of(world, f)).is_none() { return .None }
+    let .Some(mv) = def_of(world, f).moves.get_view(f.mv.to_u64()) else { return .None }
+    for e in mv.events { if e.kind is .Roll(r) { return .Some((r, e.frame)) } }
+    .None
+}
+
+/// Rolls toward an opponent too far for anything else. Better still with rows left to light.
+priv fn roll_in(h: Hunt) -> Option<Script> {
+    let me: view sim.Fighter = h.me
+    let .Some(rules) = sim.rows_of(def_of(h.world, me)) else { return .None }
+    if !h.shots || !me.grounded() || !h.foe.now.grounded() || (h.foe.now.pos.y - me.pos.y).abs() > STOREY { return .None }
+    let side = side_of(h)
+    let away = (h.foe.now.pos.x - me.pos.x).abs()
+    let least = if me.rows < rules.rows { RUN_UP.0 } else { RUN_UP.0 * 2.0 }
+    if away < least || away > RUN_UP.1 { return .None }
+    .Some(loose(me.input.stick.x * side >= 0.2).then(sim.vec2(side * TILT, 0.0), sim.button.SPECIAL, 2))
+}
+
+/// Keeps the button down for as long as the ball is worth it, then picks a way out.
+priv fn steer_ball(mut c: Cpu, world: World, me: sim.Fighter, foe: Foe, roll: (sim.RollDef, u16)) -> sim.Input {
+    let (r, starts) = roll
+    let hold = sim.Input.new(sim.Vec2.ZERO, sim.button.SPECIAL)
+    // The ways out open one frame after the ball does.
+    if me.frame <= starts { return hold }
+    if me.hitlag > 0 { return hold }
+    let speed = me.vel.x.abs()
+    let room = main_edge(world) - me.pos.x * me.facing
+    let gap = foe.at(8).body.center().sub(me.pos).faced(me.facing)
+    let def: view sim.FighterDef = def_of(world, me)
+    let punch = measure(def, r.punch.to_u64(), true)
+    let near = if punch is .Some(p) { gap.x < p.front + speed * p.first.to_f32() * 0.6 } else { gap.x < 24.0 }
+    let struck = me.connected
+    // They are in the air right in front of him, and the punch is there in time.
+    if struck && gap.x > -4.0 { return sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK) }
+    if room < BRINK + speed * 9.0 {
+        // A leap would carry him over the edge: he brakes, or strikes on the spot when it is too late for that.
+        let braked = me.frame >= starts + r.least
+        return if near && gap.x > -4.0 { sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK) }
+            else if braked { sim.Input {} }
+            else { hold }
+    }
+    if gap.x < -8.0 { return sim.Input {} }
+    if !near { return hold }
+    // Whoever is slow lets the ball do the work.
+    if !struck && c.mood.wait == 0 {
+        c.mood.wait = 12
+        if !chance(mut c, c.skill.zeal) { return hold }
+    } else if !struck {
+        return hold
+    }
+    if gap.y > 20.0 { return sim.Input.new(sim.vec2(me.facing * PUSH, 0.0), sim.button.JUMP) }
+    let guarded = foe.now.action is .Shield | .ShieldStun
+    let choice = c.rng.below(100)
+    if guarded {
+        // Never into the shield: over it, down on it, or not at all.
+        if choice < 45 { return sim.Input.new(sim.vec2(me.facing * PUSH, 0.0), sim.button.JUMP) }
+        if choice < 80 { return sim.Input.new(sim.vec2(0.0, -PUSH), sim.button.ATTACK) }
+        return sim.Input {}
+    }
+    if choice < 78 || struck { return sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK) }
+    if choice < 90 { return sim.Input.new(sim.vec2(0.0, -PUSH), sim.button.ATTACK) }
+    sim.Input.new(sim.vec2(me.facing * PUSH, 0.0), sim.button.JUMP)
+}
+
+/// Three taps, each one as soon as the last hit lets go.
+priv fn string(start: Script) -> Script {
+    let rest = sim.Vec2.ZERO
+    start.then(rest, sim.button.ATTACK, 1).then(rest, 0, 9).then(rest, sim.button.ATTACK, 1).then(rest, 0, 9)
+        .then(rest, sim.button.ATTACK, 1)
+}

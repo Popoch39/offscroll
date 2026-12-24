@@ -1,0 +1,49 @@
+namespace ai
+
+/// What a fighter did with his rolls in one match.
+@derive(Copy)
+priv struct Rolls { started: u32 = 0, lit: u32 = 0, punched: u32 = 0, spent: u32 = 0 }
+
+priv fn count_rolls(data: sim.GameData, me: u8, i: u64) -> Rolls {
+    let state = arena.versus(data, (i % data.stages.len()).to_u8(), [me, (i % data.fighters.len()).to_u8()], sim.Rules {}, i + 1)
+    let cpus: Vec<Cpu> = [Cpu.new(9, i * 2), Cpu.new(9, i * 2 + 1)]
+    let events = sim.Events {}
+    let seen = Rolls {}
+    while !(state.phase is .Over) && state.tick < 480 * 60 {
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        for k in 0..2u64 { inputs[k] = cpus[k].think(data, state, k.to_u8()) }
+        sim.step(data, mut state, inputs, mut events)
+        for e in events.as_slice() {
+            match e {
+                .MoveStarted { fighter: 0, mv } => {
+                    let def: view sim.FighterDef = data.fighters[me.to_u64()]
+                    if mv.to_u64() == sim.Slot.SpecialSide.index() { seen.started += 1 }
+                    if def.moves[mv.to_u64()].name == "Ridge Punch" { seen.punched += 1 }
+                }
+                .RowLit { fighter: 0, .. } => seen.lit += 1,
+                .RowsSpent { fighter: 0, .. } => seen.spent += 1,
+                _ => {}
+            }
+        }
+    }
+    seen
+}
+
+/// The roll is his fuel and his way in: a computer has to use both.
+test "a computer rolls, lights rows, punches out of the ball and spends them" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let data = real_game()?
+        let me: u64 = 0
+        while data.fighters[me].name != "Kawara" { me += 1 }
+        let all = std.tasks.par_map(arena.jobs(20), { i => count_rolls(data, me.to_u8(), i) })
+        let sum = Rolls {}
+        for r in all {
+            sum.started += r.started
+            sum.lit += r.lit
+            sum.punched += r.punched
+            sum.spent += r.spent
+        }
+        let _ = dbg("rolls ${sum.started}, rows ${sum.lit}, punches ${sum.punched}, spent ${sum.spent}")
+        assert sum.started >= 20 * 4 && sum.lit >= 20 && sum.punched >= 20 && sum.spent >= 20
+    }
+}
