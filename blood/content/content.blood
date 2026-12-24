@@ -33,11 +33,22 @@ pub struct FighterLook {
     pub timelines: Vec<Timeline>
     pub palettes: Vec<Palette>
     pub title: str
+    pub style: Style
     pub portrait: Vec<Portrait>
     /// Names of the moves in the data file, indexed like `FighterDef.moves`.
     pub moves: Vec<str>
+    /// One sentence about each of them, empty for the moves that speak for themselves.
+    pub about: Vec<str>
     /// Names behind `sim.Event.Cue`.
     pub cues: Vec<str>
+}
+
+/// How to play a fighter, for the move list. The numbers behind it are in `sim.FighterDef.mechanic`.
+pub struct Style {
+    /// Name of what only this fighter does.
+    pub mechanic: str = ""
+    pub rule: str = ""
+    pub weakness: str = ""
 }
 
 /// The picture of a simulation pose. Hitboxes and hurtboxes were baked through this same function.

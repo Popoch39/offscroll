@@ -3,6 +3,12 @@
 (
     name: "Ghanta",
     title: "The Ferrywoman",
+    // The words of the move list. No numbers here: the list reads them in the moves and the mechanic below.
+    style: (
+        mechanic: "Echo",
+        rule: "Every bell hit of a smash, a throw or a special rings again where it landed, a moment later. The echo sends whoever is still there toward her, into her next blow. Jabs, tilts and aerials leave none.",
+        weakness: "A large, slow body that is easy to juggle, and a hook that leaves her wide open when it misses.",
+    ),
     portrait: [(part: "g.head", at: (-206, 34), angle: 14, scale: (0.36, 0.36))],
     clips: ["ghanta", "ghanta_extra"],
     animations: { "Run": "gallop" },
@@ -182,6 +188,7 @@
         (
             // She strikes the bell like a gong. The blow crushes up close, sends projectiles back, and its sound draws in whoever is further.
             id: "SpecialNeutral", name: "Toll", clip: "special_neutral", total: 47, landing: Continue,
+            about: "Strikes the bell like a gong. It crushes up close, sends projectiles back, and its wave draws in whoever is further away.",
             hits: [(frames: (13, 16), point: "bell", radius: 5.63, hit: (damage: 13, angle: 42, growth: 76, base: 56, hitlag: 1.4, effect: Toll, clank: Transcendent, direction: Forward))],
             events: [
                 (7, Reflect(frames: 12, damage: 1.3, speed: 1.3)),
@@ -193,6 +200,7 @@
         (
             // A command grab, the length of the rope: it goes through shields, and a miss leaves her open.
             id: "SpecialSide", name: "Mooring Line", clip: "special_side", total: 58, landing_lag: 22, landing: Continue,
+            about: "Throws the bell to the end of its rope and catches from afar, shield or not. A miss leaves her wide open.",
             hits: [(frames: (15, 24), kind: Grab, point: "bell", to: "body", radius: 3.6)],
             follow_up: (next: "MooringPull", window: (15, 24), trigger: Hit),
             aim_down: ("SoundingLine", 12),
@@ -201,6 +209,7 @@
         (
             // The same cast, from the air down to the floor. Landing cuts it short.
             id: "SoundingLine", kind: Special, name: "Sounding Line", clip: "sounding_line", total: 58, landing_lag: 30,
+            about: "The same hook cast down from the air, to catch a fighter on the floor.",
             hits: [(frames: (15, 24), kind: Grab, point: "bell", to: "body", radius: 3.6)],
             follow_up: (next: "SoundingHaul", window: (15, 24), trigger: Hit),
             events: [(1, Air(gravity: 0.8, drift: 0.3)), (14, Cue("cast"))],
@@ -208,6 +217,7 @@
         (
             // Hauled up from the floor, then the same end as "Dead Reckoning".
             id: "SoundingHaul", kind: Throw, name: "Deep Haul", clip: "sounding_haul", total: 54, landing: Continue,
+            about: "Hauls the catch up from the floor and rings it away. Hold back, up or down to throw it another way.",
             throw: (
                 release: 27,
                 holds: [
@@ -225,6 +235,7 @@
         (
             // Reeled in from wherever the bell caught it, held at arm's length, and rung.
             id: "MooringPull", kind: Throw, name: "Dead Reckoning", clip: "mooring_pull", total: 54, landing: Continue, on_ground: "MooringSlam",
+            about: "Reels the catch in and rings it away. Hold back, up or down to throw it another way.",
             throw: (
                 release: 27,
                 holds: [
@@ -243,6 +254,7 @@
         (
             // Caught on the ground: the same reel, then the bell crushes the body on the floor. It bounces up within reach.
             id: "MooringSlam", kind: Throw, name: "Drop Anchor", clip: "mooring_slam", total: 53, landing: Continue,
+            about: "Reels the catch in and crushes it on the floor, so that it bounces up within reach.",
             throw: (
                 release: 30,
                 holds: [
@@ -262,6 +274,7 @@
         (
             // Her back throw, out of the hook: harder.
             id: "MooringBack", kind: Throw, name: "Man Overboard", clip: "throw_back", total: 58, landing: Continue,
+            about: "Her back throw out of the hook, only harder.",
             throw: (
                 release: 36,
                 holds: [
@@ -280,6 +293,7 @@
         (
             // Her up throw, out of the hook: harder.
             id: "MooringUp", kind: Throw, name: "High Tide", clip: "throw_up", total: 60, landing: Continue,
+            about: "Her up throw out of the hook, only harder.",
             throw: (
                 release: 34,
                 holds: [
@@ -298,6 +312,7 @@
         (
             // Goes where the stick leans, on either side, and almost straight up without it. Armored as it leaves, helpless after.
             id: "SpecialUp", name: "High Water", clip: "special_up", total: 49, helpless: true, landing_lag: 28, ledge_from: 17,
+            about: "Hurls the bell and follows it wherever you lean. It is her recovery, armored as it leaves and helpless after.",
             hits: [
                 (frames: (9, 13), point: "bell", radius: 4.05, hit: (damage: 12, angle: 82, growth: 66, base: 66, hitlag: 1.3, effect: Toll)),
                 (frames: (14, 25), point: "bell", radius: 3.45, hit: (damage: 7, angle: 70, growth: 60, base: 52)),
@@ -314,6 +329,7 @@
         (
             // Walks through a weak blow: the bell circles her twice, hauls in whoever it reaches, and comes down with everything.
             id: "SpecialDown", name: "Maelstrom", clip: "special_down", total: 64, landing: Continue, once_per_air: true,
+            about: "Walks through weak blows while the bell circles her, hauls in whoever it reaches, then comes down with everything.",
             hits: [
                 // The rope hauls in whoever the bell catches at its end. Close to her, a lighter blow keeps them there.
                 (frames: (9, 26), point: "near", to: "body", radius: 4.5, rehit: 9, hit: (damage: 3, angle: 30, set: 20, hitlag: 0.7, sdi: 0.4, direction: Toward)),
@@ -436,6 +452,7 @@
         // ---------------------------------------------------------------- final smash
         (
             id: "FinalSmash", name: "Drowned Temple", clip: "final_smash", total: 100, landing_lag: 20,
+            about: "Swings the bell wider and wider, then brings the whole temple down around her.",
             sync: [(34, 33), (61, 60)],
             hits: [
                 // The turns before the blow nudge whoever they reach in front of her, where it lands.

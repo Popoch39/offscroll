@@ -9,6 +9,7 @@ priv struct Roster { fighters: Vec<str>, stages: Vec<str> }
 priv struct FighterFile {
     name: str
     title: str
+    style: Option<StyleFile>
     /// Painted in this order.
     portrait: Vec<PortraitFile>
     /// Files in `data/clips`, without the extension. The first one holds the base pose.
@@ -24,6 +25,9 @@ priv struct FighterFile {
 
 /// (animation, clip), in alphabetical order.
 priv struct AnimationNames { list: Vec<(str, str)> }
+
+/// See `Style`.
+priv struct StyleFile { mechanic: str, rule: str, weakness: str }
 
 priv struct PortraitFile { part: str, at: (f32, f32), angle: f32, scale: (f32, f32) }
 
@@ -44,6 +48,8 @@ struct MoveFile {
     /// A `Slot` name, or any other name for a move reached from another one.
     id: str
     name: str
+    /// One sentence for the move list, without any number: the list reads those in the move itself.
+    about: str
     clip: str
     /// Extra moves only: a slot implies its kind.
     kind: Option<sim.MoveKind>

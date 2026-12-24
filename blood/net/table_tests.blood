@@ -203,7 +203,7 @@ fn trapped(e: Error) -> Table needs { std.sys.Net, std.sys.Clock, std.sys.Random
 
 priv fn seat_players(rules: sim.Rules, players: u64, weather: Weather, delay: u8, seed: u64) -> Table needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
     let data = net.fixture.game()
-    let identity = Identity.new("test", 1, data)
+    let identity = Identity.new(7, 1, data)
     let relay = Relay.new(players, weather, seed) catch { e => fail Error.Io(e) }
     let table = Table {
         data,

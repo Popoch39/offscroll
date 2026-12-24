@@ -6,12 +6,18 @@ pub struct Loaded { pub content: content.Content, pub image: render.AtlasImage, 
 
 /// `cache` is `cache_dir()`: a worker, which may call this, cannot ask.
 pub fn load_all(cache: Option<str>) -> Loaded needs { std.sys.Fs, std.sys.FsSys, std.os.Libc, std.tasks.Tasks } fails { Failure } {
+    let (content, root) = load_content()?
+    let image = load_atlas(content.atlas, root, cache)?
+    Loaded { content: move content, image: move image, root }
+}
+
+/// Without the pictures, and the folder it comes from.
+fn load_content() -> (content.Content, str) needs { std.sys.Fs, std.sys.FsSys, std.os.Libc, std.tasks.Tasks } fails { Failure } {
     let .Some(root) = content_root() else {
         fail Failure { why: "cannot find the data and assets folders next to the game" }
     }
     let content = content.load_together(root) catch { e => fail Failure { why: "$e" } }
-    let image = load_atlas(content.atlas, root, cache)?
-    Loaded { content: move content, image: move image, root }
+    (move content, root)
 }
 
 /// The painted parts. The first launch compresses them, the next ones find them in the cache.

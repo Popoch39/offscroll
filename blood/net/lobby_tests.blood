@@ -11,7 +11,11 @@ priv const SHORT: u64 = 500 * MILLI
 
 priv fn Hall.new() -> Hall needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error } {
     let data = net.fixture.game()
-    let host = Lobby.host(0, Identity.new("test", 1, data), ready(0))?
+    Hall.open(Identity.new(7, 1, data), data)?
+}
+
+priv fn Hall.open(identity: Identity, move data: sim.GameData) -> Hall needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error } {
+    let host = Lobby.host(0, identity, ready(0))?
     let lobbies = Vec.new_linear<Lobby>()
     lobbies.push_linear(move host)
     Hall { lobbies, data }
@@ -22,9 +26,13 @@ priv fn Hall.close(move h: Hall) needs { std.sys.Net, Names } {
     close_all(move lobbies)
 }
 
-priv fn Hall.join(mut h: Hall, build: str, content: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+priv fn Hall.join(mut h: Hall, simulation: u64, content: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
+    h.join_as(Identity.new(simulation, content, h.data))?
+}
+
+priv fn Hall.join_as(mut h: Hall, identity: Identity) needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
     let address = "127.0.0.1:${h.lobbies[0].port() ?? 0}"
-    let guest = Lobby.join(address, Identity.new(build, content, h.data), ready(1))?
+    let guest = Lobby.join(address, identity, ready(1))?
     h.lobbies.push_linear(move guest)
 }
 
@@ -55,17 +63,66 @@ priv fn poll_error(mut lobby: Lobby, now: u64, data: sim.GameData) -> Option<Err
 
 priv fn Hall.seated(h: Hall) -> u64 { count_players(h.lobbies[0].players()) }
 
-test "a guest must run the same game" {
+/// What a build says of itself, worked out from its own copy of the data and its own reference matches.
+priv fn own_identity() -> Identity {
+    let data = net.fixture.game()
+    Identity.new(simulation_print(data), 1, data)
+}
+
+test "two builds that play the same matches meet and start" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
-        let hall = Hall.new()?
+        let hall = Hall.open(own_identity(), net.fixture.game())?
         defer (move hall).close()
-        hall.join("older", 1)?
-        hall.join("test", 2)?
+        hall.join_as(own_identity())?
+        for error in hall.run(SHORT) { assert error is .None }
+        assert hall.seated() == 2
+        hall.lobbies[0].start_at(hall.now, 0, endless())?
+        let sessions = Vec.new_linear<Session>()
+        defer leave_all(move sessions)
+        let end = hall.now + SHORT
+        while hall.now < end {
+            hall.now += TICK
+            for i in 0..2u64 {
+                // A lobby without a socket has given its match.
+                if hall.lobbies[i].links.is_empty_linear() { continue }
+                if move hall.lobbies[i].poll_at(hall.now, hall.data)? is .Some(session) { sessions.push_linear(move session) }
+            }
+        }
+        assert sessions.len_linear() == 2
+        assert sessions[0].state().hash() == sessions[1].state().hash()
+    }
+}
+
+test "a guest whose game differs is refused and told why" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        let hall = Hall.open(own_identity(), net.fixture.game())?
+        defer (move hall).close()
+        let same = own_identity()
+        let other_simulation = same.simulation ^ 1
+        hall.join_as(Identity { protocol: PROTOCOL - 1, ..same })?
+        hall.join_as(Identity { protocol: PROTOCOL + 1, ..same })?
+        hall.join_as(Identity { content: 2, ..same })?
+        hall.join_as(Identity { simulation: other_simulation, ..same })?
+        // Other data also play other matches: the data are what to tell.
+        hall.join_as(Identity { simulation: other_simulation, content: 2, ..same })?
         let errors = hall.run(SHORT)
         assert errors[0] is .None
-        assert errors[1] == .Some(.Refused(.Build))
-        assert errors[2] == .Some(.Refused(.Content))
         assert hall.seated() == 1
+        let expected: [(Refusal, str); 5] = [
+            (.Protocol, "the host runs another version of the game"),
+            (.Protocol, "the host runs another version of the game"),
+            (.Content, "the host has different fighter or stage data"),
+            (.Simulation, "the host's game does not play by the same rules"),
+            (.Content, "the host has different fighter or stage data"),
+        ]
+        for i in 0..expected.len {
+            let .Some(error) = errors[i + 1] else {
+                assert false
+                return
+            }
+            assert error == .Refused(expected[i].0)
+            assert "$error" == expected[i].1
+        }
     }
 }
 
@@ -73,10 +130,10 @@ test "a full lobby refuses guests" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         let hall = Hall.new()?
         defer (move hall).close()
-        for _ in 0..3u32 { hall.join("test", 1)? }
+        for _ in 0..3u32 { hall.join(7, 1)? }
         for error in hall.run(SHORT) { assert error is .None }
         assert hall.seated() == 4
-        hall.join("test", 1)?
+        hall.join(7, 1)?
         assert hall.run(SHORT)[4] == .Some(.Refused(.Full))
     }
 }
@@ -85,10 +142,10 @@ test "a started lobby refuses guests" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         let hall = Hall.new()?
         defer (move hall).close()
-        hall.join("test", 1)?
+        hall.join(7, 1)?
         let _ = hall.run(SHORT)
         hall.lobbies[0].start_at(hall.now, 0, endless())?
-        hall.join("test", 1)?
+        hall.join(7, 1)?
         hall.remove(1)
         assert hall.run(SHORT)[1] == .Some(.Refused(.Started))
     }
@@ -98,8 +155,8 @@ test "choices and departures reach everyone" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         let hall = Hall.new()?
         defer (move hall).close()
-        hall.join("test", 1)?
-        hall.join("test", 1)?
+        hall.join(7, 1)?
+        hall.join(7, 1)?
         let _ = hall.run(SHORT)
         let choice = Player { palette: 7, ready: false, ..ready(0) }
         hall.lobbies[2].choose(choice)
@@ -160,7 +217,7 @@ test "a host cannot seat players who cannot exist" {
         for lie in lies {
             let link = Link.bind(localhost(0))?
             defer (move link).close()
-            let guest = Lobby.join("127.0.0.1:${port_of(link)}", Identity.new("test", 1, data), ready(1))?
+            let guest = Lobby.join("127.0.0.1:${port_of(link)}", Identity.new(7, 1, data), ready(1))?
             defer (move guest).close()
             assert poll_error(mut guest, TICK, data) is .None
             let nonce: u64 = 0
@@ -182,7 +239,7 @@ test "a host cannot seat players who cannot exist" {
 test "a guest cannot choose what does not exist" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         let data = net.fixture.game()
-        let identity = Identity.new("test", 1, data)
+        let identity = Identity.new(7, 1, data)
         let host = Lobby.host(0, identity, ready(0))?
         defer (move host).close()
         let to = localhost(host.port() ?? 0)
@@ -208,7 +265,7 @@ test "a guest cannot choose what does not exist" {
 }
 
 priv fn join_as(identity: Identity, token: u64, player: Player) -> Packet {
-    .Join { nonce: 9, token, build: identity.build, content: identity.content, player, stamp: Stamp { sent: 0 } }
+    .Join { nonce: 9, token, simulation: identity.simulation, content: identity.content, player, stamp: Stamp { sent: 0 } }
 }
 
 test "rules that cannot be played do not start" {
@@ -218,7 +275,7 @@ test "rules that cannot be played do not start" {
         // Alone.
         let alone = try hall.lobbies[0].start(0, endless())
         assert alone is .Err(.CannotStart)
-        hall.join("test", 1)?
+        hall.join(7, 1)?
         let _ = hall.run(SHORT)
         let nan = std.f32.from_bits(0x7fc0_0000)
         for (stage, rules) in [
@@ -240,7 +297,7 @@ test "a silent host is given up on" {
         defer (move silent).close()
         let hall = Hall.new()?
         defer (move hall).close()
-        let guest = Lobby.join("127.0.0.1:${port_of(silent)}", Identity.new("test", 1, hall.data), ready(0))?
+        let guest = Lobby.join("127.0.0.1:${port_of(silent)}", Identity.new(7, 1, hall.data), ready(0))?
         hall.lobbies.push_linear(move guest)
         assert hall.lobbies[1].stage() == .Connecting
         assert hall.run(9000 * MILLI)[1] == .Some(.NoAnswer)
@@ -249,7 +306,7 @@ test "a silent host is given up on" {
 
 test "addresses are checked" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
-        let identity = Identity.new("test", 1, net.fixture.game())
+        let identity = Identity.new(7, 1, net.fixture.game())
         for bad in ["", " ", "a b", "host:", "host:0", "host:99999", "1.2.3.4:0", "http://host", ":7000"] {
             let result = join_error(bad, identity)
             assert result == .Some(.BadAddress(bad.clone()))
@@ -270,7 +327,7 @@ priv fn join_error(address: str, identity: Identity) -> Option<Error> needs { st
 test "names are looked up without waiting" {
     provide { std.sys.Host, ResolverSys, Names.Live } {
         let data = net.fixture.game()
-        let identity = Identity.new("test", 1, data)
+        let identity = Identity.new(7, 1, data)
         let host = Lobby.host(0, identity, ready(0))?
         defer (move host).close()
         let guest = Lobby.join("localhost:${host.port() ?? 0}", identity, ready(1))?

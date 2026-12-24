@@ -1,0 +1,303 @@
+/// The moves of a fighter in words, for the move list of the pause menu. Every number is read in the match data.
+namespace game
+
+pub const MOVE_PAGES: [str; 5] = ["Ground", "Air", "Grabs", "Specials", "Style"]
+priv const GROUND_PAGE: u64 = 0
+priv const AIR_PAGE: u64 = 1
+priv const GRABS_PAGE: u64 = 2
+pub const SPECIALS_PAGE: u64 = 3
+/// Not a list of moves: what only this fighter does, and its weakness.
+pub const STYLE_PAGE: u64 = 4
+
+pub struct MoveRow {
+    /// Index in `FighterDef.moves`.
+    pub mv: u64
+    pub name: str
+    pub press: str
+    pub damage: str
+    pub startup: str
+    /// One sentence, for a special.
+    pub about: str
+}
+
+/// A number of the data and what it is.
+pub struct Fact { pub what: str, pub value: str }
+
+/// How a move that has no slot comes out of another one.
+@derive(Copy, Eq)
+priv enum Link { Attack, Special, Catch, Hit, Always, Land, Counter, Ground, AimDown, Back, Up, Down, BallAttack, BallDown, LetGo }
+
+@derive(Copy)
+priv struct Origin { from: u64, link: Link }
+
+/// Where a move comes from. Nothing for a slot, which the player starts directly.
+priv fn origin_of(def: sim.FighterDef, mv: u64) -> Option<Origin> {
+    if mv < sim.Slot.COUNT { return .None }
+    let found: Option<Origin> = .None
+    // The last one wins: the endings of a hook belong to its last throw.
+    for from in 0..def.moves.len() {
+        let m: view sim.MoveDef = def.moves[from]
+        if from != mv && link_to(m, mv) is .Some(link) { found = .Some(Origin { from, link }) }
+    }
+    found
+}
+
+priv fn link_to(m: sim.MoveDef, mv: u64) -> Option<Link> {
+    if m.follow_up is .Some(f) && f.next.to_u64() == mv {
+        return .Some(match f.trigger {
+            .Attack => .Attack,
+            .Special => .Special,
+            .Hit => if catches(m) { .Catch } else { .Hit },
+            .Always => .Always,
+            .Land => .Land,
+        })
+    }
+    if m.on_ground is .Some(next) && next.to_u64() == mv { return .Some(.Ground) }
+    if m.aim_down is .Some(aim) && aim.next.to_u64() == mv { return .Some(.AimDown) }
+    if m.choice is .Some(c) {
+        if c.back.next.to_u64() == mv { return .Some(.Back) }
+        if c.up.next.to_u64() == mv { return .Some(.Up) }
+        if c.down.next.to_u64() == mv { return .Some(.Down) }
+    }
+    for e in m.events {
+        match e.kind {
+            .Counter { next, .. } if next.to_u64() == mv => { return .Some(.Counter) },
+            .Roll(r) if r.punch.to_u64() == mv => { return .Some(.BallAttack) },
+            .Roll(r) if r.slam.to_u64() == mv => { return .Some(.BallDown) },
+            .Shell(s) if s.next.to_u64() == mv => { return .Some(.LetGo) },
+            _ => {},
+        }
+    }
+    .None
+}
+
+/// A roll that ends without a blow, by its brake or on a shield. The player never starts it, so no page lists it.
+priv fn ends_a_roll(def: sim.FighterDef, mv: u64) -> bool {
+    for m in def.moves {
+        for e in m.events { if e.kind is .Roll(r) { if r.brake.to_u64() == mv || r.bounce.to_u64() == mv { return true } } }
+    }
+    false
+}
+
+priv fn catches(m: sim.MoveDef) -> bool { m.hitboxes.any({ h => h.kind == .Grab }) }
+
+/// How to start any move of a fighter, extra ones included.
+priv fn Labels.start(l: Labels, def: sim.FighterDef, names: [str], mv: u64) -> str {
+    let how = l.start_anywhere(def, names, mv)
+    if def.moves[mv].on_ground.is_some() { how.push(", in the air") }
+    how
+}
+
+priv fn Labels.start_anywhere(l: Labels, def: sim.FighterDef, names: [str], mv: u64) -> str {
+    let .Some(origin) = origin_of(def, mv) else {
+        return match names[mv] {
+            // A route names the grab alone. Here the three are side by side.
+            "DashGrab" => "Dash + ${l.grab}",
+            "PivotGrab" => "Turn in a run + ${l.grab}",
+            "ThrowForward" | "ThrowBack" | "ThrowUp" | "ThrowDown" => "${l.press(names[mv])} while holding",
+            _ => l.press(names[mv]),
+        }
+    }
+    match origin.link {
+        .Attack => "${l.attack} again",
+        .Special => "${l.special} again",
+        .Catch => "On a catch",
+        .Hit => "On a hit",
+        .Always => "After ${def.moves[origin.from].name}",
+        .Land => "On landing",
+        .Counter => "On a blow taken",
+        .Ground => "${l.start_anywhere(def, names, origin.from)}, on the ground",
+        .AimDown => "${sentence(l.side)} + ${l.down} + ${l.special}, in the air",
+        .Back => "Back on a catch",
+        .Up => "${sentence(l.up)} on a catch",
+        .Down => "${sentence(l.down)} on a catch",
+        .BallAttack => "${l.attack} as a ball",
+        .BallDown => "${sentence(l.down)} as a ball",
+        .LetGo => "Let go of ${l.special}",
+    }
+}
+
+/// As short as it can be written, to the hundredth.
+priv fn short_number(x: f32) -> str {
+    let text = ""
+    ron.push_f32(mut text, (x * 100.0).round() / 100.0)
+    if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text }
+}
+
+/// One hit of a move, or a series of equal ones. Two damages when it depends on what touches, or on when.
+@derive(Copy)
+priv struct Blow { first: u16, low: f32, high: f32, times: u16 }
+
+/// The hits of a move in the order they come out, one for each hit group.
+priv fn blows_of(m: sim.MoveDef) -> Vec<Blow> {
+    let blows: Vec<Blow> = []
+    for group in 0..8u8 {
+        let blow = Blow { first: 0xffff, low: std.f32.MAX, high: 0.0, times: 0 }
+        for h in m.hitboxes {
+            if h.group != group || h.kind != .Strike { continue }
+            blow.first = std.num.min(blow.first, h.frames.0)
+            blow.low = blow.low.min(h.hit.damage)
+            blow.high = blow.high.max(h.hit.damage)
+            // The group forgets who it has hit every `rehit` frames.
+            let times = if h.rehit > 0 { (h.frames.1 - h.frames.0) / h.rehit + 1 } else { 1 }
+            blow.times = std.num.max(blow.times, times)
+        }
+        if blow.times > 0 { blows.push(blow) }
+    }
+    blows.sort_by { a, b => a.first.cmp(b.first) }
+    let out: Vec<Blow> = []
+    for blow in blows {
+        let last = out.len()
+        if last > 0 && out[last - 1].low == blow.low && out[last - 1].high == blow.high {
+            out[last - 1].times += blow.times
+        } else {
+            out.push(blow)
+        }
+    }
+    out
+}
+
+priv fn between(low: f32, high: f32) -> str {
+    if low == high { short_number(high) } else { "${short_number(low)}–${short_number(high)}" }
+}
+
+/// What a move deals, such as "7–11", or "1.6×4 + 3.5" for several hits.
+fn damage_text(def: sim.FighterDef, mv: u64) -> str {
+    let m: view sim.MoveDef = def.moves[mv]
+    if catches(m) { return "Grab" }
+    if m.kind == .Throw {
+        // Its blows, then the release: nobody escapes in between.
+        let sum: f32 = 0.0
+        for h in m.hitboxes { sum += h.hit.damage }
+        return short_number(sum)
+    }
+    let text = ""
+    for blow in blows_of(m) {
+        if !text.is_empty() { text.push(" + ") }
+        text.push(between(blow.low, blow.high))
+        if blow.times > 1 { text.push("×${blow.times}") }
+    }
+    let thrown: Option<u8> = .None
+    for e in m.events {
+        match e.kind {
+            // The versions for the ground and the air throw the same one.
+            .Projectile { id, .. } if thrown != .Some(id) => {
+                thrown = .Some(id)
+                let damage = short_number(def.projectiles[id].hit.damage)
+                text.push(if text.is_empty() { damage } else { ", shot $damage" })
+            },
+            .Pull => {
+                if def.mechanic is .Threads(rules) {
+                    text.push(between(def.projectiles[rules.recall].hit.damage, def.projectiles[rules.burst].hit.damage))
+                }
+            },
+            .Shell(_) => text.push("Closed"),
+            _ => {},
+        }
+    }
+    text
+}
+
+/// First frame that can hurt, catch or stop a blow, counted from 1 like the frame data of training mode. 0 without any.
+fn startup_of(def: sim.FighterDef, mv: u64) -> u16 {
+    let m: view sim.MoveDef = def.moves[mv]
+    let first: u16 = 0xffff
+    // The hitboxes of a throw have no frames: they strike on its events.
+    for h in m.hitboxes { if h.frames.0 > 0 { first = std.num.min(first, h.frames.0) } }
+    for e in m.events {
+        match e.kind {
+            .Blow(_) | .Release | .Pull | .Shell(_) => { first = std.num.min(first, e.frame) },
+            .Projectile { id, .. } => { first = std.num.min(first, e.frame + def.projectiles[id].delay) },
+            _ => {},
+        }
+    }
+    if first == 0xffff { 0 } else { first }
+}
+
+/// The page of a slot. Moves that come out of another one follow it.
+priv fn page_of(kind: sim.MoveKind) -> u64 {
+    match kind {
+        .Ground | .Smash => GROUND_PAGE,
+        .Aerial | .Getup | .LedgeAttack => AIR_PAGE,
+        .Grab | .Pummel | .Throw => GRABS_PAGE,
+        .Special => SPECIALS_PAGE,
+    }
+}
+
+/// A move, then everything that comes out of it.
+priv fn add_family(look: content.FighterLook, def: sim.FighterDef, labels: Labels, mv: u64, mut rows: Vec<MoveRow>) {
+    let startup = startup_of(def, mv)
+    rows.push(MoveRow {
+        mv,
+        name: def.moves[mv].name.clone(),
+        press: labels.start(def, look.moves, mv),
+        damage: damage_text(def, mv),
+        startup: if startup > 0 { "$startup" } else { "-" },
+        about: look.about[mv].clone(),
+    })
+    for next in sim.Slot.COUNT..def.moves.len() {
+        if origin_of(def, next) is .Some(origin) {
+            if origin.from == mv { add_family(look, def, labels, next, mut rows) }
+        }
+    }
+}
+
+/// Every move of a fighter, page by page.
+fn move_rows(content: content.Content, fighter: u8, labels: Labels) -> Vec<Vec<MoveRow>> {
+    let def: view sim.FighterDef = content.game.fighters[fighter]
+    let look: view content.FighterLook = content.fighters[fighter]
+    let pages: Vec<Vec<MoveRow>> = [[], [], [], []]
+    for slot in 0..sim.Slot.COUNT { add_family(look, def, labels, slot, mut pages[page_of(def.moves[slot].kind)]) }
+    pages
+}
+
+/// The numbers behind what only this fighter does.
+fn mechanic_facts(def: sim.FighterDef) -> Vec<Fact> {
+    match def.mechanic {
+        .Signature { strokes, damage, knockback } => [
+            Fact { what: "Strokes in a full seal", value: "$strokes" },
+            Fact { what: "Damage of the stamp", value: "×${short_number(damage)}" },
+            Fact { what: "Knockback of the stamp", value: "×${short_number(knockback)}" },
+        ],
+        .Echo { projectile } => [
+            Fact { what: "Damage of an echo", value: short_number(def.projectiles[projectile].hit.damage) },
+            Fact { what: "Frames before it rings", value: "${def.projectiles[projectile].delay}" },
+        ],
+        .Threads(rules) => [
+            Fact { what: "Quills in her crest", value: "${rules.quills}" },
+            Fact { what: "Damage of a pulled quill", value: short_number(def.projectiles[rules.recall].hit.damage) },
+            Fact { what: "Quills in one pull for a burst", value: "${rules.burst_at}" },
+            Fact { what: "Damage of the burst", value: short_number(def.projectiles[rules.burst].hit.damage) },
+        ],
+        .Downhill(rules) => [
+            Fact { what: "Rows of scales", value: "${rules.rows}" },
+            Fact { what: "Frames of roll that light one", value: "${rules.every}" },
+            Fact { what: "Damage added by each row", value: "+${short_number(rules.damage * 100.0)}%" },
+            Fact { what: "Knockback added by each row", value: "+${short_number(rules.knockback * 100.0)}%" },
+        ],
+        .None => blade_facts(def),
+    }
+}
+
+/// The moves that hit harder with the strongest part of the blade than with the rest of it, on the same frame.
+priv fn blade_facts(def: sim.FighterDef) -> Vec<Fact> {
+    let facts: Vec<Fact> = []
+    for m in def.moves {
+        let steel: f32 = 0.0
+        let gold: f32 = 0.0
+        for h in m.hitboxes {
+            if h.hit.effect != .Cleave { continue }
+            for other in m.hitboxes {
+                if other.hit.effect != .Cleave && other.group == h.group && other.frames.0 == h.frames.0 {
+                    steel = steel.max(h.hit.damage)
+                    gold = gold.max(other.hit.damage)
+                }
+            }
+        }
+        if steel > 0.0 {
+            facts.push(Fact { what: "${m.name}, at the guard", value: short_number(steel) })
+            facts.push(Fact { what: "${m.name}, at the tip", value: short_number(gold) })
+        }
+    }
+    facts
+}

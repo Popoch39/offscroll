@@ -1,6 +1,6 @@
 /// Online matches: a lobby to agree on the match, then rollback over GGRS.
 ///
-///     let identity = net.Identity.new(VERSION, data_hash, data)
+///     let identity = net.Identity.new(net.simulation_print(data), data_hash, data)
 ///     let lobby = net.Lobby.host(7000, identity, net.Player {})?
 ///     // Once per frame. The host calls `lobby.start(..)` when everyone is ready.
 ///     if lobby.poll(data)? is .Some(session) { .. }
@@ -93,8 +93,9 @@ impl std.Show for Error {
             .BadAddress(text) => s.push("\"$text\" is not an address"),
             .NoAnswer => s.push("the host does not answer"),
             .Refused(reason) => s.push(match reason {
-                .Build => "the host runs another version of the game",
+                .Protocol => "the host runs another version of the game",
                 .Content => "the host has different fighter or stage data",
+                .Simulation => "the host's game does not play by the same rules",
                 .Full => "the lobby is full",
                 .Started => "the match has already started",
             }),

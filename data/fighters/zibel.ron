@@ -3,6 +3,12 @@
 (
     name: "Zibel",
     title: "The Ermine Scribe",
+    // The words of the move list. No numbers here: the list reads them in the moves and the mechanic below.
+    style: (
+        mechanic: "Signature",
+        rule: "Each different move that lands paints one stroke of her seal on the victim. Once the seal is full, her next smash or special stamps it and hits much harder. Vary your moves before you finish.",
+        weakness: "Anything that catches her. She is so light that one clean hit sends her far, and her best blows only land with the tip of her tail.",
+    ),
     portrait: [(part: "z.head", at: (-206, 6), angle: 2, scale: (0.8, 0.8))],
     clips: ["zibel", "zibel_extra"],
     attributes: (
@@ -143,11 +149,13 @@
         // ---------------------------------------------------------------- specials
         (
             id: "SpecialNeutral", name: "Flicked Ink", clip: "special_neutral", total: 41, landing: Continue,
+            about: "Flicks a quick drop of ink straight ahead, to make them move first.",
             events: [(14, Projectile(name: "dart", point: "near", angle: 3)), (13, Cue("flick"))],
         ),
         (
             // She becomes the line, then the line cuts everything it crossed. It carries her as far in the air, once.
             id: "SpecialSide", name: "One Stroke", clip: "special_side", total: 42, landing_lag: 14, landing: Continue, once_per_air: true, ledge_from: 18,
+            about: "Turns into a line, then cuts everything she crossed. In the air it works once until she lands.",
             hits: [
                 (frames: (21, 22), when: Ground, point: "body", reach: (-44, 0), radius: 2.4, hit: (damage: 10, angle: 64, growth: 72, base: 62, effect: Slash, clank: Transcendent, direction: Forward)),
                 (frames: (21, 22), when: Air, point: "body", reach: (-38, 0), radius: 2.4, hit: (damage: 10, angle: 64, growth: 72, base: 62, effect: Slash, clank: Transcendent, direction: Forward)),
@@ -171,6 +179,7 @@
         (
             // The recovery. On the ground she stays there: see SpecialUpGround.
             id: "SpecialUp", name: "Flourish", clip: "special_up", total: 42, helpless: true, landing_lag: 24, ledge_from: 14, on_ground: Some("SpecialUpGround"),
+            about: "Spins upward and hits all the way. It is her recovery, and she falls helpless after it.",
             hits: [
                 (frames: (8, 25), point: "tail", to: "body", radius: 3, rehit: 4, hit: (damage: 1.3, angle: 367, set: 20, effect: Slash, sdi: 0.6)),
                 (frames: (27, 29), point: "tail", to: "body", radius: 3.45, group: 1, hit: (damage: 4, angle: 75, growth: 120, base: 58, effect: Slash)),
@@ -185,6 +194,7 @@
         (
             // A whirl on the spot that draws in both sides, then throws everyone up. Quick out of a shield, slow to end.
             id: "SpecialUpGround", kind: Special, name: "Whirling Hand", clip: "special_up_ground", total: 54, landing: Continue,
+            about: "Whirls on the spot, draws in both sides, then throws everyone up. Quick out of a shield, slow to end.",
             hits: [
                 (frames: (6, 29), point: "body", offset: (-9.75, 0), reach: (19.5, 0), radius: 3.75, rehit: 4, hit: (damage: 1.5, angle: 367, hitlag: 0.5, effect: Slash, sdi: 0.5)),
                 (frames: (31, 33), point: "body", offset: (-9, 2.25), reach: (18, 0), radius: 5.25, group: 1, hit: (damage: 5, angle: 84, growth: 140, base: 60, hitlag: 1.4, effect: Slash)),
@@ -194,6 +204,7 @@
         (
             // Hangs for a moment, then dives and drags along whoever it meets. The landing splashes them away.
             id: "SpecialDown", name: "Falling Drop", clip: "special_down", total: 54, landing_lag: 14, once_per_air: true, ledge_from: 20, on_ground: Some("SpecialDownGround"),
+            about: "Hangs for a moment, then dives and drags along whoever she meets.",
             hits: [(frames: (12, 38), point: "near", to: "hip", radius: 3, rehit: 5, hit: (damage: 2, angle: 367, hitlag: 0.5, effect: Slash, sdi: 0.6))],
             follow_up: (next: "SpecialDownLand", window: (8, 54), trigger: Land),
             events: [
@@ -208,12 +219,14 @@
         ),
         (
             id: "SpecialDownLand", kind: Special, name: "Splash", clip: "special_down_land", total: 30, landing: Continue,
+            about: "The end of the dive splashes everyone around her away.",
             hits: [(frames: (2, 5), point: "hip", offset: (-11.25, 0), reach: (22.5, 0), radius: 3.75, hit: (damage: 7, angle: 76, growth: 66, base: 68))],
             events: [(1, Velocity(x: 0.5)), (2, Cue("spill"))],
         ),
         (
             // Clears both sides at once, and sends high enough to follow.
             id: "SpecialDownGround", kind: Special, name: "Overturned Inkwell", clip: "special_down_ground", total: 40, landing: Continue,
+            about: "Spills ink on both sides at once, and sends high enough to follow.",
             hits: [(frames: (12, 15), point: "hip", offset: (-12, 0), reach: (24, 0), radius: 4.13, hit: (damage: 10, angle: 78, growth: 72, base: 66))],
             events: [(12, Cue("spill"))],
         ),
@@ -313,6 +326,7 @@
         // ---------------------------------------------------------------- final smash
         (
             id: "FinalSmash", name: "Last Page", clip: "final_smash", total: 84, landing_lag: 20,
+            about: "Rushes ahead in a storm of strokes, then ends the page with one great cut.",
             hits: [
                 (frames: (24, 48), point: "tail", to: "body", radius: 4.5, rehit: 5, hit: (damage: 3, angle: 367, set: 20, effect: Slash, sdi: 0, clank: Transcendent)),
                 (frames: (54, 57), point: "tail", to: "body", radius: 8.25, group: 1, hit: (damage: 16, angle: 361, growth: 92, base: 48, effect: Slash, clank: Transcendent, direction: Forward)),
