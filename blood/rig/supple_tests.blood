@@ -1,0 +1,114 @@
+namespace rig
+
+priv const FRAME: f32 = 1.0 / 120.0
+
+/// A pose given to a body that has been in it for a while, so that only what follows moves it.
+priv fn rested(pose: Pose, strain: Strain) -> Supple {
+    let s = Supple.new()
+    let shown = pose
+    s.step(mut shown, strain, FRAME)
+    s
+}
+
+priv fn upright() -> Pose {
+    let pose = Pose {}
+    pose.set(.Hy, -280.0)
+    pose.set(.A1, -85.0)
+    pose.set(.A2, -70.0)
+    pose.set(.Hd, 5.0)
+    pose.set(.NA, 40.0)
+    pose
+}
+
+test "a body starts late, goes past the pose, then settles on it" {
+    let s = rested(upright(), Strain {})
+    let goal = upright()
+    goal.set(.A2, -40.0)
+    let farthest: f32 = -100.0
+    for i in 0..240 {
+        let shown = goal
+        s.step(mut shown, Strain {}, FRAME)
+        if i == 0 { assert shown.get(.A2) < -45.0 }
+        farthest = farthest.max(shown.get(.A2))
+    }
+    assert farthest > -38.0
+    let shown = goal
+    s.step(mut shown, Strain {}, FRAME)
+    // Only its breath is left.
+    assert (shown.get(.A2) + 40.0).abs() < 2.0
+}
+
+test "a sudden stop carries the head forward" {
+    let running = Strain { velocity: [5000.0, 0.0] }
+    let s = rested(upright(), running)
+    let farthest: f32 = -100.0
+    for _ in 0..20 {
+        let shown = upright()
+        s.step(mut shown, Strain {}, FRAME)
+        farthest = farthest.max(shown.get(.A2))
+    }
+    assert farthest > -66.0
+}
+
+test "turning around is not a jolt" {
+    let s = rested(upright(), Strain { velocity: [5000.0, 0.0] })
+    let turned = Strain { velocity: [-5000.0, 0.0], facing: -1.0 }
+    let shown = upright()
+    s.step(mut shown, turned, FRAME)
+    assert (shown.get(.A2) + 70.0).abs() < 0.5
+}
+
+test "a landing bends the knees, and no body rises off its legs" {
+    let s = rested(upright(), Strain { velocity: [0.0, 6000.0], planted: false })
+    let lowest: f32 = -1000.0
+    let highest: f32 = 0.0
+    for _ in 0..120 {
+        let shown = upright()
+        s.step(mut shown, Strain {}, FRAME)
+        lowest = lowest.max(shown.get(.Hy))
+        highest = highest.min(shown.get(.Hy))
+        // The feet stay on the floor.
+        assert shown.get(.Lx) == upright().get(.Lx) || s.hanging > 0.0
+    }
+    assert lowest > -252.0
+    assert highest >= -280.0 - LIFT - 1.0
+}
+
+test "hands on a ledge do not slip" {
+    let hanging = Strain { planted: false, holding: true }
+    let s = rested(upright(), hanging)
+    for i in 0..400 {
+        let shown = upright()
+        shown.set(.HeadAng, (i % 40).to_f32())
+        s.step(mut shown, hanging, FRAME)
+        for p in [P.NA, P.FA, P.NR, P.FR, P.Hx, P.Hy, P.A1, P.A2] { assert shown.get(p) == upright().get(p) }
+    }
+}
+
+test "the frame rate does not change the give" {
+    let slow = rested(upright(), Strain {})
+    let fast = rested(upright(), Strain {})
+    let goal = upright()
+    goal.set(.A2, -40.0)
+    let a = goal
+    let b = goal
+    for _ in 0..6 {
+        a = goal
+        slow.step(mut a, Strain {}, 1.0 / 60.0)
+    }
+    for _ in 0..24 {
+        b = goal
+        fast.step(mut b, Strain {}, 1.0 / 240.0)
+    }
+    assert (a.get(.A2) - b.get(.A2)).abs() < 1.5
+}
+
+test "a body that turns around never looks like a sheet of paper" {
+    for i in 0..41 {
+        let pose = Pose {}
+        pose.set(.Sx, 1.0)
+        pose.set(.Sy, 1.0)
+        pose.set(.Yaw, i.to_f32() * 0.05 - 1.0)
+        assert pose.painted_placement().0[0].abs() >= THICKNESS * 0.99
+    }
+}

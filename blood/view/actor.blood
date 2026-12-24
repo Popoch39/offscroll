@@ -415,6 +415,13 @@ fn Actor.fling(mut a: Actor, m: Moment, look: content.FighterLook, flown: [f32; 
         }
     } else {
         a.limp.stiffen()
+        let speed = length(flown)
+        if f.hitlag == 0 && speed > 1.0 {
+            // A dash, a jump or a fast fall pulls the brush a little. Less on a strike, whose limb has to be where it hits.
+            let def = m.content.game.fighters[f.def.to_u64()]
+            let strength = (if strikes(f, def) { 0.03 } else { 0.1 }) * smoothstep(2500.0, 8500.0, speed)
+            wanted = [flown[0] / speed * strength, flown[1] / speed * strength]
+        }
     }
     // Gone at once on contact, where the squash takes over.
     let keep = if f.hitlag > 0 { 0.0 } else { (-m.dt * 26.0).exp() }
