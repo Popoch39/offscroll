@@ -41,7 +41,7 @@ film() {
         -c:v libx264 -crf 16 -pix_fmt yuv420p "$out/$1-$name.mp4"
     rm -r "$frames"
 }
-for fighter in zibel ghanta brame istra; do
+for fighter in zibel ghanta brame istra kawara; do
     for scene in "${scenes[@]}"; do
         [[ "$fighter" == *"${2:-}"* && "${scene%%|*}" == *"${3:-}"* ]] || continue
         film "$fighter" "$scene" &
