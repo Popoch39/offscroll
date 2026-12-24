@@ -95,6 +95,7 @@ fn strain(before: sim.Fighter, f: sim.Fighter, def: sim.FighterDef) -> rig.Strai
         velocity: [moved[0] * pace * f.facing, moved[1] * pace],
         planted: f.grounded(),
         striking: strikes(f, def),
+        holding: f.action is .LedgeSnap | .LedgeHang | .LedgeGetup | .LedgeRoll | .LedgeJump,
         idle: is_thrown(f) || is_carried(f),
     }
 }

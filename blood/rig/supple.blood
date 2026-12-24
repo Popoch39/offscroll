@@ -31,33 +31,33 @@ enum Push {
 
 /// From the hips outward: the further, the looser. A skeleton ignores the values it does not have.
 priv const FLESH: [Flesh; 26] = [
-    Flesh { param: P.Hx, weight: 0.2, pace: 4.6, damping: 0.5, reach: 26.0, push: Push.Slide(0, 0.07), breath: 0.0 },
-    Flesh { param: P.Px, weight: 0.2, pace: 4.2, damping: 0.5, reach: 26.0, push: Push.Slide(0, 0.07), breath: 0.0 },
-    Flesh { param: P.Hy, weight: 0.22, pace: 4.4, damping: 0.42, reach: 52.0, push: Push.Slide(1, 0.17), breath: 3.0 },
-    Flesh { param: P.Py, weight: 0.22, pace: 4.0, damping: 0.42, reach: 52.0, push: Push.Slide(1, 0.17), breath: 3.0 },
-    Flesh { param: P.A1, weight: 0.24, pace: 5.6, damping: 0.46, reach: 9.0, push: Push.Swing(2400.0), breath: 0.5 },
-    Flesh { param: P.A2, weight: 0.38, pace: 5.2, damping: 0.42, reach: 15.0, push: Push.Swing(1700.0), breath: 1.2 },
-    Flesh { param: P.A3, weight: 0.46, pace: 4.8, damping: 0.4, reach: 18.0, push: Push.Swing(1500.0), breath: 1.4 },
-    Flesh { param: P.K1, weight: 0.46, pace: 4.6, damping: 0.4, reach: 15.0, push: Push.Swing(1500.0), breath: 1.2 },
-    Flesh { param: P.K2, weight: 0.52, pace: 4.3, damping: 0.38, reach: 17.0, push: Push.Swing(1300.0), breath: 1.4 },
-    Flesh { param: P.Hd, weight: 0.56, pace: 4.2, damping: 0.36, reach: 22.0, push: Push.Swing(1200.0), breath: 1.8 },
-    Flesh { param: P.Body, weight: 0.32, pace: 4.2, damping: 0.42, reach: 12.0, push: Push.Swing(2000.0), breath: 0.9 },
-    Flesh { param: P.Nx, weight: 0.4, pace: 4.0, damping: 0.4, reach: 26.0, push: Push.Slide(0, 0.05), breath: 1.5 },
-    Flesh { param: P.Ny, weight: 0.4, pace: 4.0, damping: 0.4, reach: 26.0, push: Push.Slide(1, 0.05), breath: 2.0 },
-    Flesh { param: P.HeadAng, weight: 0.5, pace: 3.9, damping: 0.36, reach: 20.0, push: Push.Swing(1300.0), breath: 1.6 },
-    Flesh { param: P.NA, weight: 0.34, pace: 5.0, damping: 0.4, reach: 30.0, push: Push.Swing(760.0), breath: 2.4 },
-    Flesh { param: P.FA, weight: 0.44, pace: 4.4, damping: 0.38, reach: 36.0, push: Push.Swing(640.0), breath: 3.0 },
-    Flesh { param: P.NR, weight: 0.3, pace: 5.4, damping: 0.42, reach: 0.14, push: Push.None, breath: 0.012 },
-    Flesh { param: P.FR, weight: 0.34, pace: 4.9, damping: 0.4, reach: 0.16, push: Push.None, breath: 0.016 },
+    Flesh { param: P.Hx, weight: 0.26, pace: 4.6, damping: 0.5, reach: 26.0, push: Push.Slide(0, 0.07), breath: 0.0 },
+    Flesh { param: P.Px, weight: 0.26, pace: 4.2, damping: 0.5, reach: 26.0, push: Push.Slide(0, 0.07), breath: 0.0 },
+    Flesh { param: P.Hy, weight: 0.3, pace: 4.4, damping: 0.42, reach: 52.0, push: Push.Slide(1, 0.17), breath: 3.0 },
+    Flesh { param: P.Py, weight: 0.3, pace: 4.0, damping: 0.42, reach: 52.0, push: Push.Slide(1, 0.17), breath: 3.0 },
+    Flesh { param: P.A1, weight: 0.34, pace: 5.6, damping: 0.46, reach: 9.0, push: Push.Swing(2400.0), breath: 0.5 },
+    Flesh { param: P.A2, weight: 0.5, pace: 5.2, damping: 0.42, reach: 15.0, push: Push.Swing(1700.0), breath: 1.2 },
+    Flesh { param: P.A3, weight: 0.6, pace: 4.8, damping: 0.4, reach: 18.0, push: Push.Swing(1500.0), breath: 1.4 },
+    Flesh { param: P.K1, weight: 0.58, pace: 4.6, damping: 0.4, reach: 15.0, push: Push.Swing(1500.0), breath: 1.2 },
+    Flesh { param: P.K2, weight: 0.64, pace: 4.3, damping: 0.38, reach: 17.0, push: Push.Swing(1300.0), breath: 1.4 },
+    Flesh { param: P.Hd, weight: 0.7, pace: 4.2, damping: 0.36, reach: 22.0, push: Push.Swing(1200.0), breath: 1.8 },
+    Flesh { param: P.Body, weight: 0.42, pace: 4.2, damping: 0.42, reach: 12.0, push: Push.Swing(2000.0), breath: 0.9 },
+    Flesh { param: P.Nx, weight: 0.5, pace: 4.0, damping: 0.4, reach: 26.0, push: Push.Slide(0, 0.05), breath: 1.5 },
+    Flesh { param: P.Ny, weight: 0.5, pace: 4.0, damping: 0.4, reach: 26.0, push: Push.Slide(1, 0.05), breath: 2.0 },
+    Flesh { param: P.HeadAng, weight: 0.64, pace: 3.9, damping: 0.36, reach: 20.0, push: Push.Swing(1300.0), breath: 1.6 },
+    Flesh { param: P.NA, weight: 0.46, pace: 5.0, damping: 0.4, reach: 30.0, push: Push.Swing(760.0), breath: 2.4 },
+    Flesh { param: P.FA, weight: 0.56, pace: 4.4, damping: 0.38, reach: 36.0, push: Push.Swing(640.0), breath: 3.0 },
+    Flesh { param: P.NR, weight: 0.4, pace: 5.4, damping: 0.42, reach: 0.14, push: Push.None, breath: 0.012 },
+    Flesh { param: P.FR, weight: 0.44, pace: 4.9, damping: 0.4, reach: 0.16, push: Push.None, breath: 0.016 },
     Flesh { param: P.NH, weight: 0.6, pace: 4.6, damping: 0.34, reach: 34.0, push: Push.None, breath: 3.0 },
     Flesh { param: P.FH, weight: 0.6, pace: 4.2, damping: 0.34, reach: 34.0, push: Push.None, breath: 3.5 },
     // Feet, which only hang in the air.
-    Flesh { param: P.Lx, weight: 0.4, pace: 4.2, damping: 0.4, reach: 54.0, push: Push.Slide(0, 0.12), breath: 0.0 },
-    Flesh { param: P.Ly, weight: 0.4, pace: 4.0, damping: 0.4, reach: 54.0, push: Push.Slide(1, 0.14), breath: 0.0 },
-    Flesh { param: P.La, weight: 0.5, pace: 4.4, damping: 0.36, reach: 34.0, push: Push.None, breath: 0.0 },
-    Flesh { param: P.Rx, weight: 0.4, pace: 3.7, damping: 0.4, reach: 60.0, push: Push.Slide(0, 0.14), breath: 0.0 },
-    Flesh { param: P.Ry, weight: 0.4, pace: 3.5, damping: 0.4, reach: 60.0, push: Push.Slide(1, 0.16), breath: 0.0 },
-    Flesh { param: P.Ra, weight: 0.5, pace: 4.0, damping: 0.36, reach: 34.0, push: Push.None, breath: 0.0 },
+    Flesh { param: P.Lx, weight: 0.5, pace: 4.2, damping: 0.4, reach: 54.0, push: Push.Slide(0, 0.12), breath: 5.0 },
+    Flesh { param: P.Ly, weight: 0.5, pace: 4.0, damping: 0.4, reach: 54.0, push: Push.Slide(1, 0.14), breath: 7.0 },
+    Flesh { param: P.La, weight: 0.5, pace: 4.4, damping: 0.36, reach: 34.0, push: Push.None, breath: 4.0 },
+    Flesh { param: P.Rx, weight: 0.5, pace: 3.7, damping: 0.4, reach: 60.0, push: Push.Slide(0, 0.14), breath: 6.0 },
+    Flesh { param: P.Ry, weight: 0.5, pace: 3.5, damping: 0.4, reach: 60.0, push: Push.Slide(1, 0.16), breath: 8.0 },
+    Flesh { param: P.Ra, weight: 0.5, pace: 4.0, damping: 0.36, reach: 34.0, push: Push.None, breath: 5.0 },
 ]
 priv const FEET: u64 = 20
 
@@ -77,6 +77,8 @@ pub struct Strain {
     pub planted: bool = true
     /// A limb is about to strike, or strikes.
     pub striking: bool = false
+    /// The hands hold the ledge: only the head and the legs swing.
+    pub holding: bool = false
     /// Something else moves the limbs: the body only gets back to the pose.
     pub idle: bool = false
 }
@@ -94,6 +96,7 @@ pub struct Supple {
     /// 1 while a limb strikes, 1 while the feet hang.
     priv firm: f32 = 0.0
     priv hanging: f32 = 0.0
+    priv holding: bool = false
     priv live: bool = false
 }
 
@@ -125,7 +128,8 @@ pub fn Supple.step(mut s: Supple, mut pose: Pose, strain: Strain, dt: f32) {
             }
             pull_flesh(mut s.give[i], flesh, if strain.idle { 0.0 } else { gap * flesh.weight }, steps.to_u32(), h)
         }
-        s.time += time
+        // The air shakes a body faster than breath does.
+        s.time += time * (1.0 + 0.9 * s.hanging)
         // Half a turn a second, all parts together, is already a move.
         let still = 1.0 - (moved / time / 180.0).min(1.0)
         s.calm += (still - s.calm) * (1.0 - num.expf(-time * (if still < s.calm { 20.0 } else { 3.0 })))
@@ -133,6 +137,7 @@ pub fn Supple.step(mut s: Supple, mut pose: Pose, strain: Strain, dt: f32) {
         s.hanging += ((if strain.planted { 0.0 } else { 1.0 }) - s.hanging) * (1.0 - num.expf(-time * (if strain.planted { 60.0 } else { 12.0 })))
     }
     for i in 0..FLESH.len() { s.last[i] = pose.get(FLESH[i].param) }
+    s.holding = strain.holding
     s.bend(mut pose, strain.idle)
 }
 
@@ -142,18 +147,21 @@ pub fn Supple.hold(s: Supple, mut pose: Pose) { s.bend(mut pose, false) }
 priv fn Supple.bend(s: Supple, mut pose: Pose, idle: bool) {
     let kept = lerp(1.0, FIRM, s.firm)
     let calm = if idle { 0.0 } else { s.calm * s.calm * (1.0 - s.firm) }
+    // In the air the wind shakes what the ground would hold still.
+    let wind = 1.0 + 1.8 * s.hanging
     for i in 0..FLESH.len() {
         let flesh = FLESH[i]
+        if s.holding && i < FEET && flesh.param != P.Hd && flesh.param != P.HeadAng { continue }
         let give = s.give[i][0]
         // Harder to push the further it already is.
         let shown = give / (1.0 + give.abs() / flesh.reach) * kept
-        if i >= FEET { shown *= s.hanging }
         if flesh.param == P.Hy || flesh.param == P.Py { shown = shown.max(-LIFT) }
         if flesh.breath > 0.0 {
             // Two paces that never meet again, from the hips to the head.
             let late = i.to_f32() * 0.45
-            shown += (wave(s.time * 2.5 - late) + 0.5 * wave(s.time * 4.1 - late * 1.7)) * flesh.breath * calm
+            shown += (wave(s.time * 2.5 - late) + 0.5 * wave(s.time * 4.1 - late * 1.7)) * flesh.breath * calm * wind
         }
+        if i >= FEET { shown *= s.hanging }
         pose.set(flesh.param, pose.get(flesh.param) + shown)
     }
 }
