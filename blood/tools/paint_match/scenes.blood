@@ -197,6 +197,43 @@ fn scenes() -> Vec<Scene> {
                 Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
             ])
         },
+        // Three rows lit by one long roll, then all of them spent on the smash.
+        Scene {
+            shots: every(4, 150, 4),
+            ..versus("kawara_rows", [4, 0], Setup { percents: [0.0, 60.0], ..facing(-60.0, 40.0) }, [
+                Hold { player: 0, from: 5, to: 62, stick: R, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 90, to: 92, stick: R, buttons: sim.button.ATTACK | sim.button.SPECIAL },
+            ])
+        },
+        // The ball bumps them up, and the punch meets them.
+        Scene {
+            shots: every(4, 110, 2),
+            ..versus("kawara_punch", [4, 0], facing(-40.0, 5.0), [
+                Hold { player: 0, from: 5, to: 38, stick: R, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 39, to: 44, buttons: sim.button.ATTACK },
+            ])
+        },
+        // A tilt on the closed scales, then the burst.
+        Scene {
+            shots: every(4, 90, 2),
+            ..versus("kawara_shutters", [4, 2], facing(-8.0, 8.0), [
+                Hold { player: 0, from: 5, to: 32, buttons: sim.button.SPECIAL },
+                Hold { player: 1, from: 14, to: 15, stick: [-0.6, 0.0], buttons: sim.button.ATTACK },
+            ])
+        },
+        Scene {
+            shots: every(4, 110, 3),
+            ..versus("kawara_eaves", [4, 0], facing(-30.0, -19.0), [
+                Hold { player: 0, from: 5, to: 6, stick: D, buttons: sim.button.SPECIAL },
+            ])
+        },
+        Scene {
+            rules: sim.Rules { final_smash: true },
+            shots: every(4, 190, 4),
+            ..versus("kawara_final", [4, 0], Setup { fight: true, ready: true, percents: [0.0, 60.0], ..facing(-50.0, -20.0) }, [
+                Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
+            ])
+        },
         Scene {
             name: "trio",
             seed: 11,

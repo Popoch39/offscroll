@@ -1,17 +1,47 @@
 /// Plays whole matches between computer players and prints a hash of every input and of the final state, to compare with
 /// the same matches in Rust. `cpu_match roster|real [from] [to] [trace]`: `real` plays the content files, read from
-/// the folder above; with `trace`, one line per tick.
+/// the folder above; with `trace`, one line per tick. `cpu_match duels <fighter> [matches] [level]` counts the wins of one
+/// fighter against each of the others, on every stage and from both sides.
 namespace tool_cpu_match
 
 priv fn mix(h: u64, x: u64) -> u64 { (h ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29) }
 
 pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, content.Error } {
+    if std.sys.Env.arg(0) == .Some("duels") {
+        let data = content.load("..")?.game
+        provide { std.tasks.PoolTasks } { duels(data, std.sys.Env.arg(1) ?? "", number(2, 100), number(3, 9).to_u8())? }
+        return
+    }
     let from = number(1, 0)
     let to = number(2, 54)
     let trace = std.sys.Env.arg(3).is_some()
     let real = (std.sys.Env.arg(0) ?? "roster") == "real"
     let data = if real { content.load("..")?.game } else { ai.arena.game() }
     for i in from..to { play_one(data, i, trace)? }
+}
+
+priv fn duels(data: sim.GameData, name: str, matches: u64, level: u8) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    for a in 0..data.fighters.len() {
+        if data.fighters[a].name != name { continue }
+        for b in 0..data.fighters.len() {
+            if a == b { continue }
+            let reports = std.tasks.par_map_dynamic(ai.arena.jobs(matches), 1) { i =>
+                let second = i % 2 == 1
+                let own = ai.arena.entry(a.to_u8(), level)
+                let other = ai.arena.entry(b.to_u8(), level)
+                let entries = if second { [other, own] } else { [own, other] }
+                let r = ai.arena.play(data, (i / 2 % data.stages.len()).to_u8(), entries, sim.Rules {}, i + 1)
+                (r.winner == (if second { 1 } else { 0 }), r.self_destructs, r.falls)
+            }
+            let (won, own, falls) = (0u64, 0u32, 0u32)
+            for r in reports {
+                if r.0 { won += 1 }
+                own += r.1
+                falls += r.2
+            }
+            std.sys.Stdio.write_out("$name against ${data.fighters[b].name}, level $level: $won of $matches won, $own of $falls falls without a blow\n")?
+        }
+    }
 }
 
 priv fn number(i: u64, usual: u64) -> u64 needs { std.sys.Env } {
