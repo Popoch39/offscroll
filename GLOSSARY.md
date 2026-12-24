@@ -24,6 +24,10 @@ _Avoid_: Command list, movepool
 The brush strokes over a victim's damage plate that count the hits of a combo, one stroke for each.
 _Avoid_: Combo counter, score
 
+**Reaction**:
+The pose a victim takes for the part of its body that was struck, the side the blow came from and the way it sends the body. Light blows play theirs through hitstun, strong ones only while the hit freezes.
+_Avoid_: Flinch, hurt animation
+
 **Decisive hit**:
 The finishing hit on the last stock of the last opponent. Offline, it plays in slow motion.
 _Avoid_: Final hit, match point

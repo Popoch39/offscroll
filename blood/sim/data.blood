@@ -611,8 +611,6 @@ pub enum Anim {
     RollForward
     RollBack
     AirDodge
-    HurtLight
-    HurtHeavy
     Tumble
     Bounce
     Lying
@@ -642,9 +640,39 @@ pub enum Anim {
     GetupRollBack
     TechRollBack
     AirJumpBack
+    // Light blows by where they land, then strong ones by where they send the body: see `Reaction`. Each one is followed
+    // by its second version, for the next blow.
+    HurtHead
+    HurtHead2
+    HurtBody
+    HurtBody2
+    HurtLegs
+    HurtLegs2
+    HurtHeadBehind
+    HurtHeadBehind2
+    HurtBodyBehind
+    HurtBodyBehind2
+    HurtLegsBehind
+    HurtLegsBehind2
+    StruckUpHead
+    StruckUpHead2
+    StruckUpBody
+    StruckUpBody2
+    StruckAwayHead
+    StruckAwayHead2
+    StruckAwayBody
+    StruckAwayBody2
+    StruckAwayLegs
+    StruckAwayLegs2
+    StruckBehind
+    StruckBehind2
+    StruckDownHead
+    StruckDownHead2
+    StruckDownBody
+    StruckDownBody2
 }
 
-pub const Anim.COUNT: u64 = 50
+pub const Anim.COUNT: u64 = 76
 
 pub fn Anim.name(a: Anim) -> str {
     match a {
@@ -667,8 +695,6 @@ pub fn Anim.name(a: Anim) -> str {
         .RollForward => "RollForward",
         .RollBack => "RollBack",
         .AirDodge => "AirDodge",
-        .HurtLight => "HurtLight",
-        .HurtHeavy => "HurtHeavy",
         .Tumble => "Tumble",
         .Bounce => "Bounce",
         .Lying => "Lying",
@@ -698,6 +724,34 @@ pub fn Anim.name(a: Anim) -> str {
         .GetupRollBack => "GetupRollBack",
         .TechRollBack => "TechRollBack",
         .AirJumpBack => "AirJumpBack",
+        .HurtHead => "HurtHead",
+        .HurtHead2 => "HurtHead2",
+        .HurtBody => "HurtBody",
+        .HurtBody2 => "HurtBody2",
+        .HurtLegs => "HurtLegs",
+        .HurtLegs2 => "HurtLegs2",
+        .HurtHeadBehind => "HurtHeadBehind",
+        .HurtHeadBehind2 => "HurtHeadBehind2",
+        .HurtBodyBehind => "HurtBodyBehind",
+        .HurtBodyBehind2 => "HurtBodyBehind2",
+        .HurtLegsBehind => "HurtLegsBehind",
+        .HurtLegsBehind2 => "HurtLegsBehind2",
+        .StruckUpHead => "StruckUpHead",
+        .StruckUpHead2 => "StruckUpHead2",
+        .StruckUpBody => "StruckUpBody",
+        .StruckUpBody2 => "StruckUpBody2",
+        .StruckAwayHead => "StruckAwayHead",
+        .StruckAwayHead2 => "StruckAwayHead2",
+        .StruckAwayBody => "StruckAwayBody",
+        .StruckAwayBody2 => "StruckAwayBody2",
+        .StruckAwayLegs => "StruckAwayLegs",
+        .StruckAwayLegs2 => "StruckAwayLegs2",
+        .StruckBehind => "StruckBehind",
+        .StruckBehind2 => "StruckBehind2",
+        .StruckDownHead => "StruckDownHead",
+        .StruckDownHead2 => "StruckDownHead2",
+        .StruckDownBody => "StruckDownBody",
+        .StruckDownBody2 => "StruckDownBody2",
     }
 }
 

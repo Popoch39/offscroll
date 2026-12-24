@@ -54,23 +54,23 @@ test "matches always unfold the same way" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         for c in [
             Course {
-                players: 2, weather: CALM, delay: 0, seed: 1, now: 25183332326, frame: 1499, hash: 0x939507a67edcb924,
+                players: 2, weather: CALM, delay: 0, seed: 1, now: 25183332326, frame: 1499, hash: 0xdd1705ec2c891f0a,
                 rolled_back: 448, waits: 0, ahead: 0xbf7ffffc, real: 55, heard: 111, checked: 2940,
             },
             Course {
-                players: 2, weather: STORM, delay: 0, seed: 1, now: 25633332308, frame: 1483, hash: 0x1bcd2cb5e54510e7,
+                players: 2, weather: STORM, delay: 0, seed: 1, now: 25633332308, frame: 1483, hash: 0x66feb4765dc26ee6,
                 rolled_back: 2282, waits: 29, ahead: 0xc096a84f, real: 57, heard: 121, checked: 2911,
             },
             Course {
-                players: 2, weather: STORM, delay: 5, seed: 3, now: 25616665642, frame: 1500, hash: 0x4134418dcaecaa39,
+                players: 2, weather: STORM, delay: 5, seed: 3, now: 25616665642, frame: 1500, hash: 0x7bd8aefb0b4df10c,
                 rolled_back: 777, waits: 6, ahead: 0xc0adb996, real: 59, heard: 121, checked: 2934,
             },
             Course {
-                players: 3, weather: STORM, delay: 2, seed: 9, now: 25916665630, frame: 1489, hash: 0x88b0259229ea541e,
+                players: 3, weather: STORM, delay: 2, seed: 9, now: 25916665630, frame: 1489, hash: 0x125e22177111897a,
                 rolled_back: 3079, waits: 18, ahead: 0x446dd1e7, real: 84, heard: 232, checked: 3766,
             },
             Course {
-                players: 4, weather: STORM, delay: 1, seed: 7, now: 26233332284, frame: 1483, hash: 0xa3a515e86d5cb40a,
+                players: 4, weather: STORM, delay: 1, seed: 7, now: 26233332284, frame: 1483, hash: 0xa2c267ad5ddebd6a,
                 rolled_back: 8131, waits: 55, ahead: 0x44ee7037, real: 103, heard: 385, checked: 5225,
             },
         ] {
@@ -109,22 +109,22 @@ test "matches always unfold the same way" {
 
 test "the test match never changes" {
     let data = net.fixture.game()
-    assert simulation_print(data) == 7454917900498621501
+    assert simulation_print(data) == 5044230228234998627
     let state = sim.new_match(data, everyone(endless(), 5))
     let mashers: [net.fixture.Masher; 4] = [net.fixture.Masher.new(0); 4]
     for i in 0..4u64 { mashers[i] = net.fixture.Masher.new(i) }
     let events = sim.Events {}
     for expected in [
-        0x04643e90a2526e41u64,
-        0xf8315b1ad21e537du64,
-        0x50d74178c082e852u64,
-        0x0c60a12fa73488d5u64,
-        0x1bdcea40275203fdu64,
-        0x2b4ebeb2855fc65du64,
-        0x94f2855aba9ba2f5u64,
-        0x87c9c12b0b6f8181u64,
-        0x3b3046d97c76c459u64,
-        0xf605f0cb9db50d91u64,
+        0x2dea55abeee23df9u64,
+        0xa3d8782c214b29a2u64,
+        0x24cec8341f6a1e90u64,
+        0xce48b9c5c11890cau64,
+        0x7b5e5eabe7df8cfcu64,
+        0x66460d37a08abb3du64,
+        0xcad7464b4227f61bu64,
+        0x7f113fd945e23855u64,
+        0xcaf3c6695809ed92u64,
+        0x894f4082d49d1524u64,
     ] {
         assert state.hash() == expected
         for _ in 0..200u32 {

@@ -18,7 +18,7 @@
         (part: "kw.sc1b", at: (-212, 9), angle: 224, scale: (0.4, 0.4)),
         (part: "kw.head", at: (-206, 28), angle: 8, scale: (0.4, 0.4)),
     ],
-    clips: ["kawara", "kawara_extra"],
+    clips: ["kawara", "kawara_extra", "kawara_hurt"],
     attributes: (
         weight: 108, walk_speed: 0.95, walk_accel: 0.095, dash_speed: 1.8, dash_frames: 13, run_speed: 1.55, run_accel: 0.09,
         traction: 0.106, air_speed: 1.0, air_accel_base: 0.015, air_accel_add: 0.08, air_friction: 0.008,

@@ -1,0 +1,267 @@
+// Istra's reactions to a blow, by where it lands and where it sends the body: `sim/reaction.blood` picks one.
+// Hitlag holds frame 1 of a light one, then hitstun plays the rest, whatever its length. A strong one plays through hitlag
+// and holds its end. The blow comes from the front, on the right. Struck in the back, yaw -1 shows the back.
+// The crest answers before she does: every quill stands up at once, then settles last.
+(
+    skeleton: istra,
+    poses: {
+        "hurt_head": (hx: -23, hy: -182, a1: -100, a2: -108, a3: -114, hd: -46, nA: 28, nR: 0.95, nH: 10, fA: -16, fR: 0.95, fH: 0, lx: -80, rx: 57, ry: 0, ra: 0, qu: 1, qs: 1.6, ql: 1.12, qk: 0.9, qa: -14, ly: 0, la: 0),
+        "hurt_body": (hx: -65, hy: -175, a1: -86, a2: -62, a3: -38, hd: 20, nA: 12, nR: 0.95, nH: 10, fA: -14, fR: 0.95, fH: 10, lx: 0, rx: 80, qu: 1, qs: 1.7, ql: 1.15, qk: 0.9, sx: 1.03, sy: 0.97, ry: 0, ra: 0, ly: 0, la: 0),
+        "hurt_legs": (hx: -23, hy: -125, a1: -102, a2: -94, a3: -86, hd: 14, nA: 22, nR: 0.95, nH: 10, fA: -22, fR: 0.95, fH: 0, lx: 19, rx: 125, ry: -49, ra: -40, qu: 0.9, qs: 1.5, ql: 1.08, qk: 0.8, ly: 0, la: 0),
+        "hurt_head_behind": (hx: -19, hy: -182, a1: -60, a2: -48, a3: -34, hd: 30, nA: 204, nR: 0.95, nH: 10, fA: 174, fR: 0.95, fH: 10, lx: -167, ly: -42, la: 54, rx: 15, qu: 1, qs: 1.7, ql: 1.12, qk: 0.9, ry: 0, ra: 0),
+        "hurt_body_behind": (hx: 11, hy: -175, a1: -74, a2: -90, a3: -102, hd: -26, nA: 178, nR: 0.95, nH: 10, fA: 202, fR: 0.95, fH: 10, lx: -122, ly: -49, la: 58, rx: 27, qu: 0.2, qs: 0.7, ql: 1.1, qk: 0.9, ry: 0, ra: 0),
+        "hurt_legs_behind": (hx: -11, hy: -114, a1: -68, a2: -60, a3: -54, hd: -8, nA: -16, nR: 0.95, nH: 10, fA: 192, fR: 0.95, fH: 10, lx: -125, ly: -34, la: 58, rx: -38, ry: 0, ra: 36, qu: 0.9, qs: 1.5, ql: 1.08, qk: 0.8),
+        "struck_up_head": (hx: -8, hy: -252, a1: -96, a2: -106, a3: -122, hd: -86, nA: 104, nR: 0.98, nH: 0, fA: 74, fR: 0.98, fH: 0, lx: -34, ly: -44, la: 66, rx: 14, ry: -26, ra: 68, qu: 0.3, qs: 1.2, ql: 1.15, qk: 0.8, sx: 0.94, sy: 1.08),
+        "struck_up_body": (hx: -49, hy: -308, a1: -30, a2: 14, a3: 50, hd: 88, nA: 94, nR: 0.95, nH: 0, fA: 80, fR: 0.95, fH: 0, lx: -91, ly: -175, la: 80, rx: -57, ry: -160, ra: 84, qu: 1, qs: 1.9, ql: 1.2, qk: 1, sx: 0.98, sy: 1.04),
+        "struck_away_head": (hx: -26, hy: -202, a1: -122, a2: -154, a3: -174, hd: -86, nA: -12, nR: 1.02, nH: 10, fA: 22, fR: 1.02, fH: 10, lx: 80, ly: -32, la: -36, rx: 138, ry: -94, ra: -50, qu: 0.7, qs: 1.7, ql: 1.15, qk: 0.8, sx: 1.07, sy: 0.95),
+        "struck_away_body": (hx: -92, hy: -186, a1: -82, a2: -42, a3: -8, hd: 20, nA: 6, nR: 1, nH: 10, fA: -10, fR: 1, fH: 10, lx: 92, ly: -92, la: -60, rx: 112, ry: -140, ra: -68, qu: 1, qs: 2, ql: 1.2, qk: 1, sx: 1.05, sy: 0.96),
+        "struck_away_legs": (hx: -23, hy: -125, a1: -114, a2: -106, a3: -98, hd: 6, nA: 10, nR: 0.95, nH: 10, fA: -58, fR: 0.95, fH: 10, lx: 129, ly: -87, la: -60, rx: 141, ry: -156, ra: -70, qu: 0.9, qs: 1.7, ql: 1.15, qk: 0.8, sx: 1.05, sy: 0.96),
+        "struck_behind": (hx: 15, hy: -190, a1: -48, a2: -74, a3: -102, hd: -50, nA: 182, nR: 0.95, nH: 10, fA: 204, fR: 0.95, fH: 10, lx: -163, ly: -152, la: 84, rx: -129, ry: -103, ra: 78, qu: 0.1, qs: 0.8, ql: 1.15, qk: 0.9, sx: 1.05, sy: 0.97),
+        "struck_down_head": (hx: -20, hy: -112, a1: -60, a2: -4, a3: 44, hd: 96, nA: 222, nR: 1, nH: 10, fA: 252, fR: 1, fH: 10, lx: -116, rx: 68, qu: 1, qs: 1.8, ql: 1.2, qk: 1, sx: 1.1, sy: 0.9),
+        "struck_down_body": (hx: -10, hy: -66, a1: -8, a2: 8, a3: -18, hd: -18, nA: -58, nR: 1, nH: 10, fA: -124, fR: 0.98, fH: 10, lx: -162, ly: -94, la: 74, rx: -146, ry: -30, ra: 60, qu: 0.5, qs: 1.7, ql: 1.15, qk: 0.9, sx: 1.08, sy: 0.92),
+    },
+    clips: {
+        "hurt_head": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -24, hy: -179, a1: -101, a2: -113, a3: -122, hd: -53, nA: 34, fA: -8, face: "headHurt"), out),
+                (11, (hx: -17, hy: -195, a1: -97, a2: -83, a3: -73, hd: -11, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_head2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head", hx: -38, hy: -175, a1: -104, a2: -114, a3: -122, hd: -54, nA: 44, fA: 18, nR: 0.95, fR: 0.95, rx: 46, ry: 0, ra: 0, lx: -99, ly: 0, la: 0, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -41, hy: -171, a1: -105, a2: -120, a3: -131, hd: -62, nA: 47, fA: 20, face: "headHurt"), out),
+                (11, (hx: -21, hy: -192, a1: -98, a2: -85, a3: -76, hd: -13, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -72, hy: -171, a1: -85, a2: -61, a3: -35, hd: 22, nA: 20, fA: -7, face: "headHurt"), out),
+                (11, (hx: -29, hy: -192, a1: -93, a2: -69, a3: -51, hd: 9, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body", hx: -57, hy: -179, a1: -82, a2: -54, a3: -28, hd: 30, nA: 122, fA: 4, nR: 0.5, fR: 0.95, rx: 87, ry: -49, ra: -34, lx: -11, ly: 0, la: 0, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -63, hy: -176, a1: -80, a2: -51, a3: -24, hd: 34, nA: 114, fA: 9, face: "headHurt"), out),
+                (11, (hx: -27, hy: -194, a1: -92, a2: -67, a3: -48, hd: 12, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -24, hy: -115, a1: -103, a2: -97, a3: -90, hd: 15, nA: 29, fA: -14, face: "headHurt"), out),
+                (11, (hx: -17, hy: -177, a1: -98, a2: -79, a3: -65, hd: 7, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs", hx: 0, hy: -177, a1: -114, a2: -106, a3: -98, hd: 20, nA: 52, fA: -34, nR: 0.95, fR: 0.95, rx: 57, ry: -68, ra: 44, lx: -19, ly: 0, la: 0, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: 2, hy: -174, a1: -117, a2: -111, a3: -104, hd: 22, nA: 54, fA: -24, face: "headHurt"), out),
+                (11, (hx: -10, hy: -193, a1: -101, a2: -82, a3: -69, hd: 9, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_head_behind": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head_behind", yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -20, hy: -179, a1: -55, a2: -45, a3: -31, hd: 34, nA: 183, fA: 153, face: "headHurt"), out),
+                (8, (yaw: -1)),
+                (13, (hx: -15, hy: -195, a1: -85, a2: -65, a3: -49, hd: 12, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_head_behind2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_head_behind", hx: -27, hy: -179, a1: -58, a2: -42, a3: -24, hd: 46, nA: 176, fA: 208, nR: 0.95, fR: 0.95, rx: 8, ry: 0, ra: 0, lx: -182, ly: -19, la: 38, yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -29, hy: -176, a1: -53, a2: -38, a3: -20, hd: 52, nA: 160, fA: 182, face: "headHurt"), out),
+                (8, (yaw: -1)),
+                (13, (hx: -18, hy: -194, a1: -85, a2: -63, a3: -46, hd: 17, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body_behind": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body_behind", yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: 14, hy: -171, a1: -71, a2: -93, a3: -108, hd: -30, nA: 161, fA: 177, face: "headHurt"), out),
+                (8, (yaw: -1)),
+                (13, (hx: -6, hy: -192, a1: -89, a2: -77, a3: -70, hd: -5, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_body_behind2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_body_behind", hx: 4, hy: -167, a1: -66, a2: -82, a3: -92, hd: -10, nA: 216, fA: 158, nR: 0.95, fR: 0.95, rx: 19, ry: 0, ra: 0, lx: -171, ly: -23, la: 42, yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: 7, hy: -162, a1: -62, a2: -83, a3: -97, hd: -12, nA: 194, fA: 139, face: "headHurt"), out),
+                (8, (yaw: -1)),
+                (13, (hx: -9, hy: -190, a1: -87, a2: -75, a3: -67, hd: 0, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs_behind": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs_behind", yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -11, hy: -102, a1: -64, a2: -58, a3: -54, hd: -10, nA: -4, fA: 168, face: "headHurt"), out),
+                (8, (yaw: -1)),
+                (13, (hx: -13, hy: -174, a1: -88, a2: -68, a3: -55, hd: 0, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "hurt_legs_behind2": (
+            len: 20,
+            keys: [
+                (0, (like: "hurt_legs_behind", hx: 0, hy: -144, a1: -62, a2: -54, a3: -48, hd: -14, nA: 12, fA: -18, nR: 0.95, fR: 0.95, rx: -11, ry: 0, ra: 0, lx: -133, ly: -17, la: 40, yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: 2, hy: -136, a1: -57, a2: -51, a3: -47, hd: -17, nA: 20, fA: -10, face: "headHurt"), out),
+                (8, (yaw: -1)),
+                (13, (hx: -10, hy: -183, a1: -86, a2: -67, a3: -54, hd: -1, yaw: 1, face: "headHard"), io),
+                (20, (like: "stand")),
+            ],
+        ),
+        "struck_up_head": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_up_head", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -7, hy: -258, a1: -96, a2: -110, a3: -130, hd: -97, sx: 1, sy: 1), out),
+                (16, (nA: 107, fA: 77, face: "headHurt")),
+            ],
+        ),
+        "struck_up_head2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_up_head", a1: -88, a2: -114, a3: -136, hd: -72, nA: 136, fA: 44, lx: -72, ly: -90, la: 76, rx: 36, ry: -46, ra: 46, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -7, hy: -258, a1: -87, a2: -119, a3: -146, hd: -81, sx: 1, sy: 1), out),
+                (16, (nA: 142, fA: 45, face: "headHurt")),
+            ],
+        ),
+        "struck_up_body": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_up_body", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -53, hy: -321, a1: -22, a2: 24, a3: 63, hd: 98, sx: 1, sy: 1), out),
+                (16, (nA: 96, fA: 84, face: "headHurt")),
+            ],
+        ),
+        "struck_up_body2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_up_body", hx: -49, hy: -312, a1: -24, a2: 20, a3: 56, hd: 76, nA: 106, fA: 66, nR: 0.95, fR: 0.95, rx: -30, ry: -171, ra: 70, lx: -103, ly: -156, la: 86, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -53, hy: -325, a1: -15, a2: 31, a3: 69, hd: 85, sx: 1, sy: 1), out),
+                (16, (nA: 109, fA: 69, face: "headHurt")),
+            ],
+        ),
+        "struck_away_head": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_away_head", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -27, hy: -202, a1: -125, a2: -164, a3: -188, hd: -97, sx: 1, sy: 1), out),
+                (16, (nA: -18, fA: 21, face: "headHurt")),
+            ],
+        ),
+        "struck_away_head2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_away_head", a1: -112, a2: -142, a3: -160, hd: -104, nA: -50, fA: 56, lx: -44, ly: 0, la: 0, rx: 124, ry: -130, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -27, hy: -202, a1: -114, a2: -150, a3: -172, hd: -117, sx: 1, sy: 1), out),
+                (16, (nA: -59, fA: 58, face: "headHurt")),
+            ],
+        ),
+        "struck_away_body": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_body", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -101, hy: -184, a1: -80, a2: -38, a3: -2, hd: 22, sx: 1, sy: 1), out),
+                (16, (nA: 1, fA: -14, face: "headHurt")),
+            ],
+        ),
+        "struck_away_body2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_body", hx: -96, hy: -196, a1: -86, a2: -50, a3: -18, hd: 10, nA: 20, fA: -24, nR: 1, fR: 1, rx: 88, ry: -104, ra: -60, lx: 104, ly: -156, la: -70, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -106, hy: -196, a1: -85, a2: -47, a3: -13, hd: 11, sx: 1, sy: 1), out),
+                (16, (nA: 16, fA: -29, face: "headHurt")),
+            ],
+        ),
+        "struck_away_legs": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_legs", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -24, hy: -116, a1: -116, a2: -110, a3: -103, hd: 6, sx: 1, sy: 1), out),
+                (16, (nA: 6, fA: -65, face: "headHurt")),
+            ],
+        ),
+        "struck_away_legs2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_away_legs", hx: -11, hy: -148, a1: -126, a2: -120, a3: -112, hd: 14, nA: -34, fA: 204, nR: 0.95, fR: 0.95, rx: 144, ry: -118, ra: -62, lx: 110, ly: -186, la: -76, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -11, hy: -142, a1: -130, a2: -126, a3: -119, hd: 15, sx: 1, sy: 1), out),
+                (16, (nA: -42, fA: 218, face: "headHurt")),
+            ],
+        ),
+        "struck_behind": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_behind", yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: 18, hy: -189, a1: -42, a2: -74, a3: -108, hd: -56, sx: 1, sy: 1), out),
+                (16, (nA: 191, fA: 218, face: "headHurt")),
+            ],
+        ),
+        "struck_behind2": (
+            len: 16, air: true,
+            keys: [
+                (0, (like: "struck_behind", hx: 15, hy: -179, a1: -42, a2: -62, a3: -82, hd: -22, nA: 160, fA: 222, nR: 0.95, fR: 0.95, rx: -106, ry: -68, ra: 64, lx: -167, ly: -125, la: 84, yaw: -1, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: 18, hy: -176, a1: -36, a2: -61, a3: -85, hd: -25, sx: 1, sy: 1), out),
+                (16, (nA: 168, fA: 237, face: "headHurt")),
+            ],
+        ),
+        "struck_down_head": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_head", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -21, a1: -56, a2: 4, a3: 56, hd: 107, sx: 1, sy: 1), out),
+                (16, (nA: 234, fA: 269, face: "headHurt")),
+            ],
+        ),
+        "struck_down_head2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_head", hy: -138, a1: -46, a2: 18, a3: 66, hd: 112, nA: 200, fA: -60, lx: -90, rx: 44, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -21, a1: -40, a2: 29, a3: 81, hd: 125, sx: 1, sy: 1), out),
+                (16, (nA: 211, fA: -68, face: "headHurt")),
+            ],
+        ),
+        "struck_down_body": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_body", nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -10, a1: 3, a2: 18, a3: -13, hd: -21, sx: 1, sy: 1), out),
+                (16, (nA: -68, fA: -137, face: "headHurt")),
+            ],
+        ),
+        "struck_down_body2": (
+            len: 16, lift: true, air: true,
+            keys: [
+                (0, (like: "struck_down_body", hy: -74, a1: -16, a2: 18, a3: 8, hd: 18, nA: -96, fA: -30, lx: -130, ly: -142, rx: -168, ry: -46, nh: "open", fh: "open", face: "headWide")),
+                (4, (hx: -10, a1: -6, a2: 29, a3: 16, hd: 20, sx: 1, sy: 1), out),
+                (16, (nA: -109, fA: -35, face: "headHurt")),
+            ],
+        ),
+    },
+)

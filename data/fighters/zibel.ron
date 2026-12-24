@@ -10,7 +10,7 @@
         weakness: "Anything that catches her. She is so light that one clean hit sends her far, and her best blows only land with the tip of her tail.",
     ),
     portrait: [(part: "z.head", at: (-206, 6), angle: 2, scale: (0.8, 0.8))],
-    clips: ["zibel", "zibel_extra"],
+    clips: ["zibel", "zibel_extra", "zibel_hurt"],
     attributes: (
         weight: 79, walk_speed: 1.32, walk_accel: 0.14, dash_speed: 2.12, dash_frames: 10, run_speed: 2.3, run_accel: 0.13,
         traction: 0.114, air_speed: 1.16, air_accel_base: 0.01, air_accel_add: 0.085, air_friction: 0.01,

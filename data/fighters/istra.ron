@@ -20,7 +20,7 @@
         (part: "i.head", at: (-204, 30), angle: 6, scale: (0.5, 0.5)),
         (part: "i.ear", at: (-221, 14), angle: -118, scale: (0.5, 0.5)),
     ],
-    clips: ["istra", "istra_extra"],
+    clips: ["istra", "istra_extra", "istra_hurt"],
     attributes: (
         weight: 92, walk_speed: 1.02, walk_accel: 0.1, dash_speed: 1.85, dash_frames: 11, run_speed: 1.65, run_accel: 0.1,
         traction: 0.108, air_speed: 1.05, air_accel_base: 0.01, air_accel_add: 0.07, air_friction: 0.009,

@@ -303,24 +303,6 @@
                 (46, (like: "drop")),
             ],
         ),
-        "hurt_light": (
-            len: 26,
-            keys: [
-                // The tiles rattle after the blow.
-                (0, (like: "rest", px: -56, py: -174, a1: -106, a2: -96, a3: -78, kn: -64, hd: -34, tw: 0.6, nA: 14, nR: 0.9, nH: 20, fA: -18, fR: 0.9, tA: 190, tB: 30, fl: 0.8, lx: 32, rx: -84, sx: 1.28, sy: 1.19, face: "headPain")),
-                (5, (px: -66, py: -166, a2: -102, kn: -50, hd: -18, nA: 30, fA: -4, fl: 0.5, sx: 1.24, sy: 1.24), out),
-                (13, (px: -46, py: -168, a1: -96, a2: -74, a3: -48, kn: -20, hd: 10, tw: 0, nA: 56, nR: 0.8, fA: 34, fR: 0.8, fl: 0.2, face: "headHard")),
-                (26, (like: "rest")),
-            ],
-        ),
-        "hurt_heavy": (
-            len: 24, air: true,
-            keys: [
-                (0, (like: "flung", px: -30, py: -186, a1: -122, a2: -154, a3: -176, kn: -170, hd: -98, nA: 0, nR: 1, fA: 30, fR: 1, fl: 1, lx: 108, ly: -80, la: -44, rx: 70, ry: -130, ra: -52, sx: 1.33, sy: 1.17)),
-                (6, (sx: 1.24, sy: 1.24)),
-                (24, (like: "flung")),
-            ],
-        ),
         "launched": (
             len: 72, loop: true, lift: true, air: true,
             keys: [

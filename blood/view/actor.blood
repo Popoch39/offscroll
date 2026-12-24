@@ -361,6 +361,8 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         // The picture jumps to the moment of contact, and what hangs or whips has to get there too.
         let ticks_skipped = 2.0 - a.shown
         let dt = if frozen { ticks_skipped / sim.TICKS_PER_SECOND.to_f32() } else { m.dt }
+        // A blow does not wait for the flesh: the freeze shows the whole of its pose, and the body gives way after it.
+        if frozen && f.action == sim.Action.Hitstun { a.supple.settle() }
         a.supple.step(mut a.pose, strain(m.before, f, def), dt)
         let ground = ground_below(m.floors, a.at)
         if ground is .Some(depth) && a.climbs(look, f, depth) { ground = .None }

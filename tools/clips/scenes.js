@@ -1,8 +1,8 @@
 'use strict';
 // Builds one viewer scene per clip of the game, straight from data/, and rebuilds them whenever a file changes.
 const SCENES_LIST = [];
-const GAME = { z: { id: 'zibel', def: ZIBEL_DEF }, g: { id: 'ghanta', def: GHANTA_DEF }, b: { id: 'brame', def: BRAME_DEF } }, FILES = ['clips/zibel.ron', 'clips/zibel_extra.ron', 'clips/ghanta.ron', 'clips/ghanta_extra.ron', 'clips/brame.ron', 'clips/brame_extra.ron', 'fighters/zibel.ron', 'fighters/ghanta.ron', 'fighters/brame.ron'];
-const ANIMS = 'idle walk dash run run_stop run_turn turn crouch jump_squat rise fall air_jump air_jump_back wall_jump land helpless shield spot_dodge roll_forward roll_back air_dodge hurt_light hurt_heavy launched spin tumble bounce carried lying getup_stand getup_roll getup_roll_back tech tech_roll tech_roll_back tech_wall trip dizzy grab_hold grabbed grab_release ledge_snap ledge_hang ledge_getup ledge_roll ledge_jump respawn taunt victory defeat'.split(' ');
+const GAME = { z: { id: 'zibel', def: ZIBEL_DEF }, g: { id: 'ghanta', def: GHANTA_DEF }, b: { id: 'brame', def: BRAME_DEF } }, FILES = ['clips/zibel.ron', 'clips/zibel_extra.ron', 'clips/zibel_hurt.ron', 'clips/ghanta.ron', 'clips/ghanta_extra.ron', 'clips/ghanta_hurt.ron', 'clips/brame.ron', 'clips/brame_extra.ron', 'clips/brame_hurt.ron', 'fighters/zibel.ron', 'fighters/ghanta.ron', 'fighters/brame.ron'];
+const ANIMS = 'idle walk dash run run_stop run_turn turn crouch jump_squat rise fall air_jump air_jump_back wall_jump land helpless shield spot_dodge roll_forward roll_back air_dodge hurt_head hurt_head2 hurt_body hurt_body2 hurt_legs hurt_legs2 hurt_head_behind hurt_head_behind2 hurt_body_behind hurt_body_behind2 hurt_legs_behind hurt_legs_behind2 struck_up_head struck_up_head2 struck_up_body struck_up_body2 struck_away_head struck_away_head2 struck_away_body struck_away_body2 struck_away_legs struck_away_legs2 struck_behind struck_behind2 struck_down_head struck_down_head2 struck_down_body struck_down_body2 launched spin tumble bounce carried lying getup_stand getup_roll getup_roll_back tech tech_roll tech_roll_back tech_wall trip dizzy grab_hold grabbed grab_release ledge_snap ledge_hang ledge_getup ledge_roll ledge_jump respawn taunt victory defeat'.split(' ');
 const RUNS = { walk: 34, run: 58, dash: 60 }, SCALE = 36;
 
 function toSpec(c, poses) {
@@ -35,7 +35,7 @@ function held(s, t, { other, w, at, def, clip }) {
 function build(data) {
   const list = [{ id: 'duel', who: 'duel', name: 'Duel', hud: false, len: 60, cam: { x: 0, y: -400, zoom: .7 }, actors: { z: [{ t: 0, clip: 'idle', x: -500, y: 0, face: 1 }], g: [{ t: 0, clip: 'idle', x: 500, y: 0, face: -1 }] } }];
   for (const w in GAME) {
-    const { id, def } = GAME[w], fighter = data['fighters/' + id + '.ron'], other = w === 'z' ? 'g' : 'z', moves = {}; def.clips = clipsOf([data['clips/' + id + '.ron'], data['clips/' + id + '_extra.ron']]); for (const m of fighter.moves) moves[m.clip] = m;
+    const { id, def } = GAME[w], fighter = data['fighters/' + id + '.ron'], other = w === 'z' ? 'g' : 'z', moves = {}; def.clips = clipsOf([data['clips/' + id + '.ron'], data['clips/' + id + '_extra.ron'], data['clips/' + id + '_hurt.ron']]); for (const m of fighter.moves) moves[m.clip] = m;
     for (const name of [...ANIMS, ...fighter.moves.map(m => m.clip)]) {
       const c = def.clips[name]; if (!c) continue; const m = moves[name], air = !!c.air, y = air ? -520 : 0, s = { id: w + '.' + name, who: w, move: name, name: name.replace(/_/g, ' '), title: m && m.name, cam: { x: 0, y: air ? -820 : -520, zoom: .74 } }, still = air ? 'fall' : 'idle';
       if (c.loop) Object.assign(s, RUNS[name] ? { len: 3000 / RUNS[name], actors: { [w]: [{ t: 0, clip: name, x: -1500, y, vx: RUNS[name], face: 1 }] } } : { endless: true, len: 36000, actors: { [w]: [{ t: 0, clip: name, x: 0, y, face: 1 }] } });

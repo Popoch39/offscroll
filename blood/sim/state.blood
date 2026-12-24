@@ -286,6 +286,7 @@ pub struct Fighter {
     pub heading: f32 = 180.0
     pub pending_di: bool = false
     pub hit_effect: Effect = Effect.Normal
+    pub reaction: Reaction = Reaction {}
     pub sdi_scale: f32 = 1.0
     pub sdi_clock: u8 = 0
     pub sdi_count: u8 = 0
@@ -454,6 +455,7 @@ pub fn Fighter.digest(s: Fighter, mut h: Digester) {
     h.float(s.heading)
     h.flag(s.pending_di)
     h.write(s.hit_effect.index())
+    s.reaction.digest(mut h)
     h.float(s.sdi_scale)
     h.write(s.sdi_clock.to_u64())
     h.write(s.sdi_count.to_u64())

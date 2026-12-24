@@ -35,6 +35,8 @@ pub struct Hit {
     pub signed: bool = false
     /// Horizontal launch direction.
     pub direction: f32 = 0.0
+    /// Draws the victim in: the launch does not tell which side the blow comes from.
+    pub pulls: bool = false
     pub outcome: Outcome = Outcome.Strike
     /// Fighter who held the victim when the tick was judged, whatever has happened to it since.
     pub holder: u8 = NONE
