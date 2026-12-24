@@ -6,6 +6,8 @@ priv fn target_matches(target: Target, victim: Fighter) -> bool {
         .Any => true,
         .Grounded => victim.grounded(),
         .Airborne => !victim.grounded(),
+        // Its shield was asked first.
+        .Unshielded => true,
     }
 }
 
@@ -239,6 +241,7 @@ priv fn gather_shot_hits(
             // The one before it still holds them in hitlag. Only a launch that KOs is left alone.
             if will_die(stage, state.fighters[v], data.fighters[state.fighters[v].def.to_u64()]) { continue }
         }
+        if def.on_ground is .Squirm { blow = tail_blow(data, shot, state.fighters[v]) ?? blow }
         let .Some(found) = outcome(data, state.fighters[v], blow, body, swept) else { continue }
         // Being drawn in must not save anyone from a launch that KOs.
         if shot.thread is .Loose && blow.direction == .Toward &&

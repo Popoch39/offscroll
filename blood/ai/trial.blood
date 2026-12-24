@@ -16,11 +16,15 @@ priv struct Landed {
     shot: bool
     /// It is already in the victim: only an invincible body gets away from it.
     lodged: bool = false
+    /// It is the skin that hits, not its owner.
+    copied: bool = false
 }
 
 @derive(Copy)
 priv struct Trial {
     landed: Landed
+    /// What the skin adds after it.
+    echo: Option<Landed> = .None
     /// Tick on which the fighter can act again.
     ends: u16
     last: sim.Fighter
@@ -33,15 +37,21 @@ priv fn try_out(h: Hunt, mut lab: Lab, script: Script) -> Option<Trial> {
     let landed: Option<Landed> = .None
     let started = false
     let fired = false
+    // The attack that the skin would repeat, and when it starts.
+    let repeated: Option<(u8, u16)> = .None
+    let echoed: Option<Landed> = .None
     lab.reset()
     for t in 1..ATTACK_PATIENCE + 1 {
         lab.tick(mut f, h.world.me, script.at(t - 1))
         let moving = f.action is .Move
         if moving && f.action_serial != before {
+            if !started {
+                repeated = .Some((f.mv, t))
+                echoed = echo(h, f.mv, t, .None)
+            }
             started = true
         } else if started && !is_busy(f) {
-            let .Some(l) = landed else { return .None }
-            return .Some(Trial { landed: l, ends: t, last: f })
+            return concluded(h, landed, echoed, repeated, t, f)
         } else if !started && t > script.len() + 14 {
             return .None
         }
@@ -60,12 +70,30 @@ priv fn try_out(h: Hunt, mut lab: Lab, script: Script) -> Option<Trial> {
             if landed is .Some(l) { f.connected = f.connected || !l.shot }
         }
         if landed.is_none() {
+            if echoed.is_some() { continue }
             if t.to_u64() >= HORIZON { return .None }
             if started && (!moving || f.frame > last_threat(def, f, fired)) { return .None }
         }
     }
-    let .Some(l) = landed else { return .None }
-    .Some(Trial { landed: l, ends: ATTACK_PATIENCE, last: f })
+    concluded(h, landed, echoed, repeated, ATTACK_PATIENCE, f)
+}
+
+/// Whoever hits first is the attack. When it is not the skin, what comes after depends on where the hit sends.
+priv fn concluded(
+    h: Hunt,
+    landed: Option<Landed>,
+    echoed: Option<Landed>,
+    repeated: Option<(u8, u16)>,
+    ends: u16,
+    last: sim.Fighter,
+) -> Option<Trial> {
+    let .Some(l) = landed else {
+        let .Some(only) = echoed else { return .None }
+        return .Some(Trial { landed: only, ends, last })
+    }
+    let after: Option<Landed> = .None
+    if repeated is .Some((mv, from)) && !l.shot && l.kind == .Strike && !l.blocked { after = echo(h, mv, from, landed) }
+    .Some(Trial { landed: l, echo: after, ends, last })
 }
 
 /// Last frame on which the move in progress could still hit.
@@ -79,8 +107,10 @@ priv fn last_threat(def: sim.FighterDef, f: sim.Fighter, fired: bool) -> u16 {
     if (!fired && shoots(mv)) || pulls(mv, 0) || mv.follow_up.is_some() { std.num.max(last, mv.total) } else { last }
 }
 
-priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> {
-    let moment: view Moment = h.foe.at(t)
+priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> { meet(h, f, h.foe.at(t), t) }
+
+/// The hitboxes of a body against the opponent as it is on tick `t`.
+priv fn meet(h: Hunt, f: sim.Fighter, moment: Moment, t: u16) -> Option<Landed> {
     if !moment.open { return .None }
     let best: Option<Landed> = .None
     let best_id: u8 = 0
@@ -91,6 +121,7 @@ priv fn strike(h: Hunt, f: sim.Fighter, t: u16) -> Option<Landed> {
             .Any => true,
             .Grounded => moment.grounded,
             .Airborne => !moment.grounded,
+            .Unshielded => true,
         }
         if !blocked && !(right_target && moment.body.overlaps(hitbox.shape)) { continue }
         let side = sim.sign(moment.body.center().x - f.pos.x)
@@ -179,7 +210,7 @@ priv fn fly(h: Hunt, def: sim.ProjectileDef, f: sim.Fighter, shot: Fired, from: 
             pos.y = y
             match def.on_ground {
                 .Vanish | .Plant => return .None,
-                .Stick => vel = sim.Vec2.ZERO,
+                .Stick | .Squirm => vel = sim.Vec2.ZERO,
                 .Slide => vel.y = 0.0,
                 .Bounce => vel.y *= -0.8,
                 .Pass => {},
@@ -224,6 +255,18 @@ pub struct Blow {
 
 /// Damage, then the flight of the victim without any influence on its side.
 priv fn launch(world: World, attacker: sim.Fighter, victim: sim.Fighter, at: sim.Vec2, blow: Blow) -> Launch {
+    launch_for(world, attacker, victim, at, blow, 90)
+}
+
+/// The same, followed for so many ticks at most.
+priv fn launch_for(
+    world: World,
+    attacker: sim.Fighter,
+    victim: sim.Fighter,
+    at: sim.Vec2,
+    blow: Blow,
+    ticks: u16,
+) -> Launch {
     let a: view sim.Attributes = def_of(world, victim).attributes
     let hit = blow.hit
     let stale = sim.stale_of(attacker, blow.mv)
@@ -249,7 +292,7 @@ priv fn launch(world: World, attacker: sim.Fighter, victim: sim.Fighter, at: sim
     let tumble = sim.causes_tumble(knockback)
     let clock = sim.HitstunClock.tumble(knockback, hit.hitstun)
     let blast = world.stage.blast
-    for _ in 0..std.num.min(hitstun, 90) {
+    for _ in 0..std.num.min(hitstun, ticks) {
         let steps: f32 = if tumble { clock.advance() } else { 1.0 }
         let from = landing.to
         landing.to = from.add(fly.add(sim.vec2(0.0, own)).scale(steps))
@@ -285,7 +328,7 @@ priv fn worth(h: Hunt, trial: Trial) -> f32 {
     let warning = num.sat_sub_u16(l.at, h.foe.free_at).to_f32()
     let guarding = h.foe.is_shielding()
     let base: f32 = if l.shot { 0.55 } else { 0.85 }
-    let chance: f32 = if l.lodged { 0.92 } else if l.at <= h.foe.free_at { 1.0 } else { (base - warning * ESCAPE).clamp(0.12, 0.95) }
+    let chance: f32 = if l.lodged { 0.92 } else if l.copied && l.at > h.foe.free_at { 0.45 } else if l.at <= h.foe.free_at { 1.0 } else { (base - warning * ESCAPE).clamp(0.12, 0.95) }
 
     if l.kind == .Grab {
         let kill: f32 = if foe.percent > 110.0 { 8.0 } else { 0.0 }
@@ -313,10 +356,13 @@ priv fn worth(h: Hunt, trial: Trial) -> f32 {
     // His string only pays with its last hit, and the first one holds them for it.
     if chained(def, l.mv) is .Some(sum) { return chance * sum - (1.0 - chance) * lag * 0.25 }
 
-    let blow = Blow { hit: l.hit, mv: l.mv, direction: l.direction, scale: charge }
+    let clapped = clap(h, l)
+    let blow = Blow { hit: clapped ?? l.hit, mv: l.mv, direction: l.direction, scale: charge }
     let target = h.foe.at(l.at).body.center().sub(sim.vec2(0.0, 6.0))
     let flight = launch(h.world, h.me, foe, target, blow)
     let gain = flight.damage
+    if clapped.is_some() { gain += l.hit.damage }
+    if trial.echo is .Some(e) { gain += echo_worth(h, l, e) }
     if flight.kills {
         gain += 45.0
     } else {

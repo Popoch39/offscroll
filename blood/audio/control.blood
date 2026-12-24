@@ -318,6 +318,12 @@ priv fn identity(event: sim.Event) -> u32 {
         .RowFaded { fighter, rows, .. } => event_id(34, fighter, rows),
         .RowsSpent { fighter, .. } => event_id(35, fighter, 0),
         .Stopped { fighter, .. } => event_id(36, fighter, 0),
+        .MoultLaid { owner, .. } => event_id(37, owner, 0),
+        .MoultCopied { owner, mv, .. } => event_id(38, owner, mv),
+        .MoultStruck { owner, .. } => event_id(39, owner, 0),
+        .MoultGone { owner, .. } => event_id(40, owner, 0),
+        .Traded { fighter, .. } => event_id(41, fighter, 0),
+        .Clapped { owner, victim, .. } => event_id(42, owner, victim),
     }
 }
 

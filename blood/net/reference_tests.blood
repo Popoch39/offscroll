@@ -38,6 +38,11 @@ test "the reference matches go through nearly everything" {
         assert falls > 50
         // Of 53. Left out: tripping, techs on walls and ceilings, and the like.
         assert count(states) >= 44
-        for i in 0..moves.len() { assert count(moves[i]) * 4 >= game.fighters[i].moves.len() * 3 }
+        for i in 0..moves.len() {
+            // The poses of an empty skin are drawn, and nobody plays them.
+            let played: u64 = 0
+            for m in game.fighters[i].moves { if m.name != "Shell" && !m.name.starts_with("Shell ") { played += 1 } }
+            assert count(moves[i]) * 4 >= played * 3
+        }
     }
 }

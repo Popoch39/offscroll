@@ -42,7 +42,7 @@ priv fn steer(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events) -> 
         } else if f.action != .Walk && f.action != .Turn {
             f.start(.Walk, 0)
         }
-        f.vel.x = approach(f.vel.x, stick.x * a.walk_speed, a.walk_accel)
+        f.vel.x = approach(f.vel.x, stick.x * a.walk_speed * lightness(f, def), a.walk_accel)
         return true
     }
     if f.action is .Walk | .Crouch { f.start(.Idle, 0) }
@@ -58,7 +58,7 @@ priv fn begin_dash(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events
     f.input.spend_pushes()
     f.late_rush = 0
     f.start(.Dash, def.attributes.dash_frames + (if reversing { DASH_REVERSE } else { 0 }))
-    f.vel.x = direction * def.attributes.dash_speed.min(DASH_SPEED_CAP)
+    f.vel.x = direction * (def.attributes.dash_speed * lightness(f, def)).min(DASH_SPEED_CAP)
     events.push(.Dashed { fighter: ctx.id(), at: f.pos })
 }
 

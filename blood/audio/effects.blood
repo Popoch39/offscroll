@@ -15,6 +15,7 @@ pub fn render_sound(sound: Sound, take: u64, rate: f32) -> Clip {
     if king_clip(sound, take, rate) is .Some(clip) { return move clip }
     if needle_clip(sound, take, rate) is .Some(clip) { return move clip }
     if tile_clip(sound, take, rate) is .Some(clip) { return move clip }
+    if forger_clip(sound, take, rate) is .Some(clip) { return move clip }
     // A test plays every sound, so one that nobody makes is found there.
     recipe(sound, take, rate, 0.1).finish(-60.0)
 }

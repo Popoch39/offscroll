@@ -86,6 +86,12 @@ pub fn Puppet.arm(mut p: Puppet, quills: u8) { p.springs.arm(quills) }
 /// How many rows of scales shine on a fighter who has a roof.
 pub fn Puppet.light(mut p: Puppet, rows: u8) { p.springs.light(rows) }
 
+/// How much of his tail a fighter who can throw it has, from 0 to 1.
+pub fn Puppet.grow(mut p: Puppet, tail: f32) { p.springs.grow(tail) }
+
+/// Paints the empty skin of a fighter who sheds one, instead of the fighter.
+pub fn Puppet.empty(mut p: Puppet, empty: bool) { p.springs.empty(empty) }
+
 /// Like `Rig.point`, with loose parts where they really are on screen.
 pub fn Puppet.point(p: Puppet, r: Rig, pose: Pose, name: str) -> Option<[f32; 2]> {
     let joints = r.skeleton.joints(pose)

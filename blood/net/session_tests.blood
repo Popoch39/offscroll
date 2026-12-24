@@ -109,7 +109,7 @@ test "matches always unfold the same way" {
 
 test "the test match never changes" {
     let data = net.fixture.game()
-    assert simulation_print(data) == 7454917900498621501
+    assert simulation_print(data) == 12627211334283167474
     let state = sim.new_match(data, everyone(endless(), 5))
     let mashers: [net.fixture.Masher; 4] = [net.fixture.Masher.new(0); 4]
     for i in 0..4u64 { mashers[i] = net.fixture.Masher.new(i) }

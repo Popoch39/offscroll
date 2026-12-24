@@ -1,0 +1,644 @@
+// Vellum's moves, and what his empty skin does on its own. Every value is explained in vellum.ron. The hand, the foot or
+// the leaf that carries a hitbox is there on its first active frame.
+(
+    skeleton: vellum,
+    clips: {
+        "jab1": (
+            len: 19, active: [(4, 5)],
+            trail: [(pt: "near", t: (2.5, 5.5), w: 18)],
+            keys: [
+                // Dab.
+                (0, (like: "stand")),
+                (2, (hx: -46, hy: -227.7, a1: -84, a2: -60, nA: -30, nR: 0.5, nH: -60, nh: "open", face: "headFocus"), out),
+                (4, (hx: 0, hy: -225.4, a1: -62, a2: -34, a3: -36, hd: 2, nA: -4, nR: 1.1, nH: -6, rx: 133.4, nh: "point", tA: 192, tB: 222, tC: 254), in2),
+                (6, (hx: 9.2, nR: 1.14)),
+                (10, (nA: 20, nR: 0.8, nH: -50, nh: "open"), out),
+                (19, (like: "stand")),
+            ],
+        ),
+        "jab2": (
+            len: 21, active: [(4, 5)],
+            trail: [(pt: "far", t: (2.5, 5.5), w: 18)],
+            keys: [
+                // Dab.
+                (0, (like: "stand", hx: 4.6, hy: -225.4, a1: -64, a2: -38, rx: 133.4, nA: 14, nR: 0.86, nH: -40, nh: "open", face: "headFocus")),
+                (2, (hx: -6.9, fA: -24, fR: 0.5, fH: -60, fh: "open", a2: -46), out),
+                (4, (hx: 23, hy: -220.8, a1: -58, a2: -26, fA: 0, fR: 1.12, fH: -4, fh: "point", nA: 60, nR: 0.7, tA: 188, tB: 212, tC: 238), in2),
+                (6, (hx: 32.2, fR: 1.16)),
+                (11, (fA: 24, fR: 0.8, fH: -40, fh: "open"), out),
+                (21, (like: "stand")),
+            ],
+        ),
+        "jab3": (
+            len: 33, active: [(6, 8)],
+            fx: [(6, "dust", 0.7)],
+            trail: [(pt: "near", t: (4, 8.5), w: 34)],
+            keys: [
+                // Stamp, with the heel of the hand and all his weight.
+                (0, (like: "stand", hx: 18.4, hy: -223.1, a1: -60, a2: -30, rx: 133.4, fA: 30, fR: 0.8, fh: "open", face: "headFocus")),
+                (4, (hx: -50.6, hy: -234.6, a1: -96, a2: -86, a3: -60, hd: 6, nA: -120, nR: 0.8, nH: -30, nh: "point", fA: 20, fR: 0.9, rx: 119.6, ry: -69, ra: -20, tA: 178, tB: 170, tC: 164, tk: 0.8), out),
+                (6, (hx: 52.9, hy: -197.8, a1: -46, a2: -12, a3: -28, hd: 0, nA: 14, nR: 1.14, nH: 4, fA: 150, fR: 0.8, rx: 202.4, ry: -27.6, ra: 0, la: 26, ly: -39.1, tA: 190, tB: 192, tC: 196, face: "headFierce"), in2),
+                (8, (hx: 64.4, nA: 20, nR: 1.18), out),
+                (16, (hx: 57.5, nR: 1.1, tA: 192, tB: 214, tC: 240, tk: 0.4)),
+                (22, (nA: 46, nR: 0.8, nH: -40, nh: "open", hx: 23, hy: -218.5, a1: -62, a2: -36, face: "headFocus"), out),
+                (33, (like: "stand")),
+            ],
+        ),
+        "dash_attack": (
+            len: 38, active: [(8, 15)],
+            fx: [(6, "dust", 1), (12, "dust", 0.7)],
+            trail: [(pt: "near", t: (6, 15), w: 34)],
+            keys: [
+                // On his belly, pads first, as flat as the sheet under him.
+                (0, (like: "stride")),
+                (4, (hx: -80.5, hy: -124.2, a1: -36, a2: -34, a3: -46, nG: 0, fG: 0, nA: -30, nR: 0.6, fA: -20, fR: 0.6, nH: 0, fH: 0, lx: -218.5, ly: -69, la: 40, rx: -69, ry: -69, ra: 40, tA: 190, tB: 196, tC: 204, face: "headFocus"), out),
+                (8, (hx: -69, hy: -71.3, a1: -6, a2: 2, a3: -24, hd: 0, nA: 4, nR: 1.14, nH: -4, fA: -4, fR: 1.1, fH: -4, nh: "point", fh: "point", lx: -345, ly: -52, la: 40, rx: -322, ry: -62, ra: 36, tA: 182, tB: 184, tC: 190, tk: 0.8, sx: 1.06, sy: 0.94, face: "headFierce"), in2),
+                (15, (hx: -57.5, hy: -66.7, a2: 6, tA: 184, tB: 194, tC: 208)),
+                (22, (hx: -69, hy: -96.6, a1: -16, a2: -8, nA: 40, nR: 0.95, fA: 30, fR: 0.95, lx: -253, ly: -46, la: 20, rx: -138, ry: -50, ra: 16, nh: "open", fh: "open", sx: 1, sy: 1, tk: 0.4, face: "headFocus")),
+                (29, (hx: -57.5, hy: -161, a1: -54, a2: -34, lx: -161, ly: -27.6, la: 0, rx: 46, ry: -27.6, ra: 0, nA: 66, nR: 0.8, fA: 40, fR: 0.8)),
+                (38, (like: "stand")),
+            ],
+        ),
+        "tilt_forward": (
+            len: 34, active: [(7, 9)],
+            trail: [(pt: "near", t: (5, 10), w: 40)],
+            keys: [
+                // An open hand as long as his body. The pads stay glued a moment and peel off one by one.
+                (0, (like: "stand")),
+                (5, (hx: -73.6, hy: -225.4, a1: -102, a2: -92, a3: -62, hd: 4, nA: 196, nR: 0.95, nH: 40, fA: 24, fR: 0.8, rx: 80.5, tA: 176, tB: 170, tC: 160, tk: 0.8, nh: "open", face: "headFocus"), out),
+                (6, (nA: 262, nR: 0.7), in2),
+                (7, (hx: 50.6, hy: -213.9, a1: -56, a2: -22, a3: -34, hd: 2, nA: 344, nR: 1.06, nH: -14, fA: 150, fR: 0.8, rx: 218.5, tA: 188, tB: 180, tC: 172, nh: "point", face: "headFierce"), in2),
+                (9, (hx: 75.9, a1: -50, a2: -14, a3: -32, nA: 356, nR: 1.24, nH: 4, tA: 186, tB: 196, tC: 214), out),
+                (15, (hx: 64.4, nA: 352, nR: 1.2, a2: -20, tk: 0.4)),
+                (20, (hx: 16.1, hy: -234.6, nA: 356, nR: 1.16, a1: -70, a2: -44, fA: 60, rx: 172.5, face: "headFocus")),
+                (24, (nA: 400, nR: 0.7, nH: -60, nh: "fist"), out),
+                (34, (like: "stand", nA: 418)),
+            ],
+        ),
+        "tilt_up": (
+            len: 34, active: [(6, 10)],
+            trail: [(pt: "tail", t: (5.4, 11.5), w: 56)],
+            keys: [
+                // The leaf is pulled over his head like a page marker.
+                (0, (like: "stand")),
+                (3.2, (hx: -23, hy: -172.5, a1: -56, a2: -28, a3: -36, hd: 12, nA: 90, nR: 0.8, fA: 60, fR: 0.8, tA: 198, tB: 188, tC: 176, tk: 1, face: "headFocus"), out),
+                (4.8, (hx: -11.5, hy: -250.7, a1: -72, a2: -56, tA: 262, tB: 262, tC: 262, tf: 1, tl: 1.12), in2),
+                (8, (hx: 0, hy: -271.4, a1: -92, a2: -88, a3: -70, hd: -14, nA: 110, nR: 0.9, fA: 90, fR: 0.9, tA: 312, tB: 322, tC: 334, tl: 1.14, face: "headFierce"), lin),
+                (12, (tA: 328, tB: 342, tC: 362, tl: 1), out),
+                (19, (tA: 322, tB: 336, tC: 352, tk: 0.7)),
+                (27, (tA: 250, tB: 270, tC: 300, tf: 0, tk: 0.5, hy: -239.2)),
+                (34, (like: "stand")),
+            ],
+        ),
+        "short_tilt_up": (
+            len: 34, active: [(6, 10)],
+            trail: [(pt: "near", t: (4.6, 11), w: 26)],
+            keys: [
+                // Without the leaf, only a hand.
+                (0, (like: "stand")),
+                (4, (hx: -27.6, hy: -172.5, a1: -60, a2: -34, a3: -36, hd: 6, nA: 150, nR: 0.9, nH: 20, fA: 60, fR: 0.8, nh: "open", face: "headFocus", tk: 0.6), out),
+                (6, (hx: -6.9, hy: -259.9, a1: -76, a2: -66, a3: -58, hd: -16, nA: 236, nR: 1.12, nH: 0), in2),
+                (10, (hx: 4.6, hy: -266.8, a1: -84, a2: -80, nA: 312, nR: 1.16, face: "headFierce"), lin),
+                (15, (nA: 350, nR: 1), out),
+                (22, (nA: 380, nR: 0.8, nH: -30, hy: -239.2, face: "headFocus", nh: "fist")),
+                (34, (like: "stand", nA: 418)),
+            ],
+        ),
+        "tilt_down": (
+            len: 22, active: [(5, 6)],
+            trail: [(pt: "tail", t: (3.8, 7), w: 40)],
+            keys: [
+                // He rears up and the leaf flicks through between his feet, along the floor.
+                (0, (like: "low")),
+                (1.4, (hx: -6.9, hy: -181.7, a1: -90, a2: -76, a3: -58, hd: 4, nA: 80, nR: 0.8, fA: 60, fR: 0.8, lx: -138, rx: 96.6, tA: 140, tB: 118, tC: 100, tk: 1, face: "headFocus"), out),
+                (3, (hx: 18.4, hy: -197.8, a1: -106, a2: -92, a3: -64, hd: 2, nA: 30, nR: 0.9, fA: -6, fR: 0.9, lx: -126.5, rx: 80.5, tA: 38, tB: 0, tC: -16, tl: 1.24, face: "headFierce"), in2),
+                (6, (tA: 34, tB: -4, tC: -26), out),
+                (11, (tA: 70, tB: 36, tC: 6, tl: 1, tk: 0.7, hx: -11.5, face: "headFocus")),
+                (16, (like: "low", hy: -161, tA: 170, tB: 190, tC: 220, tk: 0.4)),
+                (22, (like: "low")),
+            ],
+        ),
+        "short_tilt_down": (
+            len: 22, active: [(5, 6)],
+            trail: [(pt: "farFoot", t: (3.4, 7), w: 26)],
+            keys: [
+                // Without the leaf, only a foot.
+                (0, (like: "low")),
+                (3, (hx: -46, hy: -151.8, a1: -84, a2: -64, a3: -52, rx: 11.5, ry: -69, ra: -20, nA: 80, nR: 0.8, fA: 50, fR: 0.8, face: "headFocus"), out),
+                (5, (hx: -29.9, hy: -142.6, a1: -96, a2: -78, a3: -58, rx: 271.4, ry: -39.1, ra: -46, face: "headFierce"), in2),
+                (7, (rx: 287.5, ry: -59.8), out),
+                (11, (rx: 195.5, ry: -46, face: "headFocus")),
+                (16, (like: "low", hy: -154.1, rx: 110.4)),
+                (22, (like: "low")),
+            ],
+        ),
+        "smash_forward": (
+            len: 52, active: [(16, 18)], charge: (8, 12),
+            fx: [(8, "charge", 1), (16, "dust", 1.3)],
+            trail: [(pt: "near", t: (13.4, 19), w: 54), (pt: "far", t: (13.8, 19), w: 36)],
+            keys: [
+                // A printing press: he arches back with both plates up, then his whole weight goes through his palms.
+                (0, (like: "stand")),
+                (8, (hx: -96.6, hy: -204.7, a1: -116, a2: -124, a3: -84, hd: 2, nA: 212, nR: 0.88, nH: 60, fA: 226, fR: 0.88, fH: 60, lx: -172.5, rx: 46, tA: 172, tB: 160, tC: 150, tk: 0.8, nh: "point", fh: "point", sy: 0.96, face: "headFocus"), out),
+                (12, (hx: -108.1, hy: -195.5, a1: -120, a2: -130, nA: 208, fA: 222, tA: 170, tB: 156, tC: 142)),
+                (14, (hx: -11.5, hy: -248.4, a1: -84, a2: -70, a3: -50, nA: 250, nR: 0.95, fA: 262, fR: 0.95, rx: 184, ry: -92, ra: -16, tA: 176, tB: 168, tC: 150, tk: 1, sy: 1.05, face: "headFierce"), in2),
+                (16, (hx: 110.4, hy: -197.8, a1: -38, a2: -4, a3: -20, hd: -2, nA: 356, nR: 1.16, nH: 6, fA: 346, fR: 1.18, fH: 6, rx: 301.3, ry: -27.6, ra: 0, la: 34, ly: -46, sy: 0.96, sx: 1.05), in2),
+                (19, (hx: 140.3, a1: -32, a2: 2, nR: 1.24, fR: 1.24, tA: 184, tB: 186, tC: 190), out),
+                (29, (hx: 128.8, hy: -193.2, a1: -36, a2: -2, nR: 1.18, fR: 1.18, tA: 190, tB: 206, tC: 224, sy: 1, sx: 1, tk: 0.6, face: "headFocus")),
+                (39, (hx: 46, hy: -225.4, a1: -66, a2: -36, nA: 400, nR: 0.8, fA: 380, fR: 0.8, rx: 230, la: 0, ly: -27.6, nH: -30, fH: -30, nh: "fist", fh: "fist", tk: 0.4)),
+                (45, (rx: 138, ry: -69)),
+                (52, (like: "stand", nA: 418, fA: 382)),
+            ],
+        ),
+        "smash_up": (
+            len: 50, active: [(10, 14)], charge: (5, 8),
+            fx: [(5, "charge", 1), (7, "dust", 0.9), (38, "dust", 1)],
+            trail: [(pt: "tail", t: (9.4, 15.5), w: 66)],
+            keys: [
+                // Handstand. The hips go over the hands and the leaf goes over everything.
+                (0, (like: "stand")),
+                (6, (hx: -46, hy: -156.4, a1: -40, a2: -6, a3: -10, hd: 16, nG: 1, nx: 135.7, ny: -18.4, fG: 1, fx: 195.5, fy: -18.4, nh: "open", fh: "open", nH: -20, fH: -20, tA: 176, tB: 164, tC: 150, tk: 1, sy: 0.95, face: "headFocus"), out),
+                (8, (hx: -46, hy: -149.5, a1: -36, tA: 174, tB: 160, tC: 144)),
+                (10, (hx: 62.1, hy: -374.9, a1: 58, a2: 80, a3: 58, hd: 20, lx: -103.5, ly: -506, la: 140, rx: -23, ry: -425.5, ra: 120, tA: 268, tB: 272, tC: 276, tk: 1, tf: 1, tl: 1.14, sy: 1.05, face: "headFierce"), in2),
+                (12.6, (hx: 135.7, hy: -395.6, a1: 84, a2: 92, a3: 50, lx: 23, ly: -644, la: 200, rx: 149.5, ry: -575, ra: 170, tA: 324, tB: 334, tC: 344), lin),
+                (17, (hx: 149.5, hy: -379.5, tA: 338, tB: 354, tC: 374, lx: 80.5, ly: -621, rx: 218.5, ry: -540.5, tl: 1), out),
+                (26, (hx: 135.7, hy: -386.4, a1: 88, a2: 92, tA: 330, tB: 340, tC: 350, tk: 0.6, lx: 46, ly: -639.4, rx: 195.5, ry: -575)),
+                (34, (hx: 11.5, hy: -241.5, a1: 20, a2: 40, a3: 10, hd: 10, lx: -126.5, ly: -103.5, la: 60, rx: 0, ry: -126.5, ra: 40, tA: 250, tB: 262, tC: 280, tf: 0, tk: 0.4, face: "headFocus"), io),
+                (38, (hx: -41.4, hy: -161, a1: -44, a2: -16, a3: -26, lx: -147.2, ly: -27.6, la: 0, rx: 101.2, ry: -27.6, ra: 0, nG: 0.3, fG: 0.3), in2),
+                (50, (like: "stand")),
+            ],
+        ),
+        "smash_down": (
+            len: 50, active: [(7, 9), (14, 16)], charge: (4, 6),
+            fx: [(4, "charge", 1), (7, "dust", 1), (14, "dust", 1)],
+            trail: [(pt: "foot", t: (5.6, 17.5), w: 48)],
+            keys: [
+                // A flat spin on his palms: legs in front, then legs behind, the leaf always on the other side.
+                (0, (like: "stand")),
+                (5, (hx: -57.5, hy: -119.6, a1: -60, a2: -30, a3: -30, hd: 10, nA: 70, nR: 0.8, fA: 40, fR: 0.8, sy: 0.93, tA: 190, tB: 200, tC: 206, tk: 0.8, face: "headFocus", nh: "open", fh: "open"), out),
+                (7, (hx: 0, hy: -128.8, a1: -150, a2: -160, a3: -140, hd: -26, nG: 1, nx: -138, ny: -18.4, fG: 1, fx: -195.5, fy: -18.4, lx: 340.4, ly: -46, la: -30, rx: 287.5, ry: -92, ra: -30, tA: 178, tB: 180, tC: 182, tk: 1, sy: 1, face: "headFierce"), in2),
+                (9.5, (yaw: 1, lx: 349.6, ly: -62.1, tA: 178), out),
+                (12, (yaw: -0.15, hy: -142.6, lx: 253, ly: -103.5, rx: 207), in2),
+                (14, (yaw: -1, hy: -128.8, lx: 349.6, ly: -46, rx: 301.3, ry: -92, tA: 182, tB: 180, tC: 178), out),
+                (17, (yaw: -1, lx: 354.2, ly: -57.5)),
+                (22, (yaw: 0.55, lx: 230, ly: -69, rx: 184), in2),
+                (26, (yaw: 1, hx: -23, hy: -138, lx: 46, ly: -27.6, la: 0, rx: 126.5, ry: -27.6, ra: 0, a1: -90, a2: -80, a3: -60, hd: 0, tk: 0.5), out),
+                (35, (lx: -69, ly: -57.5, nG: 0, fG: 0, nA: 90, fA: 60)),
+                (50, (like: "stand")),
+            ],
+        ),
+        "air_neutral": (
+            len: 40, air: true, active: [(5, 18)],
+            trail: [(pt: "near", t: (4, 7.5), w: 22, rate: 4), (pt: "far", t: (4, 7.5), w: 22, rate: 4), (pt: "foot", t: (4, 7.5), w: 22, rate: 4), (pt: "farFoot", t: (4, 7.5), w: 22, rate: 4)],
+            keys: [
+                // Every pad open, flat against the page.
+                (0, (like: "air")),
+                (3.5, (hy: -241.5, a1: -60, a2: -20, a3: -10, hd: 20, nA: 90, nR: 0.4, fA: 60, fR: 0.4, lx: -69, ly: -149.5, la: 30, rx: 11.5, ry: -161, ra: 20, tA: 210, tB: 280, tC: 340, tk: 0.8, face: "headFocus"), out),
+                (5.5, (hy: -287.5, a1: -86, a2: -80, a3: -60, hd: -6, nA: 214, nR: 1.16, nH: 0, fA: -22, fR: 1.2, fH: 0, lx: -202.4, ly: -39.1, la: 60, rx: 207, ry: -149.5, ra: -30, tA: 200, tB: 200, tC: 200, tk: 1, tw: 1.15, face: "headFierce"), out),
+                (18, (rot: 14, nR: 1.08, fR: 1.12, tA: 196, tB: 206, tC: 214, tk: 0.7)),
+                (27, (nR: 0.9, fR: 0.9, rot: 6, tw: 1, face: "headFocus")),
+                (40, (like: "air", rot: 0, ly: -46, ry: -46, la: 10), in2),
+            ],
+        ),
+        "air_forward": (
+            len: 40, air: true, active: [(9, 12)],
+            trail: [(pt: "tail", t: (8.9, 11.8), w: 60)],
+            keys: [
+                // A forward somersault. The leaf folds over the top, like the corner of a page, and cracks down in front.
+                (0, (like: "air", rot: 0)),
+                (5, (hy: -264.5, a1: -90, a2: -92, a3: -70, hd: -4, rot: -26, nA: -60, nR: 0.8, fA: -80, fR: 0.8, lx: -92, ly: -103.5, rx: 69, ry: -126.5, tA: 206, tB: 190, tC: 170, tk: 1, face: "headFocus"), out),
+                (8.4, (rot: 140, a1: -56, a2: -10, a3: 10, hd: 26, nA: 60, nR: 0.5, fA: 40, fR: 0.5, lx: -69, ly: -69, la: 60, rx: 11.5, ry: -57.5, ra: 50, tA: 190, tB: 188, tC: 186, tl: 1.14, tf: 1, face: "headFierce"), in),
+                (12, (rot: 240, tA: 184, tB: 184, tC: 182), out),
+                (17, (rot: 318, a1: -66, a2: -30, a3: -20, tA: 180, tB: 196, tC: 214, tl: 1, nA: 40, nR: 0.7, fA: 0, fR: 0.8, lx: -92, ly: -115, rx: 57.5, ry: -126.5), out),
+                (27, (rot: 360, tf: 0, tk: 0.4, a1: -72, a2: -48, a3: -44, hd: 6, tA: 196, tB: 226, tC: 256, face: "headFocus"), out2),
+                (40, (like: "air", rot: 360, ly: -46, ry: -46, la: 10)),
+            ],
+        ),
+        "air_back": (
+            len: 38, air: true, active: [(8, 10)],
+            trail: [(pt: "tail", t: (6.4, 10.5), w: 62)],
+            keys: [
+                // He dives away from it and the whole leaf slams flat behind him, like the back cover of a book.
+                (0, (like: "air")),
+                (4, (hx: -23, hy: -259.9, a1: -84, a2: -86, a3: -76, hd: 16, nA: 60, nR: 0.7, fA: 40, fR: 0.7, lx: -69, ly: -126.5, la: 40, rx: 46, ry: -138, ra: 20, tA: 250, tB: 276, tC: 306, tk: 1, face: "headFocus"), out),
+                (6.4, (hx: 11.5, hy: -280.6, a1: -34, a2: -6, a3: -20, hd: -14, nA: 40, nR: 1, fA: 10, fR: 1, lx: -46, ly: -103.5, la: 60, rx: 69, ry: -103.5, ra: 40, tA: 186, tB: 180, tC: 174, tl: 1.18, tw: 1.25, face: "headFierce"), in2),
+                (10, (tA: 180, tB: 174, tC: 168), out),
+                (14, (tA: 172, tB: 154, tC: 136, tl: 1.02, tk: 0.7, tw: 1)),
+                (24, (hx: 0, hy: -276, a1: -62, a2: -40, a3: -40, hd: 2, nA: 50, fA: -16, lx: -126.5, ly: -80.5, rx: 80.5, ry: -98.9, ra: 10, tA: 186, tB: 204, tC: 224, tk: 0.3, face: "headFocus")),
+                (38, (like: "air", ly: -50.6, ry: -50.6, la: 10)),
+            ],
+        ),
+        "short_air_back": (
+            len: 38, air: true, active: [(8, 10)],
+            trail: [(pt: "foot", t: (6.4, 12), w: 30)],
+            keys: [
+                // Without the leaf, a kick with both feet.
+                (0, (like: "air")),
+                (5, (hx: -11.5, hy: -259.9, a1: -60, a2: -40, a3: -40, hd: 16, nA: 60, nR: 0.7, fA: 40, fR: 0.7, lx: -23, ly: -172.5, la: 60, rx: 23, ry: -161, ra: 50, face: "headFocus", tk: 0.8), out),
+                (8, (hx: 0, hy: -280.6, a1: -22, a2: -4, a3: -20, hd: -20, nA: 20, nR: 1, fA: 0, fR: 1, lx: -335.8, ly: -294.4, la: 172, rx: -301.3, ry: -246.1, ra: 168, face: "headFierce"), in2),
+                (10, (lx: -340.4, ly: -280.6), out),
+                (15, (lx: -241.5, ly: -207, la: 120, rx: -207, ry: -184, ra: 110)),
+                (24, (a1: -62, a2: -40, a3: -40, hd: 2, lx: -126.5, ly: -80.5, la: 40, rx: 46, ry: -98.9, ra: 20, face: "headFocus")),
+                (38, (like: "air", ly: -50.6, ry: -50.6, la: 10)),
+            ],
+        ),
+        "air_up": (
+            len: 32, air: true, active: [(6, 9)],
+            trail: [(pt: "near", t: (5.8, 7.8), w: 34), (pt: "far", t: (5.8, 7.8), w: 24)],
+            keys: [
+                // Both pads clap over his head, and one big eye watches them do it.
+                (0, (like: "air")),
+                (4, (hy: -255.3, a1: -66, a2: -40, a3: -40, hd: 10, nA: 120, nR: 1, nH: 0, fA: 26, fR: 1.05, fH: 0, nh: "open", fh: "open", tA: 170, tB: 150, tC: 140, tk: 0.6, face: "headFocus"), out),
+                (6, (hy: -287.5, a1: -86, a2: -86, a3: -80, hd: -46, nA: 246, nR: 1.12, fA: -62, fR: 1.14, nh: "point", fh: "point", lx: -103.5, ly: -46, la: 60, rx: 46, ry: -57.5, ra: 50, tA: 140, tB: 118, tC: 104, face: "headWide"), in2),
+                (7.4, (nA: 270, nR: 1.18, fA: -86, fR: 1.2, face: "headFierce"), in),
+                (9, (hy: -294.4)),
+                (16, (nA: 290, nR: 1, fA: -60, fR: 1, hd: -20, nh: "open", fh: "open", tA: 160, tB: 160, tC: 170, tk: 0.3, face: "headFocus")),
+                (32, (like: "air", nA: 380, ly: -50.6, ry: -50.6)),
+            ],
+        ),
+        "air_down": (
+            len: 44, air: true, active: [(14, 16)],
+            trail: [(pt: "foot", t: (12.4, 16.5), w: 44), (pt: "farFoot", t: (12.4, 16.5), w: 30)],
+            keys: [
+                // He folds up in the air, looks down, and stamps with both feet.
+                (0, (like: "air")),
+                (7, (hy: -296.7, a1: -60, a2: -30, a3: -14, hd: 40, nA: 120, nR: 0.9, nH: 10, fA: 150, fR: 0.95, fH: 10, lx: -11.5, ly: -225.4, la: -14, rx: 57.5, ry: -218.5, ra: -14, tA: 222, tB: 262, tC: 300, tk: 0.7, face: "headFocus"), out),
+                (12, (hy: -312.8, hd: 46, a2: -24, tA: 228, tB: 274, tC: 318)),
+                (14, (hx: -39.1, hy: -335.8, a1: -66, a2: -34, a3: -24, hd: 34, nA: 196, nR: 1.05, nH: 20, fA: -30, fR: 1.02, fH: -20, lx: -16.1, ly: -6.9, la: 4, rx: 50.6, ry: -11.5, ra: 2, tA: 246, tB: 262, tC: 274, tk: 1, sy: 1.06, sx: 0.96, face: "headFierce"), in2),
+                (17, (ly: 0, ry: -2.3), out),
+                (25, (hx: -23, hy: -310.5, a1: -70, a2: -44, sy: 1, sx: 1, nA: 160, fA: -40, ly: -46, ry: -64.4, tA: 222, tB: 246, tC: 266, tk: 0.4, face: "headFocus")),
+                (44, (like: "air", nA: 48, ly: -50.6, ry: -50.6, la: 10)),
+            ],
+        ),
+        "special_neutral": (
+            len: 44,
+            fx: [(13, "dust", 0.6)],
+            trail: [(pt: "near", t: (12, 17), w: 24, ink: true, rate: 4)],
+            keys: [
+                // The tail comes round into his hand, one twist, and it flies.
+                (0, (like: "stand")),
+                (8, (hx: -57.5, hy: -218.5, a1: -100, a2: -104, a3: -70, hd: 24, nA: 168, nR: 0.78, nH: 20, fA: 40, fR: 0.8, tA: 206, tB: 246, tC: 300, tk: 0.9, nh: "open", face: "headFocus"), out),
+                (11, (hx: -64.4, hy: -209.3, nA: 176, nR: 0.84, a2: -110, tA: 214, tB: 262, tC: 320)),
+                (13, (hx: 11.5, hy: -241.5, a1: -78, a2: -60, nA: 290, nR: 1.05, tA: 290, tB: 300, tC: 310, tl: 0.9, face: "headFierce"), in2),
+                (17, (hx: 52.9, hy: -207, a1: -56, a2: -22, a3: -30, hd: 4, nA: 384, nR: 1.16, nH: 10, fA: 160, fR: 0.8, rx: 195.5, tA: 200, tB: 200, tC: 200, tl: 1), out),
+                (25, (hx: 46, nA: 410, nR: 1, face: "headFocus")),
+                (44, (like: "stand", nA: 418)),
+            ],
+        ),
+        "special_side": (
+            len: 52, active: [(14, 24)],
+            fx: [(14, "dust", 1.2)],
+            trail: [(pt: "near", t: (19.5, 24), w: 40), (pt: "far", t: (19.5, 24), w: 28)],
+            keys: [
+                // He dives with his palms open. One pair of palms pushes. Two pairs close like a book.
+                (0, (like: "stand")),
+                (10, (hx: -87.4, hy: -161, a1: -76, a2: -60, a3: -50, hd: 4, nA: 168, nR: 1, nH: 20, fA: 196, fR: 1, fH: 20, lx: -218.5, rx: 69, tA: 184, tB: 196, tC: 214, tk: 0.8, nh: "open", fh: "open", sy: 0.94, face: "headFocus"), out),
+                (13, (hx: -96.6, hy: -154.1, a1: -78)),
+                (14, (hx: -23, hy: -195.5, a1: -40, a2: -20, a3: -26, hd: 0, nA: 70, nR: 1.05, fA: 290, fR: 1.05, lx: -264.5, ly: -46, la: 50, rx: -34.5, ry: -69, ra: 40, sx: 1.08, sy: 0.95, tA: 182, tB: 180, tC: 178, tk: 1, face: "headFierce"), in2),
+                (18, (hx: 0, hy: -211.6, a1: -30, a2: -10, nA: 46, nR: 1.12, nH: -10, fA: 314, fR: 1.12, fH: 10, lx: -264.5, ly: -69, la: 60, rx: -69, ry: -80.5, ra: 50)),
+                (22, (nA: 8, nR: 1.16, nH: -4, fA: 346, fR: 1.16, fH: 8, nh: "point", fh: "point", sx: 1), in2),
+                (24, (nA: -2, nR: 1.2, fA: 352, fR: 1.2), out),
+                (29, (hx: 34.5, hy: -195.5, a1: -50, a2: -20, a3: -30, lx: -115, ly: -27.6, la: 0, rx: 218.5, ry: -27.6, ra: 0, tA: 190, tB: 210, tC: 236, tk: 0.5), out),
+                (39, (nA: 20, nR: 0.9, fA: 370, fR: 0.9, hx: 11.5, hy: -218.5, a1: -66, a2: -38, face: "headFocus", rx: 161)),
+                (52, (like: "stand", fA: 382)),
+            ],
+        ),
+        "special_down": (
+            len: 40,
+            fx: [(10, "dust", 0.6), (27, "dust", 0.9)],
+            keys: [
+                // He hunches, splits down the back, and hops backward out of his own skin, which keeps the pose.
+                (0, (like: "stand")),
+                (6, (hx: -11.5, hy: -172.5, a1: -56, a2: -14, a3: 6, hd: 30, nA: 110, nR: 0.5, nH: 60, fA: 90, fR: 0.5, fH: 60, tA: 190, tB: 200, tC: 204, tk: 0.7, sy: 0.93, sx: 1.04, face: "headFocus"), out),
+                (7.5, (sx: 0.95)),
+                (8.7, (sx: 1.05)),
+                (10, (sx: 0.95, hy: -167.9, rot: 0)),
+                (13, (hx: -34.5, hy: -287.5, a1: -100, a2: -116, a3: -100, hd: -20, nA: -40, nR: 1.1, nH: 0, fA: -20, fR: 1.1, fH: 0, lx: -69, ly: -69, la: 50, rx: 138, ry: -69, ra: -30, sx: 1, sy: 1.08, tA: 150, tB: 120, tC: 100, nh: "open", fh: "open", face: "headFierce"), in2),
+                (19, (sy: 1, a1: -80, a2: -60, a3: -50, hd: 4, rot: -20, lx: -92, ly: -138, rx: 80.5, ry: -161, tA: 170, tB: 170, tC: 180, tk: 0.3), out2),
+                (27, (rot: 0, lx: -161, ly: -27.6, la: 0, rx: 115, ry: -27.6, ra: 0, nA: 0, fA: -20, hy: -218.5), in2),
+                (30, (hy: -138, hx: -46, a1: -54, a2: -28, a3: -40, hd: 12, nA: 40, nR: 0.9, fA: 20, fR: 0.9, sy: 0.92, sx: 1.05, tA: 210, tB: 250, tC: 290, face: "headFocus"), out),
+                (40, (like: "stand")),
+            ],
+        ),
+        "trade": (
+            len: 31,
+            keys: [
+                // He turns edge-on and slides out of sight. Both bodies do the same thing on the same frames.
+                (0, (like: "stand")),
+                (3, (hy: -161, a1: -52, a2: -20, a3: -20, hd: 18, nA: 40, nR: 0.55, nH: -80, fA: 34, fR: 0.58, fH: -80, tA: 200, tB: 250, tC: 320, tk: 0.8, nh: "open", fh: "open", face: "headFocus", sy: 0.94), out),
+                (5, (hy: -161, a1: -52, a2: -20, a3: -20, hd: 18, nA: 40, nR: 0.55, nH: -80, fA: 34, fR: 0.58, fH: -80, tA: 200, tB: 250, tC: 320, tk: 0.8, nh: "open", fh: "open", face: "headFocus", sx: 0.3, sy: 1.12), in2),
+                (8, (sx: 1.08, sy: 0.94), out),
+                (12, (hx: -11.5, hy: -259.9, a1: -88, a2: -76, a3: -56, hd: -6, nA: -30, nR: 1.05, nH: 0, fA: 10, fR: 1.05, fH: 0, sx: 1, sy: 1.04, tA: 170, tB: 160, tC: 170, face: "headFierce"), out),
+                (18, (sy: 1, nR: 0.9, fR: 0.9, face: "headFocus")),
+                (31, (like: "stand")),
+            ],
+        ),
+        "empty": (
+            len: 22,
+            keys: [
+                // He pats his back for a skin that is not there.
+                (0, (like: "stand")),
+                (6, (hx: -39.1, a1: -88, a2: -66, a3: -40, hd: 26, nA: 150, nR: 0.7, nH: 40, nh: "open", face: "headWide", tA: 204, tB: 240, tC: 280), out),
+                (11, (nA: 162, nR: 0.62, hd: 30)),
+                (22, (like: "stand")),
+            ],
+        ),
+        "special_up": (
+            len: 29, air: true, active: [(9, 12)],
+            fx: [(7, "dust", 1.2)],
+            trail: [(pt: "near", t: (8.4, 12), w: 30)],
+            keys: [
+                // The page is a wall like any other. Drawn going straight up: the simulation turns him to the way he runs.
+                (0, (like: "stand")),
+                (7, (like: "low", hx: -57.5, hy: -135.7, a1: -52, a2: -36, a3: -48, hd: -6, nA: 104, nR: 0.8, fA: 84, fR: 0.8, sy: 0.91, sx: 1.05, tA: 190, tB: 210, tC: 220, tk: 0.7, face: "headFocus", nh: "open", fh: "open", rot: 0, nx: 172.5, ny: -23, fx: 218.5, fy: -23), out),
+                (9, (hx: -69, hy: -195.5, rot: -90, nG: 1, fG: 1, nH: 12.6, fH: -14, tk: 0.45, tw: 0.85, sx: 1, sy: 1, face: "headFocus", nh: "open", fh: "open", lx: -148.19, ly: -55.2, la: 0, rx: -70.29, ry: -112.15, ra: 47.69, nx: 303.6, ny: -75.9, fx: 172.5, fy: -46, a1: 3.75, a2: 7.28, a3: -26.03, hd: 9.12, tA: 198.07, tB: 219.5, tC: 225.22), in),
+                (10, (lx: -215.08, ly: -58.08, la: 2.41, rx: -14.34, ry: -78.63, ra: 19.62, nx: 291.43, ny: -46, nH: -14, fx: 122.26, fy: -70.36, fH: 4.46, a1: -1.66, a2: 10.9, a3: -17.61, hd: 1.4, tA: 187.72, tB: 208.68, tC: 235.99), lin),
+                (11, (lx: -179.81, ly: -100.61, la: 38.03, rx: -41.24, ry: -55.2, ra: 0, nx: 220.13, ny: -46, nH: -14, fx: 182.58, fy: -96.15, fH: 24, a1: -10.34, a2: 4.81, a3: -14, hd: -4.36, tA: 182.09, tB: 191.32, tC: 224.18), lin),
+                (12, (lx: -108.08, ly: -117.28, la: 51.99, rx: -112.54, ry: -55.2, ra: 0, nx: 148.83, ny: -46, nH: -14, fx: 258.31, fy: -93.38, fH: 21.9, a1: -15.75, a2: -6.41, a3: -17.92, hd: -3.82, tA: 185.43, tB: 180.5, tC: 198.68), lin),
+                (13, (lx: -37.48, ly: -98.6, la: 36.34, rx: -183.84, ry: -55.2, ra: 0, nx: 86.63, ny: -50.89, nH: -10.29, fx: 311.86, fy: -63.63, fH: -0.64, a1: -13.82, a2: -14.31, a3: -26.42, hd: 2.6, tA: 195.23, tB: 184.36, tC: 178.69), lin),
+                (14, (lx: -5.59, ly: -55.2, la: 0, rx: -204.35, ry: -81.28, ra: 21.83, nx: 125.14, ny: -86.23, nH: 16.49, fx: 278.78, fy: -46, fH: -14, a1: -6, a2: -12.94, a3: -33.09, hd: 10.08, tA: 204.1, tB: 200, tC: 179.26), lin),
+                (15, (lx: -76.89, ly: -55.2, la: 0, rx: -146.15, ry: -113.24, ra: 48.6, nx: 197.87, ny: -98.66, nH: 25.9, fx: 207.48, fy: -46, fH: -14, a1: 1.82, a2: -3.33, a3: -32.92, hd: 12.98, tA: 205.36, tB: 215.64, tC: 199.97), lin),
+                (16, (lx: -148.19, ly: -55.2, la: 0, rx: -70.29, ry: -112.15, ra: 47.69, nx: 267.2, ny: -81.1, nH: 12.6, fx: 136.18, fy: -46, fH: -14, a1: 3.75, a2: 7.28, a3: -26.03, hd: 9.12, tA: 198.07, tB: 219.5, tC: 225.22), lin),
+                (17, (lx: -215.08, ly: -58.08, la: 2.41, rx: -14.34, ry: -78.63, ra: 19.62, nx: 291.43, ny: -46, nH: -14, fx: 122.26, fy: -70.36, fH: 4.46, a1: -1.66, a2: 10.9, a3: -17.61, hd: 1.4, tA: 187.72, tB: 208.68, tC: 235.99), lin),
+                (18, (lx: -179.81, ly: -100.61, la: 38.03, rx: -41.24, ry: -55.2, ra: 0, nx: 220.13, ny: -46, nH: -14, fx: 182.58, fy: -96.15, fH: 24, a1: -10.34, a2: 4.81, a3: -14, hd: -4.36, tA: 182.09, tB: 191.32, tC: 224.18), lin),
+                (19, (lx: -108.08, ly: -117.28, la: 51.99, rx: -112.54, ry: -55.2, ra: 0, nx: 148.83, ny: -46, nH: -14, fx: 258.31, fy: -93.38, fH: 21.9, a1: -15.75, a2: -6.41, a3: -17.92, hd: -3.82, tA: 185.43, tB: 180.5, tC: 198.68), lin),
+                (20, (lx: -37.48, ly: -98.6, la: 36.34, rx: -183.84, ry: -55.2, ra: 0, nx: 86.63, ny: -50.89, nH: -10.29, fx: 311.86, fy: -63.63, fH: -0.64, a1: -13.82, a2: -14.31, a3: -26.42, hd: 2.6, tA: 195.23, tB: 184.36, tC: 178.69), lin),
+                (21, (lx: -5.59, ly: -55.2, la: 0, rx: -204.35, ry: -81.28, ra: 21.83, nx: 125.14, ny: -86.23, nH: 16.49, fx: 278.78, fy: -46, fH: -14, a1: -6, a2: -12.94, a3: -33.09, hd: 10.08, tA: 204.1, tB: 200, tC: 179.26), lin),
+                (22, (lx: -76.89, ly: -55.2, la: 0, rx: -146.15, ry: -113.24, ra: 48.6, nx: 197.87, ny: -98.66, nH: 25.9, fx: 207.48, fy: -46, fH: -14, a1: 1.82, a2: -3.33, a3: -32.92, hd: 12.98, tA: 205.36, tB: 215.64, tC: 199.97), lin),
+                (23, (lx: -148.19, ly: -55.2, la: 0, rx: -70.29, ry: -112.15, ra: 47.69, nx: 267.2, ny: -81.1, nH: 12.6, fx: 136.18, fy: -46, fH: -14, a1: 3.75, a2: 7.28, a3: -26.03, hd: 9.12, tA: 198.07, tB: 219.5, tC: 225.22), lin),
+                (24, (lx: -215.08, ly: -58.08, la: 2.41, rx: -14.34, ry: -78.63, ra: 19.62, nx: 291.43, ny: -46, nH: -14, fx: 122.26, fy: -70.36, fH: 4.46, a1: -1.66, a2: 10.9, a3: -17.61, hd: 1.4, tA: 187.72, tB: 208.68, tC: 235.99), lin),
+                (25, (lx: -179.81, ly: -100.61, la: 38.03, rx: -41.24, ry: -55.2, ra: 0, nx: 220.13, ny: -46, nH: -14, fx: 182.58, fy: -96.15, fH: 24, a1: -10.34, a2: 4.81, a3: -14, hd: -4.36, tA: 182.09, tB: 191.32, tC: 224.18), lin),
+                (26, (lx: -108.08, ly: -117.28, la: 51.99, rx: -112.54, ry: -55.2, ra: 0, nx: 148.83, ny: -46, nH: -14, fx: 258.31, fy: -93.38, fH: 21.9, a1: -15.75, a2: -6.41, a3: -17.92, hd: -3.82, tA: 185.43, tB: 180.5, tC: 198.68), lin),
+                (27, (lx: -37.48, ly: -98.6, la: 36.34, rx: -183.84, ry: -55.2, ra: 0, nx: 86.63, ny: -50.89, nH: -10.29, fx: 311.86, fy: -63.63, fH: -0.64, a1: -13.82, a2: -14.31, a3: -26.42, hd: 2.6, tA: 195.23, tB: 184.36, tC: 178.69), lin),
+                (28, (lx: -5.59, ly: -55.2, la: 0, rx: -204.35, ry: -81.28, ra: 21.83, nx: 125.14, ny: -86.23, nH: 16.49, fx: 278.78, fy: -46, fH: -14, a1: -6, a2: -12.94, a3: -33.09, hd: 10.08, tA: 204.1, tB: 200, tC: 179.26), lin),
+                (29, (hx: -69, hy: -195.5)),
+            ],
+        ),
+        "climb_hold": (
+            len: 25, air: true,
+            keys: [
+                // Stuck by every pad. He looks around, licks his eye, and slips by an inch.
+                (0, (hx: -69, hy: -195.5, a1: -8, a2: -2, a3: -20, st: 1, hd: 0, nA: 58, nR: 0.62, nH: -10, nB: 1, fA: 22, fR: 0.62, fH: -10, fB: 1, nG: 1, nx: 259.9, ny: -69, fG: 1, fx: 138, fy: -50.6, lx: -264.5, ly: -59.8, la: 0, lb: -1, rx: -115, ry: -69, ra: 0, rb: -1, tA: 188, tB: 178, tC: 172, tk: 0.25, tl: 1, tw: 1, tf: 0, rot: -90, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headFocus", nh: "open", fh: "open", vis: 1)),
+                (3, (hy: -172.5, nx: 271.4, fx: 128.8, lx: -276, sx: 1.04, sy: 0.95, face: "headWide"), out),
+                (9, (hy: -184, sx: 1, sy: 1, hd: 34, a3: -34, tA: 196, tB: 200, tC: 208)),
+                (14, (hd: -30, a3: -8, face: "headBlink")),
+                (20, (hd: 8, a3: -20, face: "headFocus", hx: -75.9, tA: 184, tB: 170, tC: 158)),
+                (25, (hx: -80.5, a1: -14, a2: -8)),
+            ],
+        ),
+        "climb_kick": (
+            len: 20, air: true,
+            fx: [(3, "dust", 0.8)],
+            keys: [
+                (0, (hx: -80.5, hy: -149.5, a1: -8, a2: -2, a3: -20, st: 1, hd: 4, nA: 58, nR: 0.62, nH: -10, nB: 1, fA: 22, fR: 0.62, fH: -10, fB: 1, nG: 1, nx: 259.9, ny: -69, fG: 1, fx: 138, fy: -50.6, lx: -264.5, ly: -59.8, la: 0, lb: -1, rx: -115, ry: -69, ra: 0, rb: -1, tA: 188, tB: 178, tC: 172, tk: 0.25, tl: 1, tw: 1, tf: 0, rot: -90, sx: 0.95, sy: 1, yaw: 1, mx: 0, my: 0, face: "headFocus", nh: "open", fh: "open", vis: 1)),
+                (3, (hx: -69, hy: -287.5, a1: -30, a2: -24, a3: -30, hd: -8, nG: 0, fG: 0, nA: -30, nR: 1.1, fA: -50, fR: 1.1, lx: -172.5, ly: -34.5, la: 50, rx: -69, ry: -27.6, ra: 44, rot: -60, tA: 176, tB: 170, tC: 164, tk: 0.6, face: "headFierce"), out),
+                (10, (like: "air", rot: 0, nR: 1, fR: 1, tA: 196, tB: 214, tC: 232), out2),
+                (20, (like: "air")),
+            ],
+        ),
+        "cling": (
+            len: 61, air: true,
+            keys: [
+                // A real wall. He could stay all day.
+                (0, (hx: -69, hy: -161, a1: -8, a2: -2, a3: -20, st: 1, hd: 4, nA: 58, nR: 0.62, nH: -10, nB: 1, fA: 22, fR: 0.62, fH: -10, fB: 1, nG: 1, nx: 259.9, ny: -69, fG: 1, fx: 138, fy: -50.6, lx: -264.5, ly: -59.8, la: 0, lb: -1, rx: -115, ry: -69, ra: 0, rb: -1, tA: 188, tB: 178, tC: 172, tk: 0.25, tl: 1, tw: 1, tf: 0, rot: -90, sx: 0.95, sy: 1, yaw: 1, mx: 0, my: 0, face: "headFocus", nh: "open", fh: "open", vis: 1)),
+                (4, (hy: -172.5, nx: 271.4, fx: 128.8, lx: -276, sx: 1, face: "headWide"), out),
+                (16, (hd: 34, a3: -34, tA: 196, tB: 204, tC: 216, face: "headFocus")),
+                (28, (hd: -24, a3: -8, face: "headBlink", tA: 182, tB: 168, tC: 154)),
+                (42, (hd: 20, face: "headFocus", hx: -82.8, tA: 192, tB: 196, tC: 204)),
+                (61, (hx: -103.5, hd: -4, a1: -16, a2: -10, face: "headWide", tA: 180, tB: 162, tC: 146)),
+            ],
+        ),
+        "wall_kick": (
+            len: 20, air: true,
+            fx: [(2, "dust", 1)],
+            keys: [
+                (0, (hx: -69, hy: -149.5, a1: -8, a2: -2, a3: -20, st: 1, hd: 4, nA: 58, nR: 0.62, nH: -10, nB: 1, fA: 22, fR: 0.62, fH: -10, fB: 1, nG: 1, nx: 259.9, ny: -69, fG: 1, fx: 138, fy: -50.6, lx: -264.5, ly: -59.8, la: 0, lb: -1, rx: -115, ry: -69, ra: 0, rb: -1, tA: 188, tB: 178, tC: 172, tk: 0.25, tl: 1, tw: 1, tf: 0, rot: -90, sx: 0.95, sy: 1, yaw: 1, mx: 0, my: 0, face: "headFocus", nh: "open", fh: "open", vis: 1)),
+                (3, (hx: -57.5, hy: -287.5, a1: -44, a2: -40, a3: -40, hd: -8, nG: 0, fG: 0, nA: -40, nR: 1.1, fA: -60, fR: 1.1, lx: -149.5, ly: -46, la: 50, rx: -57.5, ry: -39.1, ra: 44, rot: -40, tA: 172, tB: 164, tC: 156, tk: 0.6, face: "headFierce"), out),
+                (10, (like: "air", rot: 0, nR: 1, fR: 1, tA: 196, tB: 214, tC: 232), out2),
+                (20, (like: "air")),
+            ],
+        ),
+        "grab": (
+            len: 37, active: [(7, 8)],
+            trail: [(pt: "far", t: (5, 8.5), w: 16)],
+            keys: [
+                (0, (like: "stand")),
+                (4, (hx: -57.5, hy: -211.6, a1: -88, a2: -74, a3: -56, hd: 2, nA: 120, nR: 0.8, fA: 150, fR: 0.7, fH: 30, fh: "open", nh: "open", face: "headFocus", tA: 182, tB: 190, tC: 200, tk: 0.6, yaw: 1, nG: 0, fG: 0), out),
+                (7, (hx: 50.6, hy: -202.4, a1: -48, a2: -14, a3: -28, hd: 0, nA: 60, nR: 0.9, fA: -4, fR: 1.16, fH: 0, fh: "point", lx: -161, la: 20, rx: 202.4, tA: 188, tB: 196, tC: 210, face: "headFierce"), in2),
+                (10, (hx: 64.4, fR: 1.22), out),
+                (19, (hx: 46, hy: -213.9, a1: -58, a2: -28, fA: 6, fR: 1.05, tk: 0.4, face: "headFocus")),
+                (26, (hx: 0, hy: -230, fA: 20, fR: 0.8, fH: -30, fh: "open", la: 0, rx: 126.5)),
+                (37, (like: "stand")),
+            ],
+        ),
+        "dash_grab": (
+            len: 45, active: [(10, 11)],
+            trail: [(pt: "far", t: (8, 11.5), w: 16)],
+            keys: [
+                (0, (like: "stride")),
+                (7, (hx: -57.5, hy: -211.6, a1: -88, a2: -74, a3: -56, hd: 2, nA: 120, nR: 0.8, fA: 150, fR: 0.7, fH: 30, fh: "open", nh: "open", face: "headFocus", tA: 182, tB: 190, tC: 200, tk: 0.6, yaw: 1, nG: 0, fG: 0), out),
+                (10, (hx: 50.6, hy: -202.4, a1: -48, a2: -14, a3: -28, hd: 0, nA: 60, nR: 0.9, fA: -4, fR: 1.16, fH: 0, fh: "point", lx: -161, la: 20, rx: 202.4, tA: 188, tB: 196, tC: 210, face: "headFierce"), in2),
+                (13, (hx: 64.4, fR: 1.22), out),
+                (22, (hx: 46, hy: -213.9, a1: -58, a2: -28, fA: 6, fR: 1.05, tk: 0.4, face: "headFocus")),
+                (29, (hx: 0, hy: -230, fA: 20, fR: 0.8, fH: -30, fh: "open", la: 0, rx: 126.5)),
+                (45, (like: "stand")),
+            ],
+        ),
+        "pivot_grab": (
+            len: 40, active: [(11, 12)],
+            trail: [(pt: "far", t: (9, 12.5), w: 16)],
+            keys: [
+                (0, (like: "stride", yaw: -1)),
+                (8, (hx: -57.5, hy: -211.6, a1: -88, a2: -74, a3: -56, hd: 2, nA: 120, nR: 0.8, fA: 150, fR: 0.7, fH: 30, fh: "open", nh: "open", face: "headFocus", tA: 182, tB: 190, tC: 200, tk: 0.6, yaw: 1, nG: 0, fG: 0), out),
+                (11, (hx: 50.6, hy: -202.4, a1: -48, a2: -14, a3: -28, hd: 0, nA: 60, nR: 0.9, fA: -4, fR: 1.16, fH: 0, fh: "point", lx: -161, la: 20, rx: 202.4, tA: 188, tB: 196, tC: 210, face: "headFierce"), in2),
+                (14, (hx: 64.4, fR: 1.22), out),
+                (23, (hx: 46, hy: -213.9, a1: -58, a2: -28, fA: 6, fR: 1.05, tk: 0.4, face: "headFocus")),
+                (30, (hx: 0, hy: -230, fA: 20, fR: 0.8, fH: -30, fh: "open", la: 0, rx: 126.5)),
+                (40, (like: "stand")),
+            ],
+        ),
+        "pummel": (
+            len: 7, active: [(2, 2)],
+            keys: [
+                // The other hand dabs.
+                (0, (like: "grip")),
+                (1, (nA: -20, nR: 0.7, nH: -40)),
+                (2, (hx: 23, nA: -10, nR: 1.16, nH: 0, nh: "point", a2: -32, face: "headFierce")),
+                (4, (nR: 1.05)),
+                (7, (like: "grip")),
+            ],
+        ),
+        "throw_forward": (
+            len: 34,
+            fx: [(12, "dust", 1)],
+            trail: [(pt: "near", t: (9.5, 14), w: 44), (pt: "far", t: (9.5, 14), w: 30)],
+            keys: [
+                // Both palms, one shove. The victim leaves the pads with a stretch.
+                (0, (like: "grip")),
+                (7, (hx: -52.9, hy: -211.6, a1: -94, a2: -82, a3: -58, hd: 6, nA: -10, nR: 0.72, nH: 10, nh: "point", fA: -2, fR: 0.8, fh: "point", rx: 126.5, tA: 178, tB: 172, tC: 168, tk: 0.8), out),
+                (9, (hx: -62.1)),
+                (12, (hx: 96.6, hy: -193.2, a1: -40, a2: -6, a3: -22, hd: 0, nA: 0, nR: 1.2, nH: 4, fA: -6, fR: 1.22, lx: -172.5, la: 34, ly: -41.4, rx: 271.4, tA: 186, tB: 188, tC: 192, tk: 1, face: "headFierce"), in2),
+                (17, (hx: 105.8, nR: 1.22)),
+                (24, (hx: 46, hy: -218.5, a1: -62, a2: -34, nA: 30, nR: 0.85, fA: 16, fR: 0.85, rx: 195.5, ly: -27.6, la: 0, nh: "open", fh: "open", tA: 192, tB: 214, tC: 240, tk: 0.4, face: "headFocus")),
+                (34, (like: "stand")),
+            ],
+        ),
+        "throw_back": (
+            len: 40,
+            fx: [(20, "dust", 1.2)],
+            trail: [(pt: "tail", t: (13, 21), w: 50)],
+            keys: [
+                // The tail takes the parcel over his head and sends it back where it came from.
+                (0, (like: "grip")),
+                (7, (hx: 0, hy: -184, a1: -60, a2: -34, a3: -40, fA: -8, fR: 1, nA: -4, nR: 1, nH: 0, tA: 262, tB: 318, tC: 372, tk: 0.95, tl: 1.16, tf: 1), out),
+                (11, (hy: -172.5, nR: 0.9, fR: 0.9, tA: 272, tB: 322, tC: 380)),
+                (14, (hx: -23, hy: -225.4, a1: -92, a2: -86, nA: -70, nR: 1, fA: -60, fR: 1, nh: "open", fh: "open", tA: 262, tB: 276, tC: 292, face: "headFierce"), in),
+                (20, (hx: 23, hy: -188.6, a1: -54, a2: -24, a3: -30, hd: 10, nA: 80, nR: 0.9, fA: 60, fR: 0.9, rx: 161, tA: 198, tB: 190, tC: 184, tk: 1, tw: 1.15), in2),
+                (24, (tA: 190, tB: 176, tC: 164, tw: 1), out),
+                (31, (hx: -11.5, hy: -218.5, a1: -68, a2: -42, rx: 115, tA: 194, tB: 206, tC: 222, tf: 0, tl: 1, tk: 0.4, face: "headFocus")),
+                (40, (like: "stand")),
+            ],
+        ),
+        "throw_up": (
+            len: 38,
+            fx: [(9, "dust", 0.7), (31, "dust", 0.8)],
+            trail: [(pt: "foot", t: (14, 19), w: 40), (pt: "farFoot", t: (14, 19), w: 28)],
+            keys: [
+                // He slips under, onto his hands, and posts it with both feet.
+                (0, (like: "grip")),
+                (5, (hx: 23, hy: -149.5, a1: -30, a2: 0, a3: -10, hd: 16, nG: 1, nx: 149.5, ny: -18.4, fG: 1, fx: 211.6, fy: -18.4, nh: "open", fh: "open", nH: -14, fH: -14, tA: 180, tB: 168, tC: 150, tk: 0.7), out),
+                (12, (hx: 110.4, hy: -301.3, a1: 78, a2: 96, a3: 60, hd: 20, lx: 103.5, ly: -414, la: -40, rx: 172.5, ry: -402.5, ra: -40, tA: 214, tB: 206, tC: 196), io),
+                (15, (hy: -287.5, ly: -386.4, ry: -379.5)),
+                (18, (hx: 126.5, hy: -395.6, a1: 88, a2: 92, a3: 56, lx: 138, ly: -736, la: -80, rx: 184, ry: -726.8, ra: -80, tA: 236, tB: 228, tC: 220, tk: 0.9, face: "headFierce"), in2),
+                (22, (hy: -388.7, ly: -713)),
+                (29, (hx: 0, hy: -230, a1: 10, a2: 30, a3: 6, hd: 8, lx: -126.5, ly: -103.5, la: 50, rx: 11.5, ry: -126.5, ra: 30, tA: 214, tB: 222, tC: 236, tk: 0.4, face: "headFocus"), io),
+                (32, (hx: -41.4, hy: -161, a1: -44, a2: -16, a3: -26, lx: -147.2, ly: -27.6, la: 0, rx: 101.2, ry: -27.6, ra: 0, nG: 0.3, fG: 0.3), in2),
+                (38, (like: "stand")),
+            ],
+        ),
+        "throw_down": (
+            len: 36,
+            fx: [(12, "dust", 1.3)],
+            trail: [(pt: "near", t: (8, 12), w: 44)],
+            keys: [
+                // Pressed flat, like a flower in a book.
+                (0, (like: "grip")),
+                (7, (hx: -11.5, hy: -266.8, a1: -84, a2: -72, a3: -58, hd: 10, nA: -46, nR: 1, nH: 0, nh: "point", fA: -34, fR: 1.02, fh: "point", rx: 172.5, ry: -103.5, ra: -10, tA: 186, tB: 184, tC: 180, tk: 0.8), out),
+                (9, (hy: -273.7)),
+                (12, (hx: 92, hy: -172.5, a1: -34, a2: 2, a3: -10, hd: 16, nA: 52, nR: 1, nH: -40, fA: 44, fR: 1.04, fH: -40, rx: 230, ry: -27.6, ra: 0, lx: -138, tA: 200, tB: 206, tC: 212, tk: 1, face: "headFierce"), in2),
+                (17, (hy: -163.3, sy: 0.97)),
+                (22, (hy: -170.2, sy: 1, nA: 56)),
+                (28, (hx: 23, hy: -213.9, a1: -62, a2: -34, a3: -38, nA: 60, nR: 0.75, fA: 40, fR: 0.75, rx: 149.5, nh: "open", fh: "open", tA: 196, tB: 226, tC: 260, tk: 0.4, face: "headFocus")),
+                (36, (like: "stand")),
+            ],
+        ),
+        "getup_attack": (
+            len: 45, lift: true, active: [(17, 24)],
+            fx: [(15, "dust", 1), (22, "dust", 0.8)],
+            trail: [(pt: "tail", t: (15.6, 20), w: 44), (pt: "foot", t: (20, 24.6), w: 30)],
+            keys: [
+                // He unfolds flat on his hands and spins: the leaf sweeps in front, then the legs behind.
+                (0, (like: "supine", fA: -188)),
+                (6, (a1: -164, a2: -150, a3: -132, hd: -30, nA: 150, nR: 0.85, fA: -206, lx: 126.5, ly: -69, la: -40, rx: 161, ry: -103.5, ra: -50, face: "headFocus")),
+                (12, (like: "low", hx: 0, hy: -119.6, fA: -290, nA: 80, tA: 170, tB: 150, tC: 130, tk: 0.8, yaw: 1)),
+                (15, (hx: 0, hy: -124.2, a1: -30, a2: -14, a3: -24, hd: 4, nG: 1, nx: 138, ny: -18.4, fG: 1, fx: 184, fy: -18.4, lx: -230, ly: -46, la: 40, rx: -172.5, ry: -69, ra: 40, tA: 186, tB: 184, tC: 182, tk: 1, tl: 1.1)),
+                (16, (yaw: 0.3), lin),
+                (17, (yaw: -1, face: "headFierce", lx: -287.5, ly: -46, rx: -241.5, ry: -80.5), lin),
+                (19.6, (yaw: -1, tA: 184, tB: 180, tC: 176)),
+                (20.6, (yaw: -0.3), lin),
+                (21.6, (yaw: 1, lx: -333.5, ly: -50.6, la: 60, rx: -287.5, ry: -92, ra: 60, tA: 182, tB: 196, tC: 206), lin),
+                (25, (lx: -322)),
+                (33, (like: "low", hy: -156.4, fA: -308, sx: 1, sy: 1, tA: 200, tB: 232, tC: 266)),
+                (45, (like: "stand", fA: -338)),
+            ],
+        ),
+        "ledge_attack": (
+            len: 55, air: true, active: [(22, 24)],
+            fx: [(16, "dust", 0.7), (22, "dust", 1)],
+            trail: [(pt: "near", t: (19.6, 25), w: 44)],
+            keys: [
+                // The simulation puts him on the stage at once: the clip starts where he hung, and climbs pad over pad.
+                (0, (hx: -279.5, hy: 388.8, a1: -94, a2: -84, a3: -86, st: 1, hd: -22, nA: 58, nR: 0.62, nH: 0, nB: 1, fA: 22, fR: 0.62, fH: 0, fB: 1, nG: 1, nx: -120.8, ny: -13.7, fG: 1, fx: -81.7, fy: -13.7, lx: -309.4, ly: 637.2, la: 66, lb: -1, rx: -233.5, ry: 609.6, ra: 58, rb: -1, tA: 118, tB: 96, tC: 80, tk: 0.05, tl: 1, tw: 1, tf: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headFocus", nh: "open", fh: "open", vis: 1)),
+                (4, (hx: -276, hy: 299, lx: -171.6, ly: 552, la: -82, rx: -171.6, ry: 460, ra: -82, nx: -118.7, ny: -16.1, fx: -79.6, fy: -16.1, a1: -84, a2: -74, a3: -80, tA: 140, tB: 128, tC: 120)),
+                (8, (hx: -246.1, hy: 149.5, lx: -171.6, ly: 287.5, rx: -171.6, ry: 379.5, a1: -70, a2: -54, a3: -60, hd: -6, tA: 170, tB: 160, tC: 160)),
+                (12, (hx: -218.5, hy: -11.5, lx: -171.6, ly: 207, rx: -171.6, ry: 103.5, a1: -50, a2: -30, a3: -40, hd: 0, nx: -46, tA: 186, tB: 186, tC: 190), io),
+                (15, (hx: -172.5, hy: -115, lx: -195.5, ly: -27.6, la: 0, rx: -110.4, ry: -69, ra: -10, a1: -36, a2: -14, fx: 23, tA: 196, tB: 204, tC: 216)),
+                (18, (hx: -103.5, hy: -195.5, a1: -96, a2: -92, a3: -64, hd: 4, lx: -188.6, rx: -34.5, ry: -27.6, ra: 0, nG: 0, fG: 0.4, nA: -150, nR: 0.95, nH: 40, nh: "open", tA: 184, tB: 176, tC: 168, tk: 0.8, face: "headFocus"), out),
+                (20, (hx: -103.5, nA: -140)),
+                (22, (hx: 27.6, hy: -184, a1: -40, a2: -6, a3: -22, hd: 2, nA: 10, nR: 1.2, nH: 4, nh: "point", fG: 0, fA: 140, fR: 0.8, rx: 172.5, la: 26, ly: -39.1, tA: 188, tB: 184, tC: 180, tk: 1, face: "headFierce"), in2),
+                (25, (hx: 39.1, nA: 22, nR: 1.22), out),
+                (35, (hx: 11.5, hy: -207, a1: -60, a2: -30, nA: 44, nR: 0.9, nH: -30, nh: "open", ly: -27.6, la: 0, lx: -161, rx: 138, tA: 194, tB: 220, tC: 250, tk: 0.4, face: "headFocus")),
+                (55, (like: "stand")),
+            ],
+        ),
+        "final_smash": (
+            len: 60, air: true, active: [(10, 26)],
+            fx: [(4, "charge", 1), (10, "dust", 1.6)],
+            trail: [(pt: "near", t: (9, 25), w: 50), (pt: "foot", t: (9, 25), w: 22, ink: true)],
+            keys: [
+                // One long palm dash.
+                (0, (like: "stand")),
+                (8, (hx: -96.6, hy: -147.2, a1: -70, a2: -50, a3: -46, nA: 176, nR: 1, fA: 200, fR: 1, lx: -230, rx: 46, tA: 180, tB: 190, tC: 200, tk: 0.8, nh: "open", fh: "open", face: "headFocus", sy: 0.93), out),
+                (10, (hx: 0, hy: -207, a1: -22, a2: -4, a3: -16, nA: 0, nR: 1.24, nH: 4, fA: 176, fR: 1, lx: -276, ly: -80.5, la: 66, rx: -138, ry: -69, ra: 56, tA: 180, tB: 180, tC: 180, tk: 1, sx: 1.12, sy: 0.93, nh: "point", face: "headFierce"), in2),
+                (26, (sx: 1.04, tA: 182, tB: 186, tC: 192)),
+                (34, (hx: 23, hy: -184, a1: -46, a2: -20, a3: -30, sx: 1, sy: 1, lx: -161, ly: -27.6, la: 20, rx: 195.5, ry: -27.6, ra: -10, nA: 14, nR: 1, tk: 0.4, face: "headFocus", fA: 120, fR: 0.8)),
+                (60, (like: "stand")),
+            ],
+        ),
+        "final_smash_hit": (
+            len: 120, air: true, active: [(80, 81)],
+            fx: [(80, "dust", 1.8)],
+            trail: [(pt: "near", t: (76, 82), w: 80), (pt: "far", t: (76, 82), w: 60)],
+            keys: [
+                // He spins out of six skins, hangs on the page above them while they work, then drops in as the last page.
+                (0, (like: "stand", hx: 23, hy: -207, a1: -30, a2: -8, a3: -18, nA: 0, nR: 1.2, nH: 0, nh: "point", fA: 176, fR: 1, lx: -184, rx: 195.5, face: "headFierce")),
+                (4, (yaw: 1, hy: -184, a1: -70, a2: -60, nA: 70, nR: 0.6, fA: 50, fR: 0.6, nh: "open", fh: "open", lx: -115, rx: 103.5, tk: 0.7, tA: 190, tB: 190, tC: 190), io),
+                (7, (yaw: -1, my: -69), io),
+                (10, (yaw: 1, my: -230), io),
+                (13, (yaw: -1, my: -414), io),
+                (16, (yaw: 1, my: -552, hx: -46, hy: -264.5, nA: -40, nR: 1.1, fA: -140, fR: 1.1, lx: -126.5, ly: -69, rx: 80.5, ry: -92, tA: 200, tB: 230, tC: 260), io),
+                (22, (hx: -69, hy: -195.5, rot: -90, nG: 1, fG: 1, nH: -10, fH: -10, tk: 0.2, tw: 1, sx: 1, sy: 1, face: "headFocus", nh: "open", fh: "open", a1: -8, a2: -4, a3: -30, hd: 34, nx: 218.5, ny: -69, fx: 126.5, fy: -50.6, lx: -264.5, ly: -64.4, la: 0, rx: -126.5, ry: -69, ra: 0, tA: 190, tB: 176, tC: 166, my: -598), io),
+                (34, (hd: 52, tA: 196, tB: 204, tC: 214)),
+                (46, (hd: 36, face: "headBlink")),
+                (56, (hd: 58, face: "headFocus", tA: 188, tB: 170, tC: 154)),
+                (66, (hx: -80.5, hy: -172.5)),
+                (71, (like: "air", rot: 0, my: -644, mx: -184, nA: -60, nR: 1.1, fA: -80, fR: 1.1, lx: -69, ly: -149.5, rx: 46, ry: -172.5), out),
+                (76, (rot: 20, my: -621)),
+                (80, (like: "low", rot: 0, my: 0, mx: -69, hx: 80.5, hy: -184, a1: -40, a2: -6, a3: -20, nA: 4, nR: 1.2, nH: 0, fA: -6, fR: 1.2, fH: 0, nh: "point", fh: "point", lx: -172.5, rx: 241.5, sx: 1.06, sy: 0.94, tA: 188, tB: 186, tC: 184, tk: 1, face: "headFierce"), in2),
+                (88, (mx: -69, sx: 1, sy: 1)),
+                (100, (hx: 23, hy: -218.5, a1: -62, a2: -34, nA: 30, nR: 0.8, fA: 20, fR: 0.8, nh: "open", fh: "open", rx: 149.5, lx: -138, mx: -34.5, tk: 0.4, face: "headFocus", tA: 196, tB: 226, tC: 260)),
+                (120, (like: "stand", mx: 0)),
+            ],
+        ),
+        "shell": (
+            len: 120, loop: true,
+            keys: [
+                // The moult between two copies: empty, so everything that can hang hangs.
+                (0, (like: "stand", hx: -27.6, hy: -255.3, a1: -82, a2: -58, a3: -30, hd: 22, nA: 80, nR: 0.95, nH: 10, fA: 66, fR: 0.95, fH: 10, tA: 176, tB: 150, tC: 120, tk: 0.4, lx: -138, rx: 96.6)),
+                (36, (hx: -20.7, a1: -79, a2: -54, hd: 27, nA: 86, fA: 72, tA: 180, tB: 158, tC: 130)),
+                (80, (hx: -32.2, a1: -84, a2: -61, hd: 18, nA: 76, fA: 60, tA: 174, tB: 146, tC: 112)),
+            ],
+        ),
+        "shell_born": (
+            len: 26,
+            keys: [
+                (0, (like: "stand", hx: -11.5, hy: -167.9, a1: -56, a2: -14, a3: 6, hd: 30, nA: 110, nR: 0.5, nH: 60, fA: 90, fR: 0.5, fH: 60, tA: 190, tB: 200, tC: 204, sy: 0.93)),
+                (5, (sx: 1.16, sy: 0.86, hy: -149.5), out),
+                (12, (hy: -271.4, a1: -88, a2: -70, a3: -40, hd: 6, sx: 0.92, sy: 1.08, nA: 70, nR: 0.85, fA: 50, fR: 0.85, nH: 0), out),
+                (26, (like: "stand", hx: -27.6, hy: -255.3, a1: -82, a2: -58, a3: -30, hd: 22, nA: 80, nR: 0.95, nH: 10, fA: 66, fR: 0.95, fH: 10, tA: 176, tB: 150, tC: 120, tk: 0.4, lx: -138, rx: 96.6)),
+            ],
+        ),
+        "shell_fold": (
+            len: 34, air: true,
+            keys: [
+                // It loses its form like a dropped sheet.
+                (0, (like: "stand", hx: -27.6, hy: -255.3, a1: -82, a2: -58, a3: -30, hd: 22, nA: 80, nR: 0.95, nH: 10, fA: 66, fR: 0.95, fH: 10, tA: 176, tB: 150, tC: 120, tk: 0.4, lx: -138, rx: 96.6)),
+                (6, (sx: 0.8, sy: 1.04), out),
+                (34, (sx: 0.6, sy: 0.8, hy: -218.5, a1: -60, a2: -20, a3: 10, hd: 50, lx: -103.5, rx: 57.5), in2),
+            ],
+        ),
+    },
+    aliases: {
+        "wall_jump": (clip: "air_jump"),
+    },
+)

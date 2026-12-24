@@ -55,6 +55,8 @@ pub struct Style {
 pub fn FighterLook.sample(l: FighterLook, pose: sim.Pose, mut out: rig.Pose) {
     let tick = l.timelines[pose.anim].tick(pose.frame)
     l.rig.sample(l.clips[pose.anim], tick, mut out)
+    // Paint turns the other way: its Y goes down.
+    if pose.tilt != 0.0 { l.rig.roll(mut out, -pose.tilt) }
 }
 
 /// A painted part of the head shown on a damage plate, around the centre of the plate, Y down.
@@ -82,9 +84,11 @@ pub enum ProjectileLook {
     Echo
     /// A quill on its thread: flying, planted, hanging in somebody, or on its way home.
     Quill
+    /// A leaf tail that left its owner: tossed, then squirming on the floor.
+    Tail
 }
 
-pub const ProjectileLook.COUNT: u64 = 3
+pub const ProjectileLook.COUNT: u64 = 4
 
 pub fn ProjectileLook.from_id(id: u8) -> Option<ProjectileLook> {
     if id.to_u64() < ProjectileLook.COUNT { .Some(std.arena.Ordinal.of(id.to_u64())) } else { .None }

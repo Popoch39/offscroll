@@ -10,7 +10,7 @@ pub enum Bus {
 
 /// Everything that can be played outside the music.
 @derive(Copy, Eq, std.arena.Ordinal)
-@repr(u8)
+@repr(u16)
 pub enum Sound {
     // Bodies of a hit, by strength
     HitLight,
@@ -268,11 +268,54 @@ pub enum Sound {
     TileWhole,
     TilePick,
     TileCheer,
+    ForgerEffort,
+    ForgerShout,
+    ForgerHurt,
+    ForgerCry,
+    ForgerFall,
+    ForgerTaunt,
+    ForgerDaze,
+    ForgerStep,
+    ForgerJump,
+    ForgerAirJump,
+    ForgerLand,
+    ForgerLandHard,
+    ForgerDash,
+    ForgerSkid,
+    ForgerDodge,
+    ForgerHeave,
+    ForgerSwingLight,
+    ForgerSwing,
+    ForgerSwingHeavy,
+    ForgerBlow,
+    ForgerEdge,
+    ForgerCharge,
+    ForgerRelease,
+    ForgerPalm,
+    ForgerSlide,
+    ForgerLeaf,
+    ForgerPress,
+    ForgerSnap,
+    ForgerLunge,
+    ForgerClimb,
+    ForgerStick,
+    ForgerPeel,
+    ForgerSlam,
+    ForgerShed,
+    ForgerCopy,
+    ForgerCrumple,
+    ForgerShred,
+    ForgerTrade,
+    ForgerClap,
+    ForgerPage,
+    ForgerEdition,
+    ForgerPick,
+    ForgerCheer,
 }
 
-pub const Sound.COUNT: u64 = 242
+pub const Sound.COUNT: u64 = 285
 
-pub const Sound.ALL: [Sound; 242] = [
+pub const Sound.ALL: [Sound; 285] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -515,6 +558,49 @@ pub const Sound.ALL: [Sound; 242] = [
     Sound.TileWhole,
     Sound.TilePick,
     Sound.TileCheer,
+    Sound.ForgerEffort,
+    Sound.ForgerShout,
+    Sound.ForgerHurt,
+    Sound.ForgerCry,
+    Sound.ForgerFall,
+    Sound.ForgerTaunt,
+    Sound.ForgerDaze,
+    Sound.ForgerStep,
+    Sound.ForgerJump,
+    Sound.ForgerAirJump,
+    Sound.ForgerLand,
+    Sound.ForgerLandHard,
+    Sound.ForgerDash,
+    Sound.ForgerSkid,
+    Sound.ForgerDodge,
+    Sound.ForgerHeave,
+    Sound.ForgerSwingLight,
+    Sound.ForgerSwing,
+    Sound.ForgerSwingHeavy,
+    Sound.ForgerBlow,
+    Sound.ForgerEdge,
+    Sound.ForgerCharge,
+    Sound.ForgerRelease,
+    Sound.ForgerPalm,
+    Sound.ForgerSlide,
+    Sound.ForgerLeaf,
+    Sound.ForgerPress,
+    Sound.ForgerSnap,
+    Sound.ForgerLunge,
+    Sound.ForgerClimb,
+    Sound.ForgerStick,
+    Sound.ForgerPeel,
+    Sound.ForgerSlam,
+    Sound.ForgerShed,
+    Sound.ForgerCopy,
+    Sound.ForgerCrumple,
+    Sound.ForgerShred,
+    Sound.ForgerTrade,
+    Sound.ForgerClap,
+    Sound.ForgerPage,
+    Sound.ForgerEdition,
+    Sound.ForgerPick,
+    Sound.ForgerCheer,
 ]
 
 @derive(Copy)
@@ -529,7 +615,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 242] = [
+priv const TRAITS: [Traits; 285] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -772,6 +858,49 @@ priv const TRAITS: [Traits; 242] = [
     Traits { bus: .Effects, priority: 9, send: 0.35, takes: 1 }, // TileWhole
     Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // TilePick
     Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // TileCheer
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 5 }, // ForgerEffort
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // ForgerShout
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 5 }, // ForgerHurt
+    Traits { bus: .Effects, priority: 7, send: 0.18, takes: 3 }, // ForgerCry
+    Traits { bus: .Effects, priority: 8, send: 0.35, takes: 2 }, // ForgerFall
+    Traits { bus: .Effects, priority: 6, send: 0.20, takes: 1 }, // ForgerTaunt
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 1 }, // ForgerDaze
+    Traits { bus: .Effects, priority: 0, send: 0.03, takes: 6 }, // ForgerStep
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // ForgerJump
+    Traits { bus: .Effects, priority: 2, send: 0.08, takes: 4 }, // ForgerAirJump
+    Traits { bus: .Effects, priority: 2, send: 0.05, takes: 4 }, // ForgerLand
+    Traits { bus: .Effects, priority: 3, send: 0.10, takes: 4 }, // ForgerLandHard
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 5 }, // ForgerDash
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 4 }, // ForgerSkid
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // ForgerDodge
+    Traits { bus: .Effects, priority: 3, send: 0.05, takes: 5 }, // ForgerHeave
+    Traits { bus: .Effects, priority: 3, send: 0.07, takes: 5 }, // ForgerSwingLight
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // ForgerSwing
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // ForgerSwingHeavy
+    Traits { bus: .Effects, priority: 5, send: 0.08, takes: 5 }, // ForgerBlow
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 5 }, // ForgerEdge
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 2 }, // ForgerCharge
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 3 }, // ForgerRelease
+    Traits { bus: .Effects, priority: 4, send: 0.08, takes: 5 }, // ForgerPalm
+    Traits { bus: .Effects, priority: 4, send: 0.08, takes: 3 }, // ForgerSlide
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // ForgerLeaf
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 4 }, // ForgerPress
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // ForgerSnap
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // ForgerLunge
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // ForgerClimb
+    Traits { bus: .Effects, priority: 4, send: 0.08, takes: 4 }, // ForgerStick
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 4 }, // ForgerPeel
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 3 }, // ForgerSlam
+    Traits { bus: .Effects, priority: 6, send: 0.18, takes: 3 }, // ForgerShed
+    Traits { bus: .Effects, priority: 3, send: 0.12, takes: 4 }, // ForgerCopy
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // ForgerCrumple
+    Traits { bus: .Effects, priority: 5, send: 0.18, takes: 3 }, // ForgerShred
+    Traits { bus: .Effects, priority: 6, send: 0.20, takes: 3 }, // ForgerTrade
+    Traits { bus: .Effects, priority: 8, send: 0.28, takes: 3 }, // ForgerClap
+    Traits { bus: .Effects, priority: 6, send: 0.18, takes: 6 }, // ForgerPage
+    Traits { bus: .Effects, priority: 9, send: 0.35, takes: 1 }, // ForgerEdition
+    Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // ForgerPick
+    Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // ForgerCheer
 ]
 
 pub fn Sound.name(s: Sound) -> str {
@@ -1018,6 +1147,49 @@ pub fn Sound.name(s: Sound) -> str {
         .TileWhole => "TileWhole",
         .TilePick => "TilePick",
         .TileCheer => "TileCheer",
+        .ForgerEffort => "ForgerEffort",
+        .ForgerShout => "ForgerShout",
+        .ForgerHurt => "ForgerHurt",
+        .ForgerCry => "ForgerCry",
+        .ForgerFall => "ForgerFall",
+        .ForgerTaunt => "ForgerTaunt",
+        .ForgerDaze => "ForgerDaze",
+        .ForgerStep => "ForgerStep",
+        .ForgerJump => "ForgerJump",
+        .ForgerAirJump => "ForgerAirJump",
+        .ForgerLand => "ForgerLand",
+        .ForgerLandHard => "ForgerLandHard",
+        .ForgerDash => "ForgerDash",
+        .ForgerSkid => "ForgerSkid",
+        .ForgerDodge => "ForgerDodge",
+        .ForgerHeave => "ForgerHeave",
+        .ForgerSwingLight => "ForgerSwingLight",
+        .ForgerSwing => "ForgerSwing",
+        .ForgerSwingHeavy => "ForgerSwingHeavy",
+        .ForgerBlow => "ForgerBlow",
+        .ForgerEdge => "ForgerEdge",
+        .ForgerCharge => "ForgerCharge",
+        .ForgerRelease => "ForgerRelease",
+        .ForgerPalm => "ForgerPalm",
+        .ForgerSlide => "ForgerSlide",
+        .ForgerLeaf => "ForgerLeaf",
+        .ForgerPress => "ForgerPress",
+        .ForgerSnap => "ForgerSnap",
+        .ForgerLunge => "ForgerLunge",
+        .ForgerClimb => "ForgerClimb",
+        .ForgerStick => "ForgerStick",
+        .ForgerPeel => "ForgerPeel",
+        .ForgerSlam => "ForgerSlam",
+        .ForgerShed => "ForgerShed",
+        .ForgerCopy => "ForgerCopy",
+        .ForgerCrumple => "ForgerCrumple",
+        .ForgerShred => "ForgerShred",
+        .ForgerTrade => "ForgerTrade",
+        .ForgerClap => "ForgerClap",
+        .ForgerPage => "ForgerPage",
+        .ForgerEdition => "ForgerEdition",
+        .ForgerPick => "ForgerPick",
+        .ForgerCheer => "ForgerCheer",
     }
 }
 
@@ -1048,6 +1220,9 @@ pub fn Sound.looseness(s: Sound) -> f32 {
         .KingEffort | .KingShout | .KingHurt | .KingCry | .KingFall => 0.02,
         .KingTaunt | .KingBellow => 0.002,
         .NeedleHundred | .NeedlePick | .NeedleCheer | .NeedleCharge => 0.0,
+        .ForgerEdition | .ForgerPick | .ForgerCheer | .ForgerCharge => 0.0,
+        .ForgerTaunt | .ForgerTrade | .ForgerClap | .ForgerShed => 0.004,
+        .ForgerEffort | .ForgerShout | .ForgerHurt | .ForgerCry | .ForgerFall => 0.02,
         .NeedleTaut | .NeedlePulled | .NeedleLodged | .NeedleTaunt => 0.004,
         .NeedleEffort | .NeedleShout | .NeedleHurt | .NeedleCry | .NeedleFall => 0.02,
         .TileWhole | .TilePick | .TileCheer | .TileCharge | .TileLit => 0.0,
@@ -1100,6 +1275,9 @@ pub fn Sound.named(name: str) -> Option<Sound> {
         "scrape" | "charge" | "tear" => { return .Some(.Gust) },
         "bellow" => { return .Some(.Reflect) },
         "final" => { return .Some(.Go) },
+        "slide" | "leaf" | "sweep" | "climb" | "peel" | "page" => { return .Some(.Paper) },
+        "slap" | "stick" | "snap" => { return .Some(.Splat) },
+        "press" | "clap" => { return .Some(.Stomp) },
         _ => {},
     }
     for s in Sound.ALL { if same_name(s.name(), name) { return .Some(s) } }

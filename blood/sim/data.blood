@@ -128,6 +128,10 @@ pub struct MoveDef {
     pub on_ground: Option<u8> = .None
     /// Other version of the move, for a stick held diagonally down in the air.
     pub aim_down: Option<AimDown> = .None
+    /// Shorter version of the move, for a user whose tail is gone, see `Mechanic.Moult`. Both count as the same attack.
+    pub tailless: Option<u8> = .None
+    /// The body turns to the way that `Aim` gave it, about this point.
+    pub tilts: Option<Vec2> = .None
 }
 
 /// Both versions count as the same attack, and share their frames until the choice is over.
@@ -195,6 +199,9 @@ pub enum Trigger {
     Always,
     /// The user landed.
     Land,
+    /// Jump or special pressed, or the stick flicked sideways or down, or the window over: what lets go of a hold on the
+    /// page or on a wall.
+    LetGo,
 }
 
 /// What happens when a special touches the ground, or reaches an edge.
@@ -292,6 +299,18 @@ pub enum EventKind {
     Escort(EscortDef),
     /// Falls at this speed with the fighter held by this throw, down to the floor or to the height of the ledge.
     Drop(f32),
+    /// Leaves an empty skin standing here, see `Mechanic.Moult`.
+    Moult,
+    /// Changes places with it.
+    Trade,
+    /// Calls it to close on whoever stands in between.
+    Fold,
+    /// Jumps off to the side the stick is held, at this speed and angle, or straight down at the speed `drop`.
+    KickOff {
+        speed: f32,
+        angle: f32,
+        drop: f32,
+    },
     /// Turns around.
     Flip,
     /// Launches the fighter held by this throw with the first hitbox of the move.
@@ -455,6 +474,8 @@ pub enum Target {
     Any,
     Grounded,
     Airborne,
+    /// Anyone who does not hold a shield up: for a grab that a shield stops.
+    Unshielded,
 }
 
 @derive(Copy, Eq)
@@ -495,6 +516,8 @@ pub enum OnGround {
     Pass,
     /// Stays tied to its owner, see `Mechanic.Threads`. Without a thread it vanishes.
     Plant,
+    /// Rests where it lands, for its whole lifetime again. Any attack sweeps it away. See `Mechanic.Moult`.
+    Squirm,
 }
 
 /// Rules that move data cannot express.
@@ -511,6 +534,8 @@ pub enum Mechanic {
     Threads(ThreadsDef),
     /// Rows of scales lit by rolling and spent by the next heavy blow, see `downhill.blood`.
     Downhill(DownhillDef),
+    /// An empty skin stands on the stage and repeats the attacks of its owner, see `moult.blood`.
+    Moult(MoultDef),
 }
 
 @derive(Copy, Eq)
@@ -526,6 +551,41 @@ pub struct DownhillDef {
     pub slide: f32 = 3.0
     /// With every row, the startup ignores the knockback of hits up to this damage.
     pub armor: f32 = 8.0
+}
+
+@derive(Copy, Eq)
+pub struct MoultDef {
+    /// How the skin stands. A move that nobody uses, for its clip and its body.
+    pub shell: u8 = 0
+    /// Down special while the skin stands, and the empty gesture for what is not there: a skin or a tail.
+    pub trade: u8 = 0
+    pub empty: u8 = 0
+    /// How its owner holds on to a real wall.
+    pub cling: u8 = 0
+    /// Projectile that the tail is, and the one whose hit it has on whoever it cannot trip.
+    pub tail: u8 = 0
+    pub spring: u8 = 0
+    /// Frames before the skin repeats a tilt or a smash, and its share of the damage.
+    pub delay: u16 = 14
+    pub share: f32 = 0.6
+    /// Frames that it stands, damage that tears it, and frames before another one can be shed.
+    pub life: u16 = 600
+    pub toughness: f32 = 12.0
+    pub regrow: u16 = 300
+    /// Frames between two trades of places.
+    pub trade_lock: u16 = 90
+    /// It folds from this far, and from this much above or below.
+    pub reach: f32 = 45.0
+    pub level: f32 = 6.0
+    /// Knockback of the first of two pages, which only sends its victim to the other one.
+    pub page: f32 = 34.0
+    /// What the second page does.
+    pub clap: HitDef = HitDef {}
+    /// Frames for the tail to grow back, and ground speed until then.
+    pub tail_regrow: u16 = 360
+    pub light: f32 = 1.1
+    /// Under this percent the tail trips a standing body.
+    pub trips_below: f32 = 60.0
 }
 
 @derive(Copy, Eq)

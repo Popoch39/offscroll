@@ -1,0 +1,510 @@
+/// The forger: thin sheets of vellum that slide, flutter and snap, wet pads that stick to the page and peel off it one
+/// finger at a time, and the dry chirp of a gecko. No metal and no wood: he only owns paper.
+namespace audio
+
+/// A throat no wider than a finger, that clicks more than it sings.
+priv const GECKO: Throat = Throat {
+    closed: [(520.0, 5.0, 1.0), (1500.0, 7.0, 0.5), (2600.0, 8.0, 0.3), (3900.0, 8.0, 0.16), (5400.0, 8.0, 0.08)],
+    open: [(880.0, 5.0, 1.0), (1950.0, 6.0, 0.8), (3100.0, 7.0, 0.5), (4400.0, 8.0, 0.3), (6100.0, 8.0, 0.14)],
+}
+
+/// One chirp: pitch at the start, at the top and at the end. It opens at once and shuts at once.
+priv fn chirp(mut t: Take, at: f32, length: f32, pitch: [f32; 3], open: f32, rough: f32, gain: f32) {
+    let low = pitch[0]
+    let top = pitch[1]
+    let end = pitch[2]
+    let k = t.vary(1.0, 0.03)
+    t.call(Call {
+        at,
+        length,
+        throat: GECKO,
+        pitch: curve([(0.0, low * k), (0.18, top * k), (0.5, top * 0.95 * k), (1.0, end * k)]),
+        mouth: curve([(0.0, 0.1), (0.15, open), (0.6, open * 0.7), (1.0, 0.0)]),
+        swell: curve([(0.0, 0.0), (0.05, 1.0), (0.5, 0.7), (1.0, 0.0)]),
+        push: 2200.0 + 2200.0 * open,
+        breath: 0.22,
+        rough,
+        gain
+    })
+}
+
+/// The clicks between two chirps, tongue against palate.
+priv fn clicks(mut t: Take, at: f32, count: u64, gap: f32, gain: f32) {
+    for i in 0..count {
+        let when = at + gap * i.to_f32()
+        t.air(Air { at: when, path: [3400.0, 2300.0, 1500.0], q: 3.0, length: 0.012, rise: 0.02, fall: 2.6, gain })
+    }
+}
+
+/// A sheet that moves through the air: a long breath, and the shiver of its edge.
+priv fn sheet(mut t: Take, at: f32, length: f32, pitch: f32, gain: f32) {
+    let top = t.vary(pitch, 0.06)
+    t.air(Air {
+        at,
+        path: [top * 0.5, top, top * 0.45],
+        q: 0.9,
+        length,
+        rise: 0.35,
+        fall: 1.8,
+        gain,
+        grain: (0.6, 62.0)
+    })
+    t.air(Air {
+        at: at + length * 0.2,
+        path: [top * 1.6, top * 2.4, top * 1.4],
+        q: 1.3,
+        length: length * 0.7,
+        rise: 0.3,
+        gain: gain * 0.45,
+        grain: (0.9, 34.0)
+    })
+}
+
+/// A sheet pulled tight all at once.
+priv fn snap(mut t: Take, at: f32, pitch: f32, gain: f32) {
+    slap(mut t, at, pitch, gain)
+    t.air(Air { at, band: .High, path: [5200.0, 4200.0, 3000.0], length: 0.03, rise: 0.01, fall: 3.0, gain: gain * 0.8 })
+}
+
+/// Paper that is crushed or torn: many small dry folds, from `low` to `high`.
+priv fn crumple(mut t: Take, at: f32, length: f32, count: u64, range: (f32, f32), gain: f32) {
+    t.crackle(at, length, count, range, gain)
+    t.air(Air {
+        at,
+        path: [range.0 * 1.4, range.1 * 0.7, range.0],
+        q: 0.8,
+        length,
+        rise: 0.08,
+        fall: 1.7,
+        gain: gain * 0.7,
+        grain: (0.95, 85.0)
+    })
+}
+
+/// A wet pad that lands flat.
+priv fn pad(mut t: Take, at: f32, weight: f32, gain: f32) {
+    t.air(Air {
+        at,
+        band: .Low,
+        path: [1300.0 / weight, 620.0 / weight, 240.0],
+        length: 0.04 + 0.01 * weight,
+        rise: 0.02,
+        fall: 2.4,
+        gain
+    })
+    t.bubbles(at + 0.004, 0.03, 3, (900.0, 2100.0), gain * 0.12)
+}
+
+/// The same pad that lets go: the fingers come off one after the other.
+priv fn unstick(mut t: Take, at: f32, gain: f32) {
+    for i in 0..4u64 {
+        let k = i.to_f32()
+        let when = at + 0.017 * k
+        let low = 700.0 + 260.0 * k
+        t.air(Air { at: when, path: [low, low * 1.7, low * 2.6], q: 3.2, length: 0.026, rise: 0.7, fall: 3.0, gain })
+    }
+}
+
+priv fn forger_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
+    let n = take.to_f32()
+    let clip = match sound {
+        // ---------------------------------------------------------------- voice
+        .ForgerEffort => {
+            let t = recipe(sound, take, rate, 0.3)
+            let (length, notes) = pick_call([
+                (0.07, [520.0, 640.0, 470.0]),
+                (0.06, [560.0, 690.0, 540.0]),
+                (0.08, [500.0, 610.0, 430.0]),
+                (0.06, [590.0, 660.0, 500.0]),
+                (0.07, [540.0, 720.0, 480.0]),
+            ], take)
+            chirp(mut t, 0.0, length, notes, 0.4, 0.25, 1.0)
+            t.finish(-25.0)
+        }
+        .ForgerShout => {
+            // Two syllables, the second one lower: the call his kind is named after.
+            let t = recipe(sound, take, rate, 0.5)
+            let (length, notes) = pick_call([
+                (0.10, [620.0, 900.0, 700.0]),
+                (0.09, [660.0, 960.0, 760.0]),
+                (0.11, [600.0, 860.0, 650.0]),
+                (0.10, [640.0, 930.0, 690.0]),
+            ], take)
+            chirp(mut t, 0.0, length, notes, 0.8, 0.3, 0.9)
+            chirp(mut t, length + 0.03, length * 1.5, [notes[2], notes[1] * 0.8, notes[0] * 0.75], 1.0, 0.35, 1.0)
+            t.finish(-19.5)
+        }
+        .ForgerHurt => {
+            let t = recipe(sound, take, rate, 0.4)
+            let (length, notes) = pick_call([
+                (0.12, [900.0, 840.0, 520.0]),
+                (0.10, [840.0, 920.0, 600.0]),
+                (0.14, [960.0, 880.0, 480.0]),
+                (0.11, [800.0, 870.0, 520.0]),
+                (0.13, [880.0, 970.0, 560.0]),
+            ], take)
+            chirp(mut t, 0.0, length, notes, 0.8, 0.45, 1.0)
+            t.finish(-21.0)
+        }
+        .ForgerCry => {
+            let t = recipe(sound, take, rate, 0.9)
+            let k = pick([1.0, 0.94, 1.06], take)
+            chirp(mut t, 0.0, 0.46 + 0.04 * n, [760.0 * k, 1180.0 * k, 480.0 * k], 1.0, 0.55, 1.0)
+            clicks(mut t, 0.5, 3, 0.05, 0.2)
+            t.finish(-17.5)
+        }
+        .ForgerFall => {
+            let t = recipe(sound, take, rate, 1.6)
+            let k = pick([1.0, 0.93], take)
+            t.call(Call {
+                length: 1.25,
+                throat: GECKO,
+                pitch: curve([(0.0, 760.0 * k), (0.12, 1240.0 * k), (0.45, 980.0 * k), (1.0, 340.0 * k)]),
+                mouth: curve([(0.0, 0.1), (0.15, 1.0), (0.6, 0.8), (1.0, 0.1)]),
+                swell: curve([(0.0, 0.0), (0.05, 1.0), (0.45, 0.8), (1.0, 0.0)]),
+                push: 3600.0,
+                breath: 0.22,
+                rough: 0.4,
+                trill: (11.0, 0.04, 0.2)
+            })
+            t.finish(-17.5)
+        }
+        .ForgerTaunt => {
+            // He licks his own eye, then laughs behind his hand.
+            let t = recipe(sound, take, rate, 2.2)
+            pad(mut t, 0.3, 0.8, 0.5)
+            unstick(mut t, 0.42, 0.35)
+            for i in 0..5u64 {
+                let k = i.to_f32()
+                chirp(mut t, 0.85 + 0.11 * k, 0.07, [620.0 + 24.0 * k, 760.0 - 30.0 * k, 540.0], 0.4, 0.2, 0.9 - 0.1 * k)
+            }
+            t.finish(-20.5)
+        }
+        .ForgerDaze => {
+            let t = recipe(sound, take, rate, 1.3)
+            chirp(mut t, 0.0, 0.3, [430.0, 520.0, 380.0], 0.3, 0.3, 1.0)
+            clicks(mut t, 0.38, 3, 0.09, 0.2)
+            chirp(mut t, 0.7, 0.34, [410.0, 480.0, 350.0], 0.3, 0.3, 0.8)
+            t.finish(-24.5)
+        }
+        // ---------------------------------------------------------------- body
+        .ForgerStep => {
+            let t = recipe(sound, take, rate, 0.15)
+            pad(mut t, 0.0, 0.8 + 0.03 * n, 0.8)
+            unstick(mut t, 0.05, 0.08)
+            t.finish(-33.0)
+        }
+        .ForgerJump => {
+            let t = recipe(sound, take, rate, 0.4)
+            unstick(mut t, 0.0, 0.5)
+            sheet(mut t, 0.03, 0.2 + 0.01 * n, 1500.0, 0.8)
+            t.finish(-25.0)
+        }
+        .ForgerAirJump => {
+            // The leaf beats once.
+            let t = recipe(sound, take, rate, 0.4)
+            sheet(mut t, 0.0, 0.22, 1250.0 + 40.0 * n, 1.0)
+            snap(mut t, 0.09, 1500.0, 0.25)
+            t.finish(-23.5)
+        }
+        .ForgerLand => {
+            let t = recipe(sound, take, rate, 0.3)
+            pad(mut t, 0.0, 1.0, 1.0)
+            pad(mut t, 0.021, 0.9, 0.7)
+            crumple(mut t, 0.02, 0.07, 5, (1800.0, 4200.0), 0.12 + 0.01 * n)
+            t.finish(-26.0)
+        }
+        .ForgerLandHard => {
+            let t = recipe(sound, take, rate, 0.45)
+            taiko(mut t, 0.0, 104.0 + 3.0 * n, 0.06, 0.1, 0.8)
+            pad(mut t, 0.0, 1.3, 1.0)
+            crumple(mut t, 0.015, 0.18, 14, (1200.0, 4200.0), 0.3)
+            t.finish(-20.5)
+        }
+        .ForgerDash => {
+            let t = recipe(sound, take, rate, 0.3)
+            pad(mut t, 0.0, 0.9, 0.8)
+            pad(mut t, 0.05, 0.85, 0.6)
+            sheet(mut t, 0.0, 0.16 + 0.01 * n, 1700.0, 0.6)
+            t.finish(-27.0)
+        }
+        .ForgerSkid => {
+            let t = recipe(sound, take, rate, 0.35)
+            let f = 1300.0 * (1.0 + 0.05 * n)
+            t.air(Air {
+                path: [f, f * 1.3, f * 0.6],
+                q: 2.2,
+                length: 0.2,
+                rise: 0.05,
+                fall: 1.5,
+                grain: (0.9, 210.0)
+            })
+            t.finish(-26.5)
+        }
+        .ForgerDodge => {
+            let t = recipe(sound, take, rate, 0.4)
+            sheet(mut t, 0.0, 0.25 + 0.01 * n, 1900.0, 1.0)
+            t.finish(-24.5)
+        }
+        // ---------------------------------------------------------------- limbs and leaf
+        .ForgerHeave => {
+            let t = recipe(sound, take, rate, 0.3)
+            sheet(mut t, 0.0, 0.14 + 0.008 * n, 1500.0, 0.9)
+            t.finish(-24.5)
+        }
+        .ForgerSwingLight => {
+            let t = recipe(sound, take, rate, 0.3)
+            sheet(mut t, 0.0, 0.13 + 0.006 * n, 2500.0, 1.0)
+            t.finish(-24.0)
+        }
+        .ForgerSwing => {
+            let t = recipe(sound, take, rate, 0.4)
+            sheet(mut t, 0.0, 0.18 + 0.008 * n, 2000.0, 1.0)
+            t.air(Air { band: .Low, path: [180.0, 520.0, 200.0], length: 0.18, rise: 0.4, gain: 0.5 })
+            t.finish(-21.0)
+        }
+        .ForgerSwingHeavy => {
+            let t = recipe(sound, take, rate, 0.5)
+            sheet(mut t, 0.0, 0.25 + 0.01 * n, 1500.0, 1.0)
+            sheet(mut t, 0.03, 0.2, 2700.0, 0.5)
+            t.air(Air { band: .Low, path: [180.0, 700.0, 200.0], length: 0.26, rise: 0.4, gain: 1.0 })
+            t.finish(-17.5)
+        }
+        .ForgerBlow => {
+            // Pads flat on a body.
+            let t = recipe(sound, take, rate, 0.3)
+            taiko(mut t, 0.0, 176.0 + 6.0 * n, 0.04, 0.2, 0.8)
+            slap(mut t, 0.0, 1050.0 + 60.0 * n, 1.1)
+            pad(mut t, 0.004, 1.0, 0.7)
+            t.finish(-16.0)
+        }
+        .ForgerEdge => {
+            // The leaf: a sheet that cuts, dry and high.
+            let t = recipe(sound, take, rate, 0.4)
+            taiko(mut t, 0.0, 130.0 + 4.0 * n, 0.05, 0.1, 0.7)
+            crack(mut t, 0.0, 2100.0 + 80.0 * n, 1.0)
+            snap(mut t, 0.003, 2600.0, 0.9)
+            crumple(mut t, 0.02, 0.1, 8, (2400.0, 6000.0), 0.25)
+            t.finish(-15.0)
+        }
+        // ---------------------------------------------------------------- moves
+        .ForgerCharge => {
+            // A sheet held at both ends, pulled tighter and tighter.
+            let t = recipe(sound, take, rate, 1.3)
+            t.air(Air {
+                path: [900.0, 1700.0, 3400.0],
+                q: 2.4,
+                length: 1.1,
+                rise: 0.92,
+                gain: 0.9,
+                grain: (0.9, 46.0)
+            })
+            for i in 0..14u64 {
+                let u = (i.to_f32() / 14.0).sqrt()
+                t.crackle(1.05 * u, 0.02, 2, (1800.0, 4800.0), 0.1 + 0.2 * u)
+            }
+            t.finish(-22.5 + 0.3 * n)
+        }
+        .ForgerRelease => {
+            let t = recipe(sound, take, rate, 0.4)
+            snap(mut t, 0.0, 1700.0 + 90.0 * n, 0.9)
+            sheet(mut t, 0.0, 0.16, 2300.0, 0.8)
+            t.finish(-20.0)
+        }
+        .ForgerPalm => {
+            let t = recipe(sound, take, rate, 0.3)
+            sheet(mut t, 0.0, 0.1, 2100.0, 0.5)
+            pad(mut t, 0.012, 0.9, 1.0)
+            slap(mut t, 0.012, 1250.0 + 70.0 * n, 0.4)
+            t.finish(-22.0)
+        }
+        .ForgerSlide => {
+            // A whole sheet pushed along the table.
+            let t = recipe(sound, take, rate, 0.55)
+            let f = 1500.0 * (1.0 + 0.04 * n)
+            t.air(Air { path: [f * 0.7, f * 1.5, f * 0.8], q: 1.2, length: 0.4, rise: 0.2, fall: 1.4, grain: (0.6, 260.0) })
+            t.air(Air { band: .Low, path: [320.0, 460.0, 220.0], length: 0.34, rise: 0.2, gain: 0.6 })
+            t.finish(-21.5)
+        }
+        .ForgerLeaf => {
+            // Only the shiver of the edge: the swing has its own breath.
+            let t = recipe(sound, take, rate, 0.35)
+            t.air(Air {
+                path: [2600.0, 4300.0, 2400.0],
+                q: 1.6,
+                length: 0.19 + 0.008 * n,
+                rise: 0.3,
+                gain: 0.9,
+                grain: (0.95, 31.0)
+            })
+            t.finish(-25.0)
+        }
+        .ForgerPress => {
+            // The printing press comes down.
+            let t = recipe(sound, take, rate, 0.6)
+            taiko(mut t, 0.0, 84.0 + 3.0 * n, 0.09, 0.2, 1.1)
+            t.drive(1.4)
+            pad(mut t, 0.0, 1.4, 1.0)
+            snap(mut t, 0.004, 1300.0, 0.7)
+            sheet(mut t, 0.02, 0.2, 1300.0, 0.4)
+            t.finish(-17.0)
+        }
+        .ForgerSnap => {
+            // The tail comes off at the root, and does not hurt.
+            let t = recipe(sound, take, rate, 0.4)
+            crack(mut t, 0.0, 1500.0 + 80.0 * n, 0.9)
+            crumple(mut t, 0.0, 0.09, 12, (1500.0, 5200.0), 0.5)
+            sheet(mut t, 0.03, 0.22, 1900.0, 0.5)
+            t.finish(-18.5)
+        }
+        .ForgerLunge => {
+            let t = recipe(sound, take, rate, 0.5)
+            unstick(mut t, 0.0, 0.4)
+            sheet(mut t, 0.0, 0.3, 1800.0 + 60.0 * n, 1.0)
+            t.air(Air { band: .Low, path: [220.0, 820.0, 260.0], length: 0.3, rise: 0.3, gain: 0.8 })
+            t.finish(-18.5)
+        }
+        .ForgerClimb => {
+            // Four pads up the page, faster than one can count.
+            let t = recipe(sound, take, rate, 0.55)
+            for i in 0..7u64 {
+                let k = i.to_f32()
+                pad(mut t, 0.044 * k, 0.8 - 0.03 * k, 0.8)
+                t.crackle(0.044 * k + 0.02, 0.015, 2, (2000.0, 4600.0), 0.16)
+            }
+            sheet(mut t, 0.0, 0.34, 1500.0 + 60.0 * n, 0.7)
+            t.finish(-20.0)
+        }
+        .ForgerStick => {
+            let t = recipe(sound, take, rate, 0.25)
+            pad(mut t, 0.0, 1.0, 1.0)
+            pad(mut t, 0.018, 0.85, 0.6)
+            slap(mut t, 0.0, 900.0 + 50.0 * n, 0.3)
+            t.finish(-23.0)
+        }
+        .ForgerPeel => {
+            let t = recipe(sound, take, rate, 0.35)
+            unstick(mut t, 0.0, 1.0)
+            sheet(mut t, 0.06, 0.18, 1900.0 + 80.0 * n, 0.5)
+            t.finish(-21.5)
+        }
+        .ForgerSlam => {
+            let t = recipe(sound, take, rate, 0.55)
+            taiko(mut t, 0.0, 98.0 + 3.0 * n, 0.09, 0.3, 1.1)
+            t.drive(1.5)
+            slap(mut t, 0.0, 900.0, 0.8)
+            crumple(mut t, 0.02, 0.16, 14, (1300.0, 4000.0), 0.3)
+            t.finish(-16.5)
+        }
+        // ---------------------------------------------------------------- the moult
+        .ForgerShed => {
+            // The skin comes off from the head down, in one piece, and stands.
+            let t = recipe(sound, take, rate, 0.8)
+            t.air(Air {
+                path: [1100.0, 2900.0, 4600.0],
+                q: 1.5,
+                length: 0.36,
+                rise: 0.7,
+                fall: 1.6,
+                gain: 1.0,
+                grain: (0.92, 95.0)
+            })
+            unstick(mut t, 0.1, 0.3)
+            snap(mut t, 0.33, 1500.0 + 60.0 * n, 0.7)
+            t.aside { mut t =>
+                t.air(Air { at: 0.05, path: [1500.0, 3200.0, 2000.0], length: 0.4, rise: 0.5, gain: 0.4 })
+            }
+            t.finish(-18.0)
+        }
+        .ForgerCopy => {
+            // An empty sleeve that moves: all breath and no body.
+            let t = recipe(sound, take, rate, 0.4)
+            sheet(mut t, 0.0, 0.22 + 0.01 * n, 2900.0, 1.0)
+            t.finish(-23.5)
+        }
+        .ForgerCrumple => {
+            let t = recipe(sound, take, rate, 0.35)
+            slap(mut t, 0.0, 1700.0 + 80.0 * n, 0.6)
+            crumple(mut t, 0.0, 0.14, 18, (1300.0, 5000.0), 0.7)
+            t.finish(-18.0)
+        }
+        .ForgerShred => {
+            // Torn from top to bottom.
+            let t = recipe(sound, take, rate, 0.7)
+            for i in 0..3u64 {
+                let k = i.to_f32()
+                crumple(mut t, 0.07 * k, 0.16, 16, (1500.0 + 300.0 * k, 5200.0), 0.6)
+            }
+            t.air(Air { path: [2200.0 + 90.0 * n, 3600.0, 1500.0], q: 1.8, length: 0.3, rise: 0.4, gain: 0.8, grain: (0.95, 130.0) })
+            sheet(mut t, 0.24, 0.3, 1300.0, 0.4)
+            t.finish(-18.0)
+        }
+        .ForgerTrade => {
+            // Two sheets that cross: one breath from each side, and one snap in the middle.
+            let t = recipe(sound, take, rate, 0.6)
+            sheet(mut t, 0.0, 0.16, 2600.0, 0.8)
+            snap(mut t, 0.055, 1900.0 + 70.0 * n, 1.0)
+            t.aside { mut t =>
+                t.air(Air { path: [4600.0, 2200.0, 900.0], length: 0.2, rise: 0.15, gain: 0.8 })
+            }
+            t.pluck(0.056, D4, 0.8, 0.35, 0.3)
+            t.finish(-17.5)
+        }
+        .ForgerClap => {
+            // A heavy book, shut.
+            let t = recipe(sound, take, rate, 0.9)
+            t.air(Air { path: [800.0, 1900.0, 3200.0], q: 0.9, length: 0.05, rise: 0.8, gain: 0.4 })
+            taiko(mut t, 0.04, 70.0 + 2.0 * n, 0.13, 0.3, 1.2)
+            sub(mut t, 0.04, 170.0, 52.0, 0.14, 0.5)
+            t.drive(1.6)
+            slap(mut t, 0.04, 780.0, 1.5)
+            crack(mut t, 0.04, 1300.0, 0.9)
+            crumple(mut t, 0.08, 0.3, 16, (1200.0, 3600.0), 0.2)
+            t.finish(-13.0)
+        }
+        // ---------------------------------------------------------------- final smash
+        .ForgerPage => {
+            // A page turns, each one a little higher than the last.
+            let t = recipe(sound, take, rate, 0.4)
+            sheet(mut t, 0.0, 0.17, 1700.0 + 170.0 * n, 1.0)
+            snap(mut t, 0.1, 1300.0 + 130.0 * n, 0.8)
+            t.finish(-17.0)
+        }
+        .ForgerEdition => {
+            // Six skins thrown out at once, like a ream dropped from a height.
+            let t = recipe(sound, take, rate, 1.4)
+            for i in 0..18u64 {
+                let k = i.to_f32()
+                sheet(mut t, 0.022 * k, 0.18, 1500.0 + 1500.0 * t.unit(), 0.6)
+                if i % 3 == 0 { snap(mut t, 0.022 * k + 0.06, 1500.0 + 60.0 * k, 0.5) }
+            }
+            t.air(Air { band: .Low, path: [160.0, 620.0, 180.0], length: 0.6, rise: 0.4, gain: 1.1 })
+            for i in 0..3u64 { t.pluck(0.12 * i.to_f32(), pick([D4, A4, D5], i), 0.85, 1.0, 0.4) }
+            t.finish(-14.0)
+        }
+        // ---------------------------------------------------------------- menus
+        .ForgerPick => {
+            let t = recipe(sound, take, rate, 1.8)
+            for i in 0..5u64 { sheet(mut t, 0.05 * i.to_f32(), 0.14, 1600.0 + 260.0 * i.to_f32(), 0.6) }
+            snap(mut t, 0.3, 1500.0, 0.8)
+            for i in 0..3u64 { t.pluck(0.3 + 0.05 * i.to_f32(), pick([D4, A4, D5], i), 0.85, 1.2, 0.5) }
+            chirp(mut t, 0.45, 0.09, [640.0, 880.0, 700.0], 0.6, 0.2, 0.7)
+            chirp(mut t, 0.57, 0.14, [700.0, 780.0, 500.0], 0.7, 0.2, 0.8)
+            t.finish(-16.5)
+        }
+        .ForgerCheer => {
+            let t = recipe(sound, take, rate, 3.4)
+            for i in 0..5u64 { t.pluck(0.1 * i.to_f32(), pick([D4, F4, A4, D5, A5], i), 0.85, 1.8, 0.6) }
+            for i in 0..8u64 { sheet(mut t, 0.5 + 0.05 * i.to_f32(), 0.16, 1500.0 + 200.0 * i.to_f32(), 0.5) }
+            slap(mut t, 0.95, 800.0, 1.2)
+            taiko(mut t, 0.95, 78.0, 0.15, 0.4, 0.9)
+            for i in 0..4u64 {
+                let k = i.to_f32()
+                chirp(mut t, 1.25 + 0.12 * k, 0.08, [660.0, 860.0 - 40.0 * k, 580.0], 0.6, 0.2, 0.9)
+            }
+            t.finish(-14.5)
+        }
+        _ => { return .None },
+    }
+    .Some(move clip)
+}

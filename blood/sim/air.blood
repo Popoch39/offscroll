@@ -27,7 +27,7 @@ priv fn in_air(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events
         return true
     }
     if f.input.wants(.Jump) { return jump_in_air(mut f, mut ctx, def, mut events) }
-    flicked_off_wall(f) && wall_jump(mut f, ctx, def)
+    (flicked_off_wall(f) && wall_jump(mut f, ctx, def)) || cling(mut f, ctx, def, mut events)
 }
 
 /// Uses the waiting jump on a wall, a head or the air. An attack that came with it waits for the next frame.

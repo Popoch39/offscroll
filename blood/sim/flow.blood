@@ -78,6 +78,7 @@ pub fn step(data: GameData, mut state: MatchState, inputs: [Input; 4], mut event
         data,
         stage,
         others: state.fighters,
+        moults: state.moults,
         me: 0,
         locked: state.phase is .Countdown,
         tick: state.tick,
@@ -94,6 +95,7 @@ pub fn step(data: GameData, mut state: MatchState, inputs: [Input; 4], mut event
     }
     share_ledges(stage, mut state)
     update_projectiles(data, stage, mut state, mut events)
+    update_moults(data, stage, mut state, mut events)
     push_apart(data, stage, mut state)
     resolve(data, stage, mut state, mut events)
 
@@ -146,6 +148,7 @@ priv fn interact(
             let at = state.fighters[b].pos.add(offset.faced(state.fighters[b].facing))
             if spawn(data, mut state, by, id, at, angle, .None) {
                 events.push(.Fired { fighter: by, projectile: id, at })
+                lose_tail(data, mut state, b, id)
             }
         }
         .Release { by } => throw(data, stage, mut state, by, mut events),
@@ -153,6 +156,9 @@ priv fn interact(
         .Pull { by } => pull(data, mut state, by, mut events),
         .Haul { by, frames } => haul(data, mut state, by, frames),
         .Shed { by, frames } => shed(data, mut state, by, frames),
+        .Moult { by } => lay_moult(mut state, by, mut events),
+        .Trade { by } => trade(data, mut state, by, mut events),
+        .Fold { by } => fold(data, mut state, by),
     }
 }
 
@@ -325,6 +331,7 @@ priv fn leave_play(mut f: Fighter, kind: Knockout) {
     f.jump_rise = 0
     f.dodge_stale = 0
     f.shield = SHIELD_MAX
+    f.tailless = 0
 }
 
 /// Star KO flight, waiting, the way down on the platform, and leaving it. `decided` once nobody comes back.
@@ -449,6 +456,7 @@ priv fn begin_sudden_death(data: GameData, mut state: MatchState, tied: u8, mut 
     let stage: view StageDef = data.stages[state.stage.to_u64()]
     state.sudden_death = true
     state.projectiles = [Projectile {}; 24]
+    state.moults = [Moult {}; 4]
     for i in 0..state.players() { start_over(data, stage, mut state.fighters[i], i, (tied & mask_of(i)) != 0) }
     set_phase(mut state, .Countdown)
     events.push(.SuddenDeath)

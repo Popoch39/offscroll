@@ -1,0 +1,261 @@
+/// What gives way on Vellum: his tail, his spine, the stamps at his belt, and his toes, which hold on to what they touch and
+/// peel off one after the other.
+namespace rig
+
+/// A value that chases the pose: where it is, where it was one substep earlier, and its speed.
+@derive(Copy)
+struct Lag {
+    at: f32 = 0.0
+    before: f32 = 0.0
+    speed: f32 = 0.0
+}
+
+/// How each joint of the spine gives way, from the waist to the head: the further from the hips, the softer.
+@derive(Copy)
+struct Vertebra {
+    param: P
+    pace: f32
+    damping: f32
+    /// Furthest from the pose, in degrees.
+    reach: f32
+    /// Length that turns with it, which decides how much a jolt bends it.
+    length: f32
+}
+
+priv const VERTEBRAE: [Vertebra; 4] = [
+    Vertebra { param: P.A1, pace: 8.5, damping: 0.55, reach: 7.0, length: 1500.0 },
+    Vertebra { param: P.A2, pace: 6.8, damping: 0.46, reach: 11.0, length: 1050.0 },
+    Vertebra { param: P.A3, pace: 5.6, damping: 0.42, reach: 16.0, length: 800.0 },
+    Vertebra { param: P.Hd, pace: 5.0, damping: 0.4, reach: 20.0, length: 640.0 },
+]
+
+/// The end of a toe, in the space of the skeleton.
+@derive(Copy)
+struct Pad {
+    at: [f32; 2] = [0.0; 2]
+    before: [f32; 2] = [0.0; 2]
+    speed: [f32; 2] = [0.0; 2]
+    stuck: bool = false
+}
+
+@derive(Copy)
+struct Paw {
+    pads: [Pad; 5] = [Pad {}; 5]
+    root: [f32; 2] = [0.0; 2]
+}
+
+/// Direction and length of each toe from the palm.
+@derive(Copy)
+struct Splay { toes: [(f32, f32); 5] }
+
+priv const SPLAY_REST: Splay = Splay { toes: [(-34.0, 46.0), (-14.0, 54.0), (4.0, 56.0), (22.0, 52.0), (62.0, 42.0)] }
+priv const SPLAY_OPEN: Splay = Splay { toes: [(-78.0, 58.0), (-40.0, 71.0), (-6.0, 78.0), (30.0, 69.0), (84.0, 48.0)] }
+/// Seen edge-on, flat against something.
+priv const SPLAY_PRESS: Splay = Splay { toes: [(-70.0, 66.0), (-38.0, 56.0), (0.0, 48.0), (36.0, 54.0), (72.0, 60.0)] }
+priv const SPLAY_FOOT: Splay = Splay { toes: [(158.0, 40.0), (14.0, 44.0), (6.0, 62.0), (10.0, 82.0), (12.0, 98.0)] }
+/// How far a stuck pad lets its toe stretch before it peels off, as a share of the toe. No two let go together.
+priv const PEEL: [f32; 5] = [0.42, 0.78, 0.6, 0.95, 0.5]
+/// A palm faster than this, in paint units per second, slides over what it touches.
+priv const STICKING: f32 = 700.0
+/// The hanging parts lie this far above the ground.
+priv const LEAF_CLEARANCE: f32 = 38.0
+
+@derive(Copy)
+struct VellumSprings {
+    tail: Chain
+    seals: Chain
+    spine: [Lag; 4] = [Lag {}; 4]
+    /// Near hand, far hand, near foot, far foot.
+    paws: [Paw; 4] = [Paw {}; 4]
+    wind: [f32; 2] = [0.0; 2]
+    root: [f32; 2] = [0.0; 2]
+    velocity: [f32; 2] = [0.0; 2]
+    sway: Clock = Clock {}
+    breath: Clock = Clock {}
+    floor: f32 = std.f32.MAX
+    /// How much of the tail he has, from 0 right after he threw it.
+    grown: f32 = 1.0
+    /// The skin he left behind instead of himself.
+    empty: bool = false
+}
+
+pub fn VellumSprings.new() -> VellumSprings { VellumSprings { tail: Chain.new(12, VELLUM_TAIL), seals: Chain.new(4, 120.0) } }
+
+pub fn VellumSprings.step(mut s: VellumSprings, q: Pose, j: VellumJoints, air: Air) {
+    if air.first {
+        s.root = j.tail
+        s.velocity = air.velocity
+        s.wind = [0.0; 2]
+    }
+    let speed: [f32; 2] = [
+        air.velocity[0] + (j.tail[0] - s.root[0]) / air.h,
+        air.velocity[1] + (j.tail[1] - s.root[1]) / air.h,
+    ]
+    s.root = j.tail
+    // Anything faster is a teleport.
+    if speed[0].abs() + speed[1].abs() < 60_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-air.h * 38.0)) }
+    s.breath.advance(air.h * 2.4)
+    s.step_spine(q, air)
+    s.step_tail(q, j, air)
+    if !air.drawn { return }
+    let wind = s.wind
+    if air.first { s.seals.snap({ _ => 90.0 }) }
+    s.seals.step(air.h, Spring { root: 4.2, tip: 3.2, damping: 0.24 }) { _, _, now =>
+        now + near_zero(direction(-wind[0] * 0.0007, 0.9 - wind[1] * 0.0005) - now)
+    }
+    s.seals.relax(40.0)
+    s.step_paws(q, j, air)
+}
+
+/// Every joint arrives after the one below it, goes a little too far and comes back: the back is never one piece. A body
+/// that is jolted bends the way its weight goes on.
+priv fn VellumSprings.step_spine(mut s: VellumSprings, q: Pose, air: Air) {
+    let jolt: [f32; 2] = [s.velocity[0] - air.velocity[0], s.velocity[1] - air.velocity[1]]
+    let hard = hypot(jolt[0], jolt[1])
+    let soften = 3000.0 / hard.max(3000.0)
+    s.velocity = air.velocity
+    // Paper is stiffer than he is.
+    let life: f32 = if s.empty { 0.25 } else { 1.0 }
+    let loose = life * (1.0 - 0.55 * q.get(.Tk).clamp(0.0, 1.0))
+    let behind: f32 = 0.0
+    for i in 0..4u64 {
+        let v = VERTEBRAE[i]
+        let goal = q.get(v.param)
+        let lag = s.spine[i]
+        if air.first {
+            s.spine[i] = Lag { at: goal, before: goal }
+            continue
+        }
+        let gap = near_zero(lag.at - goal)
+        lag.before = goal + gap
+        let (sin, cos) = sin_cos(goal + q.get(.Rot))
+        lag.speed += num.to_degrees((cos * jolt[1] - sin * jolt[0]) * soften / v.length)
+        let breath = s.breath.wave(i.to_f32() * -0.9) * (0.7 + 0.5 * i.to_f32()) * loose
+        let pace = std.f32.TAU * v.pace
+        let wanted = 0.4 * behind + breath
+        lag.speed += (pace * pace * (wanted - gap) - 2.0 * v.damping * pace * lag.speed) * air.h
+        gap += lag.speed * air.h
+        let reach = v.reach * (0.4 + 0.6 * loose)
+        if gap.abs() > reach {
+            gap = gap.clamp(-reach, reach)
+            lag.speed *= 0.6
+        }
+        behind = gap
+        lag.at = goal + gap
+        s.spine[i] = lag
+    }
+}
+
+priv fn VellumSprings.step_tail(mut s: VellumSprings, q: Pose, j: VellumJoints, air: Air) {
+    let wind = s.wind
+    let rush = (hypot(wind[0], wind[1]) / 3000.0).min(1.0)
+    let held = q.get(.Tk).clamp(0.0, 1.0)
+    let loose = 1.0 - held
+    let drag = 0.00031 * loose * loose
+    let life: f32 = if s.empty { 0.12 } else { 1.0 }
+    s.sway.advance(air.h * (1.9 + rush * 10.0))
+    s.floor = if j.spine[0][1] > air.floor { std.f32.MAX } else { air.floor - LEAF_CLEARANCE }
+    if air.first { s.tail.snap({ t => vellum_tail_goal(q, j.turn, t) }) }
+    if air.fresh {
+        // Another clip can write the same direction a turn apart.
+        let gap = vellum_tail_goal(q, j.turn, 0.5) - s.tail.angle[6]
+        s.tail.unwind((gap / 360.0).round() * 360.0)
+    }
+    let sway = s.sway
+    let spring = Spring { root: lerp(4.4, 18.0, held), tip: lerp(3.0, 14.0, held), damping: lerp(0.62, 0.74, held) }
+    s.tail.whip(air.h, spring, lerp(0.85, 0.42, held)) { t =>
+        let goal = vellum_tail_goal(q, j.turn, t) + sway.wave(t * -3.4) * 15.0 * loose * t * life
+        let (sin, cos) = sin_cos(goal)
+        goal + near_zero(direction(cos - wind[0] * drag * t, sin - wind[1] * drag * t) - goal)
+    }
+    s.tail.relax(30.0)
+}
+
+/// Where the toes start: a little ahead of the wrist.
+priv fn vellum_knuckle(wrist: [f32; 2], angle: f32) -> [f32; 2] { polar(wrist, angle, 15.0) }
+
+priv fn vellum_splay(hand: Hand) -> Splay {
+    match hand {
+        .Fist | .Claw => SPLAY_REST,
+        .Open => SPLAY_OPEN,
+        .Point => SPLAY_PRESS,
+    }
+}
+
+priv fn VellumSprings.step_paws(mut s: VellumSprings, q: Pose, j: VellumJoints, air: Air) {
+    let pressed: [bool; 2] = [q.near_hand == .Point, q.far_hand == .Point]
+    s.paws[0].step(j.near_arm[2], j.paws[0], vellum_splay(q.near_hand), j.grips[0] > 0.5 || pressed[0], air)
+    s.paws[1].step(j.far_arm[2], j.paws[1], vellum_splay(q.far_hand), j.grips[1] > 0.5 || pressed[1], air)
+    s.paws[2].step(j.near_leg[2], j.paws[2], SPLAY_FOOT, j.near_leg[2][1] > air.floor - VELLUM_ANKLE - 8.0, air)
+    s.paws[3].step(j.far_leg[2], j.paws[3], SPLAY_FOOT, j.far_leg[2][1] > air.floor - VELLUM_ANKLE - 8.0, air)
+}
+
+priv fn Paw.step(mut paw: Paw, wrist: [f32; 2], angle: f32, splay: Splay, touching: bool, air: Air) {
+    let root = vellum_knuckle(wrist, angle)
+    if air.first {
+        for i in 0..5u64 {
+            let at = polar(root, angle + splay.toes[i].0, splay.toes[i].1)
+            paw.pads[i] = Pad { at, before: at, stuck: touching }
+        }
+        paw.root = root
+        return
+    }
+    let slide: [f32; 2] = [(root[0] - paw.root[0]) / air.h, (root[1] - paw.root[1]) / air.h]
+    paw.root = root
+    let slow = hypot(slide[0] + air.velocity[0], slide[1] + air.velocity[1]) < STICKING
+    let teleported = hypot(slide[0], slide[1]) > 30_000.0
+    for i in 0..5u64 {
+        let (way, length) = splay.toes[i]
+        let goal = polar(root, angle + way, length)
+        let pad = paw.pads[i]
+        pad.before = pad.at
+        if teleported {
+            paw.pads[i] = Pad { at: goal, before: goal }
+            continue
+        }
+        if pad.stuck {
+            // The ground stays where it is while he goes on.
+            pad.at = [pad.at[0] - air.velocity[0] * air.h, pad.at[1] - air.velocity[1] * air.h]
+            if distance(pad.at, goal) > PEEL[i] * length {
+                pad.stuck = false
+                pad.speed = slide
+            }
+        } else {
+            let pace = std.f32.TAU * (15.0 - i.to_f32() * 0.9)
+            for c in 0..2u64 {
+                // Damped against the hand, not against the world: a fast hand does not leave its fingers behind.
+                let relative = pad.speed[c] - slide[c]
+                pad.speed[c] += (pace * pace * (goal[c] - pad.at[c]) - 2.0 * 0.42 * pace * relative) * air.h
+                pad.at[c] += pad.speed[c] * air.h
+            }
+            if touching && slow && distance(pad.at, goal) < 12.0 {
+                pad.stuck = true
+                pad.speed = [0.0; 2]
+            }
+        }
+        let far = distance(root, pad.at)
+        let most = length * 1.55
+        if far > most { pad.at = mix(root, pad.at, most / far) }
+        paw.pads[i] = pad
+    }
+}
+
+/// The pose with the spine where it really is. `k` goes from the last substep to this one.
+pub fn VellumSprings.limber(s: VellumSprings, q: Pose, k: f32) -> Pose {
+    let out = q
+    for i in 0..4u64 { out.set(VERTEBRAE[i].param, lerp(s.spine[i].before, s.spine[i].at, k)) }
+    out
+}
+
+/// Points of the tail, 13 of them.
+pub fn VellumSprings.leaf(s: VellumSprings, q: Pose, j: VellumJoints, k: f32, mut line: [[f32; 2]]) {
+    s.tail.build(mut line, j.tail, k, q.get(.Tl) * s.grown, s.floor)
+}
+
+pub fn VellumSprings.point(s: VellumSprings, q: Pose, name: str, k: f32) -> Option<[f32; 2]> {
+    let j = vellum_joints(s.limber(q, k))
+    let .Some(i) = vellum_leaf_place(name) else { return vellum_body_point(j, name) }
+    let line: [[f32; 2]; 13] = [[0.0; 2]; 13]
+    s.leaf(q, j, k, mut line)
+    .Some(line[i])
+}

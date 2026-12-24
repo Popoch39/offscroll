@@ -75,6 +75,19 @@ priv fn build_fighter(
             check(report, sound, "mechanic", "needs rows, and numbers of zero or more")?
             .Downhill(rules)
         },
+        .Moult(m) => {
+            check_hit(m.rules.clap, "mechanic.clap", report)?
+            check(report, m.rules.delay > 0 && m.rules.life > 0, "mechanic.delay", "must be above zero")?
+            .Moult(sim.MoultDef {
+                shell: names.mv(m.shell, "mechanic.shell")?,
+                trade: names.mv(m.trade, "mechanic.trade")?,
+                empty: names.mv(m.empty, "mechanic.empty")?,
+                cling: names.mv(m.cling, "mechanic.cling")?,
+                tail: names.projectile(m.tail, "mechanic.tail")?,
+                spring: names.projectile(m.spring, "mechanic.spring")?,
+                ..m.rules
+            })
+        },
     }
     if mechanic is .Threads(rules) {
         // What a blow leaves in a body is the first projectile, and nothing may be left without a slot.
@@ -129,6 +142,10 @@ priv fn check_links(defs: [sim.MoveDef], names: Names, report: Report) fails { E
             let sound = aim.until >= 1 && aim.until < first && next.kind == defs[i].kind
             let message = "must lead to a move of its kind, before the first hit of either"
             check(report, sound, "moves.$id.aim_down", message)?
+        }
+        if defs[i].tailless is .Some(short) {
+            let same = defs[short.to_u64()].kind == defs[i].kind
+            check(report, same, "moves.$id.tailless", "must lead to a move of its kind")?
         }
         if defs[i].choice is .Some(c) {
             let field = "moves.$id.throw.choice"

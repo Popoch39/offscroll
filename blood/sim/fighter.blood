@@ -16,6 +16,9 @@ pub enum Interaction {
     Pull { by: u8 },
     Haul { by: u8, frames: u16 },
     Shed { by: u8, frames: u16 },
+    Moult { by: u8 },
+    Trade { by: u8 },
+    Fold { by: u8 },
 }
 
 /// What a fighter can see of the match during its own update.
@@ -24,6 +27,7 @@ pub struct Ctx {
     pub stage: view StageDef
     /// Everyone as they were at the start of the tick.
     pub others: [Fighter; 4]
+    pub moults: [Moult; 4]
     pub me: u64
     /// Inputs are read but nobody can act: countdown and results.
     pub locked: bool
@@ -102,6 +106,7 @@ pub fn Fighter.start_late(mut f: Fighter, action: Action, length: u16) {
 pub fn Fighter.start_move(mut f: Fighter, attack: u8, def: FighterDef, me: u64, mut events: Events) {
     let id = attack
     if f.grounded() && def.moves.get_view(attack.to_u64()) is .Some(m) { id = m.on_ground ?? attack }
+    if f.tailless > 0 && def.moves.get_view(id.to_u64()) is .Some(m) { id = m.tailless ?? id }
     let .Some(mv) = def.moves.get_view(id.to_u64()) else { return }
     f.start(.Move, std.num.max(mv.total, 1))
     f.mv = id

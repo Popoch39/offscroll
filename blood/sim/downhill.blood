@@ -245,6 +245,7 @@ priv fn blow_id(state: MatchState, hit: Hit) -> u32 {
     match hit.source {
         .Fighter(a) => 0x1_0000 + state.fighters[a.to_u64()].action_serial.to_u32(),
         .Projectile(p) => 0x2_0000 + state.projectiles[p.to_u64()].serial.to_u32(),
+        .Moult(o) => 0x3_0000 + state.moults[o.to_u64()].serial.to_u32(),
     }
 }
 
@@ -269,7 +270,7 @@ priv fn stop_on_shell(data: GameData, mut state: MatchState, mut events: Events,
         state.fighters[v].hitlag = lag
         state.fighters[v].hitlag_total = lag
     }
-    freeze_source(mut state, hit.source, lag)
+    freeze_source(mut state, hit, lag)
     events.push(.Stopped { fighter: hit.victim, at: hit.at, from: hit.direction, shot: hit.source is .Projectile(_) })
     if state.fighters[v].stopped[o] == id { return }
     state.fighters[v].stopped[o] = id

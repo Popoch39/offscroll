@@ -1,0 +1,355 @@
+/// The empty skins of the forger: the one that stands on the stage, the six of his Final Smash, and the tail he dropped.
+/// Each skin has a puppet of its own, built while the match loads, and only for the fighters that shed one.
+namespace view
+
+/// Frames of a trade during which the skin turns with its owner, like two sides of one page.
+const TURNS_TOGETHER: u16 = 14
+/// Ticks before its end during which a skin warns that it goes.
+const SKIN_FADES: u16 = 90
+/// Share of the drawing that a skin about to tear has already lost.
+const WORN_OUT: f32 = 0.3
+/// Seconds a skin takes to fold down once it is lost, and to come apart when it is torn.
+const FOLDS: f32 = 0.5
+const TEARS: f32 = 0.22
+/// Ticks before it is whole during which the new tail shows.
+const TAIL_SHOWS: f32 = 90.0
+const SCRAPS: u64 = 12
+
+/// The Final Smash: how many skins, the frame of the first blow, how far apart they strike, and how long each is there.
+const PAGES: u64 = 6
+const PAGE_FIRST: i32 = 28
+const PAGE_EVERY: i32 = 8
+const PAGE_BEFORE: i32 = 9
+const PAGE_AFTER: i32 = 13
+/// Puppets that take turns to be the six of them.
+const PAGE_CAST: u64 = 3
+/// How far from the victim each of them stands, in simulation units.
+const PAGE_REACH: f32 = 8.5
+/// What they play: the moves the victim knows by now.
+const PAGE_MOVES: [sim.Slot; 6] = [.TiltForward, .TiltDown, .TiltUp, .SmashForward, .SmashDown, .SmashUp]
+
+/// A shred of paper on its way down.
+@derive(Copy)
+struct Scrap {
+    at: [f32; 2]
+    velocity: [f32; 2]
+    size: f32
+    seed: f32
+    age: f32 = 9.0
+}
+
+const SCRAP_LIFE: f32 = 0.9
+
+/// How a skin goes: seconds since, and whether it was torn.
+@derive(Copy)
+struct Gone {
+    body: sim.Fighter
+    age: f32
+    torn: bool
+}
+
+struct Skin {
+    owner: u8
+    actor: Actor
+    /// Moves that only the picture plays: getting up when it is laid, folding down when it is lost.
+    born: u8
+    fold: u8
+    /// The second half of the Final Smash.
+    edition: u8
+    birth: u16
+    pages: Vec<Actor>
+    gone: Option<Gone>
+    /// As the last frame showed it.
+    body: sim.Fighter
+    shown: bool
+    scraps: [Scrap; 12]
+}
+
+/// Those of the fighters in this match, none for most.
+fn skins_of(content: content.Content, state: sim.MatchState) -> Vec<Skin> {
+    let out: Vec<Skin> = []
+    for i in 0..sim.MAX_FIGHTERS {
+        let f = state.fighters[i]
+        if f.action == sim.Action.Out { continue }
+        let .Some(rules) = sim.moult_of(content.game, f.def) else { continue }
+        let def: view sim.FighterDef = content.game.fighters[f.def.to_u64()]
+        let look = content.fighters[f.def.to_u64()]
+        let born = move_named(look, "ShellBorn").unwrap_or(rules.shell)
+        let pages: Vec<Actor> = []
+        for _ in 0..PAGE_CAST { pages.push(paper_actor(content, i.to_u8(), f)) }
+        let edition = if def.moves[sim.Slot.FinalSmash.index()].follow_up is .Some(then) { then.next } else { sim.NONE }
+        out.push(Skin {
+            owner: i.to_u8(),
+            actor: paper_actor(content, i.to_u8(), f),
+            born,
+            fold: move_named(look, "ShellFold").unwrap_or(rules.shell),
+            edition,
+            birth: def.moves[born.to_u64()].total,
+            pages,
+            gone: .None,
+            body: f,
+            shown: false,
+            scraps: [Scrap { at: [0.0; 2], velocity: [0.0; 2], size: 0.0, seed: 0.0 }; 12],
+        })
+    }
+    out
+}
+
+priv fn move_named(look: content.FighterLook, name: str) -> Option<u8> {
+    for i in 0..look.moves.len() { if look.moves[i] == name { return .Some(i.to_u8()) } }
+    .None
+}
+
+priv fn paper_actor(content: content.Content, slot: u8, f: sim.Fighter) -> Actor {
+    let actor = Actor.new(slot, content.fighters[f.def.to_u64()], content.atlas, f)
+    actor.puppet.empty(true)
+    actor
+}
+
+/// How much of his tail a fighter shows, 1 for all of it. A stump until the new one is nearly there.
+fn tail_left(f: sim.Fighter) -> f32 {
+    if f.tailless == 0 { 1.0 } else { 0.8 * (1.0 - f.tailless.to_f32() / TAIL_SHOWS).max(0.0) }
+}
+
+/// The skin as a fighter to draw, with what only the picture plays.
+priv fn Skin.body_in(s: Skin, content: content.Content, state: sim.MatchState) -> Option<sim.Fighter> {
+    let o = s.owner.to_u64()
+    let m = state.moults[o]
+    if m.stage != .Standing { return .None }
+    let owner = state.fighters[o]
+    let .Some(rules) = sim.moult_of(content.game, owner.def) else { return .None }
+    let body = sim.moult_body(state, o, rules)
+    let turns = owner.action == sim.Action.Move && owner.mv == rules.trade && owner.frame <= TURNS_TOGETHER
+    body.action_serial = m.serial
+    if m.mv == sim.NONE && turns {
+        body.mv = rules.trade
+        body.frame = std.num.max(owner.frame, 1)
+        body.action_serial = owner.action_serial
+    } else if m.mv == sim.NONE && m.age <= s.birth {
+        body.mv = s.born
+        body.frame = std.num.max(m.age, 1)
+    }
+    body.attack = body.mv
+    .Some(body)
+}
+
+/// Both bodies are in their new place at once: nothing slides across the stage, and nothing whips behind it.
+fn View.cut_trades(mut v: View) {
+    for k in 0..v.skins.len() {
+        let i = v.skins[k].owner.to_u64()
+        if v.now.moults[i].trade_lock <= v.before.moults[i].trade_lock { continue }
+        v.before.fighters[i].pos = v.now.fighters[i].pos
+        v.before.moults[i].pos = v.now.moults[i].pos
+        v.actors[i].put_at(paint(v.now.fighters[i].pos), mut v.effects)
+        v.skins[k].actor.put_at(paint(v.now.moults[i].pos), mut v.effects)
+    }
+}
+
+/// The skin of this fighter is lost.
+fn View.lose_skin(mut v: View, owner: u8, torn: bool) {
+    for k in 0..v.skins.len() {
+        if v.skins[k].owner != owner || !v.skins[k].shown { continue }
+        let body = v.skins[k].body
+        v.skins[k].gone = .Some(Gone { body, age: 0.0, torn })
+        v.shed_scraps(k, if torn { SCRAPS } else { 5 })
+    }
+}
+
+/// A blow on the skin: it shakes, and loses a shred or two.
+fn View.strike_skin(mut v: View, owner: u8, damage: f32) {
+    for k in 0..v.skins.len() {
+        if v.skins[k].owner != owner { continue }
+        v.skins[k].actor.hit(12.0 + damage)
+        v.shed_scraps(k, 2 + (damage * 0.3).to_u64())
+    }
+}
+
+priv fn View.shed_scraps(mut v: View, k: u64, count: u64) {
+    let at = add(v.skins[k].actor.at, [0.0, -260.0])
+    let left = count
+    for n in 0..SCRAPS {
+        if left == 0 { return }
+        if v.skins[k].scraps[n].age < SCRAP_LIFE { continue }
+        left -= 1
+        v.skins[k].scraps[n] = Scrap {
+            at: add(at, [v.effects.dice.range(-130.0, 130.0), v.effects.dice.range(-170.0, 190.0)]),
+            velocity: [v.effects.dice.range(-420.0, 420.0), v.effects.dice.range(-620.0, -120.0)],
+            size: v.effects.dice.range(0.34, 0.62),
+            seed: v.effects.dice.range(0.0, 6.0),
+            age: 0.0,
+        }
+    }
+}
+
+fn View.step_skins(mut v: View, content: content.Content, alpha: f32, dt: f32) {
+    let floors = content.game.stages[v.now.stage.to_u64()].floors.view_of()
+    for k in 0..v.skins.len() {
+        for n in 0..SCRAPS {
+            let s = v.skins[k].scraps[n]
+            if s.age >= SCRAP_LIFE { continue }
+            s.age += dt
+            // Paper brakes at once, then sways down.
+            let keep = (-dt * 5.0).exp()
+            s.velocity = [s.velocity[0] * keep, 190.0 + (s.velocity[1] - 190.0) * keep]
+            let sway = (s.age * 7.0 + s.seed).sin() * 130.0
+            s.at = add(s.at, [(s.velocity[0] + sway) * dt, s.velocity[1] * dt])
+            v.skins[k].scraps[n] = s
+        }
+        let now = v.skins[k].body_in(content, v.now)
+        let before = v.skins[k].body_in(content, v.before)
+        if v.skins[k].gone is .Some(gone) {
+            gone.age += dt
+            let over = gone.age >= (if gone.torn { TEARS } else { FOLDS })
+            v.skins[k].gone = if over || now.is_some() { .None } else { .Some(gone) }
+            if now.is_none() && !over {
+                // Frames of a clip, at the pace of the screen.
+                let body = gone.body
+                body.mv = v.skins[k].fold
+                body.attack = body.mv
+                body.frame = 1 + (gone.age * 60.0).to_u16()
+                body.hitlag = 0
+                body.frozen = false
+                body.charging = false
+                now = .Some(body)
+                before = now
+            }
+        }
+        let .Some(body) = now else {
+            if v.skins[k].shown {
+                v.skins[k].shown = false
+                v.skins[k].actor.leave(mut v.effects)
+            }
+            v.step_pages(content, k, floors, alpha, dt)
+            continue
+        }
+        v.skins[k].shown = true
+        v.skins[k].body = body
+        let was = before.unwrap_or(body)
+        let moment = Moment { content, floors, before: was, now: body, tick: v.now.tick, alpha, dt }
+        v.skins[k].actor.step(moment, mut v.effects)
+        v.step_pages(content, k, floors, alpha, dt)
+    }
+}
+
+/// One of the six skins of the Final Smash as a fighter to draw: around the victim, one side and then the other.
+priv fn Skin.page_in(s: Skin, content: content.Content, state: sim.MatchState, page: i32) -> Option<sim.Fighter> {
+    let f = state.fighters[s.owner.to_u64()]
+    if f.action != sim.Action.Move || f.mv != s.edition || f.partner.to_u64() >= sim.MAX_FIGHTERS { return .None }
+    let since = f.frame.to_i32() - PAGE_FIRST - page * PAGE_EVERY
+    if since < -PAGE_BEFORE || since > PAGE_AFTER { return .None }
+    let slot = PAGE_MOVES[page.to_u64()].index()
+    let first = content.game.fighters[f.def.to_u64()].moves[slot].hitboxes[0].frames.0.to_i32()
+    let side: f32 = if page % 2 == 0 { 1.0 } else { -1.0 }
+    let body = f
+    body.pos = state.fighters[f.partner.to_u64()].pos.add(sim.vec2(PAGE_REACH * side, 0.0))
+    body.facing = -side
+    body.mv = slot.to_u8()
+    body.attack = body.mv
+    body.frame = std.num.max(first + since, 1).to_u16()
+    body.action_serial = page.to_u16()
+    body.partner = sim.NONE
+    body.intangible = 0
+    body.charging = false
+    .Some(body)
+}
+
+priv fn View.step_pages(mut v: View, content: content.Content, k: u64, floors: [sim.Floor], alpha: f32, dt: f32) {
+    for cast in 0..PAGE_CAST {
+        let found = false
+        for page in 0..PAGES {
+            if page % PAGE_CAST != cast { continue }
+            let .Some(now) = v.skins[k].page_in(content, v.now, page.to_i32()) else { continue }
+            let before = v.skins[k].page_in(content, v.before, page.to_i32()).unwrap_or(now)
+            let moment = Moment { content, floors, before, now, tick: v.now.tick, alpha, dt }
+            v.skins[k].pages[cast].step(moment, mut v.effects)
+            found = true
+        }
+        if !found && v.skins[k].pages[cast].visible { v.skins[k].pages[cast].leave(mut v.effects) }
+    }
+}
+
+/// Behind every fighter: a skin never hides anyone.
+fn View.draw_skins(v: View, content: content.Content, mut list: draw.DrawList) {
+    for skin in v.skins {
+        let o = skin.owner.to_u64()
+        let m = v.now.moults[o]
+        if skin.shown {
+            if skin.gone is .Some(gone) {
+                list.dissolve = if gone.torn { 0.3 + 0.7 * gone.age / TEARS } else { smoothstep(0.35, 1.0, gone.age / FOLDS) }
+            } else if sim.moult_of(content.game, skin.body.def) is .Some(rules) {
+                list.dissolve = WORN_OUT * (m.damage / rules.toughness).min(1.0)
+                let left = rules.life.to_i32() - m.age.to_i32()
+                if left < SKIN_FADES.to_i32() { list.alpha = 0.6 + 0.4 * (v.time * 22.0).sin() }
+            }
+            skin.actor.draw(mut list, content, skin.body, v.time)
+            list.reset()
+        }
+        for page in skin.pages {
+            if !page.visible { continue }
+            page.draw(mut list, content, skin.body_of(v.now.fighters[o]), v.time)
+            list.reset()
+        }
+        if v.parts.paper is .Some(part) {
+            for s in skin.scraps {
+                if s.age >= SCRAP_LIFE { continue }
+                // It flips as it falls, and is only a line when seen from the side.
+                let flip = (s.age * 11.0 + s.seed).cos()
+                list.pigment = skin.owner
+                list.dissolve = smoothstep(0.6, 1.0, s.age / SCRAP_LIFE)
+                list.sprite(content.atlas, part, s.at, s.seed * 57.0 + s.age * 140.0, [s.size, s.size * flip])
+                list.reset()
+            }
+        }
+    }
+}
+
+/// Only its species matters to draw a page, not what its owner is doing.
+priv fn Skin.body_of(s: Skin, owner: sim.Fighter) -> sim.Fighter {
+    let f = owner
+    f.intangible = 0
+    f.mv = sim.NONE
+    f
+}
+
+/// The leaf he let go of. It spins in the air, and squirms on the ground until someone steps on it.
+fn draw_loose_tail(mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts, shot: sim.Projectile, life: u16, at: [f32; 2], clock: f32, alpha: f32) {
+    let .Some(part) = parts.leaf else { return }
+    // What it does to whoever is too hurt to trip is over at once.
+    if life <= 1 { return }
+    let age = shot.age.to_f32() + (if shot.age > 0 { alpha } else { 0.0 })
+    let way: f32 = if shot.vel.x < 0.0 { -1.0 } else { 1.0 }
+    let line: [[f32; 2]; 13] = [[0.0; 2]; 13]
+    let step: f32 = 26.0
+    let spin = if shot.resting { 0.0 } else { age * 23.0 * way }
+    // It slows down as it dies.
+    let left = (life.to_f32() - age).max(0.0)
+    let pace = 9.0 + 8.0 * smoothstep(0.0, 160.0, left)
+    let hop = if shot.resting { (clock * pace * 0.6).sin().max(0.0) * 26.0 } else { 0.0 }
+    let p: [f32; 2] = [0.0, 0.0]
+    let middle: [f32; 2] = [0.0, 0.0]
+    for n in 0..13u64 {
+        let t = n.to_f32() / 12.0
+        line[n] = p
+        middle = add(middle, [p[0] / 13.0, p[1] / 13.0])
+        let bend = if shot.resting {
+            // Both ends whip, and the middle stays down.
+            (clock * pace + t * 4.2).sin() * (16.0 + 34.0 * (t - 0.5).abs())
+        } else {
+            (clock * 13.0 + t * 3.0).sin() * 26.0 * t
+        }
+        p = add(p, polar(spin + bend, step))
+    }
+    let lift = if shot.resting { -hop - 14.0 } else { 0.0 }
+    let lowest: f32 = -1000.0
+    for n in 0..13u64 {
+        line[n] = sub(line[n], middle)
+        lowest = lowest.max(line[n][1])
+    }
+    for n in 0..13u64 {
+        let y = line[n][1] + (if shot.resting { lift - lowest * 0.6 } else { 0.0 })
+        line[n] = add(at, [line[n][0] * way, y])
+    }
+    list.dissolve = smoothstep(40.0, 0.0, left)
+    list.ribbon(atlas, part, line, [4.0, 470.0]) { t => if t < 0.22 { 0.8 } else { 0.92 } }
+    list.dissolve = 0.0
+}

@@ -1,0 +1,126 @@
+/// Vellum with the frame data that ships: his timings, and a skin that hits in his place.
+namespace content
+
+priv fn vellum(content: Content) -> u64 { fighter_named(content, "Vellum") }
+
+/// Active frames of each hitbox of a move of his, then the total.
+priv fn paper_sheet(content: Content, slot: sim.Slot) -> str {
+    let mv: view sim.MoveDef = content.game.fighters[vellum(content)].moves[slot.index()]
+    let sheet = ""
+    for h in mv.hitboxes { sheet.push("${h.frames.0}-${h.frames.1} ") }
+    sheet.push("of ${mv.total}")
+    sheet
+}
+
+/// A skin that stands on the main floor and looks to the right.
+priv fn skin_at(x: f32) -> sim.Moult {
+    let at = sim.vec2(x, 0.0)
+    sim.Moult { stage: .Standing, pos: at, last_pos: at, floor: 0 }
+}
+
+test "the moves of the forger keep their frame data" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        assert paper_sheet(content, .Jab) == "4-5 of 19"
+        assert paper_sheet(content, .DashAttack) == "8-15 of 38"
+        assert paper_sheet(content, .TiltForward) == "7-9 of 34"
+        assert paper_sheet(content, .TiltUp) == "6-10 of 34"
+        assert paper_sheet(content, .TiltDown) == "5-6 of 22"
+        assert paper_sheet(content, .SmashForward) == "16-18 16-18 of 52"
+        assert paper_sheet(content, .SmashUp) == "10-14 of 50"
+        assert paper_sheet(content, .SmashDown) == "7-9 14-16 of 50"
+        assert paper_sheet(content, .AirNeutral) == "5-7 5-7 8-18 8-18 of 40"
+        assert paper_sheet(content, .AirForward) == "9-12 of 40"
+        assert paper_sheet(content, .AirBack) == "8-10 of 38"
+        assert paper_sheet(content, .AirUp) == "6-9 6-9 of 32"
+        assert paper_sheet(content, .AirDown) == "14-15 16-16 of 44"
+        assert paper_sheet(content, .SpecialNeutral) == "of 44"
+        assert paper_sheet(content, .SpecialSide) == "14-24 14-24 of 52"
+        assert paper_sheet(content, .SpecialUp) == "9-12 of 29"
+        assert paper_sheet(content, .SpecialDown) == "of 40"
+        assert paper_sheet(content, .FinalSmash) == "10-26 of 60"
+    }
+}
+
+/// 14 frames after his own, for 60%, from where the skin stands and not from where he is.
+test "his skin repeats a forward tilt on every fighter" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = vellum(content)
+        for victim in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, me, victim, -60.0, 60.0))
+            duel.state.moults[0] = skin_at(duel.state.fighters[1].pos.x - 11.0)
+            duel.start(0, id(.TiltForward))
+            let hit: Option<u32> = .None
+            for t in 1..60u32 {
+                duel.tick(IDLE, IDLE)
+                if hit.is_none() && duel.state.fighters[1].percent > 0.0 { hit = .Some(t) }
+            }
+            assert hit.is_some()
+            assert hit == .Some(7 + 14)
+            // Practice matches have no 1v1 multiplier.
+            assert (duel.state.fighters[1].percent - 7.0 * 0.6 * sim.FRESH_BONUS).abs() < 0.001
+        }
+    }
+}
+
+/// Four of them with their four skins, the heaviest match there is for the simulation: the same bits every time, with a
+/// save and a restore on every tenth tick, and nothing on the heap.
+test "four forgers play the same match twice" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = vellum(content).to_u8()
+        let hashes: [u64; 2] = [0; 2]
+        let laid: u64 = 0
+        for run in 0..2u64 {
+            let state = sim.new_match(content.game, sim.MatchSetup {
+                stage: 0,
+                rules: sim.Rules {},
+                entrants: [.Some(sim.Entrant { fighter: me }); 4],
+                seed: 9,
+            })
+            let events = sim.Events {}
+            let rng = sim.Rng.new(77)
+            let held: [sim.Input; 4] = [sim.Input {}; 4]
+            let allocated: u64 = 0
+            for tick in 0..3600u32 {
+                for i in 0..4u64 {
+                    if rng.chance(30) {
+                        let stick = sim.vec2(rng.below(3).to_f32() - 1.0, rng.below(3).to_f32() - 1.0)
+                        let buttons: [u16; 6] = [0, sim.button.ATTACK, sim.button.SPECIAL, sim.button.JUMP, sim.button.SPECIAL, sim.button.SHIELD]
+                        held[i] = sim.Input.new(stick.scale(0.7), buttons[rng.below(6).to_u64()])
+                    }
+                }
+                if run == 1 && tick % 10 == 0 {
+                    // What a rollback does: goes on for a while, then starts again from the copy.
+                    let saved = state
+                    for _ in 0..5u32 { sim.step(content.game, mut state, held, mut events) }
+                    state = saved
+                }
+                let before = std.perf.heap_allocs()
+                sim.step(content.game, mut state, held, mut events)
+                allocated += std.perf.heap_allocs() - before
+                for e in events.as_slice() { if e is .MoultLaid { .. } { laid += 1 } }
+                hashes[run] = hashes[run].rotate_left(5) ^ state.hash()
+            }
+            assert allocated == 0
+        }
+        assert laid > 8
+        assert hashes[0] == hashes[1]
+    }
+}
+
+test "a clap on closed shutters still costs him the moult" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = Duel.new(content, arena(content, vellum(content), fighter_named(content, "Kawara"), -10.0, 10.0))
+        duel.state.moults[0] = skin_at(duel.state.fighters[1].pos.x + 20.0)
+        let holds = sim.Input.new(sim.Vec2.ZERO, sim.button.SPECIAL)
+        duel.start(1, id(.SpecialNeutral))
+        for _ in 0..8u32 { duel.tick(IDLE, holds) }
+        duel.start(0, id(.SpecialSide))
+        for _ in 0..30u32 { duel.tick(IDLE, holds) }
+        assert duel.state.fighters[1].percent > 0.0 && duel.state.fighters[1].percent < 8.0
+        assert duel.state.moults[0].stage == .Regrowing
+    }
+}

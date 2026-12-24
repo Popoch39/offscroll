@@ -18,13 +18,21 @@ priv fn has_digit(s: str) -> bool {
     false
 }
 
-test "every move of the five fighters is listed once, with its button, damage and startup" {
+/// Moves that hurt nobody.
+priv const HARMLESS: [str; 6] = [
+    "Second Skin", "Trade Places", "Stuck", "Let Go", "On the Wall", "Off the Wall",
+]
+
+/// Never asked for by a player: what the moult plays alone, and the shrug of Vellum when he has nothing left to shed.
+priv const HIDDEN: [str; 4] = ["Nothing Left", "Shell", "Shell Born", "Shell Fold"]
+
+test "every move of every fighter is listed once, with its button, damage and startup" {
     provide { TestWorld } {
         let app = test_app()?
-        assert app.shared.content.fighters.len() == 5
+        assert app.shared.content.fighters.len() == 6
         for source in [Source.Pad(1), Source.Keys(.Alone)] {
             let labels = Labels.of(app.shared, source, 0)
-            for f in 0..5u64 {
+            for f in 0..app.shared.content.fighters.len() {
                 let def: view sim.FighterDef = app.shared.content.game.fighters[f]
                 let rows = all_rows(app, f, labels)
                 for mv in 0..def.moves.len() {
@@ -33,11 +41,14 @@ test "every move of the five fighters is listed once, with its button, damage an
                         if r.mv != mv { continue }
                         listed += 1
                         assert r.name == def.moves[mv].name
-                        if r.press.is_empty() || r.damage.is_empty() || r.startup == "-" { std.sys.Stdio.eprintln("${def.name}: ${r.name}") }
-                        assert !r.press.is_empty() && !r.damage.is_empty() && r.startup != "-"
+                        let harmless = HARMLESS.any({ n => n == r.name })
+                        if r.press.is_empty() || (r.damage == "None") != harmless || (r.startup == "-") != harmless { std.sys.Stdio.eprintln("${def.name}: ${r.name}") }
+                        assert !r.press.is_empty() && !r.damage.is_empty()
+                        assert (r.damage == "None") == harmless && (r.startup == "-") == harmless
                     }
                     // The brake of a roll and its bounce are not moves of the player.
-                    assert listed == (if ends_a_roll(def, mv) { 0 } else { 1 })
+                    let hidden = ends_a_roll(def, mv) || HIDDEN.any({ n => n == def.moves[mv].name })
+                    assert listed == (if hidden { 0 } else { 1 })
                 }
             }
         }
@@ -121,7 +132,7 @@ test "the buttons follow a remapping on every fighter" {
     provide { TestWorld } {
         let app = test_app()?
         let usual = Labels.of(app.shared, .Pad(1), 0)
-        for f in 0..4u64 {
+        for f in 0..app.shared.content.fighters.len() {
             assert press_of(app, f, usual, "Jab") == "A"
             assert press_of(app, f, usual, "TiltUp") == "Tilt up + A"
             assert press_of(app, f, usual, "SpecialSide") == "Side + B"
@@ -135,13 +146,13 @@ test "the buttons follow a remapping on every fighter" {
         bindings.bind_button(.Shield, .LeftShoulder)
         app.shared.store.settings.profiles[0].pad = .Some(bindings.clone())
         let own = Labels.of(app.shared, .Pad(1), 0)
-        for f in 0..4u64 {
+        for f in 0..app.shared.content.fighters.len() {
             let before = all_rows(app, f, usual)
             let after = all_rows(app, f, own)
             for i in 0..before.len() {
                 let id: view str = app.shared.content.fighters[f].moves[before[i].mv]
                 // Only what a button starts can change, and all of it does.
-                let pressed = !(before[i].press.starts_with("On ") || before[i].press.contains(" on a catch") || id.starts_with("Throw"))
+                let pressed = !(before[i].press.starts_with("On ") || before[i].press.starts_with("After ") || before[i].press.starts_with("Down as") || before[i].press.contains(" on a catch") || id.starts_with("Throw"))
                 if (before[i].press != after[i].press) != pressed { std.sys.Stdio.eprintln("$id: ${before[i].press} / ${after[i].press}") }
                 assert (before[i].press != after[i].press) == pressed
             }
@@ -178,7 +189,7 @@ test "the buttons have the names of the controller, and the keys those of the ke
         for old in [input.Key.J, input.Key.W, input.Key.LeftShift] { own.bind_key(.Taunt, old) }
         app.shared.store.settings.profiles[0].keys_alone = .Some(own)
         let changed = Labels.of(app.shared, .Keys(.Alone), 0)
-        for f in 0..4u64 {
+        for f in 0..app.shared.content.fighters.len() {
             assert press_of(app, f, changed, "Jab") == "P"
             assert press_of(app, f, changed, "TiltUp") == "Q + Y + P"
             assert press_of(app, f, changed, "SmashUp") == "Tap Y + P"
@@ -332,7 +343,7 @@ test "every text fits its column on every device" {
         app.shared.devices.plug(3, "Pad", .Switch)
         let ui = Ui { atlas: app.shared.content.atlas, scenery: app.shared.scenery, age: 10.0 }
         let sources: [Source; 6] = [.Pad(1), .Pad(2), .Pad(3), .Keys(.Alone), .Keys(.Left), .Keys(.Right)]
-        for f in 0..4u64 {
+        for f in 0..app.shared.content.fighters.len() {
             for source in sources {
                 for r in all_rows(app, f, Labels.of(app.shared, source, 0)) {
                     // The largest size of a row: smaller ones only leave more room.
@@ -343,7 +354,7 @@ test "every text fits its column on every device" {
                 }
             }
         }
-        for f in 0..4u8 {
+        for f in 0..app.shared.content.fighters.len().to_u8() {
             let plan = pair_plan(.Human { source: .Pad(1), profile: 0 }, .Dummy, sim.Controls {})
             plan.setup.entrants[0] = .Some(sim.Entrant { fighter: f })
             let play = Play.local(app.shared, plan)

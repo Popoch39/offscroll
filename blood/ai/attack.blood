@@ -93,6 +93,7 @@ priv fn covers(h: Hunt, slot: sim.Slot, facing: f32, delay: u16, slack: sim.Vec2
     covers_on(h, reach, reach.first, facing, delay, slack)
         || covers_on(h, reach, middle, facing, delay, slack)
         || covers_on(h, reach, reach.last, facing, delay, slack)
+        || echo_covers(h, slot, delay)
 }
 
 priv fn covers_on(h: Hunt, reach: Reach, frame: u16, facing: f32, delay: u16, slack: sim.Vec2) -> bool {
@@ -235,7 +236,7 @@ priv fn special(h: Hunt, i: u64, side: f32) -> Option<Script> {
         // A way back is never spent on a shot, and an empty crest throws nothing.
         let empty = sim.threads_of(h.world.data, h.me.def).is_some() &&
             sim.quills_left(h.world.data, h.world.state, h.world.me.to_u8()) == 0
-        throws = shoots(mv) && slot != .SpecialUp && !empty
+        throws = shoots(mv) && slot != .SpecialUp && !empty && !is_empty_handed(h.me)
         reels = pulls(mv, 0)
     }
     // A neutral or down special keeps the facing, unless the stick was just pushed.

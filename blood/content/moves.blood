@@ -89,6 +89,8 @@ priv fn build_move(m: MoveFile, baker: Baker, names: Names, mut cues: Vec<str>) 
     if m.aim_down is .Some(aim) {
         aim_down = .Some(sim.AimDown { next: names.mv(aim.0, m.field("aim_down"))?, until: aim.1 })
     }
+    let tailless: Option<u8> = .None
+    if m.tailless is .Some(next) { tailless = .Some(names.mv(next, m.field("tailless"))?) }
     let def = sim.MoveDef {
         name: m.name.clone(),
         kind,
@@ -107,6 +109,8 @@ priv fn build_move(m: MoveFile, baker: Baker, names: Names, mut cues: Vec<str>) 
         once_per_air: m.once_per_air,
         on_ground,
         aim_down,
+        tailless,
+        tilts: if m.tilts is .Some(at) { .Some(sim.vec2(at.0, at.1)) } else { .None },
     }
     check_move(def, m, report)?
     def
@@ -288,6 +292,7 @@ priv fn build_event(
         .Climb(c) => factor(c.height) && factor(c.row) && c.frames > 0,
         .Escort(c) => factor(c.distance) && factor(c.row) && factor(c.lean) && c.lean < 1.0 && c.frames > 0,
         .Drop(v) => speed(v) && v > 0.0,
+        .KickOff { speed: v, angle, drop } => speed(v) && v >= 0.0 && angle.is_finite() && speed(drop) && drop >= 0.0,
         _ => true,
     }
     check(report, sound, field, "has a number out of range (speeds go up to ${plain(FASTEST)})")?
@@ -325,6 +330,10 @@ priv fn build_event(
         .Climb(c) => .Climb(c),
         .Escort(c) => .Escort(c),
         .Drop(v) => .Drop(v),
+        .Moult => .Moult,
+        .Trade => .Trade,
+        .Fold => .Fold,
+        .KickOff { speed: v, angle, drop } => .KickOff { speed: v, angle, drop },
         .Flip => .Flip,
         .Cue(name) => {
             let index: u64 = 0

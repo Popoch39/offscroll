@@ -33,6 +33,7 @@ pub fn Lab.new(world: World) -> Lab from { world } {
         data: world.data,
         stage: world.stage,
         others: world.state.fighters,
+        moults: world.state.moults,
         me: world.me,
         locked: false,
         tick: world.state.tick,

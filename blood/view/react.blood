@@ -302,10 +302,29 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         sim.Event.Respawned { fighter, at } => {
             v.effects.arrive(paint(at), fighter)
         }
+        sim.Event.MoultLaid { at, .. } => v.effects.kick(paint(at), 0.9, 0.0),
+        sim.Event.MoultStruck { owner, at, damage } => {
+            v.strike_skin(owner, damage)
+            v.effects.dust(paint(at), (damage / 26.0).min(0.6), 0.0)
+        }
+        sim.Event.MoultGone { owner, torn, .. } => v.lose_skin(owner, torn),
+        sim.Event.Traded { fighter, from, to } => {
+            // The edge of a page, seen in both places at once.
+            for at in [paint(from), paint(to)] {
+                v.effects.slash([at[0], at[1] + 10.0], [at[0], at[1] - 560.0], 26.0, 0.2, Tint.ink(fighter), 0.0)
+            }
+        }
+        sim.Event.Clapped { owner, at, .. } => {
+            // Two pages shut: one line, where they meet.
+            let at = paint(at)
+            v.effects.slash([at[0], at[1] + 300.0], [at[0], at[1] - 420.0], 58.0, 0.3, Tint.pigment(owner), 0.0)
+            v.camera.shake(0.0, 3600.0)
+        }
         // Announced by the plates and the titles, drawn from the clip, or only heard.
         sim.Event.MoveStarted { .. }
         | sim.Event.ChargeStarted { .. }
         | sim.Event.Cue { .. }
+        | sim.Event.MoultCopied { .. }
         | sim.Event.Countdown(_)
         | sim.Event.SuddenDeath
         | sim.Event.MatchEnded { .. } => {}

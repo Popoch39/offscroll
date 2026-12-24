@@ -1,0 +1,578 @@
+/// The empty skin: laid where its owner stood, it repeats his tilts and smashes a moment later, can change places with
+/// him, and closes on him with whoever stands in between. It plays his move table with its own clock, so it adds
+/// hitboxes but no input. The tail he throws and his hold on the page are at the end.
+namespace sim
+
+/// How fast a skin without a floor sinks: it is paper.
+priv const SINK: f32 = 0.7
+/// Frames of a fold in which the skin crosses the ground, and how far from its owner it stops.
+priv const LUNGE: (u16, u16) = (12, 20)
+priv const PAGE_GAP: f32 = 13.0
+/// Bit of the hold on a wall in `Fighter.specials_spent`: one for each airtime.
+priv const CLUNG: u8 = 128
+/// A stick flicked this recently lets go of the page.
+priv const LET_GO_FLICK: u8 = 3
+/// How far to a side the stick decides where a kick goes.
+priv const KICK_STICK: f32 = 0.4
+
+/// The rules of the skin of a fighter, if it sheds one.
+pub fn moult_of(data: GameData, def: u8) -> Option<MoultDef> {
+    if def.to_u64() >= data.fighters.len() { return .None }
+    if data.fighters[def.to_u64()].mechanic is .Moult(rules) { .Some(rules) } else { .None }
+}
+
+/// Bit of the skin of a fighter in a mask, after those of the fighters.
+priv fn skin_mask(owner: u64) -> u8 { 16 << owner.to_u8() }
+
+/// The skin as a fighter in a move, to read its shapes the same way. Only for a skin that stands.
+pub fn moult_body(state: MatchState, o: u64, rules: MoultDef) -> Fighter {
+    let m: view Moult = state.moults[o]
+    let owner: view Fighter = state.fighters[o]
+    let plays = m.mv != NONE
+    Fighter {
+        def: owner.def,
+        percent: owner.percent,
+        pos: m.pos,
+        last_pos: m.last_pos,
+        facing: m.facing,
+        floor: m.floor,
+        action: .Move,
+        frame: if plays { m.frame } else { m.age },
+        mv: if plays { m.mv } else { rules.shell },
+        attack: if plays { m.mv } else { rules.shell },
+        hitlag: m.hitlag,
+        frozen: m.frozen,
+        hit_mask: m.hit_mask,
+        counted: m.counted,
+        charge: m.charge,
+        charging: plays && m.held > 0 && m.held < m.charge,
+        staleness: m.staleness,
+        // One of two pages is a whole one.
+        power: if m.folding { 1.0 } else { rules.share },
+    }
+}
+
+/// Attacks that the skin repeats: tilts and smashes.
+pub fn is_copied(attack: u8) -> bool {
+    attack >= Slot.TiltForward.index().to_u8() && attack <= Slot.SmashDown.index().to_u8()
+}
+
+// ---------------------------------------------------------------- what its owner does with it
+
+/// The move that a special becomes when the skin or the tail it needs is somewhere else.
+priv fn in_place_of(f: Fighter, ctx: Ctx, def: FighterDef, slot: Slot) -> Option<u8> {
+    let .Moult(rules) = def.mechanic else { return .None }
+    match slot {
+        .SpecialNeutral => if f.tailless > 0 { .Some(rules.empty) } else { .None },
+        .SpecialDown => match ctx.moults[ctx.me].stage {
+            .Worn => .None,
+            .Standing => .Some(if ctx.moults[ctx.me].trade_lock == 0 { rules.trade } else { rules.empty }),
+            .Regrowing => .Some(rules.empty),
+        },
+        _ => .None,
+    }
+}
+
+priv fn lay_moult(mut state: MatchState, by: u8, mut events: Events) {
+    let b = by.to_u64()
+    if state.moults[b].stage != .Worn { return }
+    let f: view Fighter = state.fighters[b]
+    let at = f.pos
+    let laid = Moult { stage: .Standing, pos: at, last_pos: at, laid: f.facing, facing: f.facing, floor: f.floor }
+    state.moults[b] = laid
+    events.push(.MoultLaid { owner: by, at })
+}
+
+/// Both bodies are elsewhere at once: neither sweeps through what is in between.
+priv fn trade(data: GameData, mut state: MatchState, by: u8, mut events: Events) {
+    let b = by.to_u64()
+    let .Some(rules) = moult_of(data, state.fighters[b].def) else { return }
+    if state.moults[b].stage != .Standing { return }
+    let (to, floor) = (state.moults[b].pos, state.moults[b].floor)
+    let (from, left) = (state.fighters[b].pos, state.fighters[b].floor)
+    arrive(mut state.fighters[b], data.fighters[state.fighters[b].def.to_u64()], to, floor)
+    state.moults[b].pos = from
+    state.moults[b].last_pos = from
+    state.moults[b].floor = left
+    state.moults[b].trade_lock = rules.trade_lock
+    events.push(.Traded { fighter: by, from, to })
+}
+
+/// Keeps its speed, but not the part of it that a floor stops.
+priv fn arrive(mut f: Fighter, def: FighterDef, at: Vec2, floor: u8) {
+    f.pos = at
+    f.last_pos = at
+    if floor == NONE {
+        f.leave_ground()
+    } else {
+        f.touch_ground(floor, def)
+        f.vel.y = 0.0
+    }
+}
+
+/// The skin turns to its owner and closes on him, in step with the move he has just started.
+priv fn fold(data: GameData, mut state: MatchState, by: u8) {
+    let b = by.to_u64()
+    let .Some(rules) = moult_of(data, state.fighters[b].def) else { return }
+    let m = state.moults[b]
+    let apart = state.fighters[b].pos.sub(m.pos)
+    let near = apart.x.abs() <= rules.reach && apart.y.abs() <= rules.level
+    if m.stage != .Standing || m.floor == NONE || !near { return }
+    begin(mut m, state.fighters[b].mv, state.fighters[b])
+    m.folding = true
+    m.pages = [0; 2]
+    if apart.x != 0.0 { m.facing = sign(apart.x) }
+    m.next = NONE
+    m.wait = 0
+    state.moults[b] = m
+}
+
+priv fn begin(mut m: Moult, mv: u8, owner: Fighter) {
+    m.mv = mv
+    m.frame = 0
+    m.hit_mask = [0; 8]
+    m.serial = owner.action_serial
+    m.counted = false
+    m.charge = 0
+    m.held = 0
+    m.staleness = owner.staleness
+}
+
+// ---------------------------------------------------------------- one tick of a skin
+
+pub fn update_moults(data: GameData, stage: StageDef, mut state: MatchState, mut events: Events) {
+    for o in 0..MAX_FIGHTERS {
+        let .Some(rules) = moult_of(data, state.fighters[o].def) else { continue }
+        state.fighters[o].tailless = num.sat_sub_u16(state.fighters[o].tailless, 1)
+        if state.moults[o].stage is .Worn { continue }
+        let action = state.fighters[o].action
+        if action.is_absent() || action.is_respawning() {
+            if state.moults[o].stage is .Standing {
+                events.push(.MoultGone { owner: o.to_u8(), at: state.moults[o].pos, torn: false })
+            }
+            state.moults[o] = Moult {}
+            continue
+        }
+        if state.moults[o].stage is .Regrowing {
+            state.moults[o].age = num.sat_sub_u16(state.moults[o].age, 1)
+            if state.moults[o].age == 0 { state.moults[o] = Moult {} }
+            continue
+        }
+        let m = state.moults[o]
+        stand(data, stage, rules, state.fighters[o], mut m, o.to_u8(), mut events)
+        state.moults[o] = m
+    }
+}
+
+priv fn stand(
+    data: GameData,
+    stage: StageDef,
+    rules: MoultDef,
+    owner: Fighter,
+    mut m: Moult,
+    o: u8,
+    mut events: Events,
+) {
+    m.last_pos = m.pos
+    m.age += 1
+    m.trade_lock = num.sat_sub_u16(m.trade_lock, 1)
+    if m.age > rules.life {
+        lose_moult(mut m, rules, o, false, mut events)
+        return
+    }
+    listen(rules, owner, mut m)
+    m.frozen = m.hitlag > 0
+    if m.frozen {
+        m.hitlag -= 1
+        return
+    }
+    if m.next != NONE && m.wait == 0 { repeat_attack(owner, mut m, o, mut events) }
+    if m.mv != NONE { play(data.fighters[owner.def.to_u64()], mut m) }
+    if m.floor == NONE {
+        sink(stage, rules, mut m, o, mut events)
+    } else if m.folding {
+        cross(stage, owner, mut m)
+    }
+}
+
+/// Hears the attack that its owner starts on this tick, and follows how long he holds it.
+priv fn listen(rules: MoultDef, owner: Fighter, mut m: Moult) {
+    m.wait = num.sat_sub_u16(m.wait, 1)
+    if owner.action is .Move && !owner.frozen && owner.frame == 1 && is_copied(owner.attack) && !m.folding {
+        m.next = owner.attack
+        m.wait = rules.delay
+    }
+    if m.mv == NONE || owner.action_serial != m.serial { return }
+    m.charge = owner.charge
+    m.counted = m.counted || owner.counted
+}
+
+/// The attack it has heard. Its owner can be on to another one by now, or have been stopped: paper does not know.
+priv fn repeat_attack(owner: Fighter, mut m: Moult, o: u8, mut events: Events) {
+    let still_in_it = owner.action is .Move && owner.attack == m.next
+    begin(mut m, m.next, owner)
+    if still_in_it {
+        m.charge = owner.charge
+        m.counted = owner.counted
+    } else {
+        // Nothing left to follow: any other serial will do.
+        m.serial = owner.action_serial.wrapping_sub(1)
+        m.staleness = stale_of(owner, m.next)
+    }
+    m.next = NONE
+    events.push(.MoultCopied { owner: o, mv: m.mv, at: m.pos })
+}
+
+priv fn play(def: FighterDef, mut m: Moult) {
+    let .Some(mv) = def.moves.get_view(m.mv.to_u64()) else {
+        rest(mut m)
+        return
+    }
+    if mv.charge == .Some(m.frame) && m.held < m.charge {
+        m.held += 1
+        return
+    }
+    m.frame += 1
+    if m.frame > mv.total {
+        rest(mut m)
+        return
+    }
+    for h in mv.hitboxes {
+        let active = m.frame > h.frames.0 && m.frame <= h.frames.1
+        if h.rehit > 0 && active && (m.frame - h.frames.0) % h.rehit == 0 { m.hit_mask[(h.group & 7).to_u64()] = 0 }
+    }
+}
+
+/// Back to an empty skin that only stands, the way it was laid.
+priv fn rest(mut m: Moult) {
+    m.mv = NONE
+    m.frame = 0
+    m.folding = false
+    m.facing = m.laid
+    m.charge = 0
+    m.held = 0
+}
+
+priv fn sink(stage: StageDef, rules: MoultDef, mut m: Moult, o: u8, mut events: Events) {
+    let to = m.pos.sub(vec2(0.0, SINK))
+    for i in 0..stage.floors.len() {
+        let fl = stage.floors[i]
+        if m.pos.y >= fl.y && to.y < fl.y && to.x >= fl.x0 && to.x <= fl.x1 {
+            m.pos.y = fl.y
+            m.floor = i.to_u8()
+            return
+        }
+    }
+    m.pos = to
+    if !stage.blast.contains(to) { lose_moult(mut m, rules, o, false, mut events) }
+}
+
+/// Goes to its owner in time to close on him, and never past him.
+priv fn cross(stage: StageDef, owner: Fighter, mut m: Moult) {
+    let (first, last) = LUNGE
+    if m.frame < first || m.frame > last || owner.action_serial != m.serial { return }
+    let left = (owner.pos.x - m.pos.x) * m.facing - PAGE_GAP
+    if left <= 0.0 || m.floor.to_u64() >= stage.floors.len() { return }
+    let fl = stage.floors[m.floor.to_u64()]
+    m.pos.x = (m.pos.x + left / (last + 1 - m.frame).to_f32() * m.facing).clamp(fl.x0, fl.x1)
+}
+
+priv fn lose_moult(mut m: Moult, rules: MoultDef, o: u8, torn: bool, mut events: Events) {
+    events.push(.MoultGone { owner: o, at: m.pos, torn })
+    m = Moult { stage: .Regrowing, age: rules.regrow }
+}
+
+// ---------------------------------------------------------------- its blows
+
+priv fn gather_moult_hits(data: GameData, mut state: MatchState, mut hits: Hits) {
+    for o in 0..MAX_FIGHTERS {
+        if state.moults[o].stage != .Standing || state.moults[o].mv == NONE { continue }
+        let .Some(rules) = moult_of(data, state.fighters[o].def) else { continue }
+        let skin = moult_body(state, o, rules)
+        let .Some(mv) = move_of(data, skin) else { continue }
+        for v in 0..MAX_FIGHTERS {
+            if v == o || !state.fighters[v].is_present() { continue }
+            let .Some(touch) = best_touch(data, mv, skin, state.fighters[v], v) else { continue }
+            let hit = fighter_hit(data, mv, skin, state.fighters[v], o, v, touch)
+            hit.source = .Moult(o.to_u8())
+            hit.def.indirect = true
+            if hits.push(hit) {
+                let group = (mv.hitboxes[touch.index].group & 7).to_u64()
+                state.moults[o].hit_mask[group] = state.moults[o].hit_mask[group] | mask_of(v)
+            }
+        }
+    }
+}
+
+/// Two pages closing on the same victim: the first to arrive only sends it to the other one, and the second one claps.
+priv fn close_pages(data: GameData, mut state: MatchState, mut hits: Hits) {
+    for i in 0..hits.len {
+        let o = hits.list[i].owner.to_u64()
+        if state.moults[o].stage != .Standing || !state.moults[o].folding { continue }
+        if !(hits.list[i].outcome is .Strike | .Shield | .Shell) { continue }
+        let .Some(rules) = moult_of(data, state.fighters[o].def) else { continue }
+        let side: u64 = match hits.list[i].source {
+            .Fighter(_) => if state.fighters[o].action_serial == state.moults[o].serial { 0 } else { continue },
+            .Moult(_) => 1,
+            .Projectile(_) => continue,
+        }
+        let v = hits.list[i].victim.to_u64()
+        state.moults[o].pages[side] = state.moults[o].pages[side] | mask_of(v)
+        if (state.moults[o].pages[1 - side] & mask_of(v)) != 0 {
+            hits.list[i].def = rules.clap
+            hits.list[i].base_damage = rules.clap.damage
+            hits.list[i].claps = true
+            continue
+        }
+        let other = if side == 0 { state.moults[o].pos.x } else { state.fighters[o].pos.x }
+        let way = sign(other - state.fighters[v].pos.x)
+        hits.list[i].passes = true
+        hits.list[i].def.growth = 0.0
+        hits.list[i].def.base = rules.page
+        if way != 0.0 { hits.list[i].direction = way }
+    }
+}
+
+/// The clap is worth a skin.
+priv fn spend_moult(data: GameData, mut state: MatchState, hit: Hit, mut events: Events) {
+    let o = hit.owner.to_u64()
+    let .Some(rules) = moult_of(data, state.fighters[o].def) else { return }
+    if state.moults[o].stage != .Standing { return }
+    // Whichever page came second, both of them stop on the victim.
+    freeze_attacker(mut state.fighters[o], hitlag(hit.damage(), hit.def.hitlag, false, false, false, state.players()))
+    events.push(.Clapped { owner: hit.owner, victim: hit.victim, at: hit.at })
+    let m = state.moults[o]
+    lose_moult(mut m, rules, hit.owner, false, mut events)
+    state.moults[o] = m
+}
+
+priv fn freeze_moult(mut m: Moult, frames: u16) { m.hitlag = std.num.max(m.hitlag, frames) }
+
+/// A copy that lands is the same use of the move as the blow it repeats. False when that use is already counted.
+priv fn count_copy(mut state: MatchState, o: u64) -> bool {
+    if state.moults[o].counted { return false }
+    state.moults[o].counted = true
+    if state.fighters[o].action is .Move && state.fighters[o].action_serial == state.moults[o].serial {
+        state.fighters[o].counted = true
+    }
+    true
+}
+
+/// The other way round: the skin has already counted the move that its owner lands on this tick.
+priv fn counted_by_moult(mut state: MatchState, o: u64) -> bool {
+    let m = state.moults[o]
+    if m.stage != .Standing || m.mv == NONE || state.fighters[o].action_serial != m.serial { return false }
+    let already = m.counted
+    state.moults[o].counted = true
+    already
+}
+
+// ---------------------------------------------------------------- blows on it
+
+/// What each skin takes on this tick, and how long each attacker stops on it.
+priv struct Blows {
+    damage: [f32; 4] = [0.0; 4]
+    at: [Vec2; 4] = [Vec2 { x: 0.0, y: 0.0 }; 4]
+    lag: [u16; 4] = [0; 4]
+    fighters: [u16; 4] = [0; 4]
+    moults: [u16; 4] = [0; 4]
+}
+
+priv fn Blows.add(mut b: Blows, o: u64, damage: f32, at: Vec2, lag: u16) {
+    b.damage[o] += damage
+    b.at[o] = at
+    b.lag[o] = std.num.max(b.lag[o], lag)
+}
+
+priv fn gather_moult_blows(data: GameData, mut state: MatchState, mut events: Events) -> Blows {
+    let blows = Blows {}
+    for o in 0..MAX_FIGHTERS {
+        if state.moults[o].stage != .Standing { continue }
+        let .Some(rules) = moult_of(data, state.fighters[o].def) else { continue }
+        let skin = moult_body(state, o, rules)
+        for a in 0..MAX_FIGHTERS {
+            if a == o { continue }
+            // A pummel or a throw is for whoever is held.
+            if state.fighters[a].action is .Move && state.fighters[a].partner == NONE {
+                if blow_on(data, state.fighters[a], skin, o) is .Some(b) {
+                    let lag = blow_lag(b.hit, b.damage, state.players())
+                    blows.add(o, b.damage, b.at, lag)
+                    blows.fighters[a] = std.num.max(blows.fighters[a], lag)
+                    state.fighters[a].hit_mask[b.group] = state.fighters[a].hit_mask[b.group] | skin_mask(o)
+                }
+            }
+            if state.moults[a].stage != .Standing || state.moults[a].mv == NONE { continue }
+            let .Some(others) = moult_of(data, state.fighters[a].def) else { continue }
+            if blow_on(data, moult_body(state, a, others), skin, o) is .Some(b) {
+                let lag = blow_lag(b.hit, b.damage, state.players())
+                blows.add(o, b.damage, b.at, lag)
+                blows.moults[a] = std.num.max(blows.moults[a], lag)
+                state.moults[a].hit_mask[b.group] = state.moults[a].hit_mask[b.group] | skin_mask(o)
+            }
+        }
+        for p in 0..MAX_PROJECTILES { shot_on(data, mut state, skin, o, p, mut blows, mut events) }
+    }
+    blows
+}
+
+priv fn blow_lag(hit: HitDef, damage: f32, players: u64) -> u16 {
+    hitlag(damage, hit.hitlag, hit.effect == .Electric, false, false, players)
+}
+
+priv struct Blow {
+    group: u64
+    hit: HitDef
+    damage: f32
+    at: Vec2
+}
+
+/// The hitbox with the lowest id among those of `attacker` that reach the skin of fighter `o`.
+priv fn blow_on(data: GameData, attacker: Fighter, skin: Fighter, o: u64) -> Option<Blow> {
+    let best: Option<Blow> = .None
+    let lowest: u8 = 255
+    for active in active_hitboxes(data, attacker) {
+        let mv: view MoveDef = current_move(data, attacker)
+        let h: view HitboxDef = mv.hitboxes[active.index]
+        let group = (h.group & 7).to_u64()
+        if h.kind != .Strike || (attacker.hit_mask[group] & skin_mask(o)) != 0 { continue }
+        if best.is_some() && lowest <= h.id { continue }
+        for body in hurtboxes(data, skin) {
+            if touch(active.shape, active.swept, body) is .Some(at) {
+                best = .Some(Blow { group, hit: h.hit, damage: attack_damage(attacker, h.hit), at })
+                lowest = h.id
+                break
+            }
+        }
+    }
+    best
+}
+
+priv fn shot_on(
+    data: GameData,
+    mut state: MatchState,
+    skin: Fighter,
+    o: u64,
+    p: u64,
+    mut blows: Blows,
+    mut events: Events,
+) {
+    let shot = state.projectiles[p]
+    if !shot.strikes() || shot.owner.to_u64() == o || (shot.hit_mask & skin_mask(o)) != 0 { return }
+    let .Some(def) = definition(data, shot) else { return }
+    // A tail on the floor waits for feet.
+    if shot.age <= def.delay || (def.on_ground is .Squirm && shot.resting) { return }
+    let body = shape(def, shot)
+    let swept = Capsule { a: shot.last_pos, b: shot.pos, r: body.r }
+    for part in hurtboxes(data, skin) {
+        let .Some(at) = touch(body, swept, part) else { continue }
+        let damage = shot_damage(state, def, shot)
+        blows.add(o, damage, at, blow_lag(def.hit, damage, state.players()))
+        state.projectiles[p].hit_mask = shot.hit_mask | skin_mask(o)
+        if shot.thread is .Flying {
+            drop_quill(mut state.projectiles[p], vec2(-shot.heading.x * 0.45, 0.9))
+        } else if !def.pierces {
+            end_projectile(data, mut state, p, mut events)
+        }
+        return
+    }
+}
+
+/// Any blow stops what the skin was doing, and enough of them tear it.
+priv fn wear_moults(data: GameData, mut state: MatchState, blows: Blows, mut events: Events) {
+    for i in 0..MAX_FIGHTERS {
+        if blows.fighters[i] > state.fighters[i].hitlag && state.fighters[i].action is .Move {
+            state.fighters[i].hitlag = blows.fighters[i]
+            state.fighters[i].hitlag_total = blows.fighters[i]
+        }
+        freeze_moult(mut state.moults[i], blows.moults[i])
+        if blows.damage[i] == 0.0 || state.moults[i].stage != .Standing { continue }
+        let .Some(rules) = moult_of(data, state.fighters[i].def) else { continue }
+        let m = state.moults[i]
+        events.push(.MoultStruck { owner: i.to_u8(), at: blows.at[i], damage: blows.damage[i] })
+        rest(mut m)
+        m.next = NONE
+        m.wait = 0
+        m.damage += blows.damage[i]
+        freeze_moult(mut m, blows.lag[i])
+        if m.damage >= rules.toughness { lose_moult(mut m, rules, i.to_u8(), true, mut events) }
+        state.moults[i] = m
+    }
+}
+
+// ---------------------------------------------------------------- the tail
+
+/// His tail is a projectile now, and a new one grows.
+priv fn lose_tail(data: GameData, mut state: MatchState, b: u64, projectile: u8) {
+    if moult_of(data, state.fighters[b].def) is .Some(rules) {
+        // One more for the tick it leaves on.
+        if projectile == rules.tail { state.fighters[b].tailless = rules.tail_regrow + 1 }
+    }
+}
+
+/// What the tail does to whoever it cannot trip. None when it can.
+priv fn tail_blow(data: GameData, shot: Projectile, victim: Fighter) -> Option<HitDef> {
+    let .Some(rules) = moult_of(data, shot.source) else { return .None }
+    if shot.resting && victim.grounded() && victim.percent < rules.trips_below { return .None }
+    if data.fighters[shot.source.to_u64()].projectiles.get_view(rules.spring.to_u64()) is .Some(d) { .Some(d.hit) } else { .None }
+}
+
+/// Share of its ground speed that a fighter has: more without the weight of a tail.
+priv fn lightness(f: Fighter, def: FighterDef) -> f32 {
+    if f.tailless == 0 { return 1.0 }
+    if def.mechanic is .Moult(rules) { rules.light } else { 1.0 }
+}
+
+// ---------------------------------------------------------------- the page and the walls
+
+/// On all fours on the page itself: nothing pulls him down, and nothing slows him.
+priv fn runs_on_page(f: Fighter, def: FighterDef) -> bool {
+    f.move_gravity == 0.0 && f.move_drift == 0.0 && def.mechanic is .Moult(_)
+}
+
+/// Pushing into a wall on the way down is enough to hold on to it.
+priv fn cling(mut f: Fighter, ctx: Ctx, def: FighterDef, mut events: Events) -> bool {
+    let .Moult(rules) = def.mechanic else { return false }
+    let stick = f.input.stick.x
+    let spent = (f.specials_spent & CLUNG) != 0
+    if spent || rules.cling == 0 || f.vel.y > 0.0 || stick.abs() < DODGE_STICK || f.action is .Tumble { return false }
+    let toward = num.signum(stick)
+    if !is_beside_wall(f, ctx, def, toward) { return false }
+    f.specials_spent = f.specials_spent | CLUNG
+    f.facing = toward
+    f.vel = Vec2.ZERO
+    f.jump_rise = 0
+    f.fast_fall = false
+    f.start_move(rules.cling, def, ctx.me, mut events)
+    true
+}
+
+priv fn is_beside_wall(f: Fighter, ctx: Ctx, def: FighterDef, toward: f32) -> bool {
+    let probe = f.pos.add(unit_x(toward).scale(WALL_JUMP_REACH))
+    let before = probe
+    let contact = Contact {}
+    push_out(ctx.stage, mut probe, body(f, def), mut contact)
+    probe != before && contact.wall == .Some(-toward)
+}
+
+priv fn lets_go(mut f: Fighter) -> bool {
+    let flicked = f.input.stick.x.abs() >= DODGE_STICK && f.input.tilt_age[0] <= LET_GO_FLICK
+    f.input.take(.Jump).is_some() || f.input.take(.Special).is_some() || flicked ||
+        f.input.tapped_down(FAST_FALL_STICK, FAST_FALL_FLICK)
+}
+
+/// Off the page to one side, or straight down. A wall is only left the other way.
+priv fn kick_off(mut f: Fighter, ctx: Ctx, speed: f32, angle: f32, drop: f32) {
+    let stick = f.input.stick.x
+    let blocked = f.attack != Slot.SpecialUp.index().to_u8() && stick != 0.0 &&
+        is_beside_wall(f, ctx, ctx.data.fighters[f.def.to_u64()], sign(stick))
+    f.jump_rise = 0
+    f.fast_fall = false
+    if stick.abs() < KICK_STICK || blocked {
+        f.vel = vec2(0.0, -drop)
+    } else {
+        f.facing = sign(stick)
+        f.vel = polar(angle, speed).faced(f.facing)
+        if f.grounded() { f.leave_ground() }
+    }
+    f.move_speed = vec2(f.vel.x.abs(), f.vel.y.abs())
+}

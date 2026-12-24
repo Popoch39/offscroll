@@ -111,5 +111,11 @@ priv fn subjects(event: sim.Event) -> (u8, u8, u8) {
         .RowFaded { fighter, rows, .. } => (34, fighter, rows),
         .RowsSpent { fighter, .. } => (35, fighter, sim.NONE),
         .Stopped { fighter, .. } => (36, fighter, sim.NONE),
+        .MoultLaid { owner, .. } => (37, owner, sim.NONE),
+        .MoultCopied { owner, mv, .. } => (38, owner, mv),
+        .MoultStruck { owner, .. } => (39, owner, sim.NONE),
+        .MoultGone { owner, .. } => (40, owner, sim.NONE),
+        .Traded { fighter, .. } => (41, fighter, sim.NONE),
+        .Clapped { owner, victim, .. } => (42, owner, victim),
     }
 }

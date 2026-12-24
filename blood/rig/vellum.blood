@@ -1,0 +1,206 @@
+/// Vellum: a hunched gecko with a leaf for a tail. This file has his joints and his points, see also `vellum_springs.blood`
+/// for what bends, hangs and sticks, and `vellum_draw.blood` for the paint order. His moult is the same body in blank paper.
+namespace rig
+
+priv const VELLUM_PARTS: [str; 28] = [
+    "v.torso", "v.collar", "v.leg", "v.sole", "v.arm", "v.palm", "v.toe", "v.tail", "v.stump", "v.seals", "v.tube", "v.head",
+    "v.headFocus", "v.headFierce", "v.headWide", "v.headHurt", "v.headBlink", "m.torso", "m.collar", "m.leg", "m.sole", "m.arm",
+    "m.palm", "m.toe", "m.tail", "m.seals", "m.tube", "m.head",
+]
+
+/// He is painted at one size and brought up to the others by this much.
+priv const VELLUM_SIZE: f32 = 1.15
+priv const VELLUM_SPINE: [f32; 3] = [106.0, 106.0, 62.0]
+priv const VELLUM_UPPER_ARM: f32 = 147.0
+priv const VELLUM_FOREARM: f32 = 152.0
+priv const VELLUM_THIGH: f32 = 172.0
+priv const VELLUM_SHIN: f32 = 177.0
+/// The ankle is this far above the sole.
+priv const VELLUM_ANKLE: f32 = 28.0
+priv const VELLUM_TAIL: f32 = 520.0
+/// From the wrist to the middle of the pads.
+priv const VELLUM_PALM: f32 = 48.0
+/// How far a hand that reaches along its angle goes, at a reach of 1.
+priv const VELLUM_REACH: f32 = 299.0
+
+@derive(Copy)
+struct VellumJoints {
+    /// Hip, waist, chest, neck.
+    spine: [[f32; 2]; 4]
+    /// Directions of the waist, the chest and the neck.
+    angles: [f32; 3]
+    head: [f32; 2]
+    head_angle: f32
+    near_arm: [[f32; 2]; 3]
+    far_arm: [[f32; 2]; 3]
+    near_leg: [[f32; 2]; 3]
+    far_leg: [[f32; 2]; 3]
+    /// Directions of the near hand, the far hand, the near foot and the far foot.
+    paws: [f32; 4]
+    /// How firmly each hand holds a fixed place.
+    grips: [f32; 2]
+    turn: f32
+    tail: [f32; 2]
+    seals: [f32; 2]
+    tube: [f32; 2]
+}
+
+priv fn vellum_delay(p: P) -> f32 {
+    match p {
+        .FA => 0.4,
+        .A2 => 0.6,
+        .NH | .FH => 0.7,
+        .A3 => 1.2,
+        .Hd => 1.7,
+        _ => 0.0,
+    }
+}
+
+priv fn vellum_has_face(face: Face) -> bool {
+    match face {
+        .Calm | .Focus | .Fierce | .Wide | .Hurt | .Blink => true,
+        _ => false,
+    }
+}
+
+/// A hand reaches along its angle, or holds a fixed place on the floor or the page: `hold` goes from one to the other.
+priv fn vellum_arm(from: [f32; 2], degrees: f32, reach: f32, bend: f32, hold: f32, place: [f32; 2]) -> [[f32; 2]; 3] {
+    if hold < 0.001 {
+        let (elbow, hand) = limb(from, degrees, reach, VELLUM_UPPER_ARM, VELLUM_FOREARM, bend)
+        return [from, elbow, hand]
+    }
+    let to = mix(polar(from, degrees, reach * VELLUM_REACH), place, hold.min(1.0))
+    let (elbow, hand) = limb_to(from, to, VELLUM_UPPER_ARM, VELLUM_FOREARM, bend)
+    [from, elbow, hand]
+}
+
+priv fn vellum_leg(from: [f32; 2], foot: [f32; 2], bend: f32) -> [[f32; 2]; 3] {
+    let (knee, ankle) = limb_to(from, foot, VELLUM_THIGH, VELLUM_SHIN, bend)
+    [from, knee, ankle]
+}
+
+priv fn vellum_joints(q: Pose) -> VellumJoints {
+    let turn = q.get(.Rot)
+    let hip: [f32; 2] = [q.get(.Hx), q.get(.Hy)]
+    let a1 = q.get(.A1) + turn
+    let a2 = q.get(.A2) + turn
+    let a3 = q.get(.A3) + turn
+    let hd = q.get(.Hd) + turn
+    let stretch = q.get(.St)
+    let waist = polar(hip, a1, VELLUM_SPINE[0] * stretch)
+    let chest = polar(waist, a2, VELLUM_SPINE[1] * stretch)
+    let neck = polar(chest, a3, VELLUM_SPINE[2] * stretch)
+    let shoulders = Frame.new(chest, a2)
+    let pelvis = Frame.new(hip, a1)
+    let near_place = turned(hip, [q.get(.Nx), q.get(.Ny)], turn)
+    let far_place = turned(hip, [q.get(.FX), q.get(.FY)], turn)
+    let near = vellum_arm(shoulders.at(-5.0, -9.0), q.get(.NA) + turn, q.get(.NR), q.get(.NB), q.get(.NG), near_place)
+    let far = vellum_arm(shoulders.at(9.0, 28.0), q.get(.FA) + turn, q.get(.FR), q.get(.FB), q.get(.FG), far_place)
+    VellumJoints {
+        spine: [hip, waist, chest, neck],
+        angles: [a1, a2, a3],
+        head: Frame.new(neck, hd).at(71.0, -30.0),
+        head_angle: hd,
+        near_arm: near,
+        far_arm: far,
+        near_leg: vellum_leg(pelvis.at(0.0, -9.0), turned(hip, [q.get(.Lx), q.get(.Ly)], turn), q.get(.Lb)),
+        far_leg: vellum_leg(pelvis.at(5.0, 21.0), turned(hip, [q.get(.Rx), q.get(.Ry)], turn), q.get(.Rb)),
+        paws: [
+            angle_between(mix(near[1], near[2], 0.6), near[2]) + q.get(.NH),
+            angle_between(mix(far[1], far[2], 0.6), far[2]) + q.get(.FH),
+            q.get(.La) + turn,
+            q.get(.Ra) + turn,
+        ],
+        grips: [q.get(.NG), q.get(.FG)],
+        turn,
+        tail: pelvis.at(-7.0, -44.0),
+        seals: pelvis.at(21.0, 39.0),
+        tube: shoulders.at(-34.0, -53.0),
+    }
+}
+
+/// Direction that the pose wants for the tail at `t`, from its root to its tip.
+priv fn vellum_tail_goal(q: Pose, turn: f32, t: f32) -> f32 {
+    let ways: [f32; 3] = [q.get(.TA) + turn, q.get(.TB) + turn, q.get(.TC) + turn]
+    let x = t * 2.0
+    let i = std.num.min(x.to_u64(), 1)
+    let u = x - i.to_f32()
+    lerp(ways[i], ways[i + 1], u * u * (3.0 - 2.0 * u) * 0.5 + u * 0.5)
+}
+
+priv fn vellum_lowest(j: VellumJoints, visit: ([f32; 2], f32) -> ()) {
+    let head = Frame.new(j.head, j.head_angle)
+    visit(head.at(-50.0, 0.0), 58.0)
+    visit(head.at(84.0, 6.0), 54.0)
+    visit(j.spine[2], 60.0)
+    visit(j.spine[1], 54.0)
+    visit(j.spine[0], 54.0)
+    visit(j.near_arm[1], 28.0)
+    visit(j.far_arm[1], 28.0)
+    visit(j.near_arm[2], 32.0)
+    visit(j.far_arm[2], 32.0)
+    // Long hands: a limp one hangs lower than its wrist.
+    visit(polar(j.near_arm[2], j.paws[0], VELLUM_PALM), 6.0)
+    visit(polar(j.far_arm[2], j.paws[1], VELLUM_PALM), 6.0)
+    visit(j.near_leg[2], VELLUM_ANKLE)
+    visit(j.far_leg[2], VELLUM_ANKLE)
+    visit(polar(j.near_leg[2], j.paws[2], VELLUM_PALM), 14.0)
+    visit(polar(j.far_leg[2], j.paws[3], VELLUM_PALM), 14.0)
+    visit(j.near_leg[1], 44.0)
+    visit(j.far_leg[1], 44.0)
+}
+
+/// Not the tail: it can be thrown, and a blow on it is a blow on a leaf.
+priv fn vellum_hurtboxes(j: VellumJoints, visit: ([f32; 2], [f32; 2], f32) -> ()) {
+    let head = Frame.new(j.head, j.head_angle)
+    visit(head.at(-50.0, 0.0), head.at(84.0, 6.0), 62.0)
+    visit(j.spine[3], j.spine[2], 50.0)
+    visit(j.spine[2], j.spine[1], 58.0)
+    visit(j.spine[1], j.spine[0], 56.0)
+    for leg in [j.near_leg, j.far_leg] {
+        visit(leg[0], leg[1], 48.0)
+        visit(leg[1], leg[2], 32.0)
+    }
+    for arm in [j.near_arm, j.far_arm] {
+        visit(arm[0], arm[1], 32.0)
+        visit(arm[1], arm[2], 28.0)
+    }
+}
+
+/// What does not hang from a spring.
+priv fn vellum_body_point(j: VellumJoints, name: str) -> Option<[f32; 2]> {
+    match name {
+        "near" => .Some(polar(j.near_arm[2], j.paws[0], VELLUM_PALM)),
+        "far" => .Some(polar(j.far_arm[2], j.paws[1], VELLUM_PALM)),
+        "elbow" => .Some(j.near_arm[1]),
+        "farElbow" => .Some(j.far_arm[1]),
+        "foot" => .Some(polar(j.near_leg[2], j.paws[2], VELLUM_PALM)),
+        "farFoot" => .Some(polar(j.far_leg[2], j.paws[3], VELLUM_PALM)),
+        "knee" => .Some(j.near_leg[1]),
+        "farKnee" => .Some(j.far_leg[1]),
+        "hip" => .Some(j.spine[0]),
+        "body" => .Some(j.spine[1]),
+        "chest" => .Some(j.spine[2]),
+        "head" => .Some(j.head),
+        "tailRoot" => .Some(j.tail),
+        _ => .None,
+    }
+}
+
+/// How far along the tail the named points are: the middle of the blade, its widest place, and its end.
+priv fn vellum_leaf_place(name: str) -> Option<u64> {
+    match name {
+        "tailMid" => .Some(6),
+        "tail" => .Some(10),
+        // Inside the leaf, so that a hitbox around it ends where the leaf does.
+        "tailTip" => .Some(11),
+        _ => .None,
+    }
+}
+
+priv fn vellum_point(q: Pose, j: VellumJoints, name: str) -> Option<[f32; 2]> {
+    let .Some(last) = vellum_leaf_place(name) else { return vellum_body_point(j, name) }
+    let at = j.tail
+    for i in 0..last { at = polar(at, vellum_tail_goal(q, j.turn, i.to_f32() / 11.0), VELLUM_TAIL * q.get(.Tl) / 12.0) }
+    .Some(at)
+}

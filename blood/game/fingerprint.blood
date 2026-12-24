@@ -338,6 +338,19 @@ priv fn DebugText.move_def(mut t: DebugText, x: sim.MoveDef) {
     } else {
         t.put("None")
     }
+    // Only when there is one: every other move keeps the text it always had.
+    if x.tailless is .Some(some) {
+        t.next("tailless")
+        t.put("Some(")
+        t.whole(some.to_u64())
+        t.put(")")
+    }
+    if x.tilts is .Some(some) {
+        t.next("tilts")
+        t.put("Some(")
+        t.vec2(some)
+        t.put(")")
+    }
     t.next("aim_down")
     if x.aim_down is .Some(some) {
         t.put("Some")
@@ -642,6 +655,7 @@ priv fn trigger_name(x: sim.Trigger) -> str {
         .Hit => "Hit",
         .Always => "Always",
         .Land => "Land",
+        .LetGo => "LetGo",
     }
 }
 
@@ -838,6 +852,18 @@ priv fn DebugText.event_kind(mut t: DebugText, x: sim.EventKind) {
             t.float(v)
             t.put(")")
         },
+        .Moult => t.put("Moult"),
+        .Trade => t.put("Trade"),
+        .Fold => t.put("Fold"),
+        .KickOff { speed, angle, drop } => {
+            t.begin("KickOff", "speed")
+            t.float(speed)
+            t.next("angle")
+            t.float(angle)
+            t.next("drop")
+            t.float(drop)
+            t.put(" }")
+        },
         .Flip => t.put("Flip"),
         .Release => t.put("Release"),
         .Blow(v) => {
@@ -914,6 +940,7 @@ priv fn target_name(x: sim.Target) -> str {
         .Any => "Any",
         .Grounded => "Grounded",
         .Airborne => "Airborne",
+        .Unshielded => "Unshielded",
     }
 }
 
@@ -925,7 +952,50 @@ priv fn on_ground_name(x: sim.OnGround) -> str {
         .Bounce => "Bounce",
         .Pass => "Pass",
         .Plant => "Plant",
+        .Squirm => "Squirm",
     }
+}
+
+priv fn DebugText.moult(mut t: DebugText, r: sim.MoultDef) {
+    t.begin("Moult", "shell")
+    t.whole(r.shell.to_u64())
+    t.next("trade")
+    t.whole(r.trade.to_u64())
+    t.next("empty")
+    t.whole(r.empty.to_u64())
+    t.next("cling")
+    t.whole(r.cling.to_u64())
+    t.next("tail")
+    t.whole(r.tail.to_u64())
+    t.next("spring")
+    t.whole(r.spring.to_u64())
+    t.next("delay")
+    t.whole(r.delay.to_u64())
+    t.next("share")
+    t.float(r.share)
+    t.next("life")
+    t.whole(r.life.to_u64())
+    t.next("toughness")
+    t.float(r.toughness)
+    t.next("regrow")
+    t.whole(r.regrow.to_u64())
+    t.next("trade_lock")
+    t.whole(r.trade_lock.to_u64())
+    t.next("reach")
+    t.float(r.reach)
+    t.next("level")
+    t.float(r.level)
+    t.next("page")
+    t.float(r.page)
+    t.next("clap")
+    t.hit_def(r.clap)
+    t.next("tail_regrow")
+    t.whole(r.tail_regrow.to_u64())
+    t.next("light")
+    t.float(r.light)
+    t.next("trips_below")
+    t.float(r.trips_below)
+    t.put(" }")
 }
 
 priv fn DebugText.mechanic(mut t: DebugText, x: sim.Mechanic) {
@@ -987,5 +1057,6 @@ priv fn DebugText.mechanic(mut t: DebugText, x: sim.Mechanic) {
             t.float(r.shaken)
             t.put(" }")
         },
+        .Moult(r) => t.moult(r),
     }
 }

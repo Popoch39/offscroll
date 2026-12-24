@@ -25,7 +25,13 @@ pub struct Fact { pub what: str, pub value: str }
 
 /// How a move that has no slot comes out of another one.
 @derive(Copy, Eq)
-priv enum Link { Attack, Special, Catch, Hit, Always, Land, Counter, Ground, AimDown, Back, Up, Down, BallAttack, BallDown, LetGo }
+priv enum Link {
+    Attack, Special, Catch, Hit, Always, Land, Counter, Ground, AimDown, Back, Up, Down, BallAttack, BallDown, LetGo,
+    /// Out of a hold on the page or on a wall.
+    Leave,
+    /// The same press while the moult stands, against a wall, and while the tail grows back.
+    Again, Wall, Tailless,
+}
 
 @derive(Copy)
 priv struct Origin { from: u64, link: Link }
@@ -33,6 +39,10 @@ priv struct Origin { from: u64, link: Link }
 /// Where a move comes from. Nothing for a slot, which the player starts directly.
 priv fn origin_of(def: sim.FighterDef, mv: u64) -> Option<Origin> {
     if mv < sim.Slot.COUNT { return .None }
+    if def.mechanic is .Moult(rules) {
+        if rules.trade.to_u64() == mv { return .Some(Origin { from: sim.Slot.SpecialDown.index(), link: .Again }) }
+        if rules.cling.to_u64() == mv { return .Some(Origin { from: sim.Slot.SpecialUp.index(), link: .Wall }) }
+    }
     let found: Option<Origin> = .None
     // The last one wins: the endings of a hook belong to its last throw.
     for from in 0..def.moves.len() {
@@ -50,8 +60,10 @@ priv fn link_to(m: sim.MoveDef, mv: u64) -> Option<Link> {
             .Hit => if catches(m) { .Catch } else { .Hit },
             .Always => .Always,
             .Land => .Land,
+            .LetGo => .Leave,
         })
     }
+    if m.tailless is .Some(short) && short.to_u64() == mv { return .Some(.Tailless) }
     if m.on_ground is .Some(next) && next.to_u64() == mv { return .Some(.Ground) }
     if m.aim_down is .Some(aim) && aim.next.to_u64() == mv { return .Some(.AimDown) }
     if m.choice is .Some(c) {
@@ -114,6 +126,10 @@ priv fn Labels.start_anywhere(l: Labels, def: sim.FighterDef, names: [str], mv: 
         .BallAttack => "${l.attack} as a ball",
         .BallDown => "${sentence(l.down)} as a ball",
         .LetGo => "Let go of ${l.special}",
+        .Again => "${l.start_anywhere(def, names, origin.from)} again",
+        .Wall => "On a wall, pushing into it",
+        .Tailless => "${l.start_anywhere(def, names, origin.from)}, no tail",
+        .Leave => "On a jump or a flick of the stick",
     }
 }
 
@@ -161,7 +177,7 @@ priv fn between(low: f32, high: f32) -> str {
     if low == high { short_number(high) } else { "${short_number(low)}–${short_number(high)}" }
 }
 
-/// What a move deals, such as "7–11", or "1.6×4 + 3.5" for several hits.
+/// What a move deals, such as "7–11", "1.6×4 + 3.5" for several hits, or "None".
 fn damage_text(def: sim.FighterDef, mv: u64) -> str {
     let m: view sim.MoveDef = def.moves[mv]
     if catches(m) { return "Grab" }
@@ -195,7 +211,7 @@ fn damage_text(def: sim.FighterDef, mv: u64) -> str {
             _ => {},
         }
     }
-    text
+    if text.is_empty() { "None" } else { text }
 }
 
 /// First frame that can hurt, catch or stop a blow, counted from 1 like the frame data of training mode. 0 without any.
@@ -274,6 +290,13 @@ fn mechanic_facts(def: sim.FighterDef) -> Vec<Fact> {
             Fact { what: "Frames of roll that light one", value: "${rules.every}" },
             Fact { what: "Damage added by each row", value: "+${short_number(rules.damage * 100.0)}%" },
             Fact { what: "Knockback added by each row", value: "+${short_number(rules.knockback * 100.0)}%" },
+        ],
+        .Moult(rules) => [
+            Fact { what: "Frames before a copy", value: "${rules.delay}" },
+            Fact { what: "Damage of a copy", value: "×${short_number(rules.share)}" },
+            Fact { what: "Damage that tears the moult", value: short_number(rules.toughness) },
+            Fact { what: "Frames for another one to grow", value: "${rules.regrow}" },
+            Fact { what: "Damage of a clap", value: short_number(rules.clap.damage) },
         ],
         .None => blade_facts(def),
     }

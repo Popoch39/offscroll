@@ -186,6 +186,41 @@ priv fn digest_event(event: sim.Event, mut h: sim.Digester) {
             h.float(from)
             h.flag(shot)
         }
+        .MoultLaid { owner, at } => {
+            h.write(37)
+            h.write(owner.to_u64())
+            h.vec(at)
+        }
+        .MoultCopied { owner, mv, at } => {
+            h.write(38)
+            h.write(owner.to_u64())
+            h.write(mv.to_u64())
+            h.vec(at)
+        }
+        .MoultStruck { owner, at, damage } => {
+            h.write(39)
+            h.write(owner.to_u64())
+            h.vec(at)
+            h.float(damage)
+        }
+        .MoultGone { owner, at, torn } => {
+            h.write(40)
+            h.write(owner.to_u64())
+            h.vec(at)
+            h.flag(torn)
+        }
+        .Traded { fighter, from, to } => {
+            h.write(41)
+            h.write(fighter.to_u64())
+            h.vec(from)
+            h.vec(to)
+        }
+        .Clapped { owner, victim, at } => {
+            h.write(42)
+            h.write(owner.to_u64())
+            h.write(victim.to_u64())
+            h.vec(at)
+        }
         .Knockout { fighter, by, at, kind } => {
             h.write(25)
             h.write(fighter.to_u64())

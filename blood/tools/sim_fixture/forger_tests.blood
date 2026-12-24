@@ -1,0 +1,311 @@
+/// The rest of what the owner of a skin does, over the fixture of `moult_tests.blood`: closing on somebody with the skin,
+/// throwing the tail, running up the page and holding on to a wall.
+namespace sim_fixture
+
+// ---------------------------------------------------------------- closing
+
+/// He is on the left, the skin on the right, and fighter 1 in between.
+priv fn between(mut g: Game, apart: f32) {
+    g.stand(0, -apart / 2.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    lay(mut g, apart / 2.0, 0.0, 1.0)
+}
+
+test "alone, the palms push for 7%" {
+    let g = forgery()
+    g.stand(0, -12.0, 0.0, 1.0)
+    g.stand(1, 0.0, 0.0, -1.0)
+    g.start_move(0, .SpecialSide)
+    g.run(13)
+    assert g.f(1).percent == 0.0
+    g.step()
+    assert_close(g.f(1).percent, 7.0 * sim.FRESH_BONUS * sim.ONE_VS_ONE_DAMAGE, 0.001)
+    assert g.f(1).launch.x > 0.0 && !g.saw({ e => (e is .Clapped { .. }) })
+}
+
+test "with the skin on the other side, 16% and nearly straight up" {
+    let g = forgery()
+    between(mut g, 40.0)
+    g.start_move(0, .SpecialSide)
+    let clapped = g.until("clapped", { now => now.saw({ e => (e is .Clapped { owner: 0, victim: 1, .. }) }) })
+    assert clapped >= 14 && clapped <= 24
+    assert_close(g.f(1).percent, 16.0 * sim.FRESH_BONUS * sim.ONE_VS_ONE_DAMAGE, 0.4)
+    assert g.f(1).launch.y > 3.0 * g.f(1).launch.x.abs()
+    // It is used up, and he is held by the blow.
+    assert skin(g).stage == .Regrowing && g.f(0).hitlag > 0
+    assert g.saw({ e => (e is .MoultGone { owner: 0, torn: false, .. }) })
+}
+
+test "the skin crosses the ground for it, up to 45 units and on the same level" {
+    let places: [(f32, f32); 4] = [(14.0, 0.0), (16.0, 0.0), (-30.0, 24.1), (-70.0, 0.0)]
+    for case in 0..4u64 {
+        let g = forgery()
+        g.stand(1, 75.0, 0.0, -1.0)
+        g.stand(0, -30.0, 0.0, 1.0)
+        let (x, y) = places[case]
+        lay(mut g, x, y, 1.0)
+        g.start_move(0, .SpecialSide)
+        g.run(22)
+        let moved = skin(g).pos.x != x
+        assert moved == (case == 0 || case == 3)
+        if moved { assert_close((skin(g).pos.x - g.f(0).pos.x).abs(), 13.0, 1.0) }
+        g.run(40)
+        // Nobody was there: it stands again the way it was laid.
+        assert skin(g).stage == .Standing && skin(g).mv == sim.NONE && skin(g).facing == 1.0
+    }
+}
+
+test "a shield stops both pages, and the clap costs him the skin" {
+    let g = forgery()
+    between(mut g, 40.0)
+    g.held[1] = SHIELD
+    g.run(8)
+    g.start_move(0, .SpecialSide)
+    let blocked: u64 = 0
+    for _ in 0..30u64 {
+        g.step()
+        blocked += g.count({ e => (e is .Shielded { victim: 1, .. }) })
+    }
+    assert blocked == 2 && g.f(1).percent == 0.0 && g.f(1).shield < sim.SHIELD_MAX
+    assert skin(g).stage == .Regrowing
+}
+
+test "a blow on the skin first leaves him with one page" {
+    let g = forgery()
+    between(mut g, 40.0)
+    g.start_move(0, .SpecialSide)
+    g.run(10)
+    // Turned to the skin, with a blow that lands before the pages do.
+    g.stand(1, 10.0, 0.0, 1.0)
+    g.start_move(1, .Jab)
+    let _ = g.until("struck", { now => now.saw({ e => (e is .MoultStruck { owner: 0, .. }) }) })
+    assert skin(g).stage == .Standing && skin(g).mv == sim.NONE
+    let claps: u64 = 0
+    for _ in 0..40u64 {
+        g.step()
+        claps += g.count({ e => (e is .Clapped { .. }) })
+    }
+    assert claps == 0 && skin(g).stage == .Standing
+}
+
+test "a blow on him leaves the skin with one page" {
+    let g = forgery()
+    between(mut g, 40.0)
+    g.start_move(0, .SpecialSide)
+    g.run(12)
+    g.stand(0, -20.0, 0.0, 1.0)
+    let hits: u64 = 0
+    for _ in 0..30u64 {
+        g.step()
+        hits += g.count({ e => (e is .Hit { attacker: 0, victim: 1, .. }) })
+        assert !g.saw({ e => (e is .Clapped { .. }) })
+    }
+    assert hits <= 1 && skin(g).stage == .Standing
+}
+
+// ---------------------------------------------------------------- the tail
+
+test "the tail leaves on frame 13, and another one grows in 6 seconds" {
+    let g = forgery()
+    spread_out(mut g)
+    g.start_move(0, .SpecialNeutral)
+    g.run(12)
+    assert g.shots() == 0 && g.f(0).tailless == 0
+    g.step()
+    assert g.shots() == 1 && g.f(0).tailless == FORGER.tail_regrow
+    g.run(FORGER.tail_regrow.to_u64() - 1)
+    assert g.f(0).tailless == 1
+    g.step()
+    assert g.f(0).tailless == 0
+}
+
+/// A tail of fighter 0 that has been on the floor for a while.
+priv fn drop_tail(mut g: Game, x: f32) {
+    g.start_move(0, .SpecialNeutral)
+    let _ = g.until("down", { now => now.shots() == 1 && now.shot().resting })
+    g.run(30)
+    g.state.projectiles[0].pos.x = x
+    g.state.projectiles[0].last_pos.x = x
+}
+
+test "it squirms on the floor for 4 seconds" {
+    let g = forgery()
+    spread_out(mut g)
+    g.start_move(0, .SpecialNeutral)
+    let _ = g.until("down", { now => now.shots() == 1 && now.shot().resting })
+    let at = g.shot().pos
+    assert at.y == 0.0
+    g.run(239)
+    assert g.shots() == 1 && g.shot().pos == at
+    g.run(2)
+    assert g.shots() == 0
+}
+
+test "it trips below 60%, and throws up above" {
+    for hurt in [0.0f32, 58.0, 60.0, 110.0] {
+        let g = forgery()
+        spread_out(mut g)
+        drop_tail(mut g, 0.0)
+        g.stand(1, 1.0, 0.0, -1.0)
+        g.state.fighters[1].percent = hurt
+        g.step()
+        assert g.saw({ e => (e is .Hit { attacker: 0, victim: 1, .. }) }) && g.shots() == 0
+        assert_close(g.f(1).percent - hurt, 4.0 * sim.FRESH_BONUS * sim.ONE_VS_ONE_DAMAGE, 0.001)
+        g.run(12)
+        assert (g.f(1).action == .Trip) == (hurt < 60.0)
+        assert g.f(1).grounded() == (hurt < 60.0)
+    }
+}
+
+test "any attack sweeps it, and is not stopped by it" {
+    let g = forgery()
+    spread_out(mut g)
+    drop_tail(mut g, 0.0)
+    g.stand(1, 8.0, 0.0, -1.0)
+    g.state.projectiles[0].pos.y = 0.0
+    let low = g.data.fighters[1].moves[sim.Slot.TiltDown.index()].clone()
+    low.hitboxes[0].shapes = [sim.Capsule.circle(sim.vec2(7.0, 2.0), 3.0)]
+    g.data.fighters[1].moves[sim.Slot.TiltDown.index()] = move low
+    g.data.fighters[0].moves[sim.Slot.TiltDown.index()] = g.data.fighters[1].moves[sim.Slot.TiltDown.index()].clone()
+    g.start_move(1, .TiltDown)
+    g.run(4)
+    assert g.shots() == 0 && g.f(1).percent == 0.0 && g.f(1).hitlag == 0
+    g.step()
+    assert g.f(1).frame == 5
+}
+
+test "without it he throws nothing, runs faster, and some moves are short" {
+    let g = forgery()
+    spread_out(mut g)
+    g.state.fighters[0].tailless = 300
+    g.tap(0, SPECIAL)
+    assert g.f(0).mv == FORGER.empty
+    g.stand(0, -60.0, 0.0, 1.0)
+    g.start_move(0, .TiltDown)
+    assert g.f(0).mv == STUB && g.f(0).attack == sim.Slot.TiltDown.index().to_u8()
+    // The copy is the whole move: the skin still has its tail.
+    lay(mut g, 60.0, 0.0, 1.0)
+    let _ = g.until("copied", { now => now.saw({ e => (e is .MoultCopied { .. }) }) })
+    assert skin(g).mv == sim.Slot.TiltDown.index().to_u8()
+    let speeds: [f32; 2] = [0.0; 2]
+    for k in 0..2u64 {
+        let g = forgery()
+        spread_out(mut g)
+        if k == 1 { g.state.fighters[0].tailless = 300 }
+        g.held[0] = RIGHT
+        g.run(40)
+        speeds[k] = g.f(0).vel.x
+    }
+    assert_close(speeds[1], speeds[0] * FORGER.light, 0.001)
+}
+
+// ---------------------------------------------------------------- the page
+
+test "he runs 46 units on the page, the way the stick is held" {
+    let ways: [(i8, i8, f32, f32); 3] = [(0, 120, 0.0, 1.0), (120, 0, 1.0, 0.0), (85, 85, 0.7071, 0.7071)]
+    for way in ways {
+        let g = forgery()
+        spread_out(mut g)
+        g.float(0, 0.0, 60.0, 1.0)
+        g.held[0] = tilt(way.0, way.1)
+        g.start_move(0, .SpecialUp)
+        g.run(8)
+        let from = g.f(0).pos
+        g.run(20)
+        assert g.f(0).attack == sim.Slot.SpecialUp.index().to_u8() && g.f(0).frame == 28
+        assert_close(g.f(0).pos.x - from.x, 46.0 * way.2, 0.6)
+        assert_close(g.f(0).pos.y - from.y, 46.0 * way.3, 0.6)
+    }
+}
+
+/// Fighter 0 has run straight up the page and has just stopped at its top.
+priv fn on_page() -> Game {
+    let g = forgery()
+    spread_out(mut g)
+    g.float(0, 0.0, 60.0, 1.0)
+    g.held[0] = UP
+    g.start_move(0, .SpecialUp)
+    g.run(28)
+    g.held[0] = NEUTRAL
+    g.step()
+    assert g.f(0).mv == HOLD
+    g
+}
+
+test "he stays on it for 24 frames, open to anything, then falls helpless" {
+    let g = on_page()
+    let at = g.f(0).pos
+    for _ in 0..23u64 {
+        g.step()
+        assert g.f(0).mv == HOLD && g.f(0).pos == at && !g.f(0).is_untouchable()
+    }
+    let _ = g.until("falling", { now => now.f(0).action == .Helpless || now.f(0).mv == KICK })
+    assert g.f(0).pos.y < at.y + 0.01
+    let _ = g.until_action(0, .Helpless)
+}
+
+test "he leaves it to the left, to the right, or straight down" {
+    for way in [-1.0f32, 0.0, 1.0] {
+        let g = on_page()
+        g.run(3)
+        g.held[0] = if way < 0.0 { LEFT } else if way > 0.0 { RIGHT } else { DOWN }
+        let at = g.f(0).pos
+        let _ = g.until("kicked", { now => now.f(0).mv == KICK })
+        g.run(4)
+        let went = g.f(0).pos.sub(at)
+        if way == 0.0 {
+            assert went.x == 0.0 && went.y < -4.0
+        } else {
+            assert went.x * way > 3.0 && went.y > 3.0 && g.f(0).facing == way
+        }
+        let _ = g.until_action(0, .Helpless)
+    }
+}
+
+test "the page can put him down on a platform, or in reach of a ledge" {
+    let g = forgery()
+    spread_out(mut g)
+    g.float(0, -84.0, -40.0, 1.0)
+    g.held[0] = UP
+    g.start_move(0, .SpecialUp)
+    let _ = g.until("ledge", { now => now.f(0).ledge != sim.NONE })
+    assert g.f(0).action != .Helpless
+}
+
+// ---------------------------------------------------------------- the walls
+
+/// Fighter 0 falls along the left side of the stage, pushing into it.
+priv fn at_wall() -> Game {
+    let g = forgery()
+    spread_out(mut g)
+    g.float(0, -84.0, -30.0, 1.0)
+    g.held[0] = RIGHT
+    let _ = g.until("held", { now => now.f(0).mv == FORGER.cling })
+    g
+}
+
+test "he holds on to a wall by pushing into it, once for each airtime" {
+    let g = at_wall()
+    let at = g.f(0).pos
+    g.run(40)
+    assert g.f(0).mv == FORGER.cling && g.f(0).pos == at && g.f(0).facing == 1.0
+    // Straight down, then he pushes again: not twice.
+    g.tap(0, DOWN)
+    g.step()
+    assert g.f(0).mv == WALL_KICK
+    for _ in 0..40u64 {
+        g.step()
+        assert g.f(0).mv != FORGER.cling
+    }
+}
+
+test "from a wall he kicks away, and is not helpless" {
+    let g = at_wall()
+    g.run(5)
+    g.held[0] = LEFT
+    let from = g.f(0).pos
+    let _ = g.until("kicked", { now => now.f(0).mv == WALL_KICK })
+    g.run(5)
+    assert g.f(0).pos.x < from.x - 3.0 && g.f(0).pos.y > from.y + 3.0 && g.f(0).facing == -1.0
+    let _ = g.until_action(0, .Air)
+}

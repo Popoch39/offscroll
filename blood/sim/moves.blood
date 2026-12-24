@@ -122,6 +122,7 @@ priv fn follows_up(mut f: Fighter, next: FollowUp) -> bool {
         .Hit => f.connected,
         .Always => f.frame == next.window.1,
         .Land => false,
+        .LetGo => f.frame == next.window.1 || lets_go(mut f),
     }
 }
 
@@ -142,7 +143,9 @@ priv fn run_event(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Eve
             }
         }
         .Aim { speed, angle, spread } => {
-            f.vel = polar(steered(f, angle, spread), speed).faced(f.facing)
+            let way = steered(f, angle, spread)
+            if current_move(ctx.data, f).tilts.is_some() { f.heading = wrap_degrees(way) }
+            f.vel = polar(way, speed).faced(f.facing)
             f.move_speed = vec2(f.vel.x.abs(), f.vel.y.abs())
             f.fast_fall = false
             f.jump_rise = 0
@@ -182,6 +185,10 @@ priv fn run_event(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Eve
         },
         // Read on every frame from this one on, see `ride`.
         .Roll(_) | .Shell(_) | .Escort(_) => {}
+        .Moult => ctx.interactions.push(.Moult { by: me }),
+        .Trade => ctx.interactions.push(.Trade { by: me }),
+        .Fold => ctx.interactions.push(.Fold { by: me }),
+        .KickOff { speed, angle, drop } => kick_off(mut f, ctx, speed, angle, drop),
         .Flip => f.facing = -f.facing,
         .Release => ctx.interactions.push(.Release { by: me }),
         .Blow(hitbox) => ctx.interactions.push(.Blow { by: me, hitbox }),

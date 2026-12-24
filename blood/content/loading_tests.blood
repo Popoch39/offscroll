@@ -47,9 +47,15 @@ priv fn incoherent(def: sim.FighterDef, i: u64, mut bad: str) {
                 acts = true
                 if shot.to_u64() >= def.projectiles.len() { bad.push("$name: projectile\n") }
             },
-            .Counter { .. } | .Reflect { .. } | .Pull | .Shell(_) => acts = true,
+            .Counter { .. } | .Reflect { .. } | .Pull | .Shell(_) | .Moult | .Trade | .KickOff { .. } => acts = true,
             _ => (),
         }
+    }
+    // Held to the page until the player lets go.
+    if mv.follow_up is .Some(then) { acts = acts || then.trigger is .LetGo }
+    // An empty skin only stands, and its owner shrugs when he has nothing left to shed.
+    if def.mechanic is .Moult(rules) {
+        acts = acts || i.to_u8() == rules.shell || i.to_u8() == rules.empty || mv.name.starts_with("Shell ")
     }
     if !acts && !ends_a_roll(def, i) { bad.push("$name does nothing\n") }
 }
@@ -119,7 +125,7 @@ priv fn find_stray(content: Content, f: u64, i: u64, mut stray: str) {
 /// One number per fighter, and one per stage for all its forms. After a change to a clip, a move or a stage, copy the new
 /// numbers that the test prints. If nothing changed, some arithmetic is not deterministic. Each number is on a line of its
 /// own, between lines that stay the same, so that git can merge changes to two of them.
-priv const PINS: [(str, u64); 8] = [
+priv const PINS: [(str, u64); 9] = [
     (
         "Zibel",
         4499549912651994879,
@@ -139,6 +145,10 @@ priv const PINS: [(str, u64); 8] = [
     (
         "Kawara",
         5063029276969559069,
+    ),
+    (
+        "Vellum",
+        1180927198780206617,
     ),
     (
         "Unfinished Scroll",

@@ -791,6 +791,35 @@ Kawara's rolling lights his scales one row at a time, from the tail to the shoul
 - **Travelling with a victim** (Under the Eaves): 28 units along the ground in 26 frames, plus 4 for each row, which stay lit. The stick of the victim adds or takes away up to a third. It stops at an edge.
 - In the air, attacker and victim fall at 4 units per frame. They open on the first floor or, past the edge, at the height of the nearest ledge. Caught lower than that, they open on the spot.
 
+### Moult, tail and page (our own rule)
+
+Vellum sheds his skin where he stands. The moult is blank paper: it never walks, and repeats his attacks a moment later. It is worth one clap, or as many trades as he can make while it stands.
+
+| Rule | Value |
+|---|---|
+| Moults per Vellum | 1 |
+| Stands for | 600 frames, or until it has taken 12% |
+| Grows again | 300 frames after it is gone |
+| Copies | tilts and smashes, 14 frames after his, held as long as his for a smash |
+| Damage of a copy | x 0.6, same angle and knockback formula |
+| Trade | both blank on frames 3-8, places change on frame 5, intangible on 4-6, one every 90 frames |
+| Close the Book with the moult | up to 45 units away and 6 units of height, crosses on frames 12-20 and stops 13 units from him |
+| First page | set knockback 34 toward the other page, and freezes nobody |
+| Tail grows again | 360 frames after it is thrown |
+| Without a tail | ground speed x 1.1, and the short version of five moves |
+| Tail on the floor | 240 frames, trips below 60%, throws up from 60% on |
+| Climb the Margin | 46 units on frames 9-28 in the direction held, then stuck for up to 24 frames |
+| Hold on a wall | up to 60 frames, once per airtime |
+
+- A copy starts 14 frames after his move whatever happens to him in between, from where the moult stands on that frame. It faces the way the moult was laid. It always uses the move with the tail.
+- A blow and its copy are one use of the move for staling. A copy does not count as his own hit for hitlag: only the moult freezes.
+- Any blow on the moult stops its copy and freezes the attacker. Grabs pass through it, and it never clanks. Its 12% counts the damage of the attacks before the 1v1 multiplier.
+- He keeps his speed through a trade. The moult keeps its facing, and falls at 0.7 units per frame when it has no floor. It is lost past a blast line.
+- The second page to touch a victim is the clap: 9%, nearly straight up. It spends the moult, even on a shield. A page stopped by a blow leaves the other one alone, for 7%.
+- Any attack sweeps a tail that lies on the floor, without a clank.
+- When he is KO'd the moult goes with him, and he comes back with a new one.
+- He is helpless after Climb the Margin, and not after a hold on a wall.
+
 ## Armor and invulnerability
 
 | Type | Rule |

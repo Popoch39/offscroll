@@ -82,6 +82,19 @@ pub fn Capsule.placed(c: Capsule, at: Vec2, facing: f32) -> Capsule {
     Capsule { a: at.add(c.a.faced(facing)), b: at.add(c.b.faced(facing)), r: c.r }
 }
 
+/// Turned by `degrees`, counterclockwise, about a point of the same space.
+pub fn Capsule.tilted(c: Capsule, pivot: Vec2, degrees: f32) -> Capsule {
+    if degrees == 0.0 { return c }
+    let way = polar(degrees, 1.0)
+    let a = c.a.sub(pivot)
+    let b = c.b.sub(pivot)
+    Capsule {
+        a: pivot.add(vec2(a.x * way.x - a.y * way.y, a.x * way.y + a.y * way.x)),
+        b: pivot.add(vec2(b.x * way.x - b.y * way.y, b.x * way.y + b.y * way.x)),
+        r: c.r,
+    }
+}
+
 pub fn Capsule.center(c: Capsule) -> Vec2 { c.a.lerp(c.b, 0.5) }
 
 pub fn Capsule.overlaps(c: Capsule, o: Capsule) -> bool {

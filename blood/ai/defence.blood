@@ -51,6 +51,7 @@ priv fn respond(
     decided: Answer,
 ) -> Option<sim.Input> {
     if decided == .Ignore { return .None }
+    if decoy(world, me, foe, threat) is .Some(script) && chance(mut c, 70) { return .Some(start(mut c, script)) }
     let new = Script.new()
     if !me.grounded() {
         // Intangible from its third frame.
@@ -137,6 +138,15 @@ priv fn judge_outing(mut c: Cpu, world: World, foe: Foe) {
 
 priv fn come_back(mut c: Cpu, world: World, mut lab: Lab) -> sim.Input {
     let way = c.mood.way_back ?? Return {}
+    let me: view sim.Fighter = world.state.fighters[world.me]
+    if can_be_rescued(world, me) {
+        let lost = way.found && way.score < 0.0 && way.tried > 2
+        let target: view sim.Fighter = c.memory.recall()[c.mood.target]
+        if lost || (is_awaited(world, me, target) && chance(mut c, c.skill.chase / 8)) {
+            c.mood.way_back = .None
+            return start(mut c, trade())
+        }
+    }
     let input = find_way_back(mut way, world, mut lab, mut c.rng, c.skill.routes)
     c.mood.way_back = .Some(way)
     input

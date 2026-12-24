@@ -231,12 +231,67 @@ fn scenes() -> Vec<Scene> {
                 Hold { player: 0, from: 5, to: 6, stick: D, buttons: sim.button.SPECIAL },
             ])
         },
+        // Sheds, walks back in, and presses: the skin presses again.
+        Scene {
+            shots: every(10, 160, 4),
+            ..versus("vellum_copy", [5, 0], facing(-24.0, 16.0), [
+                Hold { player: 0, from: 5, to: 6, stick: D, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 70, to: 71, stick: R, buttons: sim.button.ATTACK },
+            ])
+        },
+        // Both sides of one page, then the skin is torn.
+        Scene {
+            shots: every(64, 140, 2),
+            ..versus("vellum_trade", [5, 0], facing(-10.0, 12.0), [
+                Hold { player: 0, from: 5, to: 6, stick: D, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 48, to: 60, stick: L },
+                Hold { player: 0, from: 66, to: 67, stick: D, buttons: sim.button.SPECIAL },
+                Hold { player: 1, from: 100, to: 101, stick: L, buttons: sim.button.ATTACK },
+            ])
+        },
+        Scene {
+            shots: every(60, 130, 2),
+            ..versus("vellum_clap", [5, 0], Setup { percents: [0.0, 40.0], spots: [(6.0, 1.0), (-6.0, 1.0)] }, [
+                Hold { player: 0, from: 5, to: 6, stick: D, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 62, to: 63, stick: R, buttons: sim.button.SPECIAL },
+            ])
+        },
+        Scene {
+            shots: every(4, 200, 6),
+            ..versus("vellum_tail", [5, 0], facing(-40.0, 30.0), [
+                Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 80, to: 81, stick: U, buttons: sim.button.ATTACK },
+                Hold { player: 1, from: 90, to: 150, stick: L },
+            ])
+        },
+        Scene {
+            shots: every(4, 100, 3),
+            ..versus("vellum_climb", [5, 0], facing(-40.0, 30.0), [
+                Hold { player: 0, from: 5, to: 40, stick: [0.64, 0.77], buttons: sim.button.SPECIAL },
+                Hold { player: 0, from: 48, to: 56, stick: R },
+            ])
+        },
         Scene {
             rules: sim.Rules { final_smash: true },
             shots: every(4, 190, 2),
             ..versus("kawara_final", [4, 0], Setup { fight: true, ready: true, percents: [0.0, 60.0], ..facing(-50.0, -20.0) }, [
                 Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
             ])
+        },
+        Scene {
+            rules: sim.Rules { final_smash: true },
+            shots: every(4, 170, 3),
+            ..versus("vellum_final", [5, 0], Setup { fight: true, ready: true, percents: [0.0, 60.0], ..facing(-24.0, 4.0) }, [
+                Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
+            ])
+        },
+        Scene {
+            name: "vellums",
+            seed: 5,
+            fighters: [5, 5, 5, 5],
+            rules: sim.Rules { final_smash: true },
+            cpus: true,
+            shots: every(200, 3599, 170),
         },
         Scene {
             name: "trio",
