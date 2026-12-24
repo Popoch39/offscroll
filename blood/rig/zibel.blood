@@ -220,6 +220,7 @@ struct ZibelSprings {
     calm: [f32; 2] = [0.0; 2]
     /// How late the neck, then the skull, follow the chest, in degrees.
     nod: [Swing; 2] = [Swing {}; 2]
+    bows: [Bow; 4] = [Bow {}; 4]
     floor: f32 = std.f32.MAX
 }
 
@@ -269,7 +270,12 @@ pub fn ZibelSprings.tail_line(s: ZibelSprings, q: Pose, j: ZibelJoints, blend: f
 
 /// The joints as they are drawn. Hitboxes and hurtboxes stay those of the clip.
 pub fn ZibelSprings.loosened(s: ZibelSprings, j: ZibelJoints, blend: f32) -> ZibelJoints {
-    j.nodded(s.nod[0].at(blend), s.nod[1].at(blend))
+    let out = j.nodded(s.nod[0].at(blend), s.nod[1].at(blend))
+    out.near_arm = bowed(s.bows[0], j.near_arm, blend)
+    out.far_arm = bowed(s.bows[1], j.far_arm, blend)
+    out.near_leg = bowed(s.bows[2], j.near_leg, blend)
+    out.far_leg = bowed(s.bows[3], j.far_leg, blend)
+    out
 }
 
 /// The head is late on the chest, and settles after the body has stopped.
@@ -327,6 +333,13 @@ pub fn ZibelSprings.step(mut s: ZibelSprings, q: Pose, posed: ZibelJoints, air: 
     s.tail.relax(TAIL_FOLD)
     // No point is on the rest.
     if !air.drawn { return }
+    let limbs: [[[f32; 2]; 2]; 4] = [
+        [posed.near_arm[0], posed.near_arm[2]],
+        [posed.far_arm[0], posed.far_arm[2]],
+        [posed.near_leg[0], posed.near_leg[2]],
+        [posed.far_leg[0], posed.far_leg[2]],
+    ]
+    step_bows(mut s.bows, limbs, [34.0, 24.0], air)
 
     let turn = j.turn
     zibel_hang(mut s.scarf[0], air, wind, flutter, zibel_cloth(172.0 + turn, 0.75, 0.0011, [5.0, 2.6, 0.5], 15.0, 0.0))

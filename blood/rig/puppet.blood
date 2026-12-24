@@ -98,7 +98,7 @@ pub fn Puppet.draw(p: Puppet, r: Rig, atlas: draw.Atlas, pose: Pose, mut list: d
     if !pose.is_visible() { return }
     let outside = list.transform
     let far = list.far
-    let (scale, shift) = pose.placement()
+    let (scale, shift) = pose.painted_placement()
     list.transform = outside.then_inner(draw.Transform { m: [scale[0], 0.0, 0.0, scale[1], shift[0], shift[1]] })
     list.far = 0.0
     let joints = r.skeleton.joints(pose)

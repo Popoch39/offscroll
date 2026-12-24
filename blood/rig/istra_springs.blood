@@ -33,6 +33,7 @@ struct IstraSprings {
     /// Threaded quills she still carries, and how far each one has grown.
     quills: u8 = 5
     grown: [f32; 5] = [1.0; 5]
+    bows: [Bow; 4] = [Bow {}; 4]
 }
 
 pub fn IstraSprings.new() -> IstraSprings {
@@ -122,6 +123,13 @@ pub fn IstraSprings.step(mut s: IstraSprings, q: Pose, j: IstraJoints, air: Air)
     s.breath.advance(air.h * 2.1)
     s.flutter.advance(air.h * (4.0 + rush * 16.0))
     step_crest(mut s, q, j, air)
+    let limbs: [[[f32; 2]; 2]; 4] = [
+        [j.near_arm[0], j.near_arm[2]],
+        [j.far_arm[0], j.far_arm[2]],
+        [j.near_leg[0], j.near_leg[2]],
+        [j.far_leg[0], j.far_leg[2]],
+    ]
+    step_bows(mut s.bows, limbs, [30.0, 16.0], air)
 
     // A quill goes out at once, and grows back with a push.
     let wanted = s.wanted(j)
@@ -157,6 +165,16 @@ priv fn IstraSprings.wanted(s: IstraSprings, j: IstraJoints) -> [f32; 5] {
     let left = s.quills.to_f32() - j.held
     // The last to grow is the first to go.
     for i in 0..5u64 { out[4 - i] = (left - i.to_f32()).clamp(0.0, 1.0) }
+    out
+}
+
+/// The joints as they are drawn. Hitboxes and hurtboxes stay those of the clip.
+pub fn IstraSprings.loosened(s: IstraSprings, j: IstraJoints, blend: f32) -> IstraJoints {
+    let out = j
+    out.near_arm = bowed(s.bows[0], j.near_arm, blend)
+    out.far_arm = bowed(s.bows[1], j.far_arm, blend)
+    out.near_leg = bowed(s.bows[2], j.near_leg, blend)
+    out.far_leg = bowed(s.bows[3], j.far_leg, blend)
     out
 }
 

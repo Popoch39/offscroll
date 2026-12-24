@@ -1,0 +1,146 @@
+/// Films a fighter played by a script of inputs, to judge how its actions flow into each other. `tools/motion/film.sh` turns
+/// the raw pictures into videos.
+///
+/// blood run --release tool_motion_film.main -- <root> <folder> <fighter> <opponent> <gap> <script>
+///
+/// The root holds `data` and `assets`, so an older copy can be filmed next to this one. The opponent stands `gap`
+/// simulation units ahead. The script is a list of `ticks:keys`, such as `20:r 1:rJ 12:- 3:uA`:
+///   r l u d   stick, all the way      w b e x   stick, halfway forward, backward, up or down
+///   > < ^ v   right stick             A S J G H   attack, special, jump, grab, shield
+namespace tool_motion_film
+
+/// The match is painted at the size of a real screen, and only the part around the fighter is kept.
+const SIZE: [u32; 2] = [2560, 1440]
+const KEPT: [u32; 2] = [800, 600]
+
+struct Step { ticks: u32, held: sim.Input }
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 6 {
+        std.sys.Stdio.eprintln("usage: motion_film <root> <folder> <fighter> <opponent> <gap> <script>")
+        return 2
+    }
+    let data = content.load(args[0])?
+    let .Some(fighter) = find(data, args[2]) else { return 1 }
+    let .Some(opponent) = find(data, args[3]) else { return 1 }
+    let gap = (try std.num.parse_f32(args[4])).ok() ?? 40.0
+    let steps: Vec<Step> = []
+    for word in args[5].split(" ") {
+        let parts = word.split(":")
+        if parts.len() != 2 { continue }
+        let ticks = (try std.num.parse_u32(parts[0])).ok() ?? 1
+        steps.push(Step { ticks, held: held_keys(parts[1]) })
+    }
+    provide { render.Gpu, std.tasks.PoolTasks } { film(data, args[0], args[1], [fighter, opponent], gap, steps)? }
+    0
+}
+
+priv fn find(data: content.Content, name: str) -> Option<u8> {
+    for i in 0..data.game.fighters.len() {
+        if data.game.fighters[i].name.eq_ignore_ascii_case(name) { return .Some(i.to_u8()) }
+    }
+    .None
+}
+
+priv fn held_keys(keys: str) -> sim.Input {
+    let held = sim.Input {}
+    for i in 0..keys.len() {
+        match keys.byte(i) {
+            'r' => held.stick[0] = 127,
+            'l' => held.stick[0] = -127,
+            'w' => held.stick[0] = 60,
+            'b' => held.stick[0] = -60,
+            'e' => held.stick[1] = 60,
+            'x' => held.stick[1] = -60,
+            'u' => held.stick[1] = 127,
+            'd' => held.stick[1] = -127,
+            '>' => held.cstick[0] = 127,
+            '<' => held.cstick[0] = -127,
+            '^' => held.cstick[1] = 127,
+            'v' => held.cstick[1] = -127,
+            'A' => held.buttons |= sim.button.ATTACK,
+            'S' => held.buttons |= sim.button.SPECIAL,
+            'J' => held.buttons |= sim.button.JUMP,
+            'G' => held.buttons |= sim.button.GRAB,
+            'H' => held.buttons |= sim.button.SHIELD,
+            _ => {},
+        }
+    }
+    held
+}
+
+priv fn film(
+    data: content.Content,
+    root: str,
+    folder: str,
+    who: [u8; 2],
+    gap: f32,
+    steps: [Step],
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let pages = render.AtlasImage.load(data.atlas, std.path.join(root, "assets"))?
+    let instance = render.Instance.from_env()
+    defer (move instance).destroy()
+    let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    defer (move renderer).destroy()
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..2u64 { entrants[i] = .Some(sim.Entrant { fighter: who[i] }) }
+    let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
+    state.phase = .Fight
+    state.phase_ticks = 500
+    for i in 0..2u64 {
+        state.fighters[i].start(.Idle, 0)
+        state.fighters[i].floor = 0
+        state.fighters[i].facing = if i == 0 { 1.0 } else { -1.0 }
+        state.fighters[i].pos = sim.vec2(if i == 0 { -gap / 2.0 } else { gap / 2.0 }, 0.0)
+        state.fighters[i].last_pos = state.fighters[i].pos
+        state.fighters[i].percent = 30.0
+    }
+    let shown = view.View.new(data, state, [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}])
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    let count: u32 = 0
+    let focus = middle(state, gap)
+    for step in steps {
+        for _ in 0..step.ticks {
+            events.clear()
+            sim.step(data.game, mut state, [step.held, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
+            shown.tick(data, state, events.as_slice())
+            shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
+            let name = "$count"
+            while name.len() < 4 { name = "0$name" }
+            let picture = renderer.capture(list)?
+            let wanted = middle(state, gap)
+            for k in 0..2u64 { focus[k] += (wanted[k] - focus[k]) * 0.16 }
+            std.sys.Fs.write(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), focus))?
+            count += 1
+        }
+    }
+    renderer.check()?
+}
+
+/// What the picture is centred on, in paint space: the fighter, or both of them when they fight.
+priv fn middle(state: sim.MatchState, gap: f32) -> [f32; 2] {
+    let at = view.paint(state.fighters[0].pos)
+    if gap < 30.0 {
+        let other = view.paint(state.fighters[1].pos)
+        at = [at[0] + ((other[0] - at[0]) * 0.5).clamp(-420.0, 420.0), at[1] + ((other[1] - at[1]) * 0.5).clamp(-260.0, 260.0)]
+    }
+    [at[0], at[1] - 260.0]
+}
+
+/// The part of a picture around a point, as raw bytes.
+priv fn crop(picture: render.Image, seen: draw.View, focus: [f32; 2]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(KEPT[0].to_u64() * KEPT[1].to_u64() * 4)
+    let corner: [u64; 2] = [0; 2]
+    for k in 0..2u64 {
+        let at = SIZE[k].to_f32() * 0.5 + (focus[k] - seen.center[k]) * seen.scale() - KEPT[k].to_f32() * 0.5
+        corner[k] = at.clamp(0.0, (SIZE[k] - KEPT[k]).to_f32()).to_u64()
+    }
+    for y in 0..KEPT[1].to_u64() {
+        let from = ((corner[1] + y) * SIZE[0].to_u64() + corner[0]) * 4
+        out.push_bytes(picture.rgba[from..from + KEPT[0].to_u64() * 4])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}

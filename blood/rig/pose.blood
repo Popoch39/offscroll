@@ -107,19 +107,45 @@ pub fn Pose.set(mut q: Pose, p: P, v: f32) { q.values[p.index()] = v }
 ///
 /// For drawing only: hitboxes and hurtboxes come from unblended poses.
 pub fn Pose.blend(mut q: Pose, from: Pose, t: f32) {
-    let left = 1.0 - t
+    let steps: [f32; 2] = [q.step_height(from, .Lx, .Ly, t), q.step_height(from, .Rx, .Ry, t)]
+    q.ease(from, t, true)
+    q.set(.Ly, q.get(.Ly) - steps[0])
+    q.set(.Ry, q.get(.Ry) - steps[1])
+}
+
+/// `flows` moves the hips first, then the chest, the arms and the head.
+priv fn Pose.ease(mut q: Pose, from: Pose, t: f32, flows: bool) {
     for i in 0..PARAMS.len() {
         let p: P = std.arena.Ordinal.of(i)
         if p == .Mx || p == .My { continue }
         let gap = from.get(p) - q.get(p)
         if p.is_angle() { gap = near_zero(gap) }
-        q.set(p, q.get(p) + gap * left)
+        let share = if flows { t * (1.0 - p.lateness() * (1.0 - t)) } else { t }
+        q.set(p, q.get(p) + gap * (1.0 - share))
     }
+}
+
+/// How much a part waits for the ones that carry it when a pose turns into another.
+priv fn P.lateness(p: P) -> f32 {
+    match p {
+        .A2 | .Body => 0.2,
+        .NA | .NR => 0.3,
+        .A3 | .K1 | .Nx | .Ny | .FA | .FR => 0.45,
+        .Hd | .K2 | .HeadAng => 0.7,
+        .NH | .FH => 0.7,
+        _ => 0.0,
+    }
+}
+
+/// A foot that changes place on the ground takes a step instead of sliding there.
+priv fn Pose.step_height(q: Pose, from: Pose, x: P, y: P, t: f32) -> f32 {
+    if q.get(y) < STEP_FROM || from.get(y) < STEP_FROM || q.get(.Rot) != 0.0 { return 0.0 }
+    ((q.get(x) - from.get(x)).abs() * 0.3).min(44.0) * 4.0 * t * (1.0 - t)
 }
 
 /// Like `blend`, for a thrown body: its height eases too, as there is no footing to keep.
 pub fn Pose.blend_thrown(mut q: Pose, from: Pose, t: f32) {
-    q.blend(from, t)
+    q.ease(from, t, false)
     q.set(.My, q.get(.My) + (from.get(.My) - q.get(.My)) * (1.0 - t))
 }
 
@@ -130,6 +156,21 @@ pub fn Pose.raise(mut q: Pose, by: f32) { q.set(.My, q.get(.My) - by) }
 pub fn Pose.turn_around(mut q: Pose) {
     q.set(.Yaw, -q.get(.Yaw))
     q.set(.Mx, -q.get(.Mx))
+}
+
+/// Lowest place of a foot, seen from above, that still stands on the ground.
+priv const STEP_FROM: f32 = -60.0
+
+/// Narrowest a body looks while it turns around: a body has a thickness, and a sheet of paper has none.
+priv const THICKNESS: f32 = 0.36
+
+/// Like `placement`, for the picture only.
+fn Pose.painted_placement(q: Pose) -> ([f32; 2], [f32; 2]) {
+    let (scale, shift) = q.placement()
+    let yaw = q.get(.Yaw)
+    let side: f32 = if yaw < 0.0 { -1.0 } else { 1.0 }
+    let wide = lerp(THICKNESS, 1.0, yaw.abs().min(1.0))
+    ([q.get(.Sx) * side * wide.max(yaw.abs()), scale[1]], shift)
 }
 
 /// False while the fighter is only a stroke, during a dash special.

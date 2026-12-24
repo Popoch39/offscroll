@@ -87,6 +87,28 @@ fn fade_ticks(f: sim.Fighter, def: sim.FighterDef) -> f32 {
     }
 }
 
+/// What the body goes through between two ticks.
+fn strain(before: sim.Fighter, f: sim.Fighter, def: sim.FighterDef) -> rig.Strain {
+    let moved = paint(f.pos.sub(before.pos))
+    let pace = sim.TICKS_PER_SECOND.to_f32()
+    rig.Strain {
+        velocity: [moved[0] * pace * f.facing, moved[1] * pace],
+        planted: f.grounded(),
+        striking: strikes(f, def),
+        idle: is_thrown(f) || is_carried(f),
+    }
+}
+
+/// On an active frame, or on the one before it.
+priv fn strikes(f: sim.Fighter, def: sim.FighterDef) -> bool {
+    if f.action != sim.Action.Move || f.mv.to_u64() >= def.moves.len() { return false }
+    let mv: view sim.MoveDef = def.moves[f.mv.to_u64()]
+    for h in mv.hitboxes {
+        if f.frame + 1 >= h.frames.0 && f.frame <= h.frames.1 && h.when.allows(f.grounded()) { return true }
+    }
+    false
+}
+
 /// First active frame of the current move, or far away when it does not strike.
 priv fn first_strike(f: sim.Fighter, def: sim.FighterDef) -> u16 {
     let first: u16 = 60_000
