@@ -1,0 +1,306 @@
+/// What a fighter does on its own while its player lets it stand, walk, guard, fall or hang: it watches the nearest
+/// opponent, blinks, breathes harder once hurt, busies its hands, and reacts to what just happened. All of it is added to
+/// the picture and gone on the first frame of an attack: the simulation never knows.
+namespace view
+
+/// The clips a fighter plays on its own, in `data/clips/<fighter>_life.ron`: two for a long wait, one for a stock it took,
+/// one for a return from far away.
+const OWN_CLIPS: [str; 4] = ["wait_a", "wait_b", "pride", "relief"]
+const PRIDE: u8 = 2
+const RELIEF: u8 = 3
+
+/// Seconds without a word from the player before the hands get busy, the first time, then between two times.
+const PATIENCE: (f32, f32) = (4.5, 7.0)
+const RESPITE: (f32, f32) = (6.0, 11.0)
+/// Nobody plays with its hands with an opponent this close, in simulation units.
+const COMPANY: f32 = 34.0
+/// Seconds a reaction waits for the fighter to be free. After that it would answer to nothing.
+const FRESH: f32 = 1.5
+/// How far outside of the stage, or under it, is far, in simulation units.
+const STRAY: [f32; 2] = [42.0, 32.0]
+/// A stick that moves less than this is only a hand resting on it.
+const RESTING: i32 = 24
+/// Percent where fatigue starts to show, and where it is complete.
+const TIRING: (f32, f32) = (5.0, 150.0)
+/// Paint units behind the head from which it turns over the shoulder, and in front from which it comes back.
+const SHOULDER: (f32, f32) = (70.0, 20.0)
+/// The same for hands on a ledge: who stands on the corner is above, not behind.
+const LEDGE_SHOULDER: f32 = 300.0
+
+/// What a frame tells about the mind of a fighter.
+@derive(Copy)
+struct Mood {
+    /// The head of the nearest opponent, in paint space around the feet, X along the facing.
+    rival: Option<[f32; 2]>
+    /// Nobody else has just blinked.
+    quiet: bool
+    /// Standing in the pose of the wait.
+    waits: bool
+    /// The facing changed on this frame.
+    turned: bool
+}
+
+@derive(Copy)
+struct Act {
+    which: u8
+    clip: rig.ClipId
+    /// Ticks since it started, and its length.
+    tick: f32
+    len: f32
+}
+
+pub struct Life {
+    dice: Dice
+    clips: [Option<rig.ClipId>; 4]
+    /// The opponent it watches.
+    rival: Option<u8>
+    /// How much the gaze holds the head, 0 to 1.
+    held: f32 = 0.0
+    behind: bool = false
+    turn: f32 = 1.0
+    nod: f32 = 0.0
+    rise: f32 = 0.0
+    aside: f32 = 0.0
+    /// 0 for a fresh body, 1 for a worn out one, as it shows. The phase of its breathing, in radians.
+    tired: f32 = 0.0
+    breath: f32 = 0.0
+    /// Seconds before the next blink, and left of this one, and since the last one.
+    next_blink: f32
+    shut: f32 = 0.0
+    awake: f32 = 10.0
+    /// The face of the clip with its eyes open, and the one with its eyes closed.
+    open: rig.Face = rig.Face.Calm
+    closed: rig.Face
+    /// Seconds spent waiting, and when the hands get busy.
+    waited: f32 = 0.0
+    patience: f32
+    second: bool
+    act: Option<Act> = .None
+    /// A reaction and the seconds it can still wait.
+    due: Option<(u8, f32)> = .None
+    strayed: bool = false
+}
+
+fn Life.new(slot: u8, look: content.FighterLook) -> Life {
+    let dice = Dice.new(0x9E37_79B9u32.wrapping_mul(slot.to_u32() * 2 + 3))
+    // The first numbers of neighbouring seeds look alike.
+    for _ in 0..8 { let _ = dice.unit() }
+    let clips: [Option<rig.ClipId>; 4] = [.None; 4]
+    for i in 0..OWN_CLIPS.len() { clips[i] = look.rig.clip(OWN_CLIPS[i]) }
+    Life {
+        clips,
+        closed: if look.rig.has_face(.Blink) { .Blink } else { .Shut },
+        rival: .None,
+        next_blink: dice.range(0.4, 4.0),
+        patience: dice.range(PATIENCE.0, PATIENCE.1),
+        second: dice.unit() < 0.5,
+        breath: dice.range(0.0, 6.0),
+        dice,
+    }
+}
+
+/// The fighter was put somewhere else: it looks straight ahead, and has nothing to react to.
+fn Life.reset(mut l: Life) {
+    l.look_ahead()
+    l.tired = 0.0
+    l.act = .None
+    l.due = .None
+    l.strayed = false
+    l.waited = 0.0
+}
+
+fn Life.look_ahead(mut l: Life) {
+    l.held = 0.0
+    l.behind = false
+    l.turn = 1.0
+    l.nod = 0.0
+    l.rise = 0.0
+    l.aside = 0.0
+}
+
+/// It took a stock.
+fn Life.prevail(mut l: Life) { l.due = .Some((PRIDE, FRESH)) }
+
+/// A blink now, or one that just ended.
+fn Life.blinks(l: Life) -> bool { l.shut > 0.0 || l.awake < 0.2 }
+
+/// Free enough to look around: nothing here announces a blow, and none has been taken.
+fn watches(f: sim.Fighter) -> bool {
+    match f.action {
+        .Idle | .Walk | .Turn | .Crouch | .Land | .Shield | .ShieldStun | .ShieldDrop | .Air | .AirJump | .PlatformDrop | .Helpless
+        | .LedgeHang => true,
+        _ => false,
+    }
+}
+
+/// The player holds nothing, not even a stick.
+fn hands_off(f: sim.Fighter) -> bool {
+    let raw = f.input.raw()
+    let sticks = [raw.stick[0], raw.stick[1], raw.cstick[0], raw.cstick[1]]
+    for s in sticks { if s.to_i32() > RESTING || s.to_i32() < -RESTING { return false } }
+    raw.buttons == 0
+}
+
+/// Advances by `dt` seconds and changes the picture of the body.
+fn Life.step(mut l: Life, look: content.FighterLook, f: sim.Fighter, floors: [sim.Floor], mood: Mood, mut pose: rig.Pose, dt: f32) {
+    l.stray(f, floors)
+    if !watches(f) {
+        l.look_ahead()
+        l.tired = 0.0
+        l.act = .None
+        l.waited = 0.0
+        l.shut = 0.0
+        l.awake += dt
+        if l.due is .Some((which, left)) { l.due = if left > dt { .Some((which, left - dt)) } else { .None } }
+        return
+    }
+    if !pose.face.is_shut() { l.open = pose.face }
+    l.busy(look, f, mood, mut pose, dt)
+    l.gaze(look, f, mood, mut pose, dt)
+    l.breathe(look, f, mut pose, dt)
+    l.blink(mood.quiet, mut pose, dt)
+}
+
+/// Remembers a fighter that has been far from the stage, until it stands on it again.
+priv fn Life.stray(mut l: Life, f: sim.Fighter, floors: [sim.Floor]) {
+    if f.grounded() {
+        if l.strayed { l.due = .Some((RELIEF, FRESH)) }
+        l.strayed = false
+        return
+    }
+    let (left, right, low) = (std.f32.MAX, std.f32.MIN, std.f32.MAX)
+    for floor in floors {
+        left = left.min(floor.x0)
+        right = right.max(floor.x1)
+        low = low.min(floor.y)
+    }
+    if f.pos.x < left - STRAY[0] || f.pos.x > right + STRAY[0] || f.pos.y < low - STRAY[1] { l.strayed = true }
+}
+
+/// The hands of a fighter that waits, and its reactions.
+priv fn Life.busy(mut l: Life, look: content.FighterLook, f: sim.Fighter, mood: Mood, mut pose: rig.Pose, dt: f32) {
+    let free = mood.waits && hands_off(f) && f.hitlag == 0
+    if l.due is .Some((which, left)) {
+        if free {
+            l.due = .None
+            l.play(look, which)
+        } else {
+            l.due = if left > dt { .Some((which, left - dt)) } else { .None }
+        }
+    }
+    if !free {
+        l.act = .None
+        l.waited = 0.0
+        return
+    }
+    let alone = if mood.rival is .Some(at) { length(at) > COMPANY * rig.PAINT_PER_UNIT } else { true }
+    l.waited = if alone { l.waited + dt } else { 0.0 }
+    if l.act.is_none() && l.waited >= l.patience {
+        l.second = !l.second
+        l.play(look, if l.second { 1 } else { 0 })
+    }
+    let .Some(act) = l.act else { return }
+    // An opponent that comes near deserves both hands. A reaction is short enough to finish.
+    if !alone && act.which < PRIDE && act.tick < act.len - 12.0 { act.tick = act.len - 12.0 }
+    act.tick += dt * sim.TICKS_PER_SECOND.to_f32()
+    if act.tick >= act.len {
+        l.act = .None
+        l.waited = 0.0
+        l.patience = l.dice.range(RESPITE.0, RESPITE.1)
+        return
+    }
+    l.act = .Some(act)
+    look.rig.overlay(mut pose, act.clip, act.tick, l.presence())
+}
+
+priv fn Life.play(mut l: Life, look: content.FighterLook, which: u8) {
+    let .Some(clip) = l.clips[which.to_u64()] else { return }
+    l.act = .Some(Act { which, clip, tick: 0.0, len: look.rig.clip_info(clip).len.to_f32() })
+}
+
+/// How much of the body the current clip has: it comes and goes without a jump.
+fn Life.presence(l: Life) -> f32 {
+    let .Some(act) = l.act else { return 0.0 }
+    smoothstep(0.0, 9.0, act.tick) * smoothstep(0.0, 12.0, act.len - act.tick)
+}
+
+/// The share of the way to go in `dt` seconds at this rate.
+priv fn toward(rate: f32, dt: f32) -> f32 { 1.0 - (-rate * dt).exp() }
+
+priv fn Life.gaze(mut l: Life, look: content.FighterLook, f: sim.Fighter, mood: Mood, mut pose: rig.Pose, dt: f32) {
+    // The body turns around under a head that keeps looking at the same place.
+    if mood.turned {
+        l.turn = -l.turn
+        l.behind = !l.behind
+        l.aside = -l.aside
+    }
+    let target = mood.rival
+    // A body that spins shows nothing by its head.
+    if l.act.is_some() || !look.rig.is_upright(pose) { target = .None }
+    let wants: f32 = if target.is_some() { 1.0 } else { 0.0 }
+    l.held += (wants - l.held) * toward(9.0, dt)
+    let nod: f32 = 0.0
+    let rise = l.rise
+    if target is .Some(at) {
+        let sight = look.rig.sight(pose, at)
+        let far = if f.action is .LedgeHang { LEDGE_SHOULDER } else { SHOULDER.0 }
+        l.behind = sight.behind > (if l.behind { -SHOULDER.1 } else { far })
+        rise = sight.rise
+        nod = look.rig.nod_toward(pose, rise)
+    } else {
+        l.behind = false
+        rise = 0.0
+    }
+    let side: f32 = if l.behind { -1.0 } else { 1.0 }
+    // The eyes jump, and the head follows.
+    l.rise += (rise - l.rise) * toward(34.0, dt)
+    l.aside += ((if side * l.turn < 0.4 { -1.0 } else { 0.0 }) - l.aside) * toward(40.0, dt)
+    l.nod += (nod - l.nod) * toward(9.0, dt)
+    let step = 11.0 * dt
+    l.turn += (side - l.turn).clamp(-step, step)
+    look.rig.look(mut pose, l.nod * l.held, l.rise, l.held, l.turn, l.aside)
+}
+
+priv fn Life.breathe(mut l: Life, look: content.FighterLook, f: sim.Fighter, mut pose: rig.Pose, dt: f32) {
+    let worn = smoothstep(TIRING.0, TIRING.1, f.percent)
+    // A guard stays high, and a body that falls or hangs has no weight to carry.
+    let share: f32 = match f.action {
+        .Idle => 1.0,
+        .Walk | .Turn | .Land => 0.75,
+        .Shield | .ShieldStun | .ShieldDrop => 0.5,
+        .Crouch => 0.4,
+        _ => 0.35,
+    }
+    // A gesture already carries the body away from the wait: the two together would leave the hurtboxes.
+    let share = share * (1.0 - 0.6 * l.presence())
+    l.tired += (worn * share - l.tired) * toward(6.0, dt)
+    l.breath = (l.breath + dt * std.f32.TAU * lerp(0.45, 0.95, worn)) % std.f32.TAU
+    look.rig.tire(mut pose, l.tired, l.breath, f.grounded())
+}
+
+/// Blinks at its own pace, and never with somebody else. The blink of the clip would come back like a clock.
+priv fn Life.blink(mut l: Life, quiet: bool, mut pose: rig.Pose, dt: f32) {
+    l.awake += dt
+    if l.act.is_some() && l.presence() > 0.5 {
+        l.next_blink = l.next_blink.max(0.5)
+        l.shut = 0.0
+        return
+    }
+    if l.shut > 0.0 {
+        l.shut -= dt
+        if l.shut <= 0.0 { l.awake = 0.0 }
+    } else {
+        l.next_blink -= dt
+        if l.next_blink <= 0.0 {
+            if quiet {
+                // Heavy lids take their time.
+                l.shut = l.dice.range(0.08, 0.13) * (1.0 + 1.2 * l.tired)
+                // Sometimes twice in a row.
+                l.next_blink = if l.dice.unit() < 0.18 { l.dice.range(0.22, 0.4) } else { l.dice.range(1.3, 6.2) }
+            } else {
+                l.next_blink = l.dice.range(0.15, 0.6)
+            }
+        }
+    }
+    pose.face = if l.shut > 0.0 { l.closed } else { l.open }
+}

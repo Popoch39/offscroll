@@ -1,0 +1,71 @@
+// What Kawara does on his own, over the idle pose: two gestures for a long wait, one for a stock he took, one for a return from
+// far away. `view.Life` plays them. They are drawn only: the simulation never reads this file. Each one leaves the idle pose and
+// comes back to it, and keeps the head and the trunk close to it, since the fighter is still hit where it stands.
+(
+    skeleton: kawara,
+    clips: {
+        // The roof is checked row by row: every scale stands up, settles, and one shiver puts the last ones in place.
+        "wait_a": (
+            len: 140,
+            keys: [
+                (0, (like: "rest")),
+                (18, (py: -178, a2: -56, a3: -28, kn: -4, hd: 24, tA: 164, tB: 40, fl: 0.15), io),
+                (32, (fl: 1.05, br: 1.05, tC: -20), io),
+                (50, (fl: 0.95)),
+                (58, (fl: 0.1), in2),
+                (66, (a3: -38, tw: 0.4, fl: 0.7, tB: 66)),
+                (72, (a3: -30, tw: -0.4, fl: 0.2, tB: 36)),
+                (78, (a3: -38, tw: 0.35, fl: 0.6, tB: 64)),
+                (84, (a3: -31, tw: -0.3, fl: 0.1, tB: 40)),
+                (92, (a3: -36, tw: 0, fl: 0, br: 1, hd: 8, face: "headShut")),
+                (100, (face: "head")),
+                (140, (like: "rest"), io),
+            ],
+        ),
+        // Up on his tail like any pangolin, the long nose in the wind.
+        "wait_b": (
+            len: 150,
+            keys: [
+                (0, (like: "rest")),
+                (24, (px: -34, py: -196, a1: -94, a2: -78, a3: -58, kn: -38, hd: -8, nA: 74, nR: 0.6, nH: 20, fA: 58, fR: 0.6, fH: 20, tA: 146, tB: 60, tC: -30), io),
+                (34, (hd: -16)),
+                (40, (hd: -8, jw: 0.12)),
+                (46, (hd: -16, jw: 0)),
+                (52, (hd: -8, jw: 0.12)),
+                (60, (hd: -18, kn: -42, jw: 0)),
+                (76, (kn: -26, hd: 6)),
+                (82, (hd: -2, jw: 0.12)),
+                (88, (hd: 6, jw: 0)),
+                (94, (hd: -2)),
+                (108, (a1: -92, a2: -74, a3: -52, kn: -30, hd: 2)),
+                (150, (like: "rest"), io),
+            ],
+        ),
+        // A fist on the chest, and the whole roof answers.
+        "pride": (
+            len: 70,
+            keys: [
+                (0, (like: "rest")),
+                (12, (py: -194, a1: -92, a2: -74, a3: -50, kn: -28, hd: -4, nA: 20, nR: 0.7, fA: 66, fR: 0.6, face: "headHard", nh: "fist"), out),
+                (19, (nA: 52, nR: 0.42, fl: 0.1), in2),
+                (23, (fl: 0.9, br: 1.05), out),
+                (31, (nA: 26, nR: 0.66, fl: 0.2)),
+                (37, (nA: 52, nR: 0.42), in2),
+                (41, (fl: 1.1, hd: -8, jw: 0.4), out),
+                (52, (fl: 0.3, jw: 0, face: "head")),
+                (70, (like: "rest"), io),
+            ],
+        ),
+        // His belly to the floor for a breath: the ground is still there.
+        "relief": (
+            len: 80,
+            keys: [
+                (0, (like: "rest")),
+                (16, (py: -172, a1: -82, a2: -57, a3: -30, kn: -5, hd: 28, jw: 0.45, nA: 82, nR: 0.82, fA: 70, fR: 0.8, tB: 24, tC: -10, fl: 0.4, face: "headShut"), io),
+                (34, (py: -169, hd: 30, jw: 0.15, fl: 0)),
+                (48, (py: -190, a2: -66, a3: -40, kn: -22, hd: 4, jw: 0, br: 1.05, face: "head")),
+                (80, (like: "rest"), io),
+            ],
+        ),
+    },
+)

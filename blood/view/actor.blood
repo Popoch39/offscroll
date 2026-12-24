@@ -34,6 +34,11 @@ pub struct Actor {
     limp: rig.Limp
     /// The weight of the body while the player controls it.
     supple: rig.Supple
+    /// What it does on its own, and the pose without it.
+    life: Life
+    plain: rig.Pose
+    /// Its head on screen, in paint space, for those who watch it.
+    pub head: [f32; 2]
     /// Stretch along the flight of a launched body: its direction times its strength.
     smear: [f32; 2]
     since_scrape: f32
@@ -94,6 +99,10 @@ pub struct Moment {
     /// Position between the two ticks, 0 to 1.
     pub alpha: f32
     pub dt: f32
+    /// The head of the nearest opponent, in paint space.
+    pub rival: Option<[f32; 2]>
+    /// Nobody else has just blinked.
+    pub quiet: bool
 }
 
 /// Position between two ticks. A fighter that was put somewhere goes there at once.
@@ -131,6 +140,9 @@ pub fn Actor.new(slot: u8, look: content.FighterLook, atlas: draw.Atlas, f: sim.
         slot,
         puppet,
         pose,
+        life: Life.new(slot, look),
+        plain: pose,
+        head: add(paint(f.pos), [0.0, -300.0]),
         at: paint(f.pos),
         facing: f.facing,
         visible: false,
@@ -179,6 +191,7 @@ pub fn Actor.reset(mut a: Actor, mut fx: Effects) {
     a.squash = Wobble {}
     a.limp.stiffen()
     a.supple.settle()
+    a.life.reset()
     a.smear = [0.0; 2]
     a.crush = [0.0; 2]
     a.dye_left = 0.0
@@ -248,6 +261,7 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         a.glint = .None
         a.puppet.snap()
         a.end_strokes(mut fx)
+        a.life.reset()
         a.serial = f.action_serial
         a.anim = std.u64.MAX
         return
@@ -307,7 +321,9 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         } else {
             (usual, 0.5f32)
         }
-        a.fade = if ticks > 0.0 { .Some(Fade { from: a.pose, start: m.tick, ticks, at_once }) } else { .None }
+        // What a fighter does on its own goes on over the next pose, or stops at once: it never fades into an attack.
+        let from = a.plain
+        a.fade = if ticks > 0.0 { .Some(Fade { from, start: m.tick, ticks, at_once }) } else { .None }
     }
     a.serial = f.action_serial
     a.anim = to.anim
@@ -357,11 +373,13 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
     let frozen = f.hitlag > 0 && !is_slammed(f)
     if frozen && a.frozen {
         a.supple.hold(mut a.pose)
+        a.live(m, look, to.anim, turned, 0.0)
     } else {
         // The picture jumps to the moment of contact, and what hangs or whips has to get there too.
         let ticks_skipped = 2.0 - a.shown
         let dt = if frozen { ticks_skipped / sim.TICKS_PER_SECOND.to_f32() } else { m.dt }
         a.supple.step(mut a.pose, strain(m.before, f, def), dt)
+        a.live(m, look, to.anim, turned, dt)
         let ground = ground_below(m.floors, a.at)
         if ground is .Some(depth) && a.climbs(look, f, depth) { ground = .None }
         let motion = rig.Motion { position: a.at, facing: a.facing, ground }
@@ -380,6 +398,17 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
     a.charge(f, look, m.dt, mut fx)
     a.trail_launch(f, look, m.dt, mut fx)
     a.scrape(f, m.dt, mut fx)
+}
+
+/// Adds what the fighter does on its own.
+fn Actor.live(mut a: Actor, m: Moment, look: content.FighterLook, anim: u64, turned: bool, dt: f32) {
+    a.plain = a.pose
+    let rival: Option<[f32; 2]> = .None
+    if m.rival is .Some(at) { rival = .Some([(at[0] - a.at[0]) * a.facing, at[1] - a.at[1]]) }
+    let waits = m.now.action == sim.Action.Idle && anim == sim.Anim.Idle.index()
+    a.life.step(look, m.now, m.floors, Mood { rival, quiet: m.quiet, waits, turned }, mut a.pose, dt)
+    let head = look.rig.point(a.plain, "head").unwrap_or([0.0, -300.0])
+    a.head = [a.at[0] + head[0] * a.facing, a.at[1] + head[1]]
 }
 
 /// An attack from the ledge is on the stage at once, while the body still climbs from below its floor.

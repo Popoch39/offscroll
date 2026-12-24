@@ -246,7 +246,9 @@ pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pos
     draw_mantle(p, atlas, s.mantle, j, k, mut list)
 
     list.far = 0.8
+    let outside = face_about(mut list, skull, BRAME_NECK, q.look)
     sprite(mut list, atlas, p.broken_antler, skull.at(26.0, -44.0), j.head_angle - 84.0, SCALE * 0.86)
+    list.transform = outside
     draw_brame_leg(p, atlas, j.far_leg, mut list)
     list.far = 0.0
     if behind { draw_sword(p, atlas, j, flex, mut list) }
@@ -280,13 +282,16 @@ pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pos
     draw_chain(p, s, atlas, j, k, mut list)
     draw_ruff(p, atlas, s.tufts, j, k, mut list)
 
+    let _ = face_about(mut list, skull, BRAME_NECK, q.look)
     sprite(mut list, atlas, p.jaw, skull.at(6.0, 34.0), j.head_angle + q.get(.Jw) * 27.0, SCALE)
     list.far = 0.4
     sprite(mut list, atlas, p.ear, skull.at(-34.0, -34.0), j.head_angle + 184.0 + s.ears[1].at(k), SCALE * 0.9)
     list.far = 0.0
     sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, SCALE)
+    draw_gaze(mut list, atlas, p.faces[q.face.index()], skull, BRAME_NECK, q)
     sprite(mut list, atlas, p.ear, skull.at(-46.0, -26.0), j.head_angle + 168.0 + s.ears[0].at(k), SCALE * 1.02)
     sprite(mut list, atlas, p.antler, skull.at(-14.0, -52.0), j.head_angle - 104.0, SCALE * 1.02)
+    list.transform = outside
 
     if !behind { draw_sword(p, atlas, j, flex, mut list) }
     if !open_hand {

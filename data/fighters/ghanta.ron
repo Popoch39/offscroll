@@ -10,7 +10,7 @@
         weakness: "A large, slow body that is easy to juggle, and a hook that leaves her wide open when it misses.",
     ),
     portrait: [(part: "g.head", at: (-206, 34), angle: 14, scale: (0.36, 0.36))],
-    clips: ["ghanta", "ghanta_extra"],
+    clips: ["ghanta", "ghanta_extra", "ghanta_life"],
     animations: { "Run": "gallop" },
     attributes: (
         weight: 124, walk_speed: 0.95, walk_accel: 0.09, dash_speed: 1.9, dash_frames: 13, run_speed: 1.62, run_accel: 0.09,

@@ -1,0 +1,307 @@
+/// What fighters do on their own, through the real matches and clips.
+namespace view
+
+/// Two fighters who stand this far apart, the first one in the middle of the stage.
+fn new_duel(data: content.Content, fighter: u64, gap: f32, percent: f32) -> sim.MatchState {
+    let state = new_match_of(data, 0, [fighter.to_u8(), 0], training())
+    for i in 0..2 {
+        state.fighters[i].pos = sim.vec2(if i == 0 { 0.0 } else { gap }, 0.0)
+        state.fighters[i].last_pos = state.fighters[i].pos
+        state.fighters[i].facing = 1.0
+        state.fighters[i].percent = percent
+    }
+    state
+}
+
+/// One tick and one frame, with what the first player holds.
+fn live_with(data: content.Content, mut state: sim.MatchState, mut view: View, held: sim.Input, mut events: sim.Events) {
+    tick_with(data, mut state, held, mut events)
+    show(mut view, data, state, events.as_slice())
+}
+
+/// Shows the first fighter in this action, while its opponent is somewhere around it. Nothing moves.
+fn watch(data: content.Content, fighter: u64, action: sim.Action, at: sim.Vec2) -> View {
+    let state = new_duel(data, fighter, 0.0, 0.0)
+    state.fighters[0].start(action, 0)
+    if !state.fighters[0].grounded() || action is .Air | .LedgeHang { state.fighters[0].floor = sim.NONE }
+    state.fighters[1].pos = at
+    state.fighters[1].last_pos = at
+    let view = View.new(data, state, plain_looks())
+    for _ in 0..60 {
+        state.tick += 1
+        show(mut view, data, state, [])
+    }
+    view
+}
+
+const WATCHING: [sim.Action; 5] = [.Idle, .Walk, .Shield, .Air, .LedgeHang]
+
+test "the head turns to the opponent, wherever it is" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for fighter in 0..data.fighters.len() {
+            for action in WATCHING {
+                let ahead = watch(data, fighter, action, sim.vec2(60.0, 0.0)).actors[0].life
+                let above = watch(data, fighter, action, sim.vec2(20.0, 60.0)).actors[0].life
+                let behind = watch(data, fighter, action, sim.vec2(-60.0, 0.0)).actors[0].life
+                assert ahead.turn == 1.0 && above.turn == 1.0 && behind.turn == -1.0
+                assert above.nod < ahead.nod - 8.0
+            }
+        }
+    }
+}
+
+test "the neck has an end, and gets there smoothly" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for fighter in 0..data.fighters.len() {
+            let state = new_duel(data, fighter, 30.0, 0.0)
+            let view = View.new(data, state, plain_looks())
+            let last: f32 = 0.0
+            for i in 0..240 {
+                // The opponent jumps from one side to the other, up and down.
+                let high = if (i / 40) % 2 == 0 { 90.0f32 } else { -40.0f32 }
+                state.fighters[1].pos = sim.vec2(if (i / 60) % 2 == 0 { 12.0 } else { -12.0 }, high)
+                state.fighters[1].last_pos = state.fighters[1].pos
+                state.tick += 1
+                show(mut view, data, state, [])
+                let nod = view.actors[0].life.nod
+                assert nod.abs() <= 45.0
+                assert (nod - last).abs() < 12.0
+                last = nod
+            }
+        }
+    }
+}
+
+/// The first frame of an attack is the clip and nothing else: the same as with a fresh body and nobody behind.
+test "an attack starts with nothing of the gaze, the fatigue or a gesture" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        for fighter in 0..data.fighters.len() {
+            for button in [sim.button.ATTACK, sim.button.SPECIAL, sim.button.GRAB] {
+                let worn = new_duel(data, fighter, -50.0, 150.0)
+                let fresh = new_duel(data, fighter, 50.0, 0.0)
+                let a = View.new(data, worn, plain_looks())
+                let b = View.new(data, fresh, plain_looks())
+                a.actors[0].life.patience = 1.0
+                for _ in 0..100 {
+                    live_with(data, mut worn, mut a, sim.Input {}, mut events)
+                    live_with(data, mut fresh, mut b, sim.Input {}, mut events)
+                }
+                assert a.actors[0].life.act.is_some()
+                assert a.actors[0].pose.values != b.actors[0].pose.values
+                live_with(data, mut worn, mut a, sim.Input { buttons: button }, mut events)
+                live_with(data, mut fresh, mut b, sim.Input { buttons: button }, mut events)
+                assert worn.fighters[0].action != sim.Action.Idle
+                assert a.actors[0].pose.values == b.actors[0].pose.values
+                assert a.actors[0].pose.face == b.actors[0].pose.face
+                assert a.actors[0].pose.look == rig.Look {}
+            }
+        }
+    }
+}
+
+test "a long wait shows both gestures, and any input ends them at once" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        let presses = [
+            sim.Input { buttons: sim.button.SHIELD },
+            sim.Input { buttons: sim.button.JUMP },
+            sim.Input { stick: [60, 0] },
+            sim.Input { stick: [0, -60] },
+        ]
+        for fighter in 0..data.fighters.len() {
+            let state = new_duel(data, fighter, 60.0, 0.0)
+            let view = View.new(data, state, plain_looks())
+            let shown = [false; 2]
+            for _ in 0..2400 {
+                live_with(data, mut state, mut view, sim.Input {}, mut events)
+                if view.actors[0].life.act is .Some(act) { shown[act.which.to_u64()] = true }
+            }
+            assert shown[0] && shown[1]
+            for press in presses {
+                let waited: u32 = 0
+                while view.actors[0].life.presence() < 0.99 {
+                    live_with(data, mut state, mut view, sim.Input {}, mut events)
+                    waited += 1
+                    assert waited < 1200
+                }
+                live_with(data, mut state, mut view, press, mut events)
+                assert view.actors[0].life.act.is_none()
+                for _ in 0..90 { live_with(data, mut state, mut view, sim.Input {}, mut events) }
+            }
+        }
+    }
+}
+
+test "nobody plays with its hands next to an opponent" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        let state = new_duel(data, 0, 20.0, 0.0)
+        let view = View.new(data, state, plain_looks())
+        for _ in 0..1200 {
+            live_with(data, mut state, mut view, sim.Input {}, mut events)
+            assert view.actors[0].life.act.is_none()
+        }
+    }
+}
+
+test "damage weighs on the body little by little" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        for fighter in 0..data.fighters.len() {
+            let last: Option<f32> = .None
+            for percent in [0.0f32, 80.0, 150.0] {
+                let state = new_duel(data, fighter, 25.0, percent)
+                let view = View.new(data, state, plain_looks())
+                let sunk: f32 = 0.0
+                for i in 0..400 {
+                    live_with(data, mut state, mut view, sim.Input {}, mut events)
+                    if i >= 100 { sunk += height_lost(view.actors[0], data.fighters[fighter]) / 300.0 }
+                }
+                // In paint units: a head is about 100 high. A fresh body only moves with its gaze.
+                if last is .Some(before) { assert sunk > before + 5.0 }
+                last = .Some(sunk)
+            }
+        }
+    }
+}
+
+/// How much lower the head is than in the pose of the clip.
+fn height_lost(a: Actor, look: content.FighterLook) -> f32 {
+    let shown = look.rig.point(a.pose, "head").unwrap_or([0.0; 2])
+    let plain = look.rig.point(a.plain, "head").unwrap_or([0.0; 2])
+    shown[1] - plain[1]
+}
+
+/// Farthest that a wait takes a head or a trunk from where it can be hit, in simulation units. A fighter is 15 to 25 high.
+const TRUST: f32 = 3.0
+const BODY: [str; 3] = ["head", "chest", "hip"]
+
+test "a body that lives stays where it can be hit" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        let far = ""
+        for fighter in 0..data.fighters.len() {
+            // The farthest of each part, for each gesture, and for none.
+            let farthest = [[0.0f32; 3]; 5]
+            for gap in [60.0f32, -60.0, 12.0, -12.0] {
+                let state = new_duel(data, fighter, gap, 150.0)
+                let view = View.new(data, state, plain_looks())
+                for i in 0..800 {
+                    // Each gesture in turn.
+                    if i % 200 == 20 { view.actors[0].life.due = .Some(((i / 200).to_u8(), FRESH)) }
+                    live_with(data, mut state, mut view, sim.Input {}, mut events)
+                    let a = view.actors[0]
+                    let doing: u64 = if a.life.act is .Some(act) { act.which.to_u64() } else { 4 }
+                    for k in 0..BODY.len() {
+                        let shown = data.fighters[fighter].rig.point(a.pose, BODY[k]).unwrap_or([0.0; 2])
+                        let plain = data.fighters[fighter].rig.point(a.plain, BODY[k]).unwrap_or([0.0; 2])
+                        farthest[doing][k] = farthest[doing][k].max(length(sub(shown, plain)) / rig.PAINT_PER_UNIT)
+                    }
+                }
+            }
+            for doing in 0..5 {
+                for k in 0..BODY.len() {
+                    let gone = farthest[doing][k]
+                    if gone > TRUST { far.push("$fighter $doing ${BODY[k]} $gone; ") }
+                }
+            }
+        }
+        assert far == ""
+    }
+}
+
+test "blinks are irregular, and never at the same time" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        let state = new_match_of(data, 0, [0, 0, 2, 2], training())
+        for i in 0..4 {
+            state.fighters[i].pos = sim.vec2(i.to_f32() * 20.0 - 30.0, 0.0)
+            state.fighters[i].last_pos = state.fighters[i].pos
+        }
+        let view = View.new(data, state, plain_looks())
+        let blinks = [0u32; 4]
+        let was = [false; 4]
+        let started = [0u32; 4]
+        let shortest = [std.u32.MAX; 4]
+        let longest = [0u32; 4]
+        for tick in 0..3600u32 {
+            live_with(data, mut state, mut view, sim.Input {}, mut events)
+            let shut: u32 = 0
+            for i in 0..4 {
+                let now = view.actors[i].pose.face.is_shut()
+                if now { shut += 1 }
+                if now && !was[i] {
+                    if blinks[i] > 0 {
+                        shortest[i] = std.num.min(shortest[i], tick - started[i])
+                        longest[i] = std.num.max(longest[i], tick - started[i])
+                    }
+                    blinks[i] += 1
+                    started[i] = tick
+                }
+                was[i] = now
+            }
+            assert shut <= 1
+        }
+        for i in 0..4 { assert blinks[i] >= 8 && blinks[i] <= 40 && longest[i] > shortest[i] * 2 }
+    }
+}
+
+/// Plays until the fighter does something on its own, for a second at most.
+fn answer(data: content.Content, mut state: sim.MatchState, mut view: View, held: sim.Input) -> Option<u8> {
+    let events = sim.Events {}
+    for _ in 0..60 {
+        live_with(data, mut state, mut view, held, mut events)
+        if view.actors[0].life.act is .Some(act) { return .Some(act.which) }
+    }
+    .None
+}
+
+test "a stock taken gets an answer, from a fighter that is free" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for fighter in 0..data.fighters.len() {
+            let state = new_duel(data, fighter, 60.0, 0.0)
+            let view = View.new(data, state, plain_looks())
+            show(mut view, data, state, [])
+            // Its opponent leaves the stage, and it was the last one to hit it.
+            state.fighters[1].last_hit_by = 0
+            state.fighters[1].last_hit_tick = state.tick
+            state.fighters[1].pos = sim.vec2(0.0, -400.0)
+            state.fighters[1].floor = sim.NONE
+            state.fighters[1].start(.Air, 0)
+            let (busy, seen) = (state, view.clone())
+            assert answer(data, mut state, mut view, sim.Input {}) == .Some(PRIDE)
+            assert answer(data, mut busy, mut seen, sim.Input { buttons: sim.button.SHIELD }).is_none()
+        }
+    }
+}
+
+test "a return from far away is a relief, and a short hop is nothing" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for (away, wanted) in [(60.0f32, Option.Some(RELIEF)), (10.0, .None)] {
+            let state = new_duel(data, 0, 60.0, 0.0)
+            let edge = data.game.stages[0].ledges[0].corner.x.abs()
+            let home = state.fighters[0]
+            state.fighters[0].pos = sim.vec2(-edge - away, 5.0)
+            state.fighters[0].floor = sim.NONE
+            state.fighters[0].start(.Air, 0)
+            let view = View.new(data, state, plain_looks())
+            for _ in 0..3 {
+                state.tick += 1
+                show(mut view, data, state, [])
+            }
+            state.fighters[0] = home
+            assert answer(data, mut state, mut view, sim.Input {}) == wanted
+        }
+    }
+}

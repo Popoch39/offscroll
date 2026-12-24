@@ -1,20 +1,19 @@
 /// Films a fighter played by a script of inputs, to judge how its actions flow into each other. `tools/motion/film.sh` turns
 /// the raw pictures into videos.
 ///
-/// blood run --release tool_motion_film.main -- <root> <folder> <fighter> <opponent> <gap> <script>
+/// blood run --release tool_motion_film.main -- <root> <folder> <fighter> <opponent> <gap> <script> [percents] [answer]
 ///
 /// The root holds `data` and `assets`, so an older copy can be filmed next to this one. The opponent stands `gap`
 /// simulation units ahead. The script is a list of `ticks:keys`, such as `20:r 1:rJ 12:- 3:uA`:
 ///   r l u d   stick, all the way      w b e x   stick, halfway forward, backward, up or down
 ///   > < ^ v   right stick             A S J G H   attack, special, jump, grab, shield
+/// `percents` is the damage of the fighter and of its opponent, "30,30" unless given. `answer` is the script of the opponent,
+/// who does nothing without one.
 namespace tool_motion_film
 
 /// The match is painted at the size of a real screen, and only the part around the fighter is kept.
 const SIZE: [u32; 2] = [2560, 1440]
 const KEPT: [u32; 2] = [800, 600]
-
-@derive(Copy)
-struct Step { ticks: u32, held: sim.Input }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
     let args = std.os.args()
@@ -26,15 +25,27 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { con
     let .Some(fighter) = find(data, args[2]) else { return 1 }
     let .Some(opponent) = find(data, args[3]) else { return 1 }
     let gap = (try std.num.parse_f32(args[4])).ok() ?? 40.0
-    let steps: Vec<Step> = []
-    for word in args[5].split(" ") {
+    let percents: [f32; 2] = [30.0, 30.0]
+    if args.len() > 6 {
+        let given = args[6].split(",")
+        for i in 0..std.num.min(given.len(), 2) { percents[i] = (try std.num.parse_f32(given[i])).ok() ?? 30.0 }
+    }
+    let steps = read_script(args[5])
+    let answer = read_script(if args.len() > 7 { args[7] } else { "" })
+    provide { render.Gpu, std.tasks.PoolTasks } { film(data, args[0], args[1], [fighter, opponent], gap, percents, steps, answer)? }
+    0
+}
+
+/// What is held on each tick.
+priv fn read_script(text: str) -> Vec<sim.Input> {
+    let out: Vec<sim.Input> = []
+    for word in text.split(" ") {
         let parts = word.split(":")
         if parts.len() != 2 { continue }
-        let ticks = (try std.num.parse_u32(parts[0])).ok() ?? 1
-        steps.push(Step { ticks, held: held_keys(parts[1]) })
+        let held = held_keys(parts[1])
+        for _ in 0..(try std.num.parse_u32(parts[0])).ok() ?? 1 { out.push(held) }
     }
-    provide { render.Gpu, std.tasks.PoolTasks } { film(data, args[0], args[1], [fighter, opponent], gap, steps)? }
-    0
+    out
 }
 
 priv fn find(data: content.Content, name: str) -> Option<u8> {
@@ -77,7 +88,9 @@ priv fn film(
     folder: str,
     who: [u8; 2],
     gap: f32,
-    steps: [Step],
+    percents: [f32; 2],
+    steps: [sim.Input],
+    answer: [sim.Input],
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
     std.sys.Fs.make_dir_all(folder)?
     let pages = render.AtlasImage.load(data.atlas, std.path.join(root, "assets"))?
@@ -96,27 +109,26 @@ priv fn film(
         state.fighters[i].facing = if i == 0 { 1.0 } else { -1.0 }
         state.fighters[i].pos = sim.vec2(if i == 0 { -gap / 2.0 } else { gap / 2.0 }, 0.0)
         state.fighters[i].last_pos = state.fighters[i].pos
-        state.fighters[i].percent = 30.0
+        state.fighters[i].percent = percents[i]
     }
     let shown = view.View.new(data, state, [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}])
     let list = draw.DrawList.new()
     let events = sim.Events {}
     let count: u32 = 0
     let focus = middle(state, gap)
-    for step in steps {
-        for _ in 0..step.ticks {
-            events.clear()
-            sim.step(data.game, mut state, [step.held, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
-            shown.tick(data, state, events.as_slice())
-            shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
-            let name = "$count"
-            while name.len() < 4 { name = "0$name" }
-            let picture = renderer.capture(list)?
-            let wanted = middle(state, gap)
-            for k in 0..2u64 { focus[k] += (wanted[k] - focus[k]) * 0.16 }
-            std.sys.Fs.write(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), focus))?
-            count += 1
-        }
+    for i in 0..steps.len() {
+        let other = if i < answer.len() { answer[i] } else { sim.Input {} }
+        events.clear()
+        sim.step(data.game, mut state, [steps[i], other, sim.Input {}, sim.Input {}], mut events)
+        shown.tick(data, state, events.as_slice())
+        shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
+        let name = "$count"
+        while name.len() < 4 { name = "0$name" }
+        let picture = renderer.capture(list)?
+        let wanted = middle(state, gap)
+        for k in 0..2u64 { focus[k] += (wanted[k] - focus[k]) * 0.16 }
+        std.sys.Fs.write(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), focus))?
+        count += 1
     }
     renderer.check()?
 }

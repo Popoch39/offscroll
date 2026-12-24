@@ -8,6 +8,35 @@ priv const ISTRA_PARTS: [str; 25] = [
     "i.headHurt", "i.headBlink", "i.headWide",
 ]
 
+priv const ISTRA_NECK: Neck = Neck {
+    head: P.Hd,
+    level: 4.0,
+    under: P.A3,
+    share: 0.35,
+    up: 36.0,
+    down: 24.0,
+    axis: -8.0,
+    tuck: 0.0,
+    over: 6.0,
+    eye: [2.0, -56.0, 76.0, 2.0],
+    roll: [12.0, 9.0],
+}
+
+priv const ISTRA_SAGS: [Sag; 12] = [
+    Sag { param: P.Hy, by: 22.0, breath: 3.0, late: 0.0 },
+    Sag { param: P.A1, by: 4.0, breath: 1.0, late: 0.0 },
+    Sag { param: P.A2, by: 14.0, breath: 4.0, late: 0.3 },
+    Sag { param: P.A3, by: 18.0, breath: 5.0, late: 0.6 },
+    Sag { param: P.Hd, by: 15.0, breath: 5.0, late: 1.2 },
+    Sag { param: P.NA, by: 12.0, breath: 3.0, late: 0.5 },
+    Sag { param: P.NR, by: 0.05, breath: 0.03, late: 0.5 },
+    Sag { param: P.FA, by: 14.0, breath: 4.0, late: 0.7 },
+    Sag { param: P.FR, by: 0.05, breath: 0.03, late: 0.7 },
+    Sag { param: P.Qu, by: -0.55, breath: 0.12, late: 0.6 },
+    Sag { param: P.Qs, by: -0.15, breath: 0.06, late: 0.6 },
+    Sag { param: P.Hx, by: 0.0, breath: 0.0, late: 0.0 },
+]
+
 priv const ISTRA_SPINE: [f32; 3] = [82.0, 104.0, 62.0]
 priv const ISTRA_UPPER_ARM: f32 = 112.0
 priv const ISTRA_FOREARM: f32 = 108.0
