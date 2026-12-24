@@ -1,6 +1,9 @@
 /// What the hits, the steps and the slams of a match look like.
 namespace view
 
+/// Share of the usual life of a dust cloud that a quick blow leaves.
+const SCUFF: f32 = 0.3
+
 // ------------------------------------------------------------ what happens in a match
 
 pub fn Effects.impact(mut fx: Effects, hit: Impact) {
@@ -236,6 +239,34 @@ pub fn Effects.blast(mut fx: Effects, at: [f32; 2], angle: f32, size: f32, slot:
 
 /// Dust kicked up at the feet. `lean` pushes it sideways, -1 to 1.
 pub fn Effects.dust(mut fx: Effects, at: [f32; 2], strength: f32, lean: f32) {
+    fx.cloud(at, strength, lean, 1.0)
+}
+
+/// The same dust for a quick blow: gone before the next one starts.
+pub fn Effects.scuff(mut fx: Effects, at: [f32; 2], strength: f32) {
+    fx.cloud(at, strength, 0.0, SCUFF)
+}
+
+/// What a stomp breaks off the floor: chips and a low wisp, all ahead of the hoof, which stays in plain sight. `ahead` is
+/// -1 or 1.
+pub fn Effects.splinter(mut fx: Effects, at: [f32; 2], strength: f32, ahead: f32) {
+    for i in 0..2 {
+        let wisp = Billow {
+            radius: (18.0 * strength, fx.dice.range(60.0, 85.0) * strength),
+            speed: fx.dice.range(1300.0, 2300.0) * strength,
+            stretch: 2.2,
+            density: 0.4,
+            life: 0.2,
+            tint: Tint.ink(0),
+        }
+        let from = [at[0] + ahead * (90.0 + 60.0 * i.to_f32()), at[1] - 20.0 * strength]
+        fx.smoke(from, if ahead < 0.0 { 186.0 } else { -6.0 }, wisp, 0.0)
+    }
+    fx.grit([at[0] + ahead * 70.0, at[1]], -90.0 + ahead * 48.0, strength, SCUFF)
+}
+
+/// `linger` is the share of its usual life that it lasts.
+fn Effects.cloud(mut fx: Effects, at: [f32; 2], strength: f32, lean: f32, linger: f32) {
     // A low cloud that rolls away from the feet.
     for i in 0..4 {
         let side = if i % 2 == 0 { -1.0 } else { 1.0 }
@@ -246,7 +277,7 @@ pub fn Effects.dust(mut fx: Effects, at: [f32; 2], strength: f32, lean: f32) {
             speed: way.abs() * fx.dice.range(1100.0, 2300.0) * strength,
             stretch: 1.5,
             density: 0.5,
-            life: 0.38 + 0.18 * strength,
+            life: (0.38 + 0.18 * strength) * linger,
             tint: Tint.ink(0),
         }
         // Slightly upward on either side.
@@ -266,7 +297,7 @@ pub fn Effects.dust(mut fx: Effects, at: [f32; 2], strength: f32, lean: f32) {
             scale: fx.dice.range(0.5, 1.1) * strength,
             kind: fx.dice.pick(4).to_u8(),
             age: 0.0,
-            life: fx.dice.range(0.28, 0.5),
+            life: fx.dice.range(0.28, 0.5) * linger,
         })
     }
     let angle = -90.0 + lean * 50.0
@@ -275,14 +306,14 @@ pub fn Effects.dust(mut fx: Effects, at: [f32; 2], strength: f32, lean: f32) {
         angle,
         Spray { count: 7, speed: 420.0 * strength, spread: 80.0, radius: 7.0, tint: .Some(Tint.ink(0)), slot: 0 },
     )
-    fx.grit(at, angle, strength)
+    fx.grit(at, angle, strength, linger)
 }
 
 /// Black flecks off the floor.
-fn Effects.grit(mut fx: Effects, at: [f32; 2], angle: f32, strength: f32) {
+fn Effects.grit(mut fx: Effects, at: [f32; 2], angle: f32, strength: f32, linger: f32) {
     for _ in 0..(5.0 + 5.0 * strength).to_u64() {
         let velocity = polar(angle + fx.dice.spread() * 85.0, fx.dice.range(500.0, 3000.0) * strength)
-        let (radius, life) = (fx.dice.range(4.0, 10.0), fx.dice.range(0.25, 0.65))
+        let (radius, life) = (fx.dice.range(4.0, 10.0), fx.dice.range(0.25, 0.65) * linger)
         let (tint, beat) = (Tint.ink(0), Beat {})
         let at = [at[0] + fx.dice.spread() * 50.0, at[1] - 6.0]
         fx.motes.push(Mote { at, velocity, radius, tint, pull: .None, beat, age: 0.0, life })

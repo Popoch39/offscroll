@@ -16,7 +16,10 @@
         "flung": (px: -20, py: -420, body: -118, nx: 20, ny: -96, headAng: -52, nA: -40, nR: 0.85, nH: 20, fA: 20, fR: 0.9, fH: 20, fg: 0, bp: 0, bo: 0, bA: 40, rl: 170, lx: 150, ly: -210, la: -50, rx: 240, ry: -330, ra: -60, cape: -46, tail: 40, face: "headHurt", nh: "open", fh: "open"),
         "supine": (px: -60, py: -146, body: -170, nx: -80, ny: 24, headAng: -46, nA: 176, nR: 0.9, nH: 0, fA: 30, fR: 0.8, fH: 20, fg: 0, bp: 0, bo: 0, bA: 20, rl: 150, lx: 240, ly: -60, la: -80, rx: 270, ry: -110, ra: -70, cape: -30, tail: 20, sx: 1, sy: 1, face: "headHurt", nh: "open", fh: "open"),
         "hang": (px: -104, py: -24, body: -90, nx: 70, ny: -46, headAng: -26, nA: 104, nR: 0.86, nH: 0, nB: 1, fA: -70.11, fR: 0.98, fH: 75, fB: 1, fg: 0, lx: -140, ly: 282, la: 60, rx: -10, ry: 262, ra: 50, bA: 92, rl: 60, bp: 0, bo: 0, cape: -8, tail: 96, sx: 1, sy: 1, face: "headGrit", nh: "fist", fh: "open"),
-        "grip": (px: -40, py: -318, body: -66, nx: 124, ny: -26, headAng: 16, nA: 85, nR: 0.46, nH: 0, nB: 1, fA: 20, fR: 0.92, fH: 0, fB: 1, fg: 0, lx: -180, ly: -32, la: 0, rx: 150, ry: -32, ra: 0, bA: 90, rl: 70, bx: 150, by: -276, bp: 1, bo: 0, cape: 8, tail: 130, sx: 1, sy: 1, face: "headGrit", nh: "fist", fh: "open"),
+        // What the bell has just brought back to her open hand.
+        "haul": (px: -40, py: -318, body: -66, nx: 124, ny: -26, headAng: 16, nA: 85, nR: 0.46, nH: 0, nB: 1, fA: 20, fR: 0.92, fH: 0, fB: 1, fg: 0, lx: -180, ly: -32, la: 0, rx: 150, ry: -32, ra: 0, bA: 90, rl: 70, bx: 150, by: -276, bp: 1, bo: 0, cape: 8, tail: 130, sx: 1, sy: 1, face: "headGrit", nh: "fist", fh: "open"),
+        // Somebody hangs from her closed fist: elbow bent, back straight, both hooves apart under the load.
+        "grip": (px: -52, py: -322, body: -74, fA: 20.8, fR: 0.614, nx: 122, ny: -30, headAng: 12, nA: 85, nR: 0.46, nH: 0, nB: 1, fH: 0, fB: 1, fg: 0, lx: -190, ly: -32, la: 0, rx: 150, ry: -32, ra: 0, bA: 90, rl: 70, bx: 150, by: -276, bp: 1, bo: 0, cape: 6, tail: 126, sx: 1, sy: 1, face: "headGrit", nh: "fist", fh: "fist"),
         "brace": (px: -92, py: -236, body: -40, nx: 122, ny: 40, headAng: 52, nA: 27, nR: 0.38, nH: 0, fg: 1, fA: 40, fR: 0.5, lx: -236, ly: -32, la: 0, rx: 128, ry: -32, ra: 0, bA: 90, bx: 330, by: -276, bp: 1, bo: 0, cape: 42, tail: 156, face: "headGrit", nh: "fist", fh: "fist"),
         "ride": (px: -40, py: -504, body: -76, nx: 116, ny: -10, headAng: 46, nA: 40, nR: 0.5, nH: 0, fg: 0, fA: 56, fR: 0.5, fH: 0, bp: 1, bx: 26, by: -262, bA: 90, bo: 1, lx: -76, ly: -300, la: 6, rx: 78, ry: -300, ra: 0, cape: 76, tail: -60, face: "headRoar", nh: "fist", fh: "fist"),
         // She sits on her own bell.
@@ -433,15 +436,18 @@
             ],
         ),
         // ------------------------------------------------------------ grabs
-        // The bell stays where it stands. She steps past it and reaches with the far hand.
+        // The bell stays where it stands. She winds up on her back hoof, steps past it and throws the far hand out. The hand
+        // shuts as soon as it has reached, and what it caught comes back to her chest, or nothing does.
         "grab": (
-            len: 38, active: [(8, 9)], fx: [(7, "dust", 0.7)], trail: [(pt: "far", t: (5, 9), w: 26, ink: true, rate: 5)],
+            len: 38, active: [(8, 9)], fx: [(7, "scuff", 0.7)], trail: [(pt: "far", t: (5, 9), w: 26, ink: true, rate: 5)],
             keys: [
-                (4, (px: -104, py: -322, body: -84, nx: 116, headAng: 14, nA: 40, nR: 0.66, fA: 164, fR: 0.5, fH: 0, cape: -10, face: "headGrit", fh: "open"), out),
-                (6, (rx: 150, ry: -66, ra: -10)),
+                (4, (px: -130, py: -308, body: -92, nx: 112, ny: -26, headAng: 8, nA: 34, nR: 0.7, fA: 184, fR: 0.62, fH: 0, rx: 60, ry: -70, ra: -14, cape: -16, tail: 92, sy: 0.98, face: "headGrit", fh: "open"), out),
+                (6, (px: -74, py: -304, body: -72, fA: 118, fR: 0.72, rx: 150, ry: -66, ra: -10, sy: 1), in2),
                 (8, (px: 20, py: -298, body: -44, nx: 126, ny: -34, headAng: 14, nA: 54, nR: 0.4, fA: 2, fR: 0.98, rx: 226, ry: -32, ra: 0, lx: -190, cape: 46, tail: 160, sx: 1.03, face: "headRoar"), out),
-                (13, (fA: 22, fR: 0.76, sx: 1, cape: 14, face: "headGrit")),
-                (24, (px: -20, py: -314, body: -58, fA: 44, fR: 0.68, fh: "fist")),
+                (10, (px: 26, py: -290, body: -40, fA: 9, fR: 0.95, fH: 10)),
+                (11, (fA: 14, fR: 0.88, sx: 1, fh: "fist")),
+                (16, (px: -26, py: -302, body: -64, headAng: 22, fA: 30, fR: 0.52, fH: -24, cape: -8, tail: 112, face: "headGrit"), out2),
+                (25, (px: -32, py: -308, body: -62, fA: 34, fR: 0.54, fH: -14, cape: 6)),
                 (38, (like: "stand")),
             ],
         ),
@@ -451,8 +457,9 @@
                 (0, (like: "gallop")),
                 (4, (px: -60, py: -276, body: -60, headAng: 24, nA: 40, nR: 0.5, bA: 120, rl: 90, fA: 170, fR: 0.3, fH: 0, lx: -200, ly: -40, la: 24, rx: 120, ry: -90, bo: 1, fh: "open"), out),
                 (11, (px: 60, py: -258, body: -30, nx: 134, ny: -36, headAng: 14, nA: 120, nR: 0.5, bA: 150, fA: 4, fR: 1.04, lx: -230, ly: -36, la: 14, rx: 260, ry: -32, ra: 0, cape: 56, tail: 172, sx: 1.05, face: "headRoar"), out),
-                (17, (px: 40, py: -250, body: -40, fA: 26, fR: 0.76, bA: 110, bo: 0, sx: 1, cape: 10, face: "headGrit")),
-                (32, (px: -40, py: -300, body: -60, nA: 56, bp: 1, bA: 90, rl: 70, rx: 130, lx: -190, fA: 50, fR: 0.68, fh: "fist")),
+                (14, (fA: 16, fR: 0.88, fh: "fist")),
+                (19, (px: 20, py: -256, body: -50, headAng: 24, fA: 30, fR: 0.54, fH: -22, bA: 110, bo: 0, sx: 1, cape: 4, face: "headGrit")),
+                (32, (px: -40, py: -300, body: -60, nA: 56, bp: 1, bA: 90, rl: 70, rx: 130, lx: -190, fA: 46, fR: 0.6, fH: 10)),
                 (46, (like: "stand")),
             ],
         ),
@@ -465,19 +472,24 @@
                 (6, (py: -250, sy: 0.96, yaw: -0.94)),
                 (9, (px: -60, py: -290, body: -84, headAng: 10, nA: 60, nR: 0.5, bA: 100, bp: 0.4, bx: 300, fA: -140, fR: 1, fH: 0, lx: -180, rx: 120, ry: -70, ra: -10, cape: -30, yaw: 1, sy: 1.03, face: "headGrit", fh: "open"), io),
                 (12, (px: 26, py: -288, body: -42, nx: 128, ny: -34, headAng: 14, nA: 54, nR: 0.42, bA: 90, bp: 1, bx: 372, fA: 2, fR: 1.04, rx: 236, ry: -32, ra: 0, cape: 66, tail: 166, sx: 1.05, sy: 1, face: "headRoar"), out),
-                (17, (px: 38, py: -274, body: -36, headAng: 28, fA: 50, fR: 0.96, sx: 1, cape: 30)),
-                (26, (px: -10, py: -300, body: -56, headAng: 14, fA: 60, fR: 0.72, cape: 4, face: "headGrit", fh: "fist")),
+                (15, (px: 38, py: -274, body: -38, headAng: 24, fA: 22, fR: 0.9, sx: 1, cape: 30, fh: "fist")),
+                (20, (px: 6, py: -284, body: -52, headAng: 20, fA: 34, fR: 0.56, fH: -20, cape: 4, face: "headGrit")),
+                (28, (px: -14, py: -302, body: -58, headAng: 16, fA: 40, fR: 0.58, fH: 0)),
                 (41, (like: "stand")),
             ],
         ),
         "grab_hold": (
             len: 56, loop: true,
             keys: [
-                (0, (like: "grip")),
-                // She gives the victim a slow shake to look at it.
-                (14, (px: -58, py: -306, body: -76, headAng: 6, ny: -34, fA: 14, fR: 0.88, cape: -6)),
-                (28, (px: -26, py: -322, body: -58, headAng: 30, ny: -14, fA: 18, fR: 0.92, cape: 14, tail: 112)),
-                (42, (px: -34, py: -314, body: -62, headAng: 18, ny: -22, fA: 17, cape: 8, tail: 124)),
+                // The catch drags her arm and her shoulders down. The view moves the victim with her fist: see `Actor.hang`.
+                (0, (like: "grip", px: -16, py: -298, body: -58, fA: 18.6, fR: 0.425, nx: 128, ny: -14, headAng: 26, cape: 16, tail: 140)),
+                (5, (px: -10, py: -286, body: -54, fA: 13.5, fR: 0.378, headAng: 32, cape: 20)),
+                // Up in one heave, from the hooves and the back.
+                (13, (px: -76, py: -338, body: -86, fA: 20.8, fR: 0.764, nx: 112, ny: -44, headAng: -4, cape: -14, tail: 98), out2),
+                // Then she weighs it, and it slowly wins.
+                (22, (px: -64, py: -324, body: -79, fA: 21.3, fR: 0.683, headAng: 8, cape: 6)),
+                (36, (px: -52, py: -322, body: -74, fA: 20.8, fR: 0.614, nx: 122, ny: -30, headAng: 14, cape: 4, tail: 122)),
+                (48, (px: -28, py: -308, body: -64, fA: 21, fR: 0.493, nx: 126, ny: -20, headAng: 22, cape: 10, tail: 134)),
             ],
         ),
         "grabbed": (
@@ -511,21 +523,27 @@
         "pummel": (
             len: 7, active: [(2, 2)],
             keys: [
-                (0, (like: "grip", px: -70, body: -84, headAng: -14, fR: 0.84, cape: -8)),
-                // Skull first.
-                (2, (like: "grip", px: 40, py: -300, body: -36, nx: 140, ny: 0, headAng: 46, fA: 40, fR: 0.7, cape: 30, sx: 1.04, face: "headRoar"), out),
-                (7, (like: "grip")),
+                // She rears back on her rear hoof and pulls the victim in.
+                (1, (like: "grip", px: -98, py: -320, body: -100, fA: 21.6, fR: 0.885, nx: 96, ny: -56, headAng: -34, lx: -200, rx: 128, ry: -58, ra: -16, cape: -30, tail: 70, sy: 1.03)),
+                // Skull first, in one line from the rear hoof to the horns.
+                (2, (like: "grip", px: 66, py: -288, body: -36, fA: -13.1, fR: 0.28, nx: 136, ny: -8, headAng: 68, lx: -262, ly: -48, la: 32, rx: 190, cape: 62, tail: 176, sx: 1.04, sy: 0.98, face: "headRoar"), lin),
+                (3.4, (px: 58, py: -284, body: -36, fA: -17, fR: 0.281, headAng: 54)),
+                (7, (like: "grip", px: -16, py: -298, body: -58, fA: 18.6, fR: 0.425, nx: 128, ny: -14, headAng: 26, cape: 16, tail: 140)),
             ],
         ),
         "throw_forward": (
             len: 52, active: [(30, 30)], fx: [(17, "dust", 1), (26, "dust", 2), (28, "leap", 1)], trail: [(pt: "horn", t: (23, 32), w: 54, ink: true, rate: 4)],
             keys: [
                 (0, (like: "grip")),
-                (8, (px: -70, py: -330, body: -84, nx: 110, ny: -36, headAng: 0, fA: -24, fR: 0.98, lx: -200, rx: 120, cape: -10, tail: 100), out),
+                // The weight goes down before the arm goes up.
+                (3.5, (px: -20, py: -292, body: -57, fA: 15.9, fR: 0.422, headAng: 30, cape: 16, tail: 138)),
+                (9, (px: -74, py: -336, body: -88, fA: -9.2, fR: 0.939, nx: 110, ny: -36, headAng: -4, lx: -200, rx: 120, cape: -14, tail: 98), out2),
                 // Head down, weight back, one hoof scrapes the ground.
                 (16, (px: -170, py: -262, body: -26, nx: 128, ny: 30, headAng: 62, fA: -30, fR: 1.02, lx: -270, rx: 60, ry: -90, ra: -14, cape: 40, tail: 150, sy: 0.95, face: "headGrit"), io),
                 (20, (px: -180, rx: 20, ry: -32, ra: 0, headAng: 68)),
                 (22, (px: -184, rx: 10)),
+                // Lets go as the horns come in.
+                (24, (fh: "open")),
                 (26, (px: 70, py: -262, body: -20, nx: 140, ny: 6, headAng: 36, fA: -210, fR: 0.8, lx: -240, ly: -40, la: 20, rx: 210, ry: -32, cape: 90, tail: 180, sx: 1.08, sy: 0.94, face: "headRoar"), in),
                 (30, (px: 90, py: -350, body: -74, nx: 110, ny: -80, headAng: -46, fA: -236, fR: 0.9, sx: 0.98, sy: 1.07, cape: 60, tail: 150), out2),
                 (37, (px: 70, py: -330, sx: 1, sy: 1, headAng: -34, fA: -270, lx: -170, ly: -32, la: 0, cape: 0, face: "headGrit")),
@@ -541,6 +559,7 @@
                 (20, (px: -30, py: -384, body: -92, nx: 100, ny: -60, headAng: -12, fA: -78, fR: 1.02, nA: -60, nR: 0.96, sy: 1.07, cape: -20, tail: 60), out2),
                 (25, (px: -40, py: -380, body: -98, headAng: -26, fA: -88, nA: -76, sy: 1.03)),
                 (34, (px: -30, py: -250, body: -158, nx: -20, ny: -96, headAng: -110, fA: -196, fR: 1.08, nA: -186, nR: 1.02, lx: -110, rx: 110, ry: -32, ra: 0, cape: -110, tail: 0, sx: 1.04, sy: 0.96, face: "headRoar"), in),
+                (36, (fh: "open")),
                 (39, (py: -244, sx: 1, sy: 1)),
                 (44, (px: -50, py: -270, body: -128, nx: 40, ny: -80, headAng: -50, fA: -120, nA: -90, cape: -30, face: "headGrit")),
                 (58, (like: "stand")),
@@ -551,9 +570,11 @@
             len: 60, active: [(34, 34)], fx: [(33, "dust", 1.2), (34, "ring", 1), (32, "plume", 0.66)], trail: [(pt: "farKnee", t: (5, 10), w: 44, ink: true, rate: 4), (pt: "bell", t: (28.5, 36), w: 110, dry: 0.1)],
             keys: [
                 (0, (like: "grip")),
-                (5, (px: -60, body: -74, fA: 14, fR: 0.8, rx: 60, ry: -60, bp: 0, rl: 46), out),
-                (9, (px: 0, py: -340, body: -84, nx: 100, ny: -20, headAng: 26, fA: 20, fR: 0.6, rx: 130, ry: -250, ra: 30, cape: 30), in2),
-                (13, (px: -20, py: -280, body: -62, fA: 40, fR: 0.8, rx: 130, ry: -32, ra: 0, sy: 0.94)),
+                (5, (px: -72, py: -326, body: -80, fA: 18.5, fR: 0.775, headAng: 4, rx: 60, ry: -60, bp: 0, rl: 46, cape: -8), out),
+                // Her fist brings the chest down on the knee.
+                (9, (px: 0, py: -340, body: -84, fA: 32.8, fR: 0.537, nx: 100, ny: -20, headAng: 26, rx: 130, ry: -250, ra: 30, cape: 30), in2),
+                (13, (px: -20, py: -280, body: -62, fA: 35.8, fR: 0.531, rx: 130, ry: -32, ra: 0, sy: 0.94)),
+                (17.5, (fh: "open")),
                 (18, (px: -30, py: -380, body: -86, nx: 100, ny: -60, headAng: -30, fA: -84, fR: 1.06, nA: 120, nR: 0.8, bA: 120, sy: 1.06, cape: 20, tail: 90), in2),
                 (25, (px: -80, py: -282, body: -70, nx: 120, ny: 4, headAng: -20, nA: 146, nR: 0.8, bA: 142, fA: -40, fR: 0.7, lx: -220, rx: 120, cape: 14, tail: 150, sy: 0.95), io),
                 (29, (px: -88, py: -276, nA: 152, bA: 152)),
@@ -568,10 +589,12 @@
             len: 60, active: [(38, 38)], fx: [(19, "dust", 2), (35, "dust", 2.4), (36, "ring", 1), (25, "engulf", 0.9)], trail: [(pt: "far", t: (14, 20), w: 34, ink: true, rate: 4), (pt: "bell", t: (30, 36), w: 110, dry: 0.1)],
             keys: [
                 (0, (like: "grip")),
+                (3.5, (px: -20, py: -292, body: -57, fA: 15.9, fR: 0.422, headAng: 30, cape: 16, tail: 138)),
                 (10, (px: -50, py: -376, body: -94, nx: 100, ny: -56, headAng: -14, fA: -62, fR: 1, rx: 140, ry: -90, ra: -10, cape: -12, tail: 70, sy: 1.06), out),
                 (14, (py: -382, fA: -70)),
                 (20, (px: 10, py: -236, body: -26, nx: 110, ny: 30, headAng: 50, fA: 22, fR: 0.86, nA: 150, nR: 0.3, rx: 180, ry: -32, ra: 0, lx: -210, cape: 74, tail: 170, sy: 0.92, sx: 1.05, face: "headRoar"), in),
                 (23, (py: -240, bp: 1, bx: 150, by: -276)),
+                (26, (fh: "open")),
                 (30, (px: -30, py: -372, body: -88, nx: 110, ny: -50, headAng: 10, fA: 60, fR: 0.7, nA: -70, nR: 1, bx: 250, by: -720, lx: -190, rx: 120, cape: -10, tail: 90, sy: 1.06, sx: 1, face: "headGrit"), io),
                 (32, (by: -730)),
                 (36, (px: 20, py: -262, body: -34, nx: 120, ny: 10, headAng: 44, nA: 40, nR: 0.9, bx: 372, by: -300, cape: 80, tail: 176, sy: 0.93, sx: 1.05, face: "headRoar"), in),
@@ -724,14 +747,17 @@
         ),
         // ------------------------------------------------------------ ground attacks
         "jab1": (
-            len: 27, active: [(7, 8)], fx: [(7, "dust", 0.6)], trail: [(pt: "near", t: (4.6, 8.5), w: 34, ink: true, rate: 5)],
+            len: 27, active: [(7, 8)], fx: [(7, "scuff", 0.6)], trail: [(pt: "near", t: (4.6, 8.5), w: 34, ink: true, rate: 5)],
             keys: [
-                (3, (px: -96, py: -322, body: -82, nx: 118, ny: -8, headAng: 14, nA: 172, nR: 0.34, nH: 0, fA: 30, fR: 0.7, cape: -10, tail: 96, face: "headGrit"), out),
-                (4.5, (px: -106, nA: 176, nR: 0.3, rx: 120, ry: -62)),
-                (5.5, (px: -56, nA: 74, nR: 0.36, body: -62), in),
-                (7, (px: 0, py: -304, body: -40, nx: 140, ny: -24, headAng: 16, nA: 12, nR: 1.12, fA: 130, fR: 0.5, rx: 160, ry: -32, lx: -190, cape: 38, tail: 160, sx: 1.04, face: "headRoar"), out),
-                (11, (px: 6, nR: 0.98, sx: 1, cape: 12)),
-                (16, (px: -14, nA: 20, nR: 0.7, body: -54, face: "headGrit")),
+                // Fist to the ribs, weight on the rear hoof, the other arm out in front.
+                (2.5, (px: -112, py: -318, body: -90, nx: 112, ny: -16, headAng: 10, nA: 176, nR: 0.36, nH: 0, fA: 12, fR: 0.76, rx: 116, ry: -64, ra: -14, cape: -14, tail: 92, face: "headGrit"), out),
+                (4, (px: -126, body: -95, nA: 182, nR: 0.31)),
+                // The hips leave first and the fist last, with the far shoulder thrown back.
+                (5.5, (px: -36, py: -300, body: -60, nA: 104, nR: 0.42, fA: 66, fR: 0.6, rx: 196, ry: -46, lx: -206), in2),
+                (7, (px: 44, py: -290, body: -34, nx: 138, ny: -50, headAng: 14, nA: 9, nR: 0.97, fA: 206, fR: 0.98, rx: 200, ry: -32, ra: 0, lx: -240, ly: -46, la: 28, cape: 50, tail: 170, sx: 1.05, face: "headRoar"), lin),
+                (9, (px: 58, py: -283, body: -28, headAng: 20, nA: 15, nR: 0.95, fA: 212)),
+                (13, (px: 50, py: -285, body: -31, nA: 19, nR: 0.9, sx: 1, cape: 16)),
+                (18, (px: 2, py: -306, body: -52, headAng: 18, nA: 28, nR: 0.64, fA: 94, fR: 0.62, lx: -196, ly: -32, la: 0, rx: 140, cape: 2, face: "headGrit")),
                 (27, (like: "stand")),
             ],
         ),
@@ -767,7 +793,7 @@
         // A pendulum on a long rope: the bell comes from high behind her, skims the floor, and its weight carries it up and
         // over her head before she lets it drop back in front.
         "tilt_forward": (
-            len: 46, active: [(15, 21)], fx: [(14, "dust", 1.3), (39, "dust", 1.3), (39, "ring", 0.7)], trail: [(pt: "bell", t: (13.4, 21.5), w: 116, dry: 0.1, rate: 1.4)],
+            len: 46, active: [(15, 21)], fx: [(14, "scuff", 1.3), (39, "scuff", 0.6), (39, "ring", 0.7)], trail: [(pt: "bell", t: (13.4, 21.5), w: 116, dry: 0.1, rate: 1.4)],
             keys: [
                 (6, (px: -118, py: -296, body: -84, headAng: 22, nA: 160, nR: 0.84, bp: 0, bA: 156, rl: 110, fA: -18, fR: 0.84, fH: 0, lx: -236, rx: 70, cape: 14, tail: 140, face: "headGrit", fh: "open"), out),
                 (11.5, (px: -146, py: -280, body: -94, headAng: 28, nA: 186, bA: 200, rl: 190, sy: 0.96)),
@@ -782,7 +808,7 @@
         ),
         // The bell is torn off the floor in front of her and draws half a circle over her head, down to her back.
         "tilt_up": (
-            len: 40, active: [(10, 17)], fx: [(8, "dust", 1), (34, "dust", 1), (34, "ring", 0.6)], trail: [(pt: "bell", t: (8.4, 17.5), w: 108, dry: 0.12, rate: 1.6)],
+            len: 40, active: [(10, 17)], fx: [(8, "scuff", 1), (34, "scuff", 0.6), (34, "ring", 0.6)], trail: [(pt: "bell", t: (8.4, 17.5), w: 108, dry: 0.12, rate: 1.6)],
             keys: [
                 (4.5, (px: -60, py: -262, body: -46, nx: 126, ny: 6, headAng: 36, nA: 44, nR: 0.46, fg: 1, cape: 18, tail: 146, sy: 0.93, sx: 1.03, bp: 1, bA: 90, face: "headGrit"), out),
                 (6.5, (px: -56, py: -254)),
@@ -800,15 +826,17 @@
                 (40, (like: "stand", nA: -301, bA: -270)),
             ],
         ),
-        // A stomp: the knee comes up to the chest and the whole ferry goes down with the hoof.
+        // A stomp: the knee comes up to the chest and the whole ferry goes down with the hoof. Her back stays clear of the leg,
+        // which lands straight and far in front of the skirt before the weight bends it.
         "tilt_down": (
-            len: 29, active: [(9, 11)], fx: [(9, "dust", 1.9), (24, "dust", 0.5)], trail: [(pt: "foot", t: (6, 9.6), w: 72, ink: true, rate: 3)],
+            len: 29, active: [(9, 11)], fx: [(9, "splinter", 1), (24, "scuff", 0.4)], trail: [(pt: "foot", t: (6, 9.6), w: 72, ink: true, rate: 3)],
             keys: [
-                (3, (px: -92, py: -318, body: -76, headAng: 26, lx: 70, ly: -150, la: 0, nA: 104, nR: 0.56, bp: 0, bo: 1, bA: 124, rl: 60, fA: 30, fR: 0.7, cape: 6, face: "headGrit"), out),
-                (6.4, (px: -104, py: -346, body: -96, nx: 108, ny: -44, headAng: -2, lx: 196, ly: -300, la: -34, rx: 10, nA: 140, bA: 164, fA: -46, fR: 0.86, cape: -18, sy: 1.05, sx: 0.98), out2),
-                (8.7, (px: 10, py: -250, body: -46, nx: 134, ny: 4, headAng: 40, lx: 236, ly: -32, la: 0, rx: -80, nA: 160, nR: 0.76, bA: 184, rl: 76, fA: 150, fR: 0.7, cape: 62, tail: 172, sy: 0.9, sx: 1.06, face: "headRoar"), in),
-                (12, (py: -262, sy: 0.98, sx: 1.01, bA: 196)),
-                (15, (px: -10, py: -276, body: -56, cape: 16, nA: 126, nR: 0.6, bA: 140, face: "headGrit")),
+                (3, (px: -100, py: -312, body: -82, headAng: 22, lx: 70, ly: -170, la: 6, nA: 104, nR: 0.56, bp: 0, bo: 1, bA: 124, rl: 60, fA: 6, fR: 0.72, cape: 6, face: "headGrit"), out),
+                (6.4, (px: -114, py: -344, body: -106, nx: 104, ny: -50, headAng: -8, lx: 200, ly: -336, la: -38, rx: -10, nA: 146, bA: 164, fA: -60, fR: 0.9, cape: -20, sy: 1.06, sx: 0.98), out2),
+                (8.7, (px: -6, py: -238, body: -100, nx: 112, ny: -30, headAng: 24, lx: 244, ly: -32, la: 0, rx: -150, ry: -50, ra: 30, nA: 168, nR: 0.86, bA: 184, rl: 76, fA: 26, fR: 0.8, cape: 40, tail: 150, sy: 0.97, sx: 1.02, face: "headRoar"), in),
+                (11, (px: 4, py: -232, body: -94, headAng: 30, bA: 192)),
+                (14, (px: 18, py: -240, body: -80, headAng: 30, sy: 0.99, sx: 1, bA: 180, cape: 24)),
+                (16, (px: 6, py: -266, body: -60, ry: -36, ra: 6, nA: 126, nR: 0.6, bA: 140, cape: 12, face: "headGrit")),
                 (19, (px: -50, py: -304, lx: 60, ly: -70, la: 10, rx: 60, bA: 110), io),
                 (23.5, (px: -62, py: -312, lx: -150, ly: -32, la: 0, rx: 86, bo: 0, bp: 1, bA: 90, nA: 56, nR: 0.53, fA: 58, cape: 14, sy: 1), io),
                 (29, (like: "stand")),
@@ -1076,6 +1104,39 @@
                 (32, (px: 44, py: -246, nA: 388, bA: 448, cape: 34, sy: 1, sx: 1), out),
                 (40, (px: -30, py: -300, body: -56, nA: 412, nR: 0.66, bp: 1, bA: 450, headAng: 28, fA: 50, fR: 0.7, rx: 120, lx: -200, cape: 8, face: "headGrit")),
                 (52, (like: "stand", nA: 419, bA: 450)),
+            ],
+        ),
+        // After a pull she has the victim at the end of an open hand, not in her fist: these two start their own way and end
+        // like the throws.
+        "mooring_back": (
+            len: 58, active: [(36, 36)], fx: [(22, "roller", 1), (33, "dust", 2)], trail: [(pt: "far", t: (23, 34), w: 44, ink: true, rate: 4)],
+            keys: [
+                (0, (like: "haul")),
+                (8, (px: 10, py: -250, body: -40, nx: 124, ny: 14, headAng: 36, fA: 34, fR: 0.66, nA: 26, nR: 0.8, bp: 1, sy: 0.93, cape: 24, tail: 150), out),
+                (12, (py: -244)),
+                (20, (px: -30, py: -384, body: -92, nx: 100, ny: -60, headAng: -12, fA: -78, fR: 1.02, nA: -60, nR: 0.96, sy: 1.07, cape: -20, tail: 60), out2),
+                (25, (px: -40, py: -380, body: -98, headAng: -26, fA: -88, nA: -76, sy: 1.03)),
+                (34, (px: -30, py: -250, body: -158, nx: -20, ny: -96, headAng: -110, fA: -196, fR: 1.08, nA: -186, nR: 1.02, lx: -110, rx: 110, ry: -32, ra: 0, cape: -110, tail: 0, sx: 1.04, sy: 0.96, face: "headRoar"), in),
+                (39, (py: -244, sx: 1, sy: 1)),
+                (44, (px: -50, py: -270, body: -128, nx: 40, ny: -80, headAng: -50, fA: -120, nA: -90, cape: -30, face: "headGrit")),
+                (58, (like: "stand")),
+            ],
+        ),
+        "mooring_up": (
+            len: 60, active: [(34, 34)], fx: [(33, "dust", 1.2), (34, "ring", 1), (32, "plume", 0.66)], trail: [(pt: "farKnee", t: (5, 10), w: 44, ink: true, rate: 4), (pt: "bell", t: (28.5, 36), w: 110, dry: 0.1)],
+            keys: [
+                (0, (like: "haul")),
+                (5, (px: -60, body: -74, fA: 14, fR: 0.8, rx: 60, ry: -60, bp: 0, rl: 46), out),
+                (9, (px: 0, py: -340, body: -84, nx: 100, ny: -20, headAng: 26, fA: 20, fR: 0.6, rx: 130, ry: -250, ra: 30, cape: 30), in2),
+                (13, (px: -20, py: -280, body: -62, fA: 40, fR: 0.8, rx: 130, ry: -32, ra: 0, sy: 0.94)),
+                (18, (px: -30, py: -380, body: -86, nx: 100, ny: -60, headAng: -30, fA: -84, fR: 1.06, nA: 120, nR: 0.8, bA: 120, sy: 1.06, cape: 20, tail: 90), in2),
+                (25, (px: -80, py: -282, body: -70, nx: 120, ny: 4, headAng: -20, nA: 146, nR: 0.8, bA: 142, fA: -40, fR: 0.7, lx: -220, rx: 120, cape: 14, tail: 150, sy: 0.95), io),
+                (29, (px: -88, py: -276, nA: 152, bA: 152)),
+                (33, (px: -30, py: -396, body: -80, nx: 110, ny: -66, headAng: -30, nA: -46, nR: 1, bA: -60, fA: 60, fR: 0.8, lx: -160, ly: -50, la: 26, rx: 90, ry: -46, ra: 20, cape: 40, tail: 80, sy: 1.1, sx: 0.95, face: "headRoar"), in2),
+                (39, (py: -368, nA: -62, bA: -86, sy: 1, sx: 1, ly: -32, la: 0, ry: -32, ra: 0, cape: -14)),
+                (48, (py: -330, nA: 10, nR: 0.7, bA: 40, fA: 20, fR: 0.7, headAng: 12, body: -72, bx: 372, bp: 0, face: "headGrit")),
+                (53, (bp: 1, bA: 90, nA: 50, py: -322), in2),
+                (60, (like: "stand")),
             ],
         ),
         // Two turns of the bell all around her at the end of its rope, then everything into the floor.

@@ -68,6 +68,9 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             v.actors[victim.to_u64()].hit(10.0 + power * 26.0)
             if !held {
                 v.actors[victim.to_u64()].crush(angle, 0.06 + 0.16 * power)
+            } else if struck.grip == sim.Grip.Upright && struck.partner == attacker && v.has_fist(content, attacker) {
+                // Nothing gives way behind the body: the fist holds it against the blow.
+                v.actors[victim.to_u64()].crush(90.0 - 90.0 * v.now.fighters[attacker.to_u64()].facing, 0.15)
             }
             // Not on every jab: it would only flicker.
             if power > 0.35 && v.options.flash {

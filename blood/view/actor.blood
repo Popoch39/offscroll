@@ -9,6 +9,8 @@ const TELEPORT: f32 = 12.0
 const DYE: f32 = 0.045
 /// Seconds the glint of a fast fall lasts.
 const GLINT: f32 = 0.24
+/// Farthest a held body follows the hand that holds it, in paint units.
+const TETHER: f32 = 110.0
 
 pub struct Actor {
     pub slot: u8
@@ -54,6 +56,9 @@ pub struct Actor {
     swing: Option<Swing>
     /// In someone's hands on the last frame.
     held: bool
+    /// How far the hand that holds the body has moved it, and how fast, in paint space.
+    hung: [f32; 2]
+    hung_speed: [f32; 2]
     /// The move whose dash line is being drawn: its serial and index.
     slip: Option<(u16, u8)>
     /// Seconds since a fast fall started, while its glint shows.
@@ -167,6 +172,8 @@ pub fn Actor.new(slot: u8, look: content.FighterLook, atlas: draw.Atlas, f: sim.
         fade: .None,
         swing: .None,
         held: false,
+        hung: [0.0; 2],
+        hung_speed: [0.0; 2],
         slip: .None,
         glint: .None,
         frozen: false,
@@ -186,6 +193,8 @@ pub fn Actor.reset(mut a: Actor, mut fx: Effects) {
     a.fade = .None
     a.swing = .None
     a.held = false
+    a.hung = [0.0; 2]
+    a.hung_speed = [0.0; 2]
     a.glint = .None
     a.anim = std.u64.MAX
     a.squash = Wobble {}
@@ -274,7 +283,7 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         a.end_strokes(mut fx)
     }
     let last = a.at
-    a.at = feet(m.before, f, alpha)
+    a.at = add(feet(m.before, f, alpha), a.hung)
     let flown: [f32; 2] = if cut || m.dt <= 0.0 { [0.0, 0.0] } else { [(a.at[0] - last[0]) / m.dt, (a.at[1] - last[1]) / m.dt] }
     let turned = a.facing != f.facing
     a.facing = f.facing
@@ -380,7 +389,9 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         let dt = if frozen { ticks_skipped / sim.TICKS_PER_SECOND.to_f32() } else { m.dt }
         // A blow does not wait for the flesh: the freeze shows the whole of its pose, and the body gives way after it.
         if frozen && f.action == sim.Action.Hitstun { a.supple.settle() }
-        a.supple.step(mut a.pose, strain(m.before, f, def), dt)
+        let strain = strain(m.before, f, def)
+        strain.velocity = add(strain.velocity, [a.hung_speed[0] * a.facing, a.hung_speed[1]])
+        a.supple.step(mut a.pose, strain, dt)
         a.live(m, look, to.anim, turned, dt)
         let ground = ground_below(m.floors, a.at)
         if ground is .Some(depth) && a.climbs(look, f, depth) { ground = .None }
@@ -411,6 +422,27 @@ fn Actor.live(mut a: Actor, m: Moment, look: content.FighterLook, anim: u64, tur
     a.life.step(look, m.now, m.floors, Mood { rival, quiet: m.quiet, waits, turned }, mut a.pose, dt)
     let head = look.rig.point(a.plain, "head").unwrap_or([0.0, -300.0])
     a.head = [a.at[0] + head[0] * a.facing, a.at[1] + head[1]]
+}
+
+/// How far the hand of a holder is from where it was when it took hold, in paint space. Only for a skeleton that names its
+/// `grip`: the simulation keeps the victim in one place, and the hand would slide on it.
+fn Actor.pull(a: Actor, look: content.FighterLook) -> [f32; 2] {
+    let .Some(hand) = look.rig.point(a.pose, "grip") else { return [0.0; 2] }
+    let caught = rig.Pose {}
+    look.sample(sim.Pose.new(sim.Anim.GrabHold, 1.0), mut caught)
+    let .Some(from) = look.rig.point(caught, "grip") else { return [0.0; 2] }
+    let way: [f32; 2] = [(hand[0] - from[0]) * a.facing, hand[1] - from[1]]
+    let far = length(way)
+    if far > TETHER { [way[0] * TETHER / far, way[1] * TETHER / far] } else { way }
+}
+
+/// Hangs the body from a hand that has moved this far, or gives it back to the simulation without one. For drawing only.
+fn Actor.hang(mut a: Actor, hand: Option<[f32; 2]>, dt: f32) {
+    if dt <= 0.0 { return }
+    let last = a.hung
+    a.hung = hand ?? mix([0.0; 2], a.hung, (-dt * 24.0).exp())
+    a.at = add(a.at, sub(a.hung, last))
+    a.hung_speed = [(a.hung[0] - last[0]) / dt, (a.hung[1] - last[1]) / dt]
 }
 
 /// An attack from the ledge is on the stage at once, while the body still climbs from below its floor.
@@ -536,6 +568,8 @@ fn Actor.play_cues(
         match cue.name {
             "dust" if own_dust && info.looping => fx.stride(a.at, cue.strength * heavy, -a.facing),
             "dust" if own_dust => fx.dust(a.at, cue.strength * heavy, 0.0),
+            "scuff" => fx.scuff(a.at, cue.strength * heavy),
+            "splinter" => fx.splinter([a.point(look, "foot").unwrap_or(a.at)[0], a.at[1]], cue.strength * heavy, a.facing),
             "puddle" if own_dust => fx.puddle(a.at, a.slot),
             "charge" => a.gather(look, mut fx),
             "slip" => {

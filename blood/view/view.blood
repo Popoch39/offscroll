@@ -222,6 +222,7 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
         v.actors[i].puppet.light(v.now.fighters[i].rows)
         v.actors[i].step(moment, mut v.effects)
     }
+    for i in 0..sim.MAX_FIGHTERS { v.hang(content, i, dt) }
 
     v.show_strikes(content)
 
@@ -267,6 +268,22 @@ priv fn View.nearest_rival(mut v: View, i: u64) -> Option<[f32; 2]> {
 priv fn View.is_quiet(v: View, i: u64) -> bool {
     for k in 0..sim.MAX_FIGHTERS { if k != i && v.actors[k].visible && v.actors[k].life.blinks() { return false } }
     true
+}
+
+/// Whether the skeleton of a fighter names the hand that its victims hang from.
+fn View.has_fist(v: View, content: content.Content, i: u8) -> bool {
+    content.fighters[v.now.fighters[i.to_u64()].def.to_u64()].rig.point(rig.Pose {}, "grip").is_some()
+}
+
+/// A victim held upright goes where the fist of its holder goes.
+fn View.hang(mut v: View, content: content.Content, victim: u64, dt: f32) {
+    let f = v.now.fighters[victim]
+    let by = f.partner.to_u64()
+    let hand: Option<[f32; 2]> = .None
+    if f.action == sim.Action.Grabbed && f.grip == sim.Grip.Upright && by < sim.MAX_FIGHTERS {
+        hand = .Some(v.actors[by].pull(content.fighters[v.now.fighters[by].def.to_u64()]))
+    }
+    v.actors[victim].hang(hand, dt)
 }
 
 fn View.paint_match(mut v: View, content: content.Content, alpha: f32, overlay: Overlay, mut list: draw.DrawList) {

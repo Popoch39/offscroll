@@ -273,7 +273,7 @@
         ),
         (
             // Her back throw, out of the hook: harder.
-            id: "MooringBack", kind: Throw, name: "Man Overboard", clip: "throw_back", total: 58, landing: Continue,
+            id: "MooringBack", kind: Throw, name: "Man Overboard", clip: "mooring_back", total: 58, landing: Continue,
             about: "Her back throw out of the hook, only harder.",
             throw: (
                 release: 36,
@@ -292,7 +292,7 @@
         ),
         (
             // Her up throw, out of the hook: harder.
-            id: "MooringUp", kind: Throw, name: "High Tide", clip: "throw_up", total: 60, landing: Continue,
+            id: "MooringUp", kind: Throw, name: "High Tide", clip: "mooring_up", total: 60, landing: Continue,
             about: "Her up throw out of the hook, only harder.",
             throw: (
                 release: 34,
@@ -376,8 +376,9 @@
                 release: 30,
                 holds: [
                     (1, (offset: (10.13, 0))),
-                    (9, (by: Some("far"), offset: (1.5, -0.75), grip: Carried, turn: 8, ease: out)),
-                    (22, (by: Some("far"), offset: (1.5, -1.5), grip: Carried, turn: 20)),
+                    (4, (by: Some("far"), offset: (1.6, -1.6), grip: Carried, turn: 4, ease: out)),
+                    (9, (by: Some("far"), offset: (1.4, -2.2), grip: Carried, turn: 8)),
+                    (22, (by: Some("far"), offset: (1.4, -2.2), grip: Carried, turn: 20)),
                     (26, (by: Some("brow"), offset: (3.75, 0.75), grip: Carried, turn: 54, ease: in2)),
                     (30, (by: Some("brow"), offset: (3.75, 4.5), grip: Carried, turn: 110)),
                 ],
@@ -393,11 +394,12 @@
                 release: 36,
                 holds: [
                     (1, (offset: (10.13, 0))),
-                    (9, (by: Some("far"), offset: (1.5, 0), grip: Carried, turn: 0, ease: out)),
-                    (20, (by: Some("far"), offset: (0, 3), grip: Carried, turn: -70, ease: out2)),
-                    (25, (by: Some("far"), offset: (-0.75, 3), grip: Carried, turn: -84)),
-                    // Already flat on the way down: head first, the body would go through the floor.
-                    (33, (offset: (-11.25, 5.25), grip: Carried, turn: -256, ease: in2)),
+                    (4, (by: Some("far"), offset: (1.6, -1.6), grip: Carried, turn: 0, ease: out)),
+                    (9, (by: Some("far"), offset: (1.4, -1.6), grip: Carried, turn: 0)),
+                    (20, (by: Some("far"), offset: (1.5, 2.2), grip: Carried, turn: -70, ease: out2)),
+                    (25, (by: Some("far"), offset: (0.8, 2.4), grip: Carried, turn: -84)),
+                    // Her fist takes the body all the way. Already flat on the way down: head first, it would go through the floor.
+                    (33, (by: Some("far"), offset: (0.8, -2.2), grip: Carried, turn: -256, ease: in2)),
                     (34, (offset: (-11.25, 0), grip: Crushed, turn: -270)),
                 ],
                 blows: [(34, (damage: 7, hitlag: 1.6))],
@@ -412,8 +414,9 @@
                 release: 34,
                 holds: [
                     (1, (offset: (10.13, 0))),
-                    (9, (by: Some("farKnee"), offset: (3, 1.5), grip: Carried, turn: -24, ease: out2)),
-                    (13, (by: Some("far"), offset: (1.5, 0.75), grip: Carried, turn: -10)),
+                    (4, (by: Some("far"), offset: (1.6, -1.6), grip: Carried, turn: -4, ease: out)),
+                    (9, (by: Some("far"), offset: (1.4, -1.4), grip: Carried, turn: -20)),
+                    (13, (by: Some("far"), offset: (1.4, -1.6), grip: Carried, turn: -10)),
                     (18, (by: Some("far"), offset: (0.75, 3), grip: Carried, turn: 40, ease: in2)),
                     (25, (offset: (6.75, 33), grip: Carried, turn: 170, ease: out2)),
                     (34, (by: Some("bell"), offset: (0, 2.25), grip: Carried, turn: 330, ease: in2)),
@@ -430,8 +433,10 @@
                 release: 38,
                 holds: [
                     (1, (offset: (10.13, 0))),
-                    (10, (by: Some("far"), offset: (0, 2.25), grip: Carried, turn: 74, ease: out2)),
-                    (14, (by: Some("far"), offset: (0, 2.25), grip: Carried, turn: 84)),
+                    (4, (by: Some("far"), offset: (1.6, -1.6), grip: Carried, turn: 10, ease: out)),
+                    // By the chest: the legs hang on her side.
+                    (10, (by: Some("far"), offset: (-3.6, 1.2), grip: Carried, turn: 74, ease: out2)),
+                    (14, (by: Some("far"), offset: (-3.6, 1.2), grip: Carried, turn: 84)),
                     (20, (offset: (9.38, 0), grip: Crushed, turn: 90, ease: in2)),
                 ],
                 blows: [(20, (damage: 4, hitlag: 1)), (36, (damage: 3, hitlag: 1.6))],

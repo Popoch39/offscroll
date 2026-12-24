@@ -127,7 +127,10 @@ fn View.show_strikes(mut v: View, content: content.Content) {
         if bare_stretch(shape, v.scratch) is .Some((from, to)) {
             // The ends of the hitbox are round, those of the stroke are thin.
             let end = polar(angle_of(sub(to, from)), radius)
-            v.effects.slash(sub(from, end), add(to, end), radius, 0.34, Tint.pigment(slot), 0.0)
+            // A heavy blow into the floor leaves a crack in it rather than a stroke above it.
+            let low = strike.paint == .Water && strike.by.grounded() && shape.a.y - strike.by.pos.y < shape.r
+            let width = if low { radius * 0.4 } else { radius }
+            v.effects.slash(sub(from, end), add(to, end), width, 0.34, Tint.pigment(slot), 0.0)
         }
     }
     v.strikes.clear()

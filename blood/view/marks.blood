@@ -91,7 +91,7 @@ pub fn Effects.parry(mut fx: Effects, at: [f32; 2], slot: u8) {
 pub fn Effects.clank(mut fx: Effects, at: [f32; 2], power: f32) {
     fx.flash(at, 1.3 + power, 0.12)
     fx.shine(at, [220.0 + power * 160.0; 2], 45.0, 0.26, 0)
-    fx.grit(at, -90.0, 1.6 + power)
+    fx.grit(at, -90.0, 1.6 + power, 1.0)
     for toward in [-90.0f32, 90.0] {
         let front = Front {
             radius: (40.0, 260.0 + power * 220.0),
