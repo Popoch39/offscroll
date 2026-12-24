@@ -61,6 +61,20 @@ priv struct Watch {
     charging: bool = false
     /// Tick of the last dash that was heard.
     dash: Option<u32> = .None
+    /// The blows this fighter is taking.
+    flurry: Flurry = Flurry {}
+}
+
+/// The hits of one move on one victim, and the moves of the combo they belong to.
+@derive(Copy)
+priv struct Flurry {
+    by: u8 = 0xff
+    /// `Fighter.action_serial` of the attacker.
+    serial: u16 = 0
+    /// Hits of this move so far.
+    hits: u16 = 0
+    /// Moves of this combo so far.
+    moves: u16 = 0
 }
 
 /// A recently heard event.
@@ -140,9 +154,12 @@ pub fn Control.cues(mut c: Control, def: u64, names: [str]) {
     c.cues[def] = move own
 }
 
-/// Hits in a row that each fighter has taken with no way out, this tick included. Call before `events`: each hit of a
+/// Hits in a row that each fighter has taken with no way out, this tick included. Call before `events`: each move of a
 /// combo plays a note above the last one.
-pub fn Control.chains(mut c: Control, hits: [u16; 4]) { c.chains = hits }
+pub fn Control.chains(mut c: Control, hits: [u16; 4]) {
+    c.chains = hits
+    for i in 0..sim.MAX_FIGHTERS { if hits[i] == 0 { c.watch[i].flurry.moves = 0 } }
+}
 
 /// Call after every tick, even with no events: attack whooshes are timed from the state. Online, ticks may be
 /// missing: a sound whose frame was skipped is caught up, unless it is too late for it.

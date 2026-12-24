@@ -317,22 +317,22 @@ priv fn scribe_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
         .ScribePat => {
             // A small fist: short, dry, a dab of ink.
             let t = recipe(sound, take, rate, 0.3)
-            slap(mut t, 0.0, 2100.0 + 90.0 * n, 1.0)
-            splat(mut t, 0.002, 0.15, 0.5)
+            slap(mut t, 0.0, 1250.0 + 60.0 * n, 0.8)
+            splat(mut t, 0.002, 0.4, 0.9)
             t.finish(-18.0)
         }
         .ScribeEdge => {
             // The wet stroke first, then the sheet it opened.
             let t = recipe(sound, take, rate, 0.7)
-            let top = t.vary(6600.0, 0.1)
-            t.air(Air { path: [2300.0, top, 2600.0], q: 0.9, length: 0.1, rise: 0.05, gain: 0.9 })
-            splat(mut t, 0.0, 0.45, 0.8)
-            tear(mut t, 0.012, 0.13 + 0.01 * n, 0.55)
+            let top = t.vary(4600.0, 0.1)
+            t.air(Air { path: [1500.0, top, 1700.0], q: 0.9, length: 0.1, rise: 0.05, gain: 0.7 })
+            splat(mut t, 0.0, 0.7, 1.1)
+            tear(mut t, 0.012, 0.13 + 0.01 * n, 0.4)
             t.ring(
                 BLADE,
                 Ring {
                     at: 0.002,
-                    pitch: D7 * pick([1.0, 1.122, 0.944, 1.06], take),
+                    pitch: D6 * pick([1.0, 1.122, 0.944, 1.06], take),
                     decay: 0.8,
                     beat: 9.0,
                     bright: 1.0,
@@ -340,7 +340,7 @@ priv fn scribe_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
                 },
             )
             t.aside { mut t =>
-                t.air(Air { path: [3000.0, 7800.0, 3400.0], q: 0.8, length: 0.16, rise: 0.1, gain: 0.5 })
+                t.air(Air { path: [2200.0, 5600.0, 2500.0], q: 0.8, length: 0.16, rise: 0.1, gain: 0.4 })
             }
             t.finish(-15.0)
         }
