@@ -136,7 +136,7 @@ priv const PINS: [(str, u64); 8] = [
     ),
     (
         "Vellum",
-        12580527693980298030,
+        1180927198780206617,
     ),
     (
         "Unfinished Scroll",
