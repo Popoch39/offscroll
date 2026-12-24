@@ -565,7 +565,11 @@ fn Actor.play_cues(
             }
             "splash" => fx.splash(a.at, cue.strength, a.slot),
             "whirl" => fx.whirl([a.at[0], a.at[1] - 190.0 * cue.strength], cue.strength, a.slot),
-            "tug" => fx.flare(a.point(look, "near").unwrap_or(a.at), cue.strength, a.slot),
+            "thrust" => {
+                let from = a.point(look, "chest").unwrap_or(a.at)
+                fx.thrust(from, a.weapon(look).unwrap_or(from), cue.strength, a.slot)
+            }
+            "tug" => fx.haul(a.point(look, "near").unwrap_or(a.at), a.facing, cue.strength, a.slot),
             "crown" => fx.crown([a.at[0], a.at[1] - 300.0], cue.strength, a.slot),
             "burst" => {
                 if a.weapon(look) is .Some(at) {

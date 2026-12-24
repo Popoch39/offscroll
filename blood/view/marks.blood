@@ -477,6 +477,49 @@ pub fn Effects.roar(mut fx: Effects, at: [f32; 2], radius: f32, facing: f32, slo
     fx.spray(at, way, Spray { count: 7, speed: 2200.0, spread: 34.0, radius: 9.0, tint: .None, slot })
 }
 
+/// A thrust: one loaded stroke along the limb that goes a little further than it, between two thin ones.
+pub fn Effects.thrust(mut fx: Effects, from: [f32; 2], to: [f32; 2], strength: f32, slot: u8) {
+    let angle = angle_of(sub(to, from))
+    let tip = add(to, polar(angle, 150.0 * strength))
+    let seed = fx.dice.range(0.0, 5.0)
+    let tint = Tint.pigment(slot)
+    // Straight, unlike a cut: the limb lies along it.
+    fx.slashes.push(Slash { from, to: tip, bow: 0.0, jag: 0.0, flick: true, width: 58.0 * strength, tint, seed, age: 0.0, life: 0.3 })
+    for side in [-1.0f32, 1.0] {
+        let off = polar(angle + 90.0 * side, 58.0 * strength)
+        let start = add(mix(from, to, 0.35), off)
+        let end = add(mix(from, tip, 0.86), [off[0] * 0.7, off[1] * 0.7])
+        fx.cut(start, end, 11.0 * strength, 0.22, Tint.ink(slot))
+    }
+}
+
+/// A pull: strokes laid flat along the way the hands come from, one of them heavy, and what they tear off the paper.
+pub fn Effects.haul(mut fx: Effects, at: [f32; 2], facing: f32, strength: f32, slot: u8) {
+    for (rise, far, near, width, ink) in [
+        (0.0f32, 760.0f32, 40.0f32, 40.0f32, false),
+        (-62.0, 560.0, 150.0, 13.0, true),
+        (54.0, 640.0, 210.0, 13.0, true),
+    ] {
+        let from = [at[0] + facing * near * strength, at[1] + rise * 0.6 * strength]
+        let to = [at[0] + facing * far * strength, at[1] + rise * strength]
+        let seed = fx.dice.range(0.0, 5.0)
+        fx.slashes.push(Slash {
+            from,
+            to,
+            bow: 0.0,
+            jag: 0.0,
+            flick: true,
+            width: width * strength,
+            tint: Tint { slot, ink },
+            seed,
+            age: 0.0,
+            life: 0.34,
+        })
+    }
+    let way = if facing < 0.0 { 0.0 } else { 180.0 }
+    fx.spray(at, way, Spray { count: 9, speed: 1700.0 * strength, spread: 16.0, radius: 9.0, tint: .None, slot })
+}
+
 /// The gold flares between the pieces of a blade.
 pub fn Effects.flare(mut fx: Effects, at: [f32; 2], strength: f32, slot: u8) {
     fx.ring(at, (40.0 * strength, 250.0 * strength), 22.0 * strength, 0.2, Tint.pigment(slot))

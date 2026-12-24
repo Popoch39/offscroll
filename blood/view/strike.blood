@@ -30,7 +30,7 @@ enum Paint {
     Roar,
     /// The river, for a blast around the bell.
     Water,
-    /// The body of a ball, however big: nothing to add.
+    /// The body itself, a ball or an open crest, however big: nothing to add.
     Body,
 }
 
@@ -68,7 +68,7 @@ priv fn painted_by(content: content.Content, f: sim.Fighter, frame: u16) -> Pain
     let def = f.def.to_u64()
     let bare = match content.game.fighters[def].mechanic {
         .Echo { .. } => Paint.Water,
-        .Downhill(_) => Paint.Body,
+        .Downhill(_) | .Threads(_) => Paint.Body,
         _ => Paint.Bare,
     }
     let paint = bare
