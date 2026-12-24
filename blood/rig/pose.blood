@@ -12,14 +12,14 @@ enum P {
     Px, Py, Body, Nx, Ny, HeadAng, Fg,
     BA, Rl, Bx, By, Bp, Bo, Cape, Tail,
     K1, K2, Jw, Ear, Br, Wd,
-    SA, Az, Aw, Sp, Gp, Fo, Pl, Plx, Sb, Gd,
+    SA, Az, Aw, Sp, Gp, Fo, Pl, Plx, Sb, Gd, Lo,
     Rot, Sx, Sy, Yaw, Vis, Mx, My,
     Qu, Qs, Ql, Qk, Qa, Nq, Nd,
     Kn, Ts, Fl, Ro, Op, Fm,
 }
 
 /// The name of each value in the files, in the order of [[P]].
-priv const PARAMS: [str; 82] = [
+priv const PARAMS: [str; 83] = [
     "hx", "hy", "a1", "a2", "a3", "st", "hd",
     "nA", "nR", "nH", "nB", "fA", "fR", "fH", "fB",
     "lx", "ly", "la", "lb", "rx", "ry", "ra", "rb",
@@ -27,7 +27,7 @@ priv const PARAMS: [str; 82] = [
     "px", "py", "body", "nx", "ny", "headAng", "fg",
     "bA", "rl", "bx", "by", "bp", "bo", "cape", "tail",
     "k1", "k2", "jw", "ear", "br", "wd",
-    "sA", "az", "aw", "sp", "gp", "fo", "pl", "plx", "sb", "gd",
+    "sA", "az", "aw", "sp", "gp", "fo", "pl", "plx", "sb", "gd", "lo",
     "rot", "sx", "sy", "yaw", "vis", "mx", "my",
     "qu", "qs", "ql", "qk", "qa", "nq", "nd",
     "kn", "ts", "fl", "ro", "op", "fm",
@@ -98,7 +98,7 @@ pub fn Hand.parse(name: str) -> Option<Hand> {
 @derive(Copy, Eq)
 pub struct Pose {
     /// Indexed by [[P]].
-    pub values: [f32; 82] = [0.0; 82]
+    pub values: [f32; 83] = [0.0; 83]
     pub face: Face = Face.Calm
     pub near_hand: Hand = Hand.Fist
     pub far_hand: Hand = Hand.Fist

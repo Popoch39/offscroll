@@ -238,7 +238,7 @@ priv fn draw_chain(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, j: BrameJo
 
 pub fn BrameParts.draw(p: BrameParts, s: BrameSprings, atlas: draw.Atlas, q: Pose, posed: BrameJoints, k: f32, mut list: draw.DrawList) {
     let j = s.loosened(posed, k)
-    let flex = s.flex.at(k)
+    let flex = s.flex.at(k) * (1.0 - s.loose)
     let line: [[f32; 2]; 24] = [[0.0; 2]; 24]
     let skull = j.skull()
     let behind = q.get(.Sb) > 0.5 || is_beyond(q)

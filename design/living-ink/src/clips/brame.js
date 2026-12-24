@@ -5,7 +5,7 @@
 //   nA nR nB: near arm (angle, reach, elbow side); fA fR fB fH: far arm when it is free, fg: how firmly it holds the hilt;
 //   sA: sword direction; az: turn of arm and sword around him (0 in front, 90 towards us, 180 behind, 270 away from us); aw: how much further the wrist turns the blade: it trails the hands, then overtakes them; sp: how far the gold lets its three pieces apart; gp: near hand from guard (0) to pommel (1); fo: far hand from the near one;
 //   gd: the sword stays above the ground; a swing that would dig into it comes towards us instead, so the blade shortens;
-//   pl: the point of the sword is stuck in the ground at plx, and both hands follow it; sb: sword drawn behind the body;
+//   pl: the point of the sword is stuck in the ground at plx, and both hands follow it; sb: sword drawn behind the body; lo: he hardly holds the sword any more, which hangs and drags under its own weight;
 //   lx ly la / rx ry ra: near and far sole and its pitch; lb rb: knee side; rot sx sy yaw mx my: whole body.
 
 // He is drawn at the size of the painting; this brings him between Zibel and Ghanta. Every clip is written before scaling.
@@ -13,7 +13,7 @@ const BRAME_SIZE = .93;
 
 const BRAME_BASE = {
   px: -30, py: -312, a1: -86, a2: -76, a3: -68, k1: -60, k2: -52, hd: 16, jw: 0, ear: 0, tw: -.35, br: 1, wd: 0, gd: 0,
-  nA: 44, nR: .8, nB: 1, fA: 154, fR: .84, fB: 1, fH: 0, fg: 0, sA: -44, az: 0, aw: 0, sp: 0, gp: 0, fo: -46, pl: 0, plx: 178, sb: 0,
+  nA: 44, nR: .8, nB: 1, fA: 154, fR: .84, fB: 1, fH: 0, fg: 0, sA: -44, az: 0, aw: 0, sp: 0, gp: 0, fo: -46, pl: 0, plx: 178, sb: 0, lo: 0,
   lx: 112, ly: 0, la: 0, lb: -1, rx: -152, ry: 0, ra: 6, rb: -1, rot: 0, sx: 1, sy: 1, yaw: 1, vis: 1, mx: 0, my: 0, face: 'head', fh: 'open',
 };
 // His guard, where every move starts and ends: a fencer's. Hooves wide apart, knees bent, the sword shoulder forward with the
