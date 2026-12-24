@@ -15,9 +15,28 @@ priv const GHANTA_SHIN: f32 = 175.0
 priv const BELL: [f32; 3] = [288.0, 142.0, 270.0]
 priv const GHANTA_SOLE: f32 = 14.0
 
+/// Her back, from the hips (0) to the horns: a frame that curves. Straight in the simulation, bent by her weight on screen.
+@derive(Copy)
+struct Trunk {
+    frame: Frame
+    /// Degrees between the direction of the hips and that of the shoulders.
+    bend: f32 = 0.0
+}
+
+/// How far up the bend is complete.
+priv const TRUNK: f32 = 340.0
+
+pub fn Trunk.at(t: Trunk, x: f32, y: f32) -> [f32; 2] {
+    if t.bend == 0.0 { return t.frame.at(x, y) }
+    let up = x.max(0.0)
+    let curve = num.to_radians(t.bend) / TRUNK
+    let (s, c) = sin_cos(t.bend * up / TRUNK)
+    t.frame.at(x - y * s, curve * up * up * 0.5 + y * c)
+}
+
 @derive(Copy)
 struct GhantaJoints {
-    body: Frame
+    body: Trunk
     body_angle: f32
     turn: f32
     near_arm: [[f32; 2]; 3]
@@ -99,7 +118,7 @@ priv fn ghanta_joints(q: Pose) -> GhantaJoints {
     let turn = q.get(.Rot)
     let pelvis: [f32; 2] = [q.get(.Px), q.get(.Py)]
     let body_angle = q.get(.Body) + turn
-    let body = Frame.new(pelvis, body_angle)
+    let body = Trunk { frame: Frame.new(pelvis, body_angle) }
 
     let shoulder = body.at(262.0, 26.0)
     let (elbow, hand) = limb(shoulder, q.get(.NA) + turn, q.get(.NR), GHANTA_ARM, GHANTA_ARM, q.get(.NB))
@@ -139,6 +158,23 @@ priv fn ghanta_joints(q: Pose) -> GhantaJoints {
         tail: body.at(-40.0, -130.0),
         bell_angle: q.get(.BA) + turn,
     }
+}
+
+/// The same body with its back bent. The hands stay where the pose puts them, and the feet too.
+pub fn GhantaJoints.bent_by(j: GhantaJoints, q: Pose, degrees: f32) -> GhantaJoints {
+    let out = j
+    out.body.bend = degrees
+    let near = out.body.at(262.0, 26.0)
+    let far = out.body.at(276.0, 128.0)
+    let (elbow, hand) = limb_to(near, j.near_arm[2], GHANTA_ARM, GHANTA_ARM, q.get(.NB))
+    let (far_elbow, far_hand) = limb_to(far, j.far_arm[2], GHANTA_ARM, GHANTA_ARM, q.get(.FB))
+    out.near_arm = [near, elbow, hand]
+    out.far_arm = [far, far_elbow, far_hand]
+    let was = j.body.at(340.0, 40.0)
+    let now = out.body.at(340.0, 40.0)
+    out.head = [j.head[0] + now[0] - was[0], j.head[1] + now[1] - was[1]]
+    out.head_angle = j.head_angle + degrees * 0.7
+    out
 }
 
 priv fn ghanta_lowest(j: GhantaJoints, visit: ([f32; 2], f32) -> ()) {
@@ -275,6 +311,12 @@ struct GhantaSprings {
     flutter: Clock = Clock {}
     wind: [f32; 2] = [0.0; 2]
     head: [f32; 2] = [0.0; 2]
+    /// The wind of the last moments: only a change of pace bends her back.
+    calm: [f32; 2] = [0.0; 2]
+    bend: Swing = Swing {}
+    haul: [f32; 2] = [0.0; 2]
+    lean: f32 = 0.0
+    bows: [Bow; 4] = [Bow {}; 4]
     floor: f32 = std.f32.MAX
 }
 
@@ -360,7 +402,41 @@ priv fn GhantaSprings.step_bell(mut s: GhantaSprings, q: Pose, j: GhantaJoints, 
     s.tilt[0] = s.tilt[0].clamp(s.bell[0] - 38.0, s.bell[0] + 38.0)
 }
 
-pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: Air) {
+/// The joints as they are drawn. Hitboxes and hurtboxes stay those of the clip.
+pub fn GhantaSprings.loosened(s: GhantaSprings, q: Pose, j: GhantaJoints, blend: f32) -> GhantaJoints {
+    let out = j.bent_by(q, s.bend.at(blend))
+    out.near_arm = bowed(s.bows[0], out.near_arm, blend)
+    out.far_arm = bowed(s.bows[1], out.far_arm, blend)
+    out.near_leg = bowed(s.bows[2], j.near_leg, blend)
+    out.far_leg = bowed(s.bows[3], j.far_leg, blend)
+    out
+}
+
+/// Her shoulders are late on her hips, and the bell pulls on them.
+priv fn step_back(mut s: GhantaSprings, j: GhantaJoints, air: Air) {
+    if air.first { s.calm = s.wind }
+    if air.first || air.fresh { s.lean = j.body_angle }
+    s.calm = mix(s.calm, s.wind, 1.0 - num.expf(-air.h * 7.0))
+    let rush: [f32; 2] = [s.wind[0] - s.calm[0], s.wind[1] - s.calm[1]]
+    let speed = near_zero(j.body_angle - s.lean) / air.h
+    s.lean = j.body_angle
+    if speed.abs() > 6000.0 { speed = 0.0 }
+    // The bell drags the shoulders after it, across the back.
+    let (sin, cos) = sin_cos(j.body_angle)
+    let heavy = s.haul[0] * -sin + s.haul[1] * cos
+    let goal = rush[0] * -0.0042 - rush[1] * 0.0026 - speed * 0.034 + heavy * 0.0021
+    set_swing(mut s.bend, air, goal.clamp(-19.0, 19.0), 3.6, 0.4)
+    let limbs: [[[f32; 2]; 2]; 4] = [
+        [j.near_arm[0], j.near_arm[2]],
+        [j.far_arm[0], j.far_arm[2]],
+        [j.near_leg[0], j.near_leg[2]],
+        [j.far_leg[0], j.far_leg[2]],
+    ]
+    step_bows(mut s.bows, limbs, [34.0, 18.0], air)
+}
+
+pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, posed: GhantaJoints, air: Air) {
+    let j = posed
     let h = air.h
     s.floor = air.floor - GHANTA_SOLE
     if !air.drawn {
@@ -375,6 +451,8 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
     s.head = j.head
     if speed[0].abs() + speed[1].abs() < 90_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-h * 30.0)) }
     let wind = s.wind
+    step_back(mut s, posed, air)
+    j = s.loosened(q, posed, 1.0)
     let rush = ghanta_rush(wind)
     s.ringing *= num.expf(-h * 2.4)
     s.hum.advance(h * 54.0)
@@ -386,7 +464,7 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
     let cape = s.cape
 
     let lift = q.get(.Cape)
-    for straw in mut s.straws { step_straw(mut straw, air, wind, rush, cape, j.body_angle, lift) }
+    for straw in mut s.straws { step_straw(mut straw, air, wind, rush, cape, j.body_angle + j.body.bend * 0.8, lift) }
 
     let rest = q.get(.Tail) + j.turn
     if air.first {
@@ -439,7 +517,7 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
         ghanta_hang(mut s.knot[k], air, wind, flutter, cloth)
     }
 
-    s.step_bell(q, j, air)
+    s.step_bell(q, posed, air)
     let (crown, angle) = swung_bell(s, q, j, 1.0)
     // Its tongue knocks from one side to the other.
     swing_to(mut s.clapper, angle, std.f32.TAU * 3.4, 0.16, h)
@@ -459,6 +537,8 @@ pub fn GhantaSprings.step(mut s: GhantaSprings, q: Pose, j: GhantaJoints, air: A
         }
         s.wake[0] = [crown[0], crown[1], angle]
     }
+    // Speed of the bell around her body.
+    s.haul = if q.get(.Bp) > 0.5 { [0.0; 2] } else { [(s.wake[0][0] - s.wake[4][0]) * 60.0, (s.wake[0][1] - s.wake[4][1]) * 60.0] }
     swing_to(mut s.hem, (-wind[0] * 0.05).clamp(-110.0, 110.0), std.f32.TAU * 2.7, 0.5, h)
 }
 

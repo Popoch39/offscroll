@@ -1,0 +1,193 @@
+/// The give of a body that its player controls. A clip says where each part should be, and here each part has a weight: it
+/// starts late, goes past the pose, and settles. The same rule joins two clips, softens a landing and keeps a held pose
+/// alive. For drawing only, like `Pose.blend`: hitboxes and hurtboxes come from the clips.
+namespace rig
+
+/// How a value of the pose gives way.
+@derive(Copy)
+struct Flesh {
+    param: P
+    /// Share of a move of the clip that the part resists: 0 follows it exactly, 1 is a free weight on a spring.
+    weight: f32
+    /// Oscillations per second.
+    pace: f32
+    damping: f32
+    /// Farthest from the pose, never quite reached.
+    reach: f32
+    /// What a change of speed of the whole body does to it.
+    push: Push
+    /// How far it drifts while the pose holds still.
+    breath: f32
+}
+
+@derive(Copy)
+enum Push {
+    None
+    /// A direction, in degrees. The part is this long, in paint units: the shorter, the more it swings.
+    Swing(f32)
+    /// A position along X or Y, which keeps this share of the lost speed.
+    Slide(u64, f32)
+}
+
+/// From the hips outward: the further, the looser. A skeleton ignores the values it does not have.
+priv const FLESH: [Flesh; 26] = [
+    Flesh { param: P.Hx, weight: 0.2, pace: 4.6, damping: 0.5, reach: 26.0, push: Push.Slide(0, 0.07), breath: 0.0 },
+    Flesh { param: P.Px, weight: 0.2, pace: 4.2, damping: 0.5, reach: 26.0, push: Push.Slide(0, 0.07), breath: 0.0 },
+    Flesh { param: P.Hy, weight: 0.22, pace: 4.4, damping: 0.42, reach: 52.0, push: Push.Slide(1, 0.17), breath: 3.0 },
+    Flesh { param: P.Py, weight: 0.22, pace: 4.0, damping: 0.42, reach: 52.0, push: Push.Slide(1, 0.17), breath: 3.0 },
+    Flesh { param: P.A1, weight: 0.24, pace: 5.6, damping: 0.46, reach: 9.0, push: Push.Swing(2400.0), breath: 0.5 },
+    Flesh { param: P.A2, weight: 0.38, pace: 5.2, damping: 0.42, reach: 15.0, push: Push.Swing(1700.0), breath: 1.2 },
+    Flesh { param: P.A3, weight: 0.46, pace: 4.8, damping: 0.4, reach: 18.0, push: Push.Swing(1500.0), breath: 1.4 },
+    Flesh { param: P.K1, weight: 0.46, pace: 4.6, damping: 0.4, reach: 15.0, push: Push.Swing(1500.0), breath: 1.2 },
+    Flesh { param: P.K2, weight: 0.52, pace: 4.3, damping: 0.38, reach: 17.0, push: Push.Swing(1300.0), breath: 1.4 },
+    Flesh { param: P.Hd, weight: 0.56, pace: 4.2, damping: 0.36, reach: 22.0, push: Push.Swing(1200.0), breath: 1.8 },
+    Flesh { param: P.Body, weight: 0.32, pace: 4.2, damping: 0.42, reach: 12.0, push: Push.Swing(2000.0), breath: 0.9 },
+    Flesh { param: P.Nx, weight: 0.4, pace: 4.0, damping: 0.4, reach: 26.0, push: Push.Slide(0, 0.05), breath: 1.5 },
+    Flesh { param: P.Ny, weight: 0.4, pace: 4.0, damping: 0.4, reach: 26.0, push: Push.Slide(1, 0.05), breath: 2.0 },
+    Flesh { param: P.HeadAng, weight: 0.5, pace: 3.9, damping: 0.36, reach: 20.0, push: Push.Swing(1300.0), breath: 1.6 },
+    Flesh { param: P.NA, weight: 0.34, pace: 5.0, damping: 0.4, reach: 30.0, push: Push.Swing(760.0), breath: 2.4 },
+    Flesh { param: P.FA, weight: 0.44, pace: 4.4, damping: 0.38, reach: 36.0, push: Push.Swing(640.0), breath: 3.0 },
+    Flesh { param: P.NR, weight: 0.3, pace: 5.4, damping: 0.42, reach: 0.14, push: Push.None, breath: 0.012 },
+    Flesh { param: P.FR, weight: 0.34, pace: 4.9, damping: 0.4, reach: 0.16, push: Push.None, breath: 0.016 },
+    Flesh { param: P.NH, weight: 0.6, pace: 4.6, damping: 0.34, reach: 34.0, push: Push.None, breath: 3.0 },
+    Flesh { param: P.FH, weight: 0.6, pace: 4.2, damping: 0.34, reach: 34.0, push: Push.None, breath: 3.5 },
+    // Feet, which only hang in the air.
+    Flesh { param: P.Lx, weight: 0.4, pace: 4.2, damping: 0.4, reach: 54.0, push: Push.Slide(0, 0.12), breath: 0.0 },
+    Flesh { param: P.Ly, weight: 0.4, pace: 4.0, damping: 0.4, reach: 54.0, push: Push.Slide(1, 0.14), breath: 0.0 },
+    Flesh { param: P.La, weight: 0.5, pace: 4.4, damping: 0.36, reach: 34.0, push: Push.None, breath: 0.0 },
+    Flesh { param: P.Rx, weight: 0.4, pace: 3.7, damping: 0.4, reach: 60.0, push: Push.Slide(0, 0.14), breath: 0.0 },
+    Flesh { param: P.Ry, weight: 0.4, pace: 3.5, damping: 0.4, reach: 60.0, push: Push.Slide(1, 0.16), breath: 0.0 },
+    Flesh { param: P.Ra, weight: 0.5, pace: 4.0, damping: 0.36, reach: 34.0, push: Push.None, breath: 0.0 },
+]
+priv const FEET: u64 = 20
+
+/// The hips sink into the knees, but never rise off the legs.
+priv const LIFT: f32 = 12.0
+/// Largest change of speed a body feels at once, in paint units per second.
+priv const SHOVE: f32 = 9000.0
+/// What stays of the give while a limb strikes: the picture has to cover the hitbox.
+priv const FIRM: f32 = 0.3
+
+/// What the body goes through, for one frame.
+@derive(Copy)
+pub struct Strain {
+    /// Speed of the body in paint units per second, X along the facing.
+    pub velocity: [f32; 2] = [0.0; 2]
+    /// The feet are on the ground.
+    pub planted: bool = true
+    /// A limb is about to strike, or strikes.
+    pub striking: bool = false
+    /// Something else moves the limbs: the body only gets back to the pose.
+    pub idle: bool = false
+}
+
+@derive(Copy)
+pub struct Supple {
+    /// Distance from the pose, and what is left of the momentum of each part.
+    priv give: [[f32; 2]; 26] = [[0.0; 2]; 26]
+    /// The pose last seen.
+    priv last: [f32; 26] = [0.0; 26]
+    priv velocity: [f32; 2] = [0.0; 2]
+    priv time: f32 = 0.0
+    /// 1 while the pose holds still.
+    priv calm: f32 = 0.0
+    /// 1 while a limb strikes, 1 while the feet hang.
+    priv firm: f32 = 0.0
+    priv hanging: f32 = 0.0
+    priv live: bool = false
+}
+
+pub fn Supple.new() -> Supple { Supple {} }
+
+/// The body was put somewhere else, or starts afresh.
+pub fn Supple.settle(mut s: Supple) { s = Supple { time: s.time } }
+
+/// Advances by `dt` seconds toward the pose of the clip, then gives way in `pose`.
+pub fn Supple.step(mut s: Supple, mut pose: Pose, strain: Strain, dt: f32) {
+    if !s.live {
+        s.live = true
+        s.velocity = strain.velocity
+        s.hanging = if strain.planted { 0.0 } else { 1.0 }
+        for i in 0..FLESH.len() { s.last[i] = pose.get(FLESH[i].param) }
+    }
+    if dt > 0.0 {
+        let time = dt.min(0.1)
+        s.push(pose, strain)
+        let steps = (time / SUBSTEP).ceil().max(1.0)
+        let h = time / steps
+        let moved: f32 = 0.0
+        for i in 0..FLESH.len() {
+            let flesh = FLESH[i]
+            let gap = pose.get(flesh.param) - s.last[i]
+            if flesh.param.is_angle() {
+                gap = near_zero(gap)
+                moved += gap.abs()
+            }
+            pull_flesh(mut s.give[i], flesh, if strain.idle { 0.0 } else { gap * flesh.weight }, steps.to_u32(), h)
+        }
+        s.time += time
+        // Half a turn a second, all parts together, is already a move.
+        let still = 1.0 - (moved / time / 180.0).min(1.0)
+        s.calm += (still - s.calm) * (1.0 - num.expf(-time * (if still < s.calm { 20.0 } else { 3.0 })))
+        s.firm += ((if strain.striking { 1.0 } else { 0.0 }) - s.firm) * (1.0 - num.expf(-time * 45.0))
+        s.hanging += ((if strain.planted { 0.0 } else { 1.0 }) - s.hanging) * (1.0 - num.expf(-time * (if strain.planted { 60.0 } else { 12.0 })))
+    }
+    for i in 0..FLESH.len() { s.last[i] = pose.get(FLESH[i].param) }
+    s.bend(mut pose, strain.idle)
+}
+
+/// Gives way as on the last step, for a body frozen by a hit.
+pub fn Supple.hold(s: Supple, mut pose: Pose) { s.bend(mut pose, false) }
+
+priv fn Supple.bend(s: Supple, mut pose: Pose, idle: bool) {
+    let kept = lerp(1.0, FIRM, s.firm)
+    let calm = if idle { 0.0 } else { s.calm * s.calm * (1.0 - s.firm) }
+    for i in 0..FLESH.len() {
+        let flesh = FLESH[i]
+        let give = s.give[i][0]
+        // Harder to push the further it already is.
+        let shown = give / (1.0 + give.abs() / flesh.reach) * kept
+        if i >= FEET { shown *= s.hanging }
+        if flesh.param == P.Hy || flesh.param == P.Py { shown = shown.max(-LIFT) }
+        if flesh.breath > 0.0 {
+            // Two paces that never meet again, from the hips to the head.
+            let late = i.to_f32() * 0.45
+            shown += (wave(s.time * 2.5 - late) + 0.5 * wave(s.time * 4.1 - late * 1.7)) * flesh.breath * calm
+        }
+        pose.set(flesh.param, pose.get(flesh.param) + shown)
+    }
+}
+
+/// Every part keeps some of the speed that the body just lost, or gained.
+priv fn Supple.push(mut s: Supple, pose: Pose, strain: Strain) {
+    let x = s.velocity[0] - strain.velocity[0]
+    let y = s.velocity[1] - strain.velocity[1]
+    s.velocity = strain.velocity
+    if strain.idle || (x == 0.0 && y == 0.0) { return }
+    let soften = SHOVE / hypot(x, y).max(SHOVE)
+    x *= soften
+    y *= soften
+    for i in 0..FLESH.len() {
+        let flesh = FLESH[i]
+        s.give[i][1] += match flesh.push {
+            .None => 0.0,
+            .Swing(length) => {
+                let (sin, cos) = sin_cos(pose.get(flesh.param) + pose.get(.Rot))
+                num.to_degrees((cos * y - sin * x) / length)
+            },
+            .Slide(axis, share) => (if axis == 0 { x } else { y }) * share,
+        }
+    }
+}
+
+/// A weight on a spring whose other end moves by `moved`, spread over the steps. The second value is its speed in the
+/// world, so the speed of the clip, which jumps from tick to tick, is never needed.
+priv fn pull_flesh(mut give: [f32; 2], flesh: Flesh, moved: f32, steps: u32, h: f32) {
+    let k = std.f32.TAU * flesh.pace
+    let each = moved / steps.to_f32()
+    for _ in 0..steps {
+        let change = give[1] * h - each
+        give[1] -= k * k * give[0] * h + 2.0 * flesh.damping * k * change
+        give[0] += change
+    }
+}

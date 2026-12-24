@@ -1,0 +1,41 @@
+/// Limbs that bend behind their own swing, instead of turning like sticks. For drawing only: the hand and the foot stay
+/// where the pose puts them, and the joint between trails.
+namespace rig
+
+@derive(Copy)
+struct Bow {
+    /// Direction of the whole limb on the last substep.
+    angle: f32 = 0.0
+    /// How far the joint is off its place, across the limb, in paint units.
+    swing: Swing = Swing {}
+}
+
+/// Speed at which a limb bends by its whole reach, in degrees per second.
+priv const FULL_SWING: f32 = 1000.0
+
+pub fn Bow.step(mut b: Bow, from: [f32; 2], to: [f32; 2], reach: f32, air: Air) {
+    let angle = angle_between(from, to)
+    if air.first || air.fresh { b.angle = angle }
+    let speed = near_zero(angle - b.angle) / air.h
+    b.angle = angle
+    // A limb that folds through its root turns over without swinging.
+    if speed.abs() > 9000.0 { speed = 0.0 }
+    set_swing(mut b.swing, air, -(speed / FULL_SWING).clamp(-1.0, 1.0) * reach, 7.0, 0.32)
+}
+
+/// Where the joint between two ends really is.
+pub fn Bow.joint(b: Bow, from: [f32; 2], joint: [f32; 2], to: [f32; 2], blend: f32) -> [f32; 2] {
+    let length = distance(from, to)
+    if length < 1.0 { return joint }
+    let off = b.swing.at(blend) * (length / 120.0).min(1.0)
+    [joint[0] - (to[1] - from[1]) / length * off, joint[1] + (to[0] - from[0]) / length * off]
+}
+
+/// Near arm, far arm, near leg, far leg.
+fn step_bows(mut bows: [Bow; 4], limbs: [[[f32; 2]; 2]; 4], reach: [f32; 2], air: Air) {
+    for i in 0..4u64 { bows[i].step(limbs[i][0], limbs[i][1], reach[i / 2], air) }
+}
+
+fn bowed(b: Bow, limb: [[f32; 2]; 3], blend: f32) -> [[f32; 2]; 3] {
+    [limb[0], b.joint(limb[0], limb[1], limb[2], blend), limb[2]]
+}

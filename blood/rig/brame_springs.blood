@@ -101,6 +101,7 @@ struct BrameSprings {
     chest: [f32; 2] = [0.0; 2]
     /// How late the neck, then the skull, follow the chest, in degrees.
     nod: [Swing; 2] = [Swing {}; 2]
+    bows: [Bow; 4] = [Bow {}; 4]
     /// How far the point of the sword bends behind its hilt, in degrees.
     flex: Swing = Swing {}
     sword_angle: f32 = 0.0
@@ -167,6 +168,13 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, posed: BrameJoints, air: 
     s.chest = chest
     if speed[0].abs() + speed[1].abs() < 90_000.0 { s.wind = mix(s.wind, speed, 1.0 - num.expf(-h * 34.0)) }
     lag(mut s, q, posed, air)
+    let limbs: [[[f32; 2]; 2]; 4] = [
+        [posed.near_arm[0], posed.near_arm[2]],
+        [posed.far_arm[0], posed.far_arm[2]],
+        [posed.near_leg.joints[0], posed.near_leg.joints[2]],
+        [posed.far_leg.joints[0], posed.far_leg.joints[2]],
+    ]
+    step_bows(mut s.bows, limbs, [30.0, 20.0], air)
     j = s.loosened(posed, 1.0)
     let wind = s.wind
     let rush = (hypot(wind[0], wind[1]) / 2400.0).min(1.0)
@@ -248,7 +256,12 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, posed: BrameJoints, air: 
 
 /// The joints as they are drawn. Hitboxes and hurtboxes stay those of the clip.
 pub fn BrameSprings.loosened(s: BrameSprings, j: BrameJoints, blend: f32) -> BrameJoints {
-    j.nodded(s.nod[0].at(blend), s.nod[1].at(blend))
+    let out = j.nodded(s.nod[0].at(blend), s.nod[1].at(blend))
+    out.near_arm = bowed(s.bows[0], j.near_arm, blend)
+    out.far_arm = bowed(s.bows[1], j.far_arm, blend)
+    out.near_leg.joints[1] = s.bows[2].joint(j.near_leg.joints[0], j.near_leg.joints[1], j.near_leg.joints[2], blend)
+    out.far_leg.joints[1] = s.bows[3].joint(j.far_leg.joints[0], j.far_leg.joints[1], j.far_leg.joints[2], blend)
+    out
 }
 
 pub fn BrameSprings.point(s: BrameSprings, q: Pose, j: BrameJoints, name: str, blend: f32) -> Option<[f32; 2]> {

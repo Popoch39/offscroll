@@ -128,7 +128,8 @@ priv fn draw_istra_arm(p: IstraParts, atlas: draw.Atlas, arm: [[f32; 2]; 3], til
     sprite(mut list, atlas, p.hands[hand.index()], arm[2], angle_between(mix(arm[1], arm[2], 0.6), arm[2]) + tilt, 1.06)
 }
 
-pub fn IstraParts.draw(p: IstraParts, s: IstraSprings, atlas: draw.Atlas, q: Pose, j: IstraJoints, k: f32, mut list: draw.DrawList) {
+pub fn IstraParts.draw(p: IstraParts, s: IstraSprings, atlas: draw.Atlas, q: Pose, posed: IstraJoints, k: f32, mut list: draw.DrawList) {
+    let j = s.loosened(posed, k)
     let line: [[f32; 2]; 24] = [[0.0; 2]; 24]
     draw_quill_row(p, s, atlas, j, k, 0, mut list)
     draw_quill_row(p, s, atlas, j, k, 1, mut list)

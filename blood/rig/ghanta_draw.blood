@@ -175,7 +175,8 @@ priv const COLLAR_LINE: [[f32; 2]; 6] = [
     [330.0, -192.0], [374.0, -150.0], [388.0, -68.0], [376.0, 16.0], [344.0, 104.0], [300.0, 160.0],
 ]
 
-pub fn GhantaParts.draw(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, q: Pose, j: GhantaJoints, k: f32, mut list: draw.DrawList) {
+pub fn GhantaParts.draw(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, q: Pose, posed: GhantaJoints, k: f32, mut list: draw.DrawList) {
+    let j = s.loosened(q, posed, k)
     let line: [[f32; 2]; 32] = [[0.0; 2]; 32]
     s.tail.build(mut line, j.tail, k, 1.0, s.floor)
     ribbon(mut list, atlas, p.tail, line[0..10], [0.0, 326.0]) { _ => 1.0 }
@@ -186,7 +187,7 @@ pub fn GhantaParts.draw(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, q: 
     draw_ghanta_hand(p, atlas, j.far_arm, j.far_hand_angle, q.far_hand, mut list)
     draw_ghanta_leg(p, atlas, j.far_leg, j.far_foot_angle, mut list)
     list.far = 0.0
-    let trunk: [[f32; 2]; 3] = [j.body.at(-60.0, 0.0), j.body.at(120.0, -6.0), j.body.at(400.0, 0.0)]
+    let trunk: [[f32; 2]; 4] = [j.body.at(-60.0, 0.0), j.body.at(120.0, -6.0), j.body.at(260.0, -3.0), j.body.at(400.0, 0.0)]
     let n = through(mut line, trunk, 5)
     ribbon(mut list, atlas, p.torso, line[0..n], [-60.0, 400.0]) { _ => 1.0 }
     draw_ghanta_leg(p, atlas, j.near_leg, j.near_foot_angle, mut list)
