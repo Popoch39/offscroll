@@ -253,6 +253,7 @@ pub fn Effects.draw_front(fx: Effects, mut list: draw.DrawList, atlas: draw.Atla
     }
     fx.draw_glints(mut list, 0.62)
     fx.draw_strands(mut list, atlas, parts, mut brush)
+    fx.draw_tiles(mut list, atlas, parts)
     list.reset()
 }
 

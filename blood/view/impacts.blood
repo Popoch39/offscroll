@@ -4,7 +4,7 @@ namespace view
 // ------------------------------------------------------------ what happens in a match
 
 pub fn Effects.impact(mut fx: Effects, hit: Impact) {
-    let Impact { at, angle, power, slot, effect, freeze, force } = hit
+    let Impact { at, angle, power, slot, effect, freeze, force, one_way } = hit
     let radius = 170.0 + power * 400.0
     let pigment = Tint.pigment(slot)
     let held = Timing { beat: Beat.frozen(freeze), delay: 0.0 }
@@ -15,8 +15,8 @@ pub fn Effects.impact(mut fx: Effects, hit: Impact) {
     if power > 0.15 {
         fx.splat(at, [150.0 + power * 300.0, 120.0 + power * 220.0], angle, freeze + 0.26, pigment)
     }
-    // A bell throws everything one way.
-    let fan: f32 = if effect == .Toll { 96.0 } else { 360.0 }
+    // A bell throws everything one way, and so does a roof.
+    let fan: f32 = if effect == .Toll || one_way { 96.0 } else { 360.0 }
     fx.spikes_around(
         at,
         angle,

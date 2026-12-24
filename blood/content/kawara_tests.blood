@@ -1,0 +1,378 @@
+/// Kawara with the frame data that ships: his timings and damage, then what makes him, a roll that pays for a blow.
+namespace content
+
+priv fn kawara(content: Content) -> u64 { fighter_named(content, "Kawara") }
+
+/// Active frames and damage of each blow of a move of his, once for hitboxes that share both, then the total.
+priv fn tile_sheet(content: Content, name: str) -> str {
+    let me = kawara(content)
+    let mv: view sim.MoveDef = content.game.fighters[me].moves[move_named(content, me, name)]
+    let sheet = ""
+    let last = ""
+    for h in mv.hitboxes {
+        let line = "${h.frames.0}-${h.frames.1} ${h.hit.damage}%, "
+        if line != last { sheet.push(line) }
+        last = line
+    }
+    sheet.push("${mv.total}")
+    if mv.landing_lag > 0 { sheet.push(" lands ${mv.landing_lag}") }
+    sheet
+}
+
+/// What the sheet of the proposal promises, move by move.
+test "his moves keep their frame data" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let wanted: [(str, str); 31] = [
+            ("Tap", "5-6 3.0%, 22"),
+            ("Tap Again", "5-6 3.0%, 24"),
+            ("Lay", "7-9 6.0%, 36"),
+            ("Gable", "10-15 11.0%, 40"),
+            ("Trowel", "9-11 10.0%, 34"),
+            ("Skylight", "7-10 8.0%, 31"),
+            ("Gravel", "6-7 7.0%, 26"),
+            ("Tile Breaker", "17-19 17.0%, 56"),
+            ("Weathervane", "13-17 15.0%, 52"),
+            ("Both Gables", "12-14 14.0%, 50"),
+            ("Hailstone", "6-9 9.0%, 10-20 6.0%, 43 lands 10"),
+            ("Mallet", "14-14 14.0%, 15-16 14.0%, 47 lands 14"),
+            ("Rafter", "10-12 13.0%, 41 lands 12"),
+            ("Ridge Tile", "9-12 11.0%, 40 lands 11"),
+            ("Dead Weight", "17-19 14.0%, 53 lands 18"),
+            ("Hooks", "7-8 0.0%, 36"),
+            ("Dash Grab", "10-11 0.0%, 44"),
+            ("Pivot Grab", "11-12 0.0%, 39"),
+            ("Chisel", "2-2 1.4%, 7"),
+            ("Shake Off", "17-24 7.0%, 45"),
+            ("Over the Gutter", "23-25 9.0%, 55"),
+            ("Rooffall", "15-104 5.0%, 105"),
+            ("Ridge Punch", "8-11 11.0%, 46"),
+            ("Ridge Slam", "11-13 13.0%, 50"),
+            ("Brake", "18"),
+            ("Bounced Back", "20"),
+            ("Storm Shutters", "66"),
+            ("Shutters Open", "5-7 7.0%, 30"),
+            ("Chimney", "10-21 6.0%, 24-28 9.0%, 60 lands 26"),
+            ("Under the Eaves", "9-11 0.0%, 52"),
+            ("The Whole Roof", "41-81 3.0%, 97-102 20.0%, 160 lands 20"),
+        ]
+        let wrong = ""
+        for (name, sheet) in wanted {
+            let found = tile_sheet(content, name)
+            if found != sheet { wrong.push("$name: $found\n") }
+        }
+        assert wrong == ""
+    }
+}
+
+/// Damage of a throw, from the grab to the release.
+priv fn thrown(content: Content, slot: sim.Slot) -> f32 {
+    let duel = Duel.new(content, arena(content, kawara(content), 0, 0.0, 9.0))
+    duel.start(0, id(.Grab))
+    let caught = false
+    for _ in 0..12 {
+        duel.tick(IDLE, IDLE)
+        caught = caught || duel.caught()
+    }
+    assert caught
+    duel.wait(12)
+    let before = duel.state.fighters[1].stats.taken
+    duel.tick(press(slot), IDLE)
+    duel.wait(60)
+    duel.state.fighters[1].stats.taken - before
+}
+
+test "his throws deal 9, 11, 8 and 7" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let slots: [(sim.Slot, f32); 4] = [(.ThrowForward, 9.0), (.ThrowBack, 11.0), (.ThrowUp, 8.0), (.ThrowDown, 7.0)]
+        for (slot, damage) in slots {
+            let dealt = thrown(content, slot)
+            // The multiplier of a duel, and nothing else.
+            let share = dealt / damage
+            assert share > 0.99 && share < 1.21
+        }
+    }
+}
+
+// ---------------------------------------------------------------- specials, to the frame
+
+priv const ROLLING: sim.Input = sim.Input { buttons: sim.button.SPECIAL }
+
+/// He rolls from here, with the button held, and the opponent out of the way.
+priv fn off_he_goes(content: Content, victim: u64, at: f32, gap: f32) -> Duel from { content } {
+    let duel = Duel.new(content, arena(content, kawara(content), victim, at, gap))
+    duel.wait(5)
+    assert duel.state.fighters[0].grounded() && duel.state.fighters[1].grounded()
+    duel.tick(press(.SpecialSide), IDLE)
+    duel
+}
+
+/// Ticks from the press until this fighter leaves the move it is in.
+priv fn rest_of_move(mut duel: Duel) -> u64 {
+    let serial = duel.state.fighters[0].action_serial
+    let ticks: u64 = 0
+    while duel.state.fighters[0].action_serial == serial && ticks < 200 {
+        duel.tick(IDLE, IDLE)
+        ticks += 1
+    }
+    ticks
+}
+
+test "Rooffall: a ball on 15, full speed on 48, a row every 16 frames" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = off_he_goes(content, 0, -85.0, 160.0)
+        let rows = ""
+        for frame in 2..64u64 {
+            let x = duel.state.fighters[0].pos.x
+            duel.tick(ROLLING, IDLE)
+            let me: view sim.Fighter = duel.state.fighters[0]
+            assert me.frame.to_u64() == frame
+            let speed = me.pos.x - x
+            if frame < 15 { assert me.rows == 0 }
+            if frame == 15 { assert speed > 1.4 && speed < 1.6 }
+            if frame == 48 { assert speed > 2.59 && speed < 2.61 }
+            for e in duel.events.as_slice() { if e is .RowLit { .. } { rows.push("$frame ") } }
+        }
+        assert rows == "30 46 62 "
+    }
+}
+
+test "letting go brakes for 18 frames, attack punches on 8" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = kawara(content)
+        let duel = off_he_goes(content, 0, -85.0, 160.0)
+        for _ in 0..20 { duel.tick(ROLLING, IDLE) }
+        duel.tick(IDLE, IDLE)
+        assert duel.state.fighters[0].mv.to_u64() == move_named(content, me, "Brake")
+        assert rest_of_move(mut duel) == 18
+
+        let first: u16 = 99
+        for gap in 20..45u64 {
+            let punch = off_he_goes(content, 0, -40.0, gap.to_f32())
+            for _ in 0..12 { punch.tick(ROLLING, IDLE) }
+            // Nobody meets the ball itself.
+            punch.state.fighters[1].invincible = 9
+            for _ in 0..8 { punch.tick(ROLLING, IDLE) }
+            punch.tick(hold(sim.button.ATTACK), IDLE)
+            assert punch.state.fighters[0].mv.to_u64() == move_named(content, me, "Ridge Punch")
+            for _ in 0..12 {
+                punch.tick(IDLE, IDLE)
+                if punch.hit() { first = std.num.min(first, punch.state.fighters[0].frame) }
+            }
+        }
+        assert first == 8
+    }
+}
+
+test "a shield bounces the ball and leaves him open for 20 frames" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = off_he_goes(content, 0, -30.0, 50.0)
+        duel.state.fighters[1].facing = -1.0
+        let bounced = false
+        for _ in 0..60 {
+            duel.tick(ROLLING, hold(sim.button.SHIELD))
+            assert !duel.hit()
+            bounced = duel.state.fighters[0].mv.to_u64() == move_named(content, kawara(content), "Bounced Back")
+            if bounced { break }
+        }
+        assert bounced && duel.state.fighters[0].vel.x < 0.0
+        while duel.state.fighters[0].hitlag > 0 { duel.tick(IDLE, hold(sim.button.SHIELD)) }
+        let left = 20 - duel.state.fighters[0].frame.to_u64()
+        assert rest_of_move(mut duel) <= left + 1
+    }
+}
+
+/// The tilt of a stag, stopped by the closed scales, then by nothing.
+test "Storm Shutters: shut on 6, two fifths of the damage, a row, and a burst 5 frames after" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = kawara(content)
+        let brame = fighter_named(content, "Brame")
+        let taken: [f32; 2] = [0.0; 2]
+        for shut in 0..2u64 {
+            let duel = Duel.new(content, arena(content, me, brame, 0.0, 15.0))
+            duel.state.fighters[1].facing = -1.0
+            if shut == 1 {
+                duel.tick(press(.SpecialNeutral), IDLE)
+                for _ in 0..5 { duel.tick(ROLLING, IDLE) }
+                assert duel.state.fighters[0].frame == 6
+            }
+            duel.start(1, id(.TiltForward))
+            for _ in 0..10 { duel.tick(if shut == 1 { ROLLING } else { IDLE }, IDLE) }
+            taken[shut] = duel.state.fighters[0].percent
+            assert (duel.state.fighters[0].rows == 1) == (shut == 1)
+            if shut == 0 { continue }
+            for _ in 0..30 { duel.tick(IDLE, IDLE) }
+            assert duel.state.fighters[1].percent > 0.0
+        }
+        assert taken[0] > 0.0 && (taken[1] / taken[0] - 0.4).abs() < 0.01
+    }
+}
+
+test "a grab opens the shutters and puts out every row" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let duel = Duel.new(content, arena(content, kawara(content), 0, 0.0, 10.0))
+        duel.state.fighters[1].facing = -1.0
+        duel.state.fighters[0].rows = 3
+        duel.tick(press(.SpecialNeutral), IDLE)
+        for _ in 0..8 { duel.tick(ROLLING, IDLE) }
+        duel.start(1, id(.Grab))
+        for _ in 0..10 { duel.tick(ROLLING, IDLE) }
+        assert duel.state.fighters[0].action is .Grabbed
+        assert duel.state.fighters[0].rows == 0
+    }
+}
+
+/// Highest point of Chimney with these rows.
+priv fn summit(content: Content, rows: u8) -> f32 {
+    let duel = Duel.new(content, arena(content, kawara(content), 0, -60.0, 120.0))
+    duel.state.fighters[0].rows = rows
+    duel.start(0, id(.SpecialUp))
+    duel.wait(9)
+    assert duel.state.fighters[0].pos.y == 0.0
+    duel.wait(14)
+    let high = duel.state.fighters[0].pos.y
+    assert duel.state.fighters[0].rows == 0
+    high
+}
+
+test "Chimney leaves on 10 and rises 46 units, four more for each row" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for rows in 0..4u8 { assert (summit(content, rows) - 46.0 - 4.0 * rows.to_f32()).abs() < 0.6 }
+    }
+}
+
+/// How far the two of them roll away.
+priv fn carried(content: Content, victim: u64, rows: u8) -> f32 {
+    let duel = Duel.new(content, arena(content, kawara(content), victim, -50.0, 11.0))
+    duel.state.fighters[0].rows = rows
+    duel.start(0, id(.SpecialDown))
+    let caught = false
+    for _ in 0..11 {
+        duel.tick(IDLE, IDLE)
+        caught = caught || duel.caught()
+    }
+    assert caught
+    // Two frames of the ride are behind them already.
+    duel.wait(45)
+    assert duel.state.fighters[1].percent >= 13.0
+    duel.state.fighters[0].pos.x + 50.0
+}
+
+test "Under the Eaves carries anyone 28 units, 40 with three rows" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for victim in 0..content.game.fighters.len() {
+            assert (carried(content, victim, 0) - 28.0).abs() < 1.5
+            assert (carried(content, victim, 3) - 40.0).abs() < 1.5
+        }
+    }
+}
+
+test "Ridge Slam takes ten more from a shield" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = kawara(content)
+        let left: [f32; 2] = [0.0; 2]
+        for slam in 0..2u64 {
+            let duel = Duel.new(content, arena(content, me, 0, 0.0, 13.0))
+            duel.state.fighters[1].facing = -1.0
+            for _ in 0..4 { duel.tick(IDLE, hold(sim.button.SHIELD)) }
+            duel.start(0, move_named(content, me, if slam == 1 { "Ridge Slam" } else { "Weathervane" }).to_u8())
+            for _ in 0..20 { duel.tick(IDLE, hold(sim.button.SHIELD)) }
+            left[slam] = duel.state.fighters[1].shield
+        }
+        assert left[1] < left[0] - 7.0
+    }
+}
+
+/// The combo of the proposal: the ball bumps them up, the punch meets them, the mallet brings them down.
+test "Rooffall, Ridge Punch: the ball leads to the punch on everyone" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for i in 0..content.game.fighters.len() * 2 {
+            let duel = off_he_goes(content, i / 2, -60.0, if i % 2 == 0 { 35.0 } else { 55.0 })
+            let bumped = false
+            let answered = false
+            for _ in 0..70 {
+                let stunned = duel.state.fighters[1].action is .Hitstun
+                duel.tick(if bumped { hold(sim.button.ATTACK) } else { ROLLING }, IDLE)
+                if duel.hit() && bumped && stunned { answered = true }
+                if duel.hit() { bumped = true }
+            }
+            assert bumped && answered
+        }
+    }
+}
+
+test "The Whole Roof rolls on 41 and swings the tail on 97" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        for victim in 0..content.game.fighters.len() {
+            let duel = Duel.new(content, arena(content, kawara(content), victim, -60.0, 20.0))
+            duel.start(0, id(.FinalSmash))
+            let first: u16 = 0
+            let last: u16 = 0
+            let hits: u64 = 0
+            for _ in 0..260 {
+                duel.tick(IDLE, IDLE)
+                let me: view sim.Fighter = duel.state.fighters[0]
+                if !duel.hit() { continue }
+                hits += 1
+                if first == 0 { first = me.frame }
+                last = me.frame
+            }
+            assert first >= 41 && first < 50
+            assert last >= 97 && last <= 102
+            assert hits == 8
+        }
+    }
+}
+
+// ---------------------------------------------------------------- determinism
+
+/// Four of him with the shipped data, on every stage: the same inputs give the same match, a saved one goes on the same
+/// way, and nothing is allocated.
+test "four roofs roll the same way twice, saved or not" {
+    provide { std.sys.Host } {
+        let content = shipped()?
+        let me = kawara(content).to_u8()
+        let lit: u64 = 0
+        for stage in 0..content.game.stages.len() {
+            let setup = sim.MatchSetup { stage: stage.to_u8(), rules: sim.Rules { time: 0, stocks: 99, final_smash: true }, seed: stage }
+            for i in 0..4u64 { setup.entrants[i] = .Some(sim.Entrant { fighter: me }) }
+            let state = sim.new_match(content.game, setup)
+            let twin = state
+            let rng = sim.Rng.new(stage + 90)
+            let inputs: [sim.Input; 4] = [IDLE; 4]
+            let events = sim.Events {}
+            let quiet = sim.Events {}
+            let allocated: u64 = 0
+            for tick in 0..3000u64 {
+                for i in 0..4u64 {
+                    if !rng.chance(12) { continue }
+                    let sticks: [[f32; 2]; 6] = [[1.0, 0.0], [-1.0, 0.0], [0.7, 0.0], [-0.7, 0.0], [0.0, 1.0], [0.0, -1.0]]
+                    let s = sticks[rng.below(6).to_u64()]
+                    let buttons: u16 = if rng.chance(60) { sim.button.SPECIAL } else { 1u16 << rng.below(7).to_u16() }
+                    inputs[i] = sim.Input.new(sim.vec2(s[0], s[1]), buttons)
+                }
+                let before = std.perf.heap_allocs()
+                sim.step(content.game, mut state, inputs, mut events)
+                allocated += std.perf.heap_allocs() - before
+                sim.step(content.game, mut twin, inputs, mut quiet)
+                assert state.hash() == twin.hash()
+                // The saved copy takes over now and then.
+                if tick % 200 == 199 { state = twin }
+                for e in events.as_slice() { if e is .RowLit { .. } { lit += 1 } }
+            }
+            assert allocated == 0
+        }
+        assert lit > 20
+    }
+}
