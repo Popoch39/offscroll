@@ -1,0 +1,364 @@
+/// The band and the mixer under a changing mood.
+namespace audio
+
+const BATTLES: [Track; 3] = [Track.Scroll, Track.Raft, Track.Gorge]
+
+priv fn mood_at(level: u64, last_stock: bool) -> Mood { Mood { level: level.to_u8(), last_stock } }
+
+/// Loudness of a minute and a half, in LUFS, without the first bars. The limiter must have nothing to do.
+priv fn loudness_at(mut control: Control, mut mixer: Mixer, track: Track, mood: Mood) -> f32 {
+    control.music(.None)
+    let _ = seconds(mut mixer, 1.0, 256)
+    control.music(.Some(track))
+    control.mood(mood)
+    let _ = seconds(mut mixer, 1.0, 256)
+    let stereo: Vec<f32> = []
+    for _ in 0..90u64 {
+        for x in seconds(mut mixer, 1.0, 256) { stereo.push(x) }
+        // A voice that loses its place would be cut short.
+        let held: u64 = 0
+        for v in mixer.music.voices { if holding(v) { held += 1 } }
+        assert held < MUSIC_VOICES
+    }
+    assert mixer.player.band.level == mood.level && mixer.player.band.last_stock == mood.last_stock
+    assert loudest_of(stereo) < THRESHOLD
+    mean_loudness(stereo)
+}
+
+/// The same for every level of a piece, and against the piece as it is written.
+priv fn keeps_its_loudness(track: Track) -> bool needs { std.tasks.Tasks } {
+    let (control, mixer) = mixer(LOW_RATE)
+    let written = loudness_at(mut control, mut mixer, track, Mood {})
+    let good = true
+    for level in 0..LEVELS {
+        for last_stock in [false, true] {
+            let gap = loudness_at(mut control, mut mixer, track, mood_at(level, last_stock)) - written
+            if gap.abs() >= 0.5 { good = false }
+        }
+    }
+    control.release()
+    mixer.release()
+    good
+}
+
+test "every level of Unfinished Scroll is as loud as its score" {
+    provide { std.tasks.PoolTasks } { assert keeps_its_loudness(.Scroll) }
+}
+test "every level of Drifting Raft is as loud as its score" {
+    provide { std.tasks.PoolTasks } { assert keeps_its_loudness(.Raft) }
+}
+test "every level of Lantern Gorge is as loud as its score" {
+    provide { std.tasks.PoolTasks } { assert keeps_its_loudness(.Gorge) }
+}
+
+test "a change of mood falls on a bar, and never inside a phrase" {
+    for track in BATTLES {
+        let style = Style.of(track)
+        let phrase = style.steps * PHRASE
+        let rng = sim.Rng.new(7)
+        for trial in 0..60u64 {
+            let band = Ensemble.new(style, track)
+            let notes: Vec<Note> = Vec.with_capacity(CHORD_ROOM)
+            // Asked at any moment, up to three times.
+            let asked_at = rng.below(6 * phrase.to_u32()).to_u64()
+            let turned: Option<u64> = .None
+            for step in 0..12 * phrase {
+                if step == asked_at || trial % 3 == 0 && step == asked_at + 5 {
+                    let level = (band.level + 1 + rng.below(3).to_u8()) % LEVELS.to_u8()
+                    band.ask(Mood { level, last_stock: trial % 2 == 0 })
+                }
+                let (level, last_stock, lifts) = (band.level, band.last_stock, band.lifts)
+                notes.clear()
+                band.step(style, mut notes)
+                if band.lifts != lifts { assert step % style.steps == 0 }
+                if band.level == level && band.last_stock == last_stock { continue }
+                // Counted from the first note, so that a jump in the form cannot hide a cut phrase.
+                assert step % phrase == 0
+                turned = .Some(step)
+            }
+            let .Some(turned) = turned else { return assert false }
+            assert turned >= asked_at && turned <= asked_at + 5 + phrase
+        }
+    }
+}
+
+test "without a change of mood the band plays its score to the letter" {
+    for track in Track.ALL {
+        let style = Style.of(track)
+        let plain = Ensemble.new(style, track)
+        let asked = Ensemble.new(style, track)
+        asked.start_as(Mood {})
+        let a: Vec<Note> = Vec.with_capacity(CHORD_ROOM)
+        let b: Vec<Note> = Vec.with_capacity(CHORD_ROOM)
+        for _ in 0..4_000u64 {
+            a.clear()
+            b.clear()
+            asked.ask(Mood { hushed: true })
+            plain.step(style, mut a)
+            asked.step(style, mut b)
+            assert a.len() == b.len()
+            for i in 0..a.len() { assert a[i] == b[i] }
+        }
+    }
+}
+
+/// How many instruments are heard in a minute, and how many notes they play.
+priv fn players_at(track: Track, mood: Mood) -> (u64, u64) {
+    let style = Style.of(track)
+    let band = Ensemble.new(style, track)
+    band.start_as(mood)
+    let seen: Set<u64> = Set.new()
+    let played: u64 = 0
+    let notes: Vec<Note> = Vec.with_capacity(CHORD_ROOM)
+    for _ in 0..(60.0 / band.step_length).to_u64() {
+        notes.clear()
+        band.step(style, mut notes)
+        assert notes.len() <= CHORD_ROOM
+        played += notes.len()
+        for n in notes { let _ = seen.insert(n.instrument.index()) }
+    }
+    (seen.len(), played)
+}
+
+test "each level plays more notes than the one below, and never loses an instrument" {
+    for track in BATTLES {
+        for last_stock in [false, true] {
+            let (calmest, _) = players_at(track, mood_at(0, last_stock))
+            let (tensest, _) = players_at(track, mood_at(LEVELS - 1, last_stock))
+            assert calmest < tensest
+            let (instruments, notes) = (0u64, 0u64)
+            for level in 0..LEVELS {
+                let (more, louder) = players_at(track, mood_at(level, last_stock))
+                assert more >= instruments
+                assert louder > notes
+                instruments = more
+                notes = louder
+            }
+        }
+    }
+}
+
+test "the last stock plays the theme of the stage in another way" {
+    for track in BATTLES {
+        let style = Style.of(track)
+        let band = Ensemble.new(style, track)
+        band.start_as(Mood { last_stock: true })
+        let notes: Vec<Note> = Vec.with_capacity(CHORD_ROOM)
+        let sung: u64 = 0
+        let echoes: u64 = 0
+        for step in 0..8 * style.steps {
+            notes.clear()
+            band.step(style, mut notes)
+            // The phrase as the stage plays it from its first section on.
+            let phrase = style.sections[1].theme[band.theme]
+            let wanted = letter(phrase[step / style.steps], step % style.steps)
+            let played = false
+            for n in notes {
+                if n.instrument == style.lead {
+                    let .Some(degree) = wanted else { return assert false }
+                    assert n.midi == scale_note(style, degree)
+                    sung += 1
+                }
+                if n.instrument != style.theme { continue }
+                if wanted is .Some(degree) && n.midi == scale_note(style, degree) { played = true }
+                if wanted.is_none() { echoes += 1 }
+            }
+            assert played == wanted.is_some() || style.theme == style.figures
+        }
+        assert sung > 20 && echoes > 20
+    }
+}
+
+/// Degree of the scale of twelve, from the first chord of the piece.
+priv fn above_home(style: Style, midi: f32) -> u64 { ((midi - style.chords[0].root + 120.0).to_u64()) % 12 }
+
+test "a match that ends brings the music home, from any step" {
+    for track in BATTLES {
+        let style = Style.of(track)
+        for asked_at in 0..style.steps * 4 {
+            let band = Ensemble.new(style, track)
+            band.start_as(mood_at(asked_at % LEVELS, asked_at % 3 == 0))
+            let notes: Vec<Note> = Vec.with_capacity(CHORD_ROOM)
+            let basses: Vec<f32> = []
+            let tune: f32 = 0.0
+            let sang: f32 = 0.0
+            let ended: Option<u64> = .None
+            for step in 0..asked_at + style.steps * 8 {
+                if step == asked_at { band.ask(Mood { over: true }) }
+                notes.clear()
+                band.step(style, mut notes)
+                if band.ending == .No { continue }
+                if band.ending == .Done && ended.is_none() { ended = .Some(step + 1) }
+                if ended is .Some(end) && step >= end { assert notes.is_empty() }
+                for n in notes {
+                    if n.instrument == .Bass && step % style.steps == 0 { basses.push(n.midi) }
+                    if n.instrument == style.lead { sang = n.midi }
+                    if n.instrument == style.theme && band.step == 1 { tune = n.midi }
+                }
+            }
+            // The fifth, then the root: what every ear hears as an end.
+            assert basses.len() == 2
+            assert above_home(style, basses[0]) == 7 && above_home(style, basses[1]) == 0
+            assert above_home(style, sang) == 0
+            assert tune > 0.0
+            let .Some(end) = ended else { return assert false }
+            assert end % style.steps == 0 && end <= asked_at + style.steps * 3
+        }
+    }
+}
+
+/// Energy above about 2 kHz.
+priv fn treble_of(stereo: [f32]) -> f32 {
+    let sum: f32 = 0.0
+    for i in 2..stereo.len() {
+        let edge = stereo[i] - stereo[i - 2]
+        sum += edge * edge
+    }
+    (sum / stereo.len().to_f32()).sqrt()
+}
+
+test "the music is muffled during the freeze, and clear again after it" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        for track in BATTLES {
+            control.music(.Some(track))
+            let _ = seconds(mut mixer, 8.0, 256)
+            let before = treble_of(seconds(mut mixer, 2.0, 256))
+            control.mood(Mood { hushed: true })
+            let _ = seconds(mut mixer, 0.05, 256)
+            let muffled = seconds(mut mixer, 0.4, 256)
+            assert treble_of(muffled) < before * 0.3
+            // Muffled is not silent.
+            assert power_of(muffled) > 0.005
+            control.mood(Mood {})
+            let _ = seconds(mut mixer, 0.25, 256)
+            assert treble_of(seconds(mut mixer, 2.0, 256)) > before * 0.6
+            // A match paused in the middle of the blow does not stay under water.
+            control.mood(Mood { hushed: true })
+            let _ = seconds(mut mixer, HUSH_LONGEST + 0.5, 256)
+            assert treble_of(seconds(mut mixer, 2.0, 256)) > before * 0.6
+            control.mood(Mood {})
+            let _ = seconds(mut mixer, 0.5, 256)
+        }
+        control.release()
+        mixer.release()
+    }
+}
+
+test "the hush comes and goes without a click, and leaves the music as it was" {
+    let hush = Hush.new(48_000.0)
+    let last: f32 = 0.0
+    let jump: f32 = 0.0
+    for i in 0..96_000u64 {
+        // As quick as a rollback can change its mind.
+        hush.set(i > 8_000 && i < 30_000 && (i / 800) % 2 == 0)
+        let x = (i.to_f32() * 0.05).sin() * 0.5
+        let y = hush.next([x; 3])[0]
+        jump = jump.max((y - last).abs())
+        last = y
+        if i < 8_000 || i > 90_000 { assert y == x }
+    }
+    // A sine of this pitch moves by 0.025 between two samples.
+    assert jump < 0.03
+}
+
+test "the next page waits for the last chord, and a new match starts the piece again" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        for track in BATTLES {
+            control.music(.Some(track))
+            let _ = seconds(mut mixer, 5.3, 256)
+            assert mixer.track() == .Some(track)
+            control.mood(Mood { over: true })
+            let _ = seconds(mut mixer, 0.1, 256)
+            // The results open in the middle of the cadence.
+            control.music(.Some(.Menu))
+            let waited: f32 = 0.0
+            while mixer.track() == .Some(track) && waited < 20.0 {
+                let _ = seconds(mut mixer, 0.1, 256)
+                waited += 0.1
+                if mixer.track() == .Some(track) && mixer.player.fade_step > 0.0 {
+                    assert mixer.player.band.ending == .Done
+                }
+            }
+            let bar = 60.0 / mixer.player.styles[track.index()].tempo * 4.0
+            assert waited > bar && waited < bar * 3.0 + SWITCH + 0.3
+            assert mixer.track() == .Some(.Menu)
+            // The same music asked again after its end, by a match started anew from the pause menu.
+            control.music(.Some(track))
+            let _ = seconds(mut mixer, 3.0, 256)
+            control.mood(Mood { over: true })
+            let _ = seconds(mut mixer, bar * 3.0 + 3.0, 256)
+            assert mixer.player.band.ending == .Done
+            control.mood(Mood {})
+            let _ = seconds(mut mixer, 1.5, 256)
+            assert mixer.track() == .Some(track) && mixer.player.band.ending == .No
+            assert power_of(seconds(mut mixer, 2.0, 256)) > 0.01
+        }
+        control.release()
+        mixer.release()
+    }
+}
+
+test "the audio thread never allocates while the mood changes" {
+    provide { std.tasks.PoolTasks } {
+        let (control, mixer) = mixer(LOW_RATE)
+        let buffer: Vec<f32> = Vec.filled(480, 0.0)
+        control.music(.Some(.Gorge))
+        let before = std.perf.heap_allocs()
+        for i in 0..12_000u64 {
+            if i % 37 == 0 {
+                let n = i / 37
+                control.mood(Mood {
+                    level: (n % 4).to_u8(),
+                    last_stock: n % 40 > 20,
+                    hushed: n % 5 == 0,
+                    over: i > 9_000 && i < 10_500,
+                })
+            }
+            if i % 4_000 == 3_999 { control.music(.Some(BATTLES[i / 4_000])) }
+            mixer.fill(mut buffer)
+        }
+        let allocated = std.perf.heap_allocs() - before
+        control.release()
+        mixer.release()
+        assert allocated == 0
+    }
+}
+
+test "every mood goes through the link" {
+    let (tx, rx) = link()
+    assert rx.mood() == Mood {}
+    for level in 0..LEVELS {
+        for i in 0..8u64 {
+            let mood = Mood { level: level.to_u8(), last_stock: i & 1 == 1, over: i & 2 == 2, hushed: i & 4 == 4 }
+            tx.mood(mood)
+            assert rx.mood() == mood
+        }
+    }
+    tx.release()
+    rx.release()
+}
+
+test "what the levels, the last stock and the cadence add is well formed" {
+    for track in BATTLES {
+        let style = Style.of(track)
+        let steps = style.steps
+        for place in style.last_form { assert place < style.sections.len() }
+        for layer in style.layers {
+            for i in 0..layer.pulse.len() { assert well_formed(layer.pulse[i].1, steps, "123456789.") }
+        }
+        assert style.cadence.bars == 2 && style.home.len() > 2
+        for phrase in style.cadence.theme { for bar in phrase { assert well_formed(bar, steps, "abcdefghijklmnopq.") } }
+        for phrase in style.cadence.lead { for bar in phrase { assert well_formed(bar, steps, "abcdefghijklmnopq.-") } }
+        for groove in style.cadence.grooves {
+            for i in 0..groove.len() { assert well_formed(groove[i].1, steps, "123456789.") }
+        }
+        for groove in style.cadence.fills {
+            for i in 0..groove.len() { assert well_formed(groove[i].1, steps, "123456789.") }
+        }
+        for i in 0..style.cadence.chords.len() {
+            assert style.chords.any { chord => chord.letter == style.cadence.chords.byte(i) }
+        }
+    }
+}

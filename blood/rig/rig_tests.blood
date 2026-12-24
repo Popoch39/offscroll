@@ -18,6 +18,13 @@ priv fn load_fighter(fighter: str) -> Rig needs { std.sys.Fs } fails { Bad } {
     r
 }
 
+/// The same, with what the fighter does on its own, which the simulation never plays.
+priv fn load_living(fighter: str) -> Rig needs { std.sys.Fs } fails { Bad } {
+    let r = load_fighter(fighter)?
+    r.extend(read_test_file("data/clips/${fighter}_life.ron")?)?
+    r
+}
+
 priv fn load_atlas() -> draw.Atlas needs { std.sys.Fs } fails { Bad, draw.Bad } { draw.Atlas.parse(read_test_file("assets/atlas.ron")?)? }
 
 priv fn clip_named(r: Rig, name: str) -> ClipId fails { Bad } {

@@ -1,0 +1,205 @@
+/// The music follows the match.
+namespace audio
+
+/// Two fighters in the middle of a match of three stocks and seven minutes.
+priv fn duel(first: f32, second: f32) -> sim.MatchState {
+    let state = sim.MatchState { tick: 1_000, phase: .Fight, time_left: 20_000 }
+    for i in 0..2u64 {
+        state.fighters[i].stocks = 3
+        state.fighters[i].action = .Idle
+    }
+    state.fighters[0].percent = first
+    state.fighters[1].percent = second
+    state
+}
+
+priv fn level(state: sim.MatchState) -> u8 { mood_of(state, Mood { level: 0 }).level }
+
+test "the music tightens as the percentages climb" {
+    assert level(duel(0.0, 0.0)) == 0
+    assert level(duel(50.0, 30.0)) == 1
+    assert level(duel(100.0, 80.0)) == 2
+    let last: u8 = 0
+    for percent in 0..200u64 {
+        let now = level(duel(percent.to_f32(), percent.to_f32()))
+        assert now >= last
+        last = now
+    }
+    assert last == 2
+    // Whoever is in danger.
+    for percent in [20.0f32, 60.0, 110.0] { assert level(duel(percent, 0.0)) == level(duel(0.0, percent)) }
+}
+
+test "a KO lets the music breathe, and lost stocks keep it warmer" {
+    let state = duel(130.0, 60.0)
+    let before = mood_of(state, Mood { level: 2 }).level
+    state.fighters[0].percent = 0.0
+    state.fighters[0].stocks = 2
+    assert mood_of(state, Mood { level: before }).level < before
+    let early = duel(90.0, 60.0)
+    let late = duel(90.0, 60.0)
+    for i in 0..2u64 { late.fighters[i].stocks = 1 }
+    assert level(late) > level(early) || heat_of(late, true) > heat_of(early, false)
+    late.fighters[0].percent = 110.0
+    late.fighters[1].percent = 110.0
+    assert level(late) == TENSEST
+}
+
+test "the end of the clock and a sudden death play everything" {
+    let state = duel(0.0, 0.0)
+    state.time_left = 59 * sim.TICKS_PER_SECOND
+    assert level(state) == 2
+    state.time_left = 19 * sim.TICKS_PER_SECOND
+    assert level(state) == TENSEST
+    // Without a clock there is no last minute.
+    state.rules.time = 0
+    state.time_left = 0
+    assert level(state) == 0
+    let sudden = duel(300.0, 300.0)
+    sudden.sudden_death = true
+    sudden.phase = .Countdown
+    let mood = mood_of(sudden, Mood { level: 0 })
+    assert mood.level == TENSEST && mood.last_stock
+}
+
+test "the variation belongs to the KO that can end the match" {
+    let state = duel(0.0, 0.0)
+    assert !mood_of(state, Mood {}).last_stock
+    state.fighters[0].stocks = 1
+    let mood = mood_of(state, Mood {})
+    assert mood.last_stock && mood.level >= WRITTEN
+    // With three fighters left, nobody can win yet.
+    state.rules.players = 3
+    state.fighters[2].stocks = 2
+    assert !mood_of(state, Mood {}).last_stock
+    state.fighters[2].stocks = 0
+    assert mood_of(state, Mood {}).last_stock
+    // A match of one stock would never play its theme.
+    let short = duel(0.0, 0.0)
+    short.rules.stocks = 1
+    for i in 0..2u64 { short.fighters[i].stocks = 1 }
+    assert !mood_of(short, Mood {}).last_stock
+    let training = state
+    training.rules.training = true
+    training.phase = .Over
+    let calm = mood_of(training, Mood {})
+    assert !calm.last_stock && !calm.over
+}
+
+test "a percentage on the edge of a level does not swing the band" {
+    let state = duel(0.0, 0.0)
+    let now: u8 = 0
+    let changes: u64 = 0
+    for i in 0..40u64 {
+        // Around the place where the second level begins.
+        let percent: f32 = 72.0 + (if i % 2 == 0 { 3.0 } else { -3.0 })
+        state.fighters[0].percent = percent
+        state.fighters[1].percent = percent
+        let next = mood_of(state, Mood { level: now }).level
+        if next != now { changes += 1 }
+        now = next
+    }
+    assert changes <= 2
+}
+
+/// One tick later, as seen by the control. Returns what the music is asked.
+priv fn Scene.felt(mut s: Scene, events: [sim.Event]) -> Mood {
+    s.state.tick += 1
+    s.control.events(s.data, s.state, events)
+    while s.rx.next() is .Some(_) {}
+    s.rx.mood()
+}
+
+/// A scene in the middle of a match with music.
+priv fn felt_scene(track: Track) -> Scene {
+    let s = plain_scene()
+    let def = s.state.fighters[1].def
+    s.state = duel(0.0, 0.0)
+    s.state.fighters[1].def = def
+    s.control.music(.Some(track))
+    s
+}
+
+test "the first tick of a match sets the mood, and the next ones wait to be sure" {
+    let s = felt_scene(.Raft)
+    assert s.rx.mood() == Mood {}
+    assert s.felt([]).level == 0
+    s.state.fighters[0].percent = 110.0
+    s.state.fighters[1].percent = 110.0
+    for _ in 0..REACH { assert s.felt([]).level == 0 }
+    assert s.felt([]).level == 2
+    s.end()
+}
+
+test "a correction does not make the music jump" {
+    let s = felt_scene(.Raft)
+    let _ = s.felt([])
+    // Each prediction is taken back before it is certain: a percentage, a lost stock, the end of the match.
+    for round in 0..30u64 {
+        for _ in 0..REACH {
+            match round % 3 {
+                0 => { s.state.fighters[0].percent = 140.0 },
+                1 => { s.state.fighters[0].stocks = 1 },
+                _ => { s.state.phase = .Finish },
+            }
+            assert s.felt([]) == Mood { level: 0 }
+        }
+        s.state.fighters[0].percent = 0.0
+        s.state.fighters[0].stocks = 3
+        s.state.phase = .Fight
+        assert s.felt([]) == Mood { level: 0 }
+    }
+    // The same ticks played again change nothing either.
+    s.state.fighters[0].percent = 140.0
+    for _ in 0..40u64 {
+        s.state.tick -= 1
+        assert s.felt([]) == Mood { level: 0 }
+    }
+    s.end()
+}
+
+test "the end of a match is told once and for all" {
+    let s = felt_scene(.Scroll)
+    s.state.fighters[1].stocks = 1
+    let before = s.felt([])
+    assert before.last_stock
+    s.state.fighters[1].stocks = 0
+    s.state.phase = .Finish
+    for _ in 0..REACH + 1 { let _ = s.felt([]) }
+    // It concludes from where it was.
+    assert s.rx.mood() == Mood { over: true, ..before }
+    // The next page has its music, and nothing is left of the match.
+    s.control.music(.Some(.Menu))
+    assert s.rx.mood() == Mood {}
+    s.end()
+}
+
+/// A blow on the first fighter.
+priv fn deadly(lethal: bool) -> sim.Event { a_hit(1, 18.0, 150.0, .Normal, lethal, false) }
+
+test "the hush lasts as long as the freeze of the victim" {
+    for lethal in [false, true] {
+        let s = felt_scene(.Gorge)
+        let _ = s.felt([])
+        s.state.fighters[0].hitlag = 14
+        assert s.felt([deadly(lethal)]).hushed == lethal
+        while s.state.fighters[0].hitlag > 1 {
+            s.state.fighters[0].hitlag -= 1
+            assert s.felt([]).hushed == lethal
+        }
+        s.state.fighters[0].hitlag = 0
+        assert !s.felt([]).hushed
+        // The next freeze is an ordinary one.
+        s.state.fighters[0].hitlag = 5
+        assert !s.felt([]).hushed
+        s.end()
+    }
+}
+
+test "listening to the mood never touches the match" {
+    let s = felt_scene(.Gorge)
+    let before = s.state
+    s.control.events(s.data, s.state, [deadly(true)])
+    assert s.state == before
+    s.end()
+}

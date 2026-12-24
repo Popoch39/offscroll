@@ -1,0 +1,105 @@
+/// Where a fighter looks. The head turns toward a point, over the shoulder when it has to, and the eyes do what the neck
+/// cannot. For drawing only, like [[Supple]]: a clip decides where the head can be hit.
+namespace rig
+
+/// What the head shows on top of the pose.
+@derive(Copy, Eq)
+pub struct Look {
+    /// 1 looks where the body faces, -1 over the shoulder. Between the two the head is seen from the front.
+    pub turn: f32 = 1.0
+    /// How far the irises are from their place, each way, 1 being against the lid. X toward the nose, Y down.
+    pub eyes: [f32; 2] = [0.0; 2]
+}
+
+/// How a skeleton carries its head.
+@derive(Copy)
+struct Neck {
+    /// The direction of the head, and its value when the fighter looks straight ahead.
+    head: P
+    level: f32
+    /// What bends under the head, and how much of the turn of the head it takes, in its own unit.
+    under: P
+    share: f32
+    /// How far the head goes up and down, in degrees.
+    up: f32
+    down: f32
+    /// The middle of the skull, along the head. It turns around there.
+    axis: f32
+    /// How far a head seen from the front draws back onto its neck, which its narrow side no longer covers.
+    tuck: f32
+    /// Degrees the head rises on its neck to look over the shoulder.
+    over: f32
+    /// The box around the eye in the drawings of the head: x0, y0, x1, y1. The irises move inside it.
+    eye: [f32; 4]
+    /// Farthest an iris goes, in the units of the drawing.
+    roll: [f32; 2]
+}
+
+/// A target seen by a fighter.
+@derive(Copy, Eq)
+pub struct Sight {
+    /// How far behind the head it is, in paint units. Negative in front.
+    pub behind: f32
+    /// Its direction in degrees, negative upward, whichever side it is on.
+    pub rise: f32
+}
+
+/// Under this distance a target stops pulling the head up or down: two fighters in each other's arms look ahead.
+priv const CLOSE: f32 = 110.0
+
+/// Not in the middle of a somersault, and not rolled up.
+pub fn Rig.is_upright(r: Rig, pose: Pose) -> bool { near_zero(pose.get(.Rot)).abs() < 25.0 && pose.get(.Fm) < 0.5 }
+
+/// What this body sees of a point of paint space around its feet, X along the facing.
+pub fn Rig.sight(r: Rig, pose: Pose, target: [f32; 2]) -> Sight {
+    let head = r.point(pose, "head") ?? [0.0, 0.0]
+    let x = target[0] - head[0]
+    Sight { behind: -x, rise: direction(x.abs().max(CLOSE), target[1] - head[1]) }
+}
+
+/// Degrees the head has to turn, from its place in the clip, to look this high. As far as the neck goes.
+pub fn Rig.nod_toward(r: Rig, pose: Pose, rise: f32) -> f32 {
+    let neck = r.skeleton.neck()
+    let wanted = neck.level + rise.clamp(-neck.up, neck.down)
+    near_zero(wanted - pose.get(neck.head)).clamp(-neck.up, neck.up)
+}
+
+/// Turns the head by `nod` degrees, and gives it its look. The irises go on where the neck stopped.
+pub fn Rig.look(r: Rig, mut pose: Pose, nod: f32, rise: f32, share: f32, turn: f32, aside: f32) {
+    let neck = r.skeleton.neck()
+    let nod = nod - neck.over * (0.5 - 0.5 * turn)
+    pose.set(neck.head, pose.get(neck.head) + nod)
+    pose.set(neck.under, pose.get(neck.under) + nod * neck.share)
+    let left = near_zero(neck.level + rise - pose.get(neck.head)).clamp(-60.0, 60.0)
+    let (s, _) = sin_cos(left * 1.5)
+    pose.look = Look { turn, eyes: [aside.clamp(-1.0, 1.0) * share, s * share] }
+}
+
+/// Mirrors what is painted next about the middle of the skull, for a head that looks over the shoulder. Returns the
+/// transform to put back.
+priv fn face_about(mut list: draw.DrawList, skull: Frame, neck: Neck, look: Look) -> draw.Transform {
+    let outside = list.transform
+    if look.turn < 1.0 {
+        // A head has a thickness too.
+        let wide = lerp(THICKNESS, 1.0, look.turn.abs()) * (if look.turn < 0.0 { -1.0 } else { 1.0 })
+        let x = skull.at(neck.axis, 0.0)[0]
+        let shift = x * (1.0 - wide) - neck.tuck * (1.0 - look.turn.abs())
+        list.transform = outside.then_inner(draw.Transform { m: [wide, 0.0, 0.0, 1.0, shift, 0.0] })
+    }
+    outside
+}
+
+/// Paints the eye again over the head, with the iris moved. The lids stay.
+priv fn draw_gaze(mut list: draw.DrawList, atlas: draw.Atlas, part: Option<draw.PartId>, skull: Frame, neck: Neck, q: Pose) {
+    if !q.face.is_open() || q.look.eyes == [0.0, 0.0] { return }
+    let x = q.look.eyes[0] * neck.roll[0]
+    let y = q.look.eyes[1] * neck.roll[1]
+    let eye = neck.eye
+    patch(mut list, atlas, part, [6, 4], eye) { u, v =>
+        let moved = lid(u) * lid(v)
+        skull.at(lerp(eye[0], eye[2], u) + x * moved, lerp(eye[1], eye[3], v) + y * moved)
+    }
+}
+
+/// 0 on the edge of the eye, 1 over most of it.
+priv fn lid(t: f32) -> f32 { smoothstep(0.0, 0.34, t.min(1.0 - t)) }

@@ -7,7 +7,7 @@ test "clips have no visible flaw" {
     provide { std.sys.Host } {
         let all = ""
         for fighter in FIGHTERS {
-            let r = load_fighter(fighter)?
+            let r = load_living(fighter)?
             for c in r.clips() {
                 for flaw in r.flaws(c.id) { all.push("$fighter ${c.name}: $flaw\n") }
             }
@@ -19,7 +19,7 @@ test "clips have no visible flaw" {
 test "every pose of a fighter has the same number of hurtboxes" {
     provide { std.sys.Host } {
         for fighter in FIGHTERS {
-            let r = load_fighter(fighter)?
+            let r = load_living(fighter)?
             let pose = Pose {}
             let count: u64 = 0
             let boxes: Vec<Hurtbox> = []

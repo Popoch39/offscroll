@@ -32,7 +32,10 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
             hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker, victim), bell, part)
             hurt(mut c, data, state, victim, power, lethal)
             // A finishing hit has its own ending.
-            if !lethal && fresh { hear_chain(mut c, c.watch[victim.to_u64()].flurry.moves, shape.pan) }
+            if !lethal && fresh {
+                hear_chain(mut c, c.watch[victim.to_u64()].flurry.moves, shape.pan)
+                answer_combo(mut c, c.watch[victim.to_u64()].flurry.moves, shape.pan)
+            }
             if signed {
                 // The signature is spent: the next strokes are new, even within the same attack.
                 if victim.to_u64() < sim.MAX_FIGHTERS {
@@ -176,6 +179,7 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
             } else {
                 say(mut c, data, state, fighter, .Fall, 0.7, 0.05)
             }
+            answer_knockout(mut c, side_of(data, state, at))
         }
         .Respawned { at, .. } => emit(mut c, .Respawn, Shape { pan: side_of(data, state, at) }),
         .Countdown(n) => {

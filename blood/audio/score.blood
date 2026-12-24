@@ -43,6 +43,36 @@ pub struct Style {
     sections: Vec<Section>
     /// The order of the sections.
     form: Vec<u64>
+    /// The order on the last stock, all the way round: the same themes, played another way.
+    last_form: Vec<u64> = []
+    /// What each level of tension adds to the score or takes away.
+    layers: [Layer; 4] = [Layer {}, Layer {}, Layer {}, Layer {}]
+    /// The end of a match: a bar that leads home, and a bar at home.
+    cadence: Section = Section { bars: 2 }
+    /// The last chord, from the bottom, as letters of the scale.
+    home: str = "a"
+}
+
+/// How the band plays at one level of tension. At `WRITTEN` it plays the score as it is.
+priv struct Layer {
+    /// Makes the level as loud as the others: with more players, each one plays softer.
+    gain: f32 = 1.0
+    /// The same on the last stock.
+    last_gain: f32 = 1.0
+    /// The only drums that play. Empty for all of them.
+    drums: Vec<Instrument> = []
+    /// Drums that join those of the section.
+    pulse: Vec<(Instrument, str)> = []
+    // The least that these parts play, even in a section that leaves them out.
+    figures: f32 = 0.0
+    bass: f32 = 0.0
+    reeds: f32 = 0.0
+    /// Doubles the theme an octave lower, everywhere.
+    doubled: bool = false
+    /// The lead sings the theme too, where it has nothing of its own.
+    sung: bool = false
+    /// The lead answers the theme. Without a theme it always plays.
+    answers: bool = true
 }
 
 priv struct Section {
@@ -52,6 +82,12 @@ priv struct Section {
     theme: Vec<[str; 8]> = []
     /// Doubles the theme an octave lower.
     doubled: bool = false
+    /// The lead sings the theme as well, each note held until the next one.
+    sung: bool = false
+    /// Each note of the theme is struck twice.
+    echoed: bool = false
+    /// The bass stays on the first chord, and only joins the others for the last two bars.
+    pedal: bool = false
     lead: Vec<[str; 8]> = []
     figures: f32 = 0.0
     bass: f32 = 0.0
@@ -327,6 +363,88 @@ priv fn scroll_build() -> Section {
     }
 }
 
+/// Half the time and twice the weight.
+priv fn scroll_last_grooves() -> Vec<Vec<(Instrument, str)>> {
+    [
+        [
+            (.Odaiko, "9.......9..9...."),
+            (.Chu, "..66..66..66..66"),
+            (.Shime, "6.446.446.446.44"),
+            (.Rim, "....8.......8..."),
+        ],
+        [
+            (.Odaiko, "9..9....9..9..9."),
+            (.Chu, "....66......6666"),
+            (.Shime, "6.446.446.446.44"),
+            (.Rim, "....8.......8.8."),
+        ],
+    ]
+}
+
+/// The theme on the last stock: sung by the flute over a zither that strikes every note twice.
+priv fn scroll_last_a() -> Section {
+    Section { sung: true, echoed: true, pedal: true, lead: [], grooves: scroll_last_grooves(), hold: 2, ..scroll_a() }
+}
+priv fn scroll_last_b() -> Section { Section { grooves: scroll_last_grooves(), hold: 2, ..scroll_b() } }
+
+const SCROLL_REST: str = "................"
+
+/// A, then D: the oldest way home.
+priv fn scroll_cadence() -> Section {
+    Section {
+        bars: 2,
+        chords: "AD",
+        theme: [
+            ["i..h..g.e..d..g.", "f...............", SCROLL_REST, SCROLL_REST,
+             SCROLL_REST, SCROLL_REST, SCROLL_REST, SCROLL_REST],
+        ],
+        doubled: true,
+        lead: [
+            ["g-------h---g---", "f---------------", SCROLL_REST, SCROLL_REST,
+             SCROLL_REST, SCROLL_REST, SCROLL_REST, SCROLL_REST],
+        ],
+        figures: 0.6,
+        bass: 1.0,
+        reeds: 1.0,
+        grooves: [[(.Odaiko, "9.......6.6.7.8."), (.Chu, "........4.5.6.78"), (.Shime, "3.3.3.3.4.4.5.66")]],
+        fills: [[(.Odaiko, "9..............."), (.Chu, "8..............."), (.Gong, "8...............")]],
+    }
+}
+
+priv fn scroll_layers() -> [Layer; 4] {
+    [
+        Layer {
+            gain: 1.107,
+            last_gain: 0.845,
+            drums: [.Odaiko, .Shaker],
+            figures: 0.5,
+            bass: 0.6,
+            reeds: 0.5,
+            answers: false,
+        },
+        Layer { last_gain: 0.81 },
+        Layer {
+            gain: 0.921,
+            last_gain: 0.777,
+            pulse: [(.Block, "5..5..5.5..5..5.")],
+            figures: 0.6,
+            bass: 0.9,
+            reeds: 0.6,
+            doubled: true,
+        },
+        Layer {
+            gain: 0.835,
+            last_gain: 0.737,
+            pulse: [(.Block, "6.446.446.446.44"), (.Gong, "7..7..7.7..7..7.")],
+            figures: 0.8,
+            bass: 1.0,
+            reeds: 0.8,
+            doubled: true,
+            sung: true,
+        },
+    ]
+}
+
 priv fn scroll_style() -> Style {
     Style {
         tempo: 126.0,
@@ -349,8 +467,14 @@ priv fn scroll_style() -> Style {
             scroll_drums(),
             scroll_c(),
             scroll_build(),
+            scroll_last_a(),
+            scroll_last_b(),
         ],
         form: [0, 1, 2, 3, 4, 1, 5, 6, 3, 2, 5, 4, 3, 6],
+        last_form: [7, 8, 7, 6],
+        layers: scroll_layers(),
+        cadence: scroll_cadence(),
+        home: "acdf",
     }
 }
 

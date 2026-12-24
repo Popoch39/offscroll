@@ -1,4 +1,5 @@
-/// Cost of `Mixer.fill` against real time, with every effect voice busy and each battle music on.
+/// Cost of `Mixer.fill` against real time, with every effect voice busy and each battle music on: as it is written,
+/// then at its tensest on the last stock, then muffled as well.
 namespace tool_mix_bench
 
 const RATE: u32 = 48_000
@@ -28,11 +29,33 @@ priv fn measure_all(
     measure("idle              ", .None, 0, mut control, mut mixer, mut buffer)?
     measure("scroll            ", .Some(.Scroll), 0, mut control, mut mixer, mut buffer)?
     measure("scroll + 64 voices", .Some(.Scroll), 64, mut control, mut mixer, mut buffer)?
+    tense("scroll tensest    ", .Scroll, 0, false, mut control, mut mixer, mut buffer)?
+    tense("scroll hushed + 64", .Scroll, 64, true, mut control, mut mixer, mut buffer)?
     measure("raft              ", .Some(.Raft), 0, mut control, mut mixer, mut buffer)?
     measure("raft + 64 voices  ", .Some(.Raft), 64, mut control, mut mixer, mut buffer)?
+    tense("raft tensest      ", .Raft, 0, false, mut control, mut mixer, mut buffer)?
+    tense("raft hushed + 64  ", .Raft, 64, true, mut control, mut mixer, mut buffer)?
     measure("gorge             ", .Some(.Gorge), 0, mut control, mut mixer, mut buffer)?
     measure("gorge + 64 voices ", .Some(.Gorge), 64, mut control, mut mixer, mut buffer)?
+    tense("gorge tensest     ", .Gorge, 0, false, mut control, mut mixer, mut buffer)?
+    tense("gorge hushed + 64 ", .Gorge, 64, true, mut control, mut mixer, mut buffer)?
     measure("silence after     ", .None, 0, mut control, mut mixer, mut buffer)?
+}
+
+/// The piece with all its players, and muffled for the whole measure.
+priv fn tense(
+    label: str,
+    track: audio.Track,
+    effects: u64,
+    hushed: bool,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+    mut buffer: [f32],
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    control.music(.Some(track))
+    let mood = audio.Mood { level: audio.TENSEST, last_stock: true, hushed: false }
+    control.mood(mood)
+    run(label, effects, .Some(audio.Mood { hushed, ..mood }), mut control, mut mixer, mut buffer)?
 }
 
 priv fn measure(
@@ -44,11 +67,27 @@ priv fn measure(
     mut buffer: [f32],
 ) needs { std.sys.Stdio } fails { std.sys.IoError } {
     control.music(music)
+    control.mood(audio.Mood {})
+    run(label, effects, .None, mut control, mut mixer, mut buffer)?
+}
+
+/// With a mood, renews its hush, which opens by itself after a while.
+priv fn run(
+    label: str,
+    effects: u64,
+    mood: Option<audio.Mood>,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+    mut buffer: [f32],
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let times: Vec<u64> = Vec.with_capacity(6_000)
     let total: u64 = 0
     let allocations = std.perf.heap_allocs()
     for i in 0..6_000u64 {
         if i % 100 == 0 { for j in 0..effects { control.play(LONG[j % 4]) } }
+        if mood is .Some(wanted) {
+            control.mood(if i % 200 == 0 { audio.Mood { hushed: false, ..wanted } } else { wanted })
+        }
         let started = std.perf.now_ns()
         mixer.fill(mut buffer)
         let spent = std.perf.now_ns() - started

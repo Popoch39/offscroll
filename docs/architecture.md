@@ -47,7 +47,11 @@ draw ─> render ─> platform ────────┴─> game
 - **Motion**: hitboxes and hurtboxes come from the clips alone. What makes a body supple is added when it is drawn, and never
   reaches the simulation: `rig.Supple` gives a weight to each part of a fighter its player controls, `rig.Limp` to those of a
   thrown one, `rig.Bow` bends limbs behind their swing, and `Pose.blend` joins two animations from the hips outward. All of
-  it firms up on active frames, so that the limb covers its hitbox. `tools/motion/film.sh` films the same inputs before and
+  it firms up on active frames, so that the limb covers its hitbox. `view.Life` is what a fighter does on its own: it watches
+  the nearest opponent, blinks, slumps with its percent, and plays the clips of `data/clips/<fighter>_life.ron` (two gestures
+  for a long wait, one reaction to a stock taken, one to a return from far away). Only in the actions of `view.watches`: it is
+  gone on the first frame of any other. `rig.Neck` and `rig.Sag` say how each skeleton turns its head and gives in to
+  fatigue, and a test keeps the drawn head and trunk close to their hurtboxes. `tools/motion/film.sh` films the same inputs before and
   after a change, and `tools/motion/index.html` plays both side by side.
 - **Reactions**: `sim.Reaction` keeps where the last blow landed, which side it came from and where it sends its victim, and
   `sim.pose` turns it into one of the 28 clips of `data/clips/<fighter>_hurt.ron`: 6 for light blows and 8 for strong ones, each
@@ -66,6 +70,13 @@ draw ─> render ─> platform ────────┴─> game
   `Style`: tempo, metre, key, scale, players, phrases and form, in `audio/score*.blood`. From `blood/`,
   `blood run tool_sounds.main --release -- <folder> 2 music` writes two minutes of each, from the beginning and around the
   return of the form. After a change, `audio/track_tests.blood` checks that all are equally loud.
+- **Music that follows the match**: on every tick `audio/mood.blood` reads a `Mood` in the match state, and one atomic takes
+  it to the audio thread. The band turns to it only when a phrase of two bars begins. Level 1 is the score as written; the
+  `layers` of a `Style` say who joins or leaves at the others, with a `gain` that keeps them all equally loud, `last_form` is
+  the variation of the last stock and `cadence` the end. A change waits 8 ticks, the longest rollback, before it is sent. Only
+  the hush does not wait. `audio/places.blood` holds what each stage answers to a KO, a long combo and a return from very far.
+  From `blood/`, `blood run tool_sounds.main --release -- <folder> 0 reactive` writes a short match per stage with the times
+  of what to listen for. After a change of score, `audio/reactive_tests.blood` checks the bars, the loudness and the cadence.
 - **HUD**: `blood run tool_hud_sheet.main --release -- <folder>`, from `blood/`, draws the damage plates and the timer at every stage of a match.
 
 ## Startup and what is kept
@@ -77,7 +88,7 @@ The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 - Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
   (0.1 s). The sound is silent until `audio.deliver`.
 - `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
-  without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (78 MB) holds every sound, is
+  without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (90 MB) holds every sound, is
   mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
   of all cores, and plays no sound for the first half second.
 - A change to `render/bc7.blood` or `render/atlas_image.blood` that gives other bytes needs another `VERSION` there.
@@ -178,6 +189,7 @@ fn Cpu.think(mut c: Cpu, data: sim.GameData, state: sim.MatchState, me: u8) -> s
 fn Mixer.release(move m: Mixer)
 fn Mixer.fill(mut m: Mixer, mut stereo: [f32])
 fn Mixer.track(m: Mixer) -> Option<Track>   // the music that plays now
+fn Mixer.mood(m: Mixer) -> Mood   // how it plays now: what was asked waits for the next phrase
 fn mixer(sample_rate: u32) -> (Control, Mixer) needs { std.tasks.Tasks }   // Control: main thread. Mixer: audio thread, no lock, no allocation
 fn silent_mixer(sample_rate: u32) -> (Control, Mixer, std.sync.Sink<Bank>)   // plays once `deliver` gives the recordings
 fn deliver(move ready: std.sync.Sink<Bank>, move bank: Bank)   // from any thread
@@ -188,7 +200,8 @@ fn Control.chains(mut c: Control, hits: [u16; 4])   // before events: each move 
 fn Control.play(mut c: Control, sound: Sound)
 fn Control.pick(mut c: Control, fighter: str)   // fighter confirmed on the select screen
 fn Control.cheer(mut c: Control, fighter: str)   // winner's animation starts on the results screen
-fn Control.music(mut c: Control, track: Option<Track>)
+fn Control.music(mut c: Control, track: Option<Track>)   // a cadence under way ends first. Then `events` sets the mood
+fn Control.mood(mut c: Control, mood: Mood)   // for tools and tests, outside a match
 fn Control.volumes(mut c: Control, volumes: Volumes)
 fn Control.silence(mut c: Control)   // when leaving a match
 

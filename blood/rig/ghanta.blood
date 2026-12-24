@@ -8,6 +8,35 @@ priv const GHANTA_PARTS: [str; 32] = [
     "g.bead", "g.bell",
 ]
 
+priv const GHANTA_NECK: Neck = Neck {
+    head: P.HeadAng,
+    level: 22.0,
+    under: P.Ny,
+    share: 0.7,
+    up: 34.0,
+    down: 20.0,
+    axis: -10.0,
+    tuck: 70.0,
+    over: 6.0,
+    eye: [-10.0, -48.0, 76.0, 8.0],
+    roll: [13.0, 7.0],
+}
+
+priv const GHANTA_SAGS: [Sag; 12] = [
+    Sag { param: P.Py, by: 22.0, breath: 3.0, late: 0.0 },
+    Sag { param: P.Body, by: 8.0, breath: 3.0, late: 0.2 },
+    Sag { param: P.Nx, by: 8.0, breath: 0.0, late: 0.0 },
+    Sag { param: P.Ny, by: 26.0, breath: 8.0, late: 0.7 },
+    Sag { param: P.HeadAng, by: 12.0, breath: 4.0, late: 1.2 },
+    Sag { param: P.Cape, by: 0.0, breath: 9.0, late: 0.6 },
+    Sag { param: P.FA, by: 6.0, breath: 4.0, late: 0.6 },
+    Sag { param: P.FR, by: 0.05, breath: 0.02, late: 0.6 },
+    Sag { param: P.Tail, by: -10.0, breath: 3.0, late: 1.0 },
+    Sag { param: P.Hx, by: 0.0, breath: 0.0, late: 0.0 },
+    Sag { param: P.Hx, by: 0.0, breath: 0.0, late: 0.0 },
+    Sag { param: P.Hx, by: 0.0, breath: 0.0, late: 0.0 },
+]
+
 priv const GHANTA_ARM: f32 = 215.0
 priv const GHANTA_THIGH: f32 = 185.0
 priv const GHANTA_SHIN: f32 = 175.0

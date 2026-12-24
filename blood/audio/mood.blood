@@ -1,0 +1,132 @@
+/// How tense a match is, for the music. The state of the match is only read.
+namespace audio
+
+/// What the music is asked to be.
+@derive(Copy, Eq)
+pub struct Mood {
+    /// From 0, calm, to `TENSEST`.
+    pub level: u8 = WRITTEN
+    /// The next KO can end the match: the piece plays its variation.
+    pub last_stock: bool = false
+    /// The match is decided: the piece concludes.
+    pub over: bool = false
+    /// A blow that will KO still holds its victim: the music is muffled.
+    pub hushed: bool = false
+}
+
+pub const LEVELS: u64 = 4
+/// The level at which a piece plays exactly as its score says.
+pub const WRITTEN: u8 = 1
+pub const TENSEST: u8 = 3
+
+/// Heat from which each level above calm begins.
+const RISES: [f32; 3] = [0.2, 0.45, 0.78]
+/// How far the heat has to fall back before a level is left, so that one hit more or less does not swing the band.
+const SLACK: f32 = 0.06
+/// A hit is about to KO from this percent on.
+const DEADLY: f32 = 120.0
+/// The clock counts from here, or from a quarter of a short match. Then its last moments, or an eighth.
+const LAST_MINUTE: u32 = 60 * sim.TICKS_PER_SECOND
+const LAST_MOMENTS: u32 = 20 * sim.TICKS_PER_SECOND
+
+/// The mood that this state calls for, when the level is `now`.
+fn mood_of(state: sim.MatchState, now: Mood) -> Mood {
+    let over = !state.rules.training && state.phase is .Finish | .Over
+    // The winner alone on stage says nothing about the match: the piece ends as it was.
+    if over { return Mood { over, hushed: false, ..now } }
+    let decisive = next_ko_decides(state)
+    // A match of one stock is on its last one from the start: its theme comes first.
+    let last_stock = state.sudden_death || decisive && state.rules.stocks > 1
+    Mood { level: level_of(state, decisive, last_stock, now.level), last_stock }
+}
+
+priv fn level_of(state: sim.MatchState, decisive: bool, last_stock: bool, now: u8) -> u8 {
+    if state.sudden_death { return TENSEST }
+    let heat = heat_of(state, decisive)
+    let level: u8 = 0
+    for i in 0..RISES.len {
+        let reached = i.to_u8() + 1
+        if heat >= RISES[i] - (if now >= reached { SLACK } else { 0.0 }) { level = reached }
+    }
+    if last_stock { level = std.num.max(level, WRITTEN) }
+    let time = state.rules.time.to_u32() * sim.TICKS_PER_SECOND
+    if time == 0 || state.rules.training || state.phase != .Fight { return level }
+    if state.time_left <= std.num.min(LAST_MOMENTS, time / 8) { return TENSEST }
+    if state.time_left <= std.num.min(LAST_MINUTE, time / 4) { return std.num.max(level, TENSEST - 1) }
+    level
+}
+
+/// From 0 to 1: how close the two fighters most in danger are to a KO, and how much of the match is behind.
+priv fn heat_of(state: sim.MatchState, decisive: bool) -> f32 {
+    let first: f32 = 0.0
+    let second: f32 = 0.0
+    let left: u32 = 0
+    for i in 0..state.players() {
+        let f: view sim.Fighter = state.fighters[i]
+        if f.stocks == 0 { continue }
+        left += f.stocks.to_u32()
+        let danger = (f.percent / DEADLY).clamp(0.0, 1.0)
+        if danger > first {
+            second = first
+            first = danger
+        } else if danger > second {
+            second = danger
+        }
+    }
+    let all = state.players().to_u32() * state.rules.stocks.to_u32()
+    let worn: f32 = if all == 0 || left >= all { 0.0 } else { (all - left).to_f32() / all.to_f32() }
+    if decisive { worn = worn.max(0.5) }
+    0.5 * first + 0.25 * second + 0.25 * worn
+}
+
+/// Whether one KO can end the match.
+priv fn next_ko_decides(state: sim.MatchState) -> bool {
+    if state.rules.training { return false }
+    let alive: u64 = 0
+    let least: u8 = 0xff
+    for i in 0..state.players() {
+        let stocks = state.fighters[i].stocks
+        if stocks == 0 { continue }
+        alive += 1
+        least = std.num.min(least, stocks)
+    }
+    alive == 2 && least == 1
+}
+
+/// The mood sent to the music, and the one that wants its place.
+@derive(Copy)
+priv struct Gauge {
+    sent: Mood = Mood {}
+    wanted: Mood = Mood {}
+    /// Ticks since `wanted` has not changed.
+    steady: u16 = 0
+    /// Nothing of this match has been seen yet.
+    fresh: bool = true
+    /// Bit per fighter held by a blow that will KO.
+    doomed: u8 = 0
+}
+
+/// Follows the match. Online, a correction can take back the last ticks: a change waits until it is out of its reach.
+/// Only the hush is immediate, and it is over before anyone could tell.
+priv fn follow_mood(mut c: Control, state: sim.MatchState, events: [sim.Event]) {
+    let g = c.gauge
+    for i in 0..events.len() {
+        if events[i] is .Hit { victim, lethal, .. } {
+            if lethal && victim.to_u64() < sim.MAX_FIGHTERS { g.doomed |= 1u8 << victim }
+        }
+    }
+    for i in 0..sim.MAX_FIGHTERS {
+        if state.fighters[i].hitlag == 0 { g.doomed &= ~(1u8 << i.to_u8()) }
+    }
+    let now = mood_of(state, g.sent)
+    if now != g.wanted {
+        g.wanted = now
+        g.steady = 0
+    } else if !c.replaying {
+        g.steady = std.num.min(g.steady, REACH) + 1
+    }
+    if g.fresh || g.steady >= REACH { g.sent = g.wanted }
+    g.fresh = false
+    c.gauge = g
+    c.sender.mood(Mood { hushed: g.doomed != 0 && !g.sent.over, ..g.sent })
+}

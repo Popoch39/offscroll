@@ -1,0 +1,44 @@
+/// What damage does to a body that stands: it sinks a little, and breathes with its whole back. For drawing only, like
+/// [[Supple]].
+namespace rig
+
+/// How a value of the pose gives in to fatigue.
+@derive(Copy)
+struct Sag {
+    param: P
+    /// How far it sinks when the fighter is worn out.
+    by: f32
+    /// How far one breath moves it, each way.
+    breath: f32 = 0.0
+    /// How late the breath gets there, in radians: from the belly to the head.
+    late: f32 = 0.0
+}
+
+/// Lets the body sink by `tired`, from 0 for a fresh one to 1. `breath` is the phase of its breathing, in radians. The hips
+/// only sink into legs that carry the body.
+pub fn Rig.tire(r: Rig, mut pose: Pose, tired: f32, breath: f32, planted: bool) {
+    if tired <= 0.0 { return }
+    for sag in r.skeleton.sags() {
+        if !planted && (sag.param == P.Hy || sag.param == P.Py || sag.param == P.A1) { continue }
+        // The air comes in fast, and leaves slowly.
+        let phase = breath - sag.late
+        let air = wave(phase + 0.5 * wave(phase))
+        pose.set(sag.param, pose.get(sag.param) + tired * (sag.by + sag.breath * air))
+    }
+}
+
+/// Plays another clip over the pose, which keeps its own clip and tick. `share` goes from 0 for the pose to 1 for the clip.
+pub fn Rig.overlay(r: Rig, mut pose: Pose, clip: ClipId, tick: f32, share: f32) {
+    let over = Pose {}
+    r.sample(clip, tick, mut over)
+    let near = over.near_hand
+    let far = over.far_hand
+    let face = over.face
+    over.blend(pose, share)
+    pose.values = over.values
+    if share > 0.5 {
+        pose.near_hand = near
+        pose.far_hand = far
+        pose.face = face
+    }
+}

@@ -95,3 +95,31 @@ test "a combo trial plays the music of its stage" {
         mixer.release()
     }
 }
+
+test "the music of a match ends on its cadence, and the results wait for it" {
+    provide { TestWorld } {
+        let (app, mixer) = heard_app()?
+        let plan = short_plan(app)
+        let battle = app.shared.battle_music(plan.setup.stage)
+        app.open(.Fight(plan))
+        let sound: Vec<f32> = Vec.filled(RATE.to_u64() / 60 * 2, 0.0)
+        let opened = false
+        let concluded = false
+        // The match lasts five seconds, unless it goes to a sudden death.
+        for _ in 0..60 * 120u64 {
+            frames(mut app, 1)
+            mixer.fill(mut sound)
+            if mixer.mood().over { concluded = true }
+            if page_name(app.page) != "results" { continue }
+            if !opened {
+                opened = true
+                assert concluded && mixer.track() == .Some(battle)
+            }
+            if mixer.track() == .Some(.Menu) { break }
+        }
+        assert opened && mixer.track() == .Some(.Menu)
+        assert !mixer.mood().over
+        app.close()
+        mixer.release()
+    }
+}

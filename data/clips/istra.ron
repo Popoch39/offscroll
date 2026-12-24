@@ -21,7 +21,7 @@
         "supine": (hx: -20, hy: -70, a1: -176, a2: -186, a3: -200, st: 1, hd: -66, nA: 6, nR: 0.92, nH: 0, nB: 1, fA: 176, fR: 0.9, fH: 0, fB: 1, lx: 138, ly: 0, la: 0, lb: -1, rx: 176, ry: -6, ra: -40, rb: -1, qu: 0, qs: 0.45, ql: 0.86, qk: 0.5, qa: 0, nq: 0, nd: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headHurt", nh: "open", fh: "open", vis: 1),
         "flung": (hx: 0, hy: -220, a1: -108, a2: -134, a3: -150, st: 1, hd: -46, nA: -24, nR: 0.95, nH: 16, nB: 1, fA: 16, fR: 0.92, fH: 10, fB: 1, lx: 96, ly: -120, la: -26, lb: -1, rx: 134, ry: -176, ra: -36, rb: -1, qu: 0.7, qs: 1.3, ql: 1, qk: 0, qa: 0, nq: 0, nd: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headHurt", nh: "open", fh: "open", vis: 1),
         "hang": (hx: -12, hy: -128, a1: -90, a2: -78, a3: -84, st: 1, hd: -26, nA: -63.21, nR: 1.02, nH: 50, nB: 1, fA: -65.06, fR: 0.98, fH: 50, fB: 1, lx: -44, ly: 70, la: 58, lb: -1, rx: 28, ry: 50, ra: 44, rb: -1, qu: 0.05, qs: 0.55, ql: 1, qk: 0, qa: 0, nq: 0, nd: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headHard", nh: "fist", fh: "fist", vis: 1),
-        "grip": (hx: 20, hy: -182, a1: -80, a2: -54, a3: -52, st: 1, hd: 0, nA: 128, nR: 0.62, nH: -20, nB: 1, fA: -6, fR: 1, fH: 0, fB: 1, lx: -92, ly: 0, la: 0, lb: -1, rx: 112, ry: 0, ra: 0, rb: -1, qu: 0.4, qs: 0.9, ql: 1, qk: 0.1, qa: 0, nq: 0, nd: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headHard", nh: "point", fh: "fist", vis: 1),
+        "grip": (hx: 52, hy: -168, a1: -80, a2: -54, a3: -66, st: 1, hd: 0, nA: -17, nR: 1.19, nH: -10, nB: 1, fA: 14, fR: 0.98, fH: 0, fB: 1, lx: -124, ly: 0, la: 16, lb: -1, rx: 140, ry: 0, ra: 0, rb: -1, qu: 0.4, qs: 0.8, ql: 1.04, qk: 0.3, qa: -10, nq: 0, nd: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headHard", nh: "open", fh: "fist", vis: 1),
         "perch": (hx: -30, hy: -96, a1: -84, a2: -74, a3: -60, st: 1, hd: 4, nA: 62, nR: 0.62, nH: -20, nB: 1, fA: 44, fR: 0.7, fH: -10, fB: 1, lx: 52, ly: 0, la: 0, lb: -1, rx: 92, ry: 0, ra: 0, rb: -1, qu: 0.25, qs: 0.9, ql: 1, qk: 0, qa: 0, nq: 0, nd: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "head", nh: "point", fh: "fist", vis: 1),
         "sit": (hx: -40, hy: -72, a1: -112, a2: -84, a3: -58, st: 1, hd: 10, nA: 150, nR: 0.78, nH: -60, nB: 1, fA: 30, fR: 0.76, fH: -20, fB: 1, lx: 86, ly: 0, la: -10, lb: -1, rx: 118, ry: 0, ra: -6, rb: -1, qu: 0.3, qs: 1, ql: 1, qk: 0, qa: 0, nq: 0, nd: 0, rot: 0, sx: 1, sy: 1, yaw: 1, mx: 0, my: 0, face: "headHurt", nh: "open", fh: "open", vis: 1),
     },
@@ -476,11 +476,11 @@
         "grab_hold": (
             len: 52, loop: true,
             keys: [
-                // One hand on the collar, two fingers ready.
+                // Both hands on the collar. They pull, she leans back and digs her heels in.
                 (0, (like: "grip")),
-                (13, (hx: 4, hy: -180, a1: -84, a2: -64, a3: -56, hd: -3, fA: -1, fR: 0.94, nA: 128, qu: 0.6)),
-                (27, (hx: 26, hy: -170, a1: -74, a2: -48, a3: -34, hd: 16, nA: 116, nH: -34, fA: -7, qu: 0.35)),
-                (40, (hx: 23, a1: -78, a2: -54, a3: -42, hd: 5, fA: -4)),
+                (13, (hx: 16, hy: -158, a1: -92, a2: -76, a3: -70, hd: 2, nA: -11, nR: 1.45, fA: 13, fR: 1.26, lx: -124, la: 4, qu: 0.65, qs: 0.95, qa: 0)),
+                (27, (hx: 54, hy: -160, a1: -76, a2: -50, a3: -54, hd: 8, nA: -18, nR: 1.16, fA: 12, fR: 0.93, la: 20, qu: 0.35, qs: 0.78)),
+                (40, (hx: 44, hy: -168, a1: -81, a2: -57, a3: -64, hd: 3, nA: -16, nR: 1.23, fA: 14, fR: 1.03)),
             ],
         ),
         "grabbed": (

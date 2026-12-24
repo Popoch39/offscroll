@@ -283,11 +283,9 @@ pub fn KawaraParts.draw(p: KawaraParts, s: KawaraSprings, atlas: draw.Atlas, q: 
     ribbon(mut list, atlas, p.torso, line[0..n], [0.0, 322.0]) { t =>
         1.0 + (breath - 1.0) * wave(std.f32.PI * (t * 1.2).clamp(0.0, 1.0))
     }
-    // The head sits under the last rows of scales.
-    let head = Frame.new(j.head, j.head_angle)
-    let jaw = q.get(.Jw)
-    sprite(mut list, atlas, p.jaw, head.at(30.0, 20.0 + 2.0 * jaw.clamp(0.0, 1.0)), j.head_angle + 2.0 + jaw * 22.0, 1.0)
-    sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.0)
+    // The head sits under the last rows of scales, and over them when it looks back.
+    let over = q.look.turn < 0.0
+    if !over { draw_kawara_head(p, atlas, q, j, mut list) }
     for m in p.on_back {
         let (on, way) = along_line(line[0..n], m.along)
         let lift = s.rows[m.row].at(k)
@@ -299,6 +297,10 @@ pub fn KawaraParts.draw(p: KawaraParts, s: KawaraSprings, atlas: draw.Atlas, q: 
         draw_scale(p, atlas, m, at, turn, [size, flat], s.shining(m.place, k), mut list)
     }
 
+    if over { draw_kawara_head(p, atlas, q, j, mut list) }
+
+    let head = Frame.new(j.head, j.head_angle)
+    let outside = face_about(mut list, head, KAWARA_NECK, q.look)
     let knot = head.at(-58.0, -14.0)
     list.far = 0.2
     s.scarf[1].build(mut line, [knot[0], knot[1] + 4.0], k, 1.0, s.floor)
@@ -307,12 +309,23 @@ pub fn KawaraParts.draw(p: KawaraParts, s: KawaraSprings, atlas: draw.Atlas, q: 
     s.scarf[0].build(mut line, knot, k, 1.0, s.floor)
     ribbon(mut list, atlas, p.scarf, line[0..7], [0.0, 142.0]) { _ => 0.95 }
     sprite(mut list, atlas, p.knot, knot, j.head_angle - 20.0, 1.0)
+    list.transform = outside
 
     s.apron.build(mut line, j.belt, k, 1.0, s.floor)
     ribbon(mut list, atlas, p.apron, line[0..6], [0.0, 140.0]) { _ => 0.82 }
     draw_kawara_leg(p, atlas, j.near_leg, j.foot_angles[0], mut list)
     draw_kawara_arm(p, atlas, j.near_arm, j.hand_angles[0], q.near_hand, mut list)
     draw_shoulder(p, s, atlas, j, k, mut list)
+}
+
+priv fn draw_kawara_head(p: KawaraParts, atlas: draw.Atlas, q: Pose, j: KawaraJoints, mut list: draw.DrawList) {
+    let head = Frame.new(j.head, j.head_angle)
+    let outside = face_about(mut list, head, KAWARA_NECK, q.look)
+    let jaw = q.get(.Jw)
+    sprite(mut list, atlas, p.jaw, head.at(30.0, 20.0 + 2.0 * jaw.clamp(0.0, 1.0)), j.head_angle + 2.0 + jaw * 22.0, 1.0)
+    sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.0)
+    draw_gaze(mut list, atlas, p.faces[q.face.index()], head, KAWARA_NECK, q)
+    list.transform = outside
 }
 
 /// Three scales over the shoulder, the last one glazed.

@@ -209,17 +209,20 @@ pub fn GhantaParts.draw(p: GhantaParts, s: GhantaSprings, atlas: draw.Atlas, q: 
         sprite(mut list, atlas, p.bead, [on[0] + lean * 8.0 + hang * 23.0, on[1] + hang * 46.0], 0.0, 0.85 + 0.25 * hang)
     }
     let head = Frame.new(j.head, j.head_angle)
+    let outside = face_about(mut list, head, GHANTA_NECK, q.look)
     for strand in 0..6u64 {
         let i = strand.to_f32()
         s.beard[strand].build(mut line, head.at(44.0 + i * 19.0, 40.0 - i * 1.5), k, 1.0, s.floor)
         ribbon(mut list, atlas, p.strand, line[0..4], [0.0, 110.0]) { _ => 1.1 }
     }
     sprite(mut list, atlas, p.faces[q.face.index()], j.head, j.head_angle, 1.0)
+    draw_gaze(mut list, atlas, p.faces[q.face.index()], head, GHANTA_NECK, q)
     let horn = Frame.scaled(head.at(-32.4, -58.3), j.head_angle - 24.0, 1.08)
     for charm in 0..2u64 {
         let i = charm.to_f32()
         s.charms[charm].build(mut line, horn.at(-154.0 - i * 26.0, -42.0 - i * 32.0), k, 1.0, s.floor)
         ribbon(mut list, atlas, p.charms[charm], line[0..5], [0.0, 155.0]) { _ => 0.95 }
     }
+    list.transform = outside
     if !bell_behind { draw_bell(p, s, atlas, q, j, k, mut list) }
 }

@@ -60,6 +60,17 @@ priv const FACES: [str; 11] = [
     "headShut",
 ]
 
+/// The irises show, and can move.
+pub fn Face.is_open(f: Face) -> bool {
+    match f {
+        .Blink | .Shut | .Hurt | .Pain => false,
+        _ => true,
+    }
+}
+
+/// Both eyes closed.
+pub fn Face.is_shut(f: Face) -> bool { f is .Blink | .Shut }
+
 pub fn Face.parse(name: str) -> Option<Face> {
     for i in 0..FACES.len() {
         if FACES[i] == name {
@@ -94,6 +105,8 @@ pub struct Pose {
     /// Where the pose comes from. The springs use it to notice a new animation.
     pub clip: ClipId = ClipId {}
     pub tick: f32 = 0.0
+    /// Added when the pose is drawn, never by a clip.
+    pub look: Look = Look {}
 }
 
 @inline
