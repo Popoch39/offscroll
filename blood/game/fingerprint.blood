@@ -345,6 +345,12 @@ priv fn DebugText.move_def(mut t: DebugText, x: sim.MoveDef) {
         t.whole(some.to_u64())
         t.put(")")
     }
+    if x.tilts is .Some(some) {
+        t.next("tilts")
+        t.put("Some(")
+        t.vec2(some)
+        t.put(")")
+    }
     t.next("aim_down")
     if x.aim_down is .Some(some) {
         t.put("Some")

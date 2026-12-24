@@ -180,6 +180,22 @@ pub fn Actor.reset(mut a: Actor, mut fx: Effects) {
     a.dye_left = 0.0
 }
 
+/// Put somewhere else between two ticks, in the middle of what it was doing. Nothing of it stays behind.
+fn Actor.put_at(mut a: Actor, at: [f32; 2], mut fx: Effects) {
+    a.at = at
+    a.puppet.snap()
+    a.limp.stiffen()
+    a.end_strokes(mut fx)
+}
+
+/// No longer on the stage.
+fn Actor.leave(mut a: Actor, mut fx: Effects) {
+    a.visible = false
+    a.anim = std.u64.MAX
+    a.puppet.snap()
+    a.end_strokes(mut fx)
+}
+
 pub fn Actor.squash(mut a: Actor, amount: f32) {
     a.squash.speed = (a.squash.speed + amount * 34.0).clamp(-9.0, 9.0)
 }
@@ -306,7 +322,8 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
     }
     a.serial = f.action_serial
     a.anim = to.anim
-    look.sample(sim.Pose { anim: to.anim, frame }, mut a.pose)
+    let tilt = if same && from.anim == to.anim && from.tilt != 0.0 { to.tilt + (from.tilt - to.tilt) * (1.0 - alpha) } else { to.tilt }
+    look.sample(sim.Pose { anim: to.anim, frame, tilt }, mut a.pose)
     if released {
         let lean = if turned { 180.0 - lean } else { lean }
         a.swing = .Some(Swing { gap: half_turn(lean - look.rig.lean(a.pose)), start: m.tick })
@@ -357,6 +374,7 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         let ground = ground_below(m.floors, a.at)
         if ground is .Some(depth) && a.climbs(look, f, depth) { ground = .None }
         let motion = rig.Motion { position: a.at, facing: a.facing, ground }
+        a.puppet.grow(tail_left(f))
         a.puppet.step(look.rig, a.pose, motion, dt)
     }
     a.frozen = frozen

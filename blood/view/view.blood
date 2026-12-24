@@ -40,6 +40,7 @@ pub struct View {
     combos: Combos
     traces: Traces
     actors: [Actor; 4]
+    skins: Vec<Skin>
     /// New hitboxes still to be marked.
     strikes: Vec<Strike>
     watched: [Watched; 4]
@@ -92,6 +93,7 @@ pub fn View.new(content: content.Content, state: sim.MatchState, looks: [PlayerL
             actor_of(content, state, 2),
             actor_of(content, state, 3),
         ],
+        skins: skins_of(content, state),
         strikes: Vec.with_capacity<Strike>(MAX_STRIKES),
         watched: [Watched {}; 4],
         scratch: draw.DrawList.new(),
@@ -122,6 +124,7 @@ pub fn View.tick(mut v: View, content: content.Content, state: sim.MatchState, e
     }
     v.combos.tick(v.before, state, events)
     v.hud.count(v.combos)
+    v.cut_trades()
     for event in events {
         v.react(content, event)
     }
@@ -140,6 +143,12 @@ pub fn View.reset(mut v: View, state: sim.MatchState) {
     v.effects.clear()
     for actor in mut v.actors {
         actor.reset(mut v.effects)
+    }
+    for skin in mut v.skins {
+        skin.gone = .None
+        skin.actor.reset(mut v.effects)
+        for page in mut skin.pages { page.reset(mut v.effects) }
+        for scrap in mut skin.scraps { scrap.age = SCRAP_LIFE }
     }
     v.falls = [.None; 4]
     v.strikes.clear()
@@ -219,6 +228,7 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
         v.actors[i].puppet.arm(sim.quills_left(content.game, v.now, i.to_u8()))
         v.actors[i].step(moment, mut v.effects)
     }
+    v.step_skins(content, alpha, dt)
 
     v.show_strikes(content)
 
@@ -254,6 +264,7 @@ fn View.paint_match(mut v: View, content: content.Content, alpha: f32, overlay: 
     v.draw_respawn_platforms(content, mut list)
     v.draw_shields(content, mut list)
     v.draw_threads(content, alpha, mut list)
+    v.draw_skins(content, mut list)
     for i in v.painting_order() {
         if v.actors[i].visible {
             v.actors[i].draw(mut list, content, v.now.fighters[i], v.time)
@@ -313,6 +324,9 @@ fn View.draw_overlay(mut v: View, content: content.Content, overlay: Overlay, mu
         if overlay.trajectory {
             draw_trajectory(mut list, data, stage, f)
         }
+    }
+    for skin in v.skins {
+        if skin.shown && skin.gone.is_none() { draw_boxes(mut list, data, skin.body, skin.actor.at, overlay) }
     }
     if overlay.hitboxes {
         draw_projectile_boxes(mut list, data, v.now)

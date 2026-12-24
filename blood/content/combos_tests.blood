@@ -219,6 +219,10 @@ test "no move of the fourth fighter is an infinite" {
     provide { std.sys.Host, std.tasks.PoolTasks } { assert endless(shipped()?, 3) == "" }
 }
 
+test "no move of the fifth fighter is an infinite" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { assert endless(shipped()?, 4) == "" }
+}
+
 /// From the closest range to the middle of the first hits, whoever is caught takes the last and strongest one.
 test "a final smash never drops its victim" {
     provide { std.sys.Host } {

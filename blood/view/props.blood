@@ -86,7 +86,7 @@ fn View.draw_shots(mut v: View, content: content.Content, alpha: f32, layer: Lay
                 list.shape(draw.Mode.Drop, middle, [long * 0.8, radius * 0.45], angle, [0.8, 0.0, 0.0])
             }
             .Quill => v.draw_quill(content, i, radius, alpha, mut list),
-            .Tail => {}
+            .Tail => draw_loose_tail(mut list, content.atlas, v.parts, now, def.lifetime, at, v.time, alpha),
             .Echo if def.speed > 0.0 => {
                 // The voice of the bell, a wave that rolls ahead and breaks where it dies.
                 let age = now.age.to_f32() + alpha
