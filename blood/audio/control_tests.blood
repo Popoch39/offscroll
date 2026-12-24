@@ -574,9 +574,10 @@ test "listening to a match never allocates" {
     assert allocated == 0
 }
 
-/// Rate of the note a hit plays in a combo of this many.
+/// Rate of the note that a new move plays when it brings a combo to this many hits.
 priv fn note_of(mut s: Scene, hits: u16, lethal: bool) -> Option<f32> {
     s.state.tick += 10
+    s.state.fighters[0].action_serial += 1
     s.control.chains([0, hits, 0, 0])
     s.look([hit(6.0, .Normal, lethal)])
     let out: Option<f32> = .None
@@ -584,7 +585,7 @@ priv fn note_of(mut s: Scene, hits: u16, lethal: bool) -> Option<f32> {
     out
 }
 
-test "each hit of a combo plays a higher note" {
+test "each move of a combo plays a higher note" {
     let s = plain_scene()
     assert note_of(mut s, 1, false).is_none()
     let last: f32 = 0.0
@@ -593,9 +594,54 @@ test "each hit of a combo plays a higher note" {
         assert rate > last
         last = rate
     }
-    // The top of the scale.
-    assert note_of(mut s, 30, false) == .Some(last)
+    // Past the top it goes on moving, without climbing further.
+    for _ in 0..12u64 {
+        let rate = note_of(mut s, 30, false) ?? 0.0
+        assert rate > 1.5 && rate <= last
+    }
     // A finishing hit has its own sound.
     assert note_of(mut s, 5, true).is_none()
     s.end()
+}
+
+/// Hits of a move that holds its victim with four small ones and launches with a fifth, as Pirouette does.
+priv fn flurry(mut s: Scene, effect: sim.Effect) -> Vec<Vec<Play>> {
+    let slot = sim.Slot.AirNeutral.index()
+    s.data.fighters[0].moves[slot].hitboxes[0].rehit = 4
+    s.state.fighters[0].hitlag = 3
+    let out: Vec<Vec<Play>> = []
+    for frame in [4u16, 8, 12, 16, 20] {
+        s.state.tick += 6
+        doing(mut s.state.fighters[0], .Move, .Some(.AirNeutral), frame)
+        s.control.chains([0, 2 + frame / 4, 0, 0])
+        let damage: f32 = if frame == 20 { 3.5 } else { 1.6 }
+        s.look([a_hit(0, damage, if frame == 20 { 50.0 } else { 10.0 }, effect, false, false)])
+        out.push(s.plays())
+    }
+    out
+}
+
+test "a multi-hit rolls and its last hit lands" {
+    let small = Blow { slot: .AirNeutral, first: 4, last: 18, damage: 1.6 }
+    let big = Blow { slot: .AirNeutral, first: 20, last: 22, group: 1, damage: 3.5 }
+    let s = moves_scene([small, big])
+    let hits = flurry(mut s, .Normal)
+    s.end()
+    let notes: u64 = 0
+    let rate: f32 = 0.0
+    for i in 0..5u64 {
+        let heard = sounds_of(hits[i])
+        notes += count_of(heard, .Chain)
+        assert count_of(heard, .HitLight) == if i < 4 { 1 } else { 0 }
+        assert count_of(heard, .HitHeavy) == if i < 4 { 0 } else { 1 }
+        if i == 4 { break }
+        for p in hits[i] {
+            if p.sound != .HitLight { continue }
+            // Further apart than the wander of the pitch.
+            assert (p.rate - rate).abs() > 0.02
+            rate = p.rate
+        }
+    }
+    // One move, one note at most.
+    assert notes <= 1
 }
