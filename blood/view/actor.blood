@@ -472,7 +472,8 @@ fn Actor.paint_limbs(mut a: Actor, look: content.FighterLook, anim: u64, tick: f
             }))
         }
         let .Some(id) = a.limbs[k] else { continue }
-        if a.point(look, trail.point) is .Some(at) {
+        // The body settles while the clip is stopped by a hit, but the brush only paints with the clip.
+        if tick != a.tick && a.point(look, trail.point) is .Some(at) {
             fx.extend_trail(id, at)
         }
         if over {

@@ -186,3 +186,40 @@ test "nothing jumps when a fighter attacks from the ledge" {
         }
     }
 }
+
+/// The body settles as a freeze ends, before the clip runs again. A dab of ink there would break the curve of the stroke.
+test "a stroke only grows while its clip runs" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for attacker in 0..data.fighters.len() {
+            let state = new_match_of(data, 0, [attacker.to_u8(), 0], training())
+            for i in 0..2 {
+                state.fighters[i].pos = sim.vec2(if i == 0 { -8.0 } else { 6.0 }, 0.0)
+                state.fighters[i].last_pos = state.fighters[i].pos
+            }
+            let view = View.new(data, state, plain_looks())
+            let list = draw.DrawList.new()
+            let events = sim.Events {}
+            for tick in 0..90 {
+                let held = if tick == 3 { sim.Input.new(sim.vec2(1.0, 0.0), sim.button.ATTACK) } else { sim.Input {} }
+                events.clear()
+                sim.step(data.game, mut state, [held, sim.Input {}, held, held], mut events)
+                view.tick(data, state, events.as_slice())
+                for alpha in [0.5f32, 1.0] {
+                    let (clip, before) = (view.actors[0].tick, painted(view))
+                    view.frame(data, alpha, 1.0 / 120.0, SIZE, Overlay {}, mut list)
+                    assert view.actors[0].tick != clip || painted(view) <= before
+                }
+            }
+        }
+    }
+}
+
+/// Points of the strokes that the limbs of the first fighter are painting.
+fn painted(view: View) -> u64 {
+    let rows: u64 = 0
+    for limb in view.actors[0].limbs {
+        if limb is .Some(id) { rows += view.effects.trails[id.slot.to_u64()].rows.len() }
+    }
+    rows
+}
