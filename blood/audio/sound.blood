@@ -10,7 +10,7 @@ pub enum Bus {
 
 /// Everything that can be played outside the music.
 @derive(Copy, Eq, std.arena.Ordinal)
-@repr(u8)
+@repr(u16)
 pub enum Sound {
     // Bodies of a hit, by strength
     HitLight,
@@ -228,6 +228,46 @@ pub enum Sound {
     NeedleCheer,
     // After the others for the same reason.
     FerryWave,
+    // The fallen roof, last for the same reason.
+    TileEffort,
+    TileShout,
+    TileHurt,
+    TileCry,
+    TileFall,
+    TileTaunt,
+    TileDaze,
+    TileStep,
+    TileJump,
+    TileAirJump,
+    TileLand,
+    TileLandHard,
+    TileDash,
+    TileSkid,
+    TileDodge,
+    TileHeave,
+    TileSwingLight,
+    TileSwing,
+    TileSwingHeavy,
+    TileBlow,
+    TileEdge,
+    TileCharge,
+    TileRelease,
+    TileClack,
+    TileOpen,
+    TileCurl,
+    TileRoll,
+    TileSlam,
+    TileLunge,
+    TileClimb,
+    TileRake,
+    TileGather,
+    TileLit,
+    TileFaded,
+    TileSpent,
+    TileStopped,
+    TileWhole,
+    TilePick,
+    TileCheer,
     ForgerEffort,
     ForgerShout,
     ForgerHurt,
@@ -273,9 +313,9 @@ pub enum Sound {
     ForgerCheer,
 }
 
-pub const Sound.COUNT: u64 = 246
+pub const Sound.COUNT: u64 = 285
 
-pub const Sound.ALL: [Sound; 246] = [
+pub const Sound.ALL: [Sound; 285] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -479,6 +519,45 @@ pub const Sound.ALL: [Sound; 246] = [
     Sound.NeedlePick,
     Sound.NeedleCheer,
     Sound.FerryWave,
+    Sound.TileEffort,
+    Sound.TileShout,
+    Sound.TileHurt,
+    Sound.TileCry,
+    Sound.TileFall,
+    Sound.TileTaunt,
+    Sound.TileDaze,
+    Sound.TileStep,
+    Sound.TileJump,
+    Sound.TileAirJump,
+    Sound.TileLand,
+    Sound.TileLandHard,
+    Sound.TileDash,
+    Sound.TileSkid,
+    Sound.TileDodge,
+    Sound.TileHeave,
+    Sound.TileSwingLight,
+    Sound.TileSwing,
+    Sound.TileSwingHeavy,
+    Sound.TileBlow,
+    Sound.TileEdge,
+    Sound.TileCharge,
+    Sound.TileRelease,
+    Sound.TileClack,
+    Sound.TileOpen,
+    Sound.TileCurl,
+    Sound.TileRoll,
+    Sound.TileSlam,
+    Sound.TileLunge,
+    Sound.TileClimb,
+    Sound.TileRake,
+    Sound.TileGather,
+    Sound.TileLit,
+    Sound.TileFaded,
+    Sound.TileSpent,
+    Sound.TileStopped,
+    Sound.TileWhole,
+    Sound.TilePick,
+    Sound.TileCheer,
     Sound.ForgerEffort,
     Sound.ForgerShout,
     Sound.ForgerHurt,
@@ -536,7 +615,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 246] = [
+priv const TRAITS: [Traits; 285] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -740,6 +819,45 @@ priv const TRAITS: [Traits; 246] = [
     Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // NeedlePick
     Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // NeedleCheer
     Traits { bus: .Effects, priority: 4, send: 0.30, takes: 4 }, // FerryWave
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 5 }, // TileEffort
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // TileShout
+    Traits { bus: .Effects, priority: 5, send: 0.10, takes: 5 }, // TileHurt
+    Traits { bus: .Effects, priority: 7, send: 0.18, takes: 3 }, // TileCry
+    Traits { bus: .Effects, priority: 8, send: 0.35, takes: 2 }, // TileFall
+    Traits { bus: .Effects, priority: 6, send: 0.20, takes: 1 }, // TileTaunt
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 1 }, // TileDaze
+    Traits { bus: .Effects, priority: 0, send: 0.03, takes: 6 }, // TileStep
+    Traits { bus: .Effects, priority: 2, send: 0.06, takes: 4 }, // TileJump
+    Traits { bus: .Effects, priority: 2, send: 0.08, takes: 4 }, // TileAirJump
+    Traits { bus: .Effects, priority: 2, send: 0.05, takes: 4 }, // TileLand
+    Traits { bus: .Effects, priority: 3, send: 0.10, takes: 4 }, // TileLandHard
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 5 }, // TileDash
+    Traits { bus: .Effects, priority: 1, send: 0.04, takes: 4 }, // TileSkid
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 4 }, // TileDodge
+    Traits { bus: .Effects, priority: 3, send: 0.05, takes: 5 }, // TileHeave
+    Traits { bus: .Effects, priority: 3, send: 0.07, takes: 5 }, // TileSwingLight
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 5 }, // TileSwing
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 4 }, // TileSwingHeavy
+    Traits { bus: .Effects, priority: 5, send: 0.08, takes: 5 }, // TileBlow
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 5 }, // TileEdge
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 2 }, // TileCharge
+    Traits { bus: .Effects, priority: 4, send: 0.12, takes: 3 }, // TileRelease
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // TileClack
+    Traits { bus: .Effects, priority: 6, send: 0.16, takes: 4 }, // TileOpen
+    Traits { bus: .Effects, priority: 4, send: 0.10, takes: 3 }, // TileCurl
+    Traits { bus: .Effects, priority: 3, send: 0.08, takes: 6 }, // TileRoll
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 3 }, // TileSlam
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // TileLunge
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 3 }, // TileClimb
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 3 }, // TileRake
+    Traits { bus: .Effects, priority: 5, send: 0.14, takes: 3 }, // TileGather
+    Traits { bus: .Effects, priority: 5, send: 0.12, takes: 5 }, // TileLit
+    Traits { bus: .Effects, priority: 2, send: 0.08, takes: 4 }, // TileFaded
+    Traits { bus: .Effects, priority: 7, send: 0.20, takes: 3 }, // TileSpent
+    Traits { bus: .Effects, priority: 6, send: 0.14, takes: 4 }, // TileStopped
+    Traits { bus: .Effects, priority: 9, send: 0.35, takes: 1 }, // TileWhole
+    Traits { bus: .Interface, priority: 7, send: 0.25, takes: 1 }, // TilePick
+    Traits { bus: .Interface, priority: 9, send: 0.30, takes: 1 }, // TileCheer
     Traits { bus: .Effects, priority: 3, send: 0.08, takes: 5 }, // ForgerEffort
     Traits { bus: .Effects, priority: 5, send: 0.12, takes: 4 }, // ForgerShout
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 5 }, // ForgerHurt
@@ -990,6 +1108,45 @@ pub fn Sound.name(s: Sound) -> str {
         .NeedleHundred => "NeedleHundred",
         .NeedlePick => "NeedlePick",
         .NeedleCheer => "NeedleCheer",
+        .TileEffort => "TileEffort",
+        .TileShout => "TileShout",
+        .TileHurt => "TileHurt",
+        .TileCry => "TileCry",
+        .TileFall => "TileFall",
+        .TileTaunt => "TileTaunt",
+        .TileDaze => "TileDaze",
+        .TileStep => "TileStep",
+        .TileJump => "TileJump",
+        .TileAirJump => "TileAirJump",
+        .TileLand => "TileLand",
+        .TileLandHard => "TileLandHard",
+        .TileDash => "TileDash",
+        .TileSkid => "TileSkid",
+        .TileDodge => "TileDodge",
+        .TileHeave => "TileHeave",
+        .TileSwingLight => "TileSwingLight",
+        .TileSwing => "TileSwing",
+        .TileSwingHeavy => "TileSwingHeavy",
+        .TileBlow => "TileBlow",
+        .TileEdge => "TileEdge",
+        .TileCharge => "TileCharge",
+        .TileRelease => "TileRelease",
+        .TileClack => "TileClack",
+        .TileOpen => "TileOpen",
+        .TileCurl => "TileCurl",
+        .TileRoll => "TileRoll",
+        .TileSlam => "TileSlam",
+        .TileLunge => "TileLunge",
+        .TileClimb => "TileClimb",
+        .TileRake => "TileRake",
+        .TileGather => "TileGather",
+        .TileLit => "TileLit",
+        .TileFaded => "TileFaded",
+        .TileSpent => "TileSpent",
+        .TileStopped => "TileStopped",
+        .TileWhole => "TileWhole",
+        .TilePick => "TilePick",
+        .TileCheer => "TileCheer",
         .ForgerEffort => "ForgerEffort",
         .ForgerShout => "ForgerShout",
         .ForgerHurt => "ForgerHurt",
@@ -1068,6 +1225,8 @@ pub fn Sound.looseness(s: Sound) -> f32 {
         .ForgerEffort | .ForgerShout | .ForgerHurt | .ForgerCry | .ForgerFall => 0.02,
         .NeedleTaut | .NeedlePulled | .NeedleLodged | .NeedleTaunt => 0.004,
         .NeedleEffort | .NeedleShout | .NeedleHurt | .NeedleCry | .NeedleFall => 0.02,
+        .TileWhole | .TilePick | .TileCheer | .TileCharge | .TileLit => 0.0,
+        .TileEffort | .TileShout | .TileHurt | .TileCry | .TileFall => 0.02,
         _ => 0.035,
     }
 }
@@ -1109,7 +1268,8 @@ pub fn Sound.named(name: str) -> Option<Sound> {
         "vanish" | "spill" => { return .Some(.Puddle) },
         "spin" | "hurl" | "whirl" => { return .Some(.Gust) },
         "rattle" => { return .Some(.Paper) },
-        "lunge" => { return .Some(.WhooshMedium) },
+        "lunge" | "rake" => { return .Some(.WhooshMedium) },
+        "clack" | "open" | "curl" | "gather" => { return .Some(.Paper) },
         "pluck" | "taut" | "tug" => { return .Some(.String) },
         "slam" | "plant" | "toll" | "crack" | "wave" => { return .Some(.Stomp) },
         "scrape" | "charge" | "tear" => { return .Some(.Gust) },

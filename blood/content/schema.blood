@@ -9,6 +9,7 @@ priv struct Roster { fighters: Vec<str>, stages: Vec<str> }
 priv struct FighterFile {
     name: str
     title: str
+    style: Option<StyleFile>
     /// Painted in this order.
     portrait: Vec<PortraitFile>
     /// Files in `data/clips`, without the extension. The first one holds the base pose.
@@ -25,6 +26,9 @@ priv struct FighterFile {
 /// (animation, clip), in alphabetical order.
 priv struct AnimationNames { list: Vec<(str, str)> }
 
+/// See `Style`.
+priv struct StyleFile { mechanic: str, rule: str, weakness: str }
+
 priv struct PortraitFile { part: str, at: (f32, f32), angle: f32, scale: (f32, f32) }
 
 /// `pigment` is a name from `draw.pigment`.
@@ -37,6 +41,7 @@ priv enum MechanicFile {
     Echo { projectile: str }
     /// See `sim.ThreadsDef`. The projectiles are names here.
     Threads { rules: sim.ThreadsDef, recall: str, burst: str }
+    Downhill(sim.DownhillDef)
     /// See `sim.MoultDef`. The moves and the projectiles are names here.
     Moult(MoultFile)
 }
@@ -55,6 +60,8 @@ struct MoveFile {
     /// A `Slot` name, or any other name for a move reached from another one.
     id: str
     name: str
+    /// One sentence for the move list, without any number: the list reads those in the move itself.
+    about: str
     clip: str
     /// Extra moves only: a slot implies its kind.
     kind: Option<sim.MoveKind>
@@ -157,6 +164,13 @@ priv enum EventKindFile {
     Pull
     Haul { frames: u16, reach: f32 }
     Shed(u16)
+    /// The moves of a roll and of a closed stance are names here.
+    Roll { rules: sim.RollDef, punch: str, slam: str, brake: str, bounce: str }
+    Shell { rules: sim.ShellDef, next: str }
+    Spend(sim.SpendDef)
+    Climb(sim.ClimbDef)
+    Escort(sim.EscortDef)
+    Drop(f32)
     Moult
     Trade
     Fold
@@ -181,11 +195,12 @@ priv const TRIGGERS: [str; 6] = ["Attack", "Special", "Hit", "Always", "Land", "
 priv const ON_GROUNDS: [str; 7] = ["Vanish", "Stick", "Slide", "Bounce", "Pass", "Plant", "Squirm"]
 priv const LOOKS: [str; 4] = ["Dart", "Echo", "Quill", "Tail"]
 priv const ARMORS: [str; 4] = ["None", "Super", "Damage", "Knockback"]
-priv const MECHANICS: [str; 5] = ["None", "Signature", "Echo", "Threads", "Moult"]
+priv const MECHANICS: [str; 6] = ["None", "Signature", "Echo", "Threads", "Downhill", "Moult"]
 priv const EASES: [str; 9] = ["lin", "in", "in2", "out", "out2", "snap", "io", "back", "hold"]
-priv const EVENTS: [str; 20] = [
+priv const EVENTS: [str; 26] = [
     "Velocity", "Aim", "Air", "Traction", "Intangible", "Armor", "Reflect", "Counter", "Projectile", "Flip", "Cue",
-    "Pull", "Haul", "Shed", "Moult", "Trade", "Fold", "KickOff", "OnGround", "InAir",
+    "Pull", "Haul", "Shed", "Roll", "Shell", "Spend", "Climb", "Escort", "Drop", "Moult", "Trade", "Fold",
+    "KickOff", "OnGround", "InAir",
 ]
 
 impl Read for sim.MoveKind {
@@ -272,8 +287,51 @@ impl Read for MechanicFile {
                 .Echo { projectile: need(v, "projectile")? }
             },
             3 => read_threads(v)?,
+            4 => read_downhill(v)?,
             _ => .Moult(read_moult(v)?),
         }
+    }
+}
+
+priv fn read_downhill(v: ron.Value) -> MechanicFile fails { ron.Bad } {
+    v.check_fields("Downhill", ["rows", "every", "fade", "damage", "knockback", "slide", "armor"], [])?
+    let d = sim.DownhillDef {}
+    .Downhill(sim.DownhillDef {
+        rows: opt(v, "rows", d.rows)?,
+        every: opt(v, "every", d.every)?,
+        fade: opt(v, "fade", d.fade)?,
+        damage: opt(v, "damage", d.damage)?,
+        knockback: opt(v, "knockback", d.knockback)?,
+        slide: opt(v, "slide", d.slide)?,
+        armor: opt(v, "armor", d.armor)?,
+    })
+}
+
+priv fn read_roll(v: ron.Value) -> EventKindFile fails { ron.Bad } {
+    v.check_fields(
+        "Roll",
+        [
+            "from", "to", "over", "air", "least", "lasts", "punch", "slam", "brake", "bounce", "rebound", "broken_by",
+        ],
+        ["punch", "slam", "brake", "bounce"],
+    )?
+    let d = sim.RollDef {}
+    .Roll {
+        rules: sim.RollDef {
+            from: opt(v, "from", d.from)?,
+            to: opt(v, "to", d.to)?,
+            over: opt(v, "over", d.over)?,
+            air: opt(v, "air", d.air)?,
+            least: opt(v, "least", d.least)?,
+            lasts: opt(v, "lasts", d.lasts)?,
+            rebound: opt(v, "rebound", d.rebound)?,
+            broken_by: opt(v, "broken_by", d.broken_by)?,
+            ..d
+        },
+        punch: need(v, "punch")?,
+        slam: need(v, "slam")?,
+        brake: need(v, "brake")?,
+        bounce: need(v, "bounce")?,
     }
 }
 
@@ -342,11 +400,11 @@ priv fn read_moult(v: ron.Value) -> MoultFile fails { ron.Bad } {
 impl Read for EventFile {
     fn read(v: ron.Value) -> Self fails { ron.Bad } {
         let i = v.variant_index("EventFile", EVENTS)?
-        if i < 18 { return EventFile { when: .Any, nested: false, kind: event_kind(v, i)? } }
+        if i < 24 { return EventFile { when: .Any, nested: false, kind: event_kind(v, i)? } }
         let under = inner(v)?
         let e: EventFile = Read.read(under) catch { e => fail e.at(under.line()) }
         e.nested = e.when != .Any
-        e.when = if i == 18 { .Ground } else { .Air }
+        e.when = if i == 24 { .Ground } else { .Air }
         e
     }
 }
@@ -416,15 +474,47 @@ priv fn event_kind(v: ron.Value, i: u64) -> EventKindFile fails { ron.Bad } {
             .Haul { frames: need(v, "frames")?, reach: need(v, "reach")? }
         },
         13 => .Shed(Read.read(inner(v)?)?),
-        14 => {
+        14 => read_roll(v)?,
+        15 => {
+            v.check_fields("Shell", ["takes", "least", "lasts", "next"], ["next"])?
+            let d = sim.ShellDef {}
+            .Shell {
+                rules: sim.ShellDef {
+                    takes: opt(v, "takes", d.takes)?,
+                    least: opt(v, "least", d.least)?,
+                    lasts: opt(v, "lasts", d.lasts)?,
+                    ..d
+                },
+                next: need(v, "next")?,
+            }
+        },
+        16 => {
+            v.check_fields("Spend", ["first", "last"], ["first", "last"])?
+            .Spend(sim.SpendDef { first: need(v, "first")?, last: need(v, "last")? })
+        },
+        17 => {
+            v.check_fields("Climb", ["height", "row", "frames"], ["height", "frames"])?
+            .Climb(sim.ClimbDef { height: need(v, "height")?, row: opt(v, "row", 0.0)?, frames: need(v, "frames")? })
+        },
+        18 => {
+            v.check_fields("Escort", ["frames", "distance", "row", "lean"], ["frames", "distance"])?
+            .Escort(sim.EscortDef {
+                frames: need(v, "frames")?,
+                distance: need(v, "distance")?,
+                row: opt(v, "row", 0.0)?,
+                lean: opt(v, "lean", 0.0)?,
+            })
+        },
+        19 => .Drop(Read.read(inner(v)?)?),
+        20 => {
             bare(v)?
             .Moult
         },
-        15 => {
+        21 => {
             bare(v)?
             .Trade
         },
-        16 => {
+        22 => {
             bare(v)?
             .Fold
         },

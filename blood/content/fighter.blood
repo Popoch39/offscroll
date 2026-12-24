@@ -8,7 +8,7 @@ priv fn build_fighter(
     report: Report,
 ) -> (sim.FighterDef, FighterLook) fails { Error } {
     let FighterFile {
-        name, title, portrait: pieces, clips: _, attributes, mechanic: rule, animations: renamed, palettes: colours,
+        name, title, style: words, portrait: pieces, clips: _, attributes, mechanic: rule, animations: renamed, palettes: colours,
         projectiles: shots, moves: given,
     } = move file
     check_attributes(attributes, report)?
@@ -69,6 +69,12 @@ priv fn build_fighter(
             burst: names.projectile(burst, "mechanic.burst")?,
             ..rules
         }),
+        .Downhill(rules) => {
+            let sound = rules.rows > 0 && rules.every > 0 && rules.fade > 0 && rules.damage >= 0.0 &&
+                rules.knockback >= 0.0 && rules.slide >= 0.0
+            check(report, sound, "mechanic", "needs rows, and numbers of zero or more")?
+            .Downhill(rules)
+        },
         .Moult(m) => {
             check_hit(m.rules.clap, "mechanic.clap", report)?
             check(report, m.rules.delay > 0 && m.rules.life > 0, "mechanic.delay", "must be above zero")?
@@ -110,9 +116,15 @@ priv fn build_fighter(
         portrait.push(Portrait { part, at: [p.at.0, p.at.1], angle: p.angle, scale: [p.scale.0, p.scale.1] })
     }
 
+    let about = [m.about.clone() for m in moves]
+    let style = match move words {
+        .Some(w) => Style { mechanic: w.mechanic.clone(), rule: w.rule.clone(), weakness: w.weakness.clone() },
+        .None => Style {},
+    }
+
     (
         sim.FighterDef { name, attributes, moves: defs, projectiles, animations, mechanic },
-        FighterLook { rig: body, clips, timelines, palettes, title, portrait, moves: names.moves, cues },
+        FighterLook { rig: body, clips, timelines, palettes, title, style, portrait, moves: names.moves, about, cues },
     )
 }
 

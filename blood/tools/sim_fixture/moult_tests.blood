@@ -23,8 +23,6 @@ priv fn forgery() -> Game {
     g
 }
 
-priv fn event(frame: u16, kind: sim.EventKind) -> sim.MoveEvent { sim.MoveEvent { frame, when: .Any, kind } }
-
 priv fn forge(mut data: sim.GameData) {
     let d: view sim.FighterDef = data.fighters[0]
     let moves = d.moves.clone()

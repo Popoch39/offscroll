@@ -28,8 +28,15 @@ priv fn follow_options(options: CliOptions) needs { System, platform.Sdl, render
     match options.mode {
         .Help => print_text(HELP),
         .ListScenes => print_text("${scene_list("\n")}\n"),
+        .Identity => print_identity()?,
         .Screenshot { path, scene, tick, lineup } => screenshot(path, scene, tick, lineup, options.size)?,
         .Bench { seconds, offscreen } => if offscreen { bench_offscreen(seconds, options.size)? } else { run(options)? },
         _ => run(options)?,
     }
+}
+
+/// Needs neither a window nor a graphics card, so the release workflow can compare the systems.
+priv fn print_identity() needs { System } fails { Failure } {
+    let (content, _) = load_content()?
+    print_text("${identity_of(content, net.simulation_print(content.game))}\n")
 }

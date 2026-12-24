@@ -58,6 +58,7 @@ priv fn respond(
         if decided != .Dodge || me.air_dodged || threat.at < 2 || threat.at > 12 { return .None }
         return .Some(start(mut c, new.then(sim.Vec2.ZERO, sim.button.SHIELD, 1)))
     }
+    if decided is .Block | .Dodge && shut(mut c, world, me, threat) is .Some(input) { return .Some(input) }
     if threat.at > 11 { return .Some(sim.Input {}) }
     let away = way_out(world, me, foe)
     let answer = decided

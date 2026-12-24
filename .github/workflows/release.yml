@@ -1,5 +1,6 @@
 # Builds the game for Linux, macOS and Windows. A version tag publishes the three archives as a GitHub release.
-# It is not a CI: the checks and the tests run in tools/release.sh, before the tag exists.
+# It is not a CI: the checks and the tests run in tools/release.sh, before the tag exists. The one thing checked here is
+# what a single machine cannot tell: whether the three systems compute the same match.
 name: Release
 
 on:
@@ -69,6 +70,10 @@ jobs:
           # Only the library of the archive may serve.
           sudo rm /usr/lib/x86_64-linux-gnu/libSDL3.so*
           cd try/*/ && ./offscroll --screenshot "$GITHUB_WORKSPACE/linux.png" --scene match --size 1280x720 --tick 900
+      - name: Play the reference matches with the packaged game
+        run: cd try/*/ && ./offscroll --identity | tee "$GITHUB_WORKSPACE/identity-linux.txt"
+      - uses: actions/upload-artifact@v4
+        with: { name: identity-linux, path: identity-linux.txt, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         with: { name: game-linux, path: dist/*.tar.gz, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
@@ -105,6 +110,13 @@ jobs:
           mkdir try && 7z x -bso0 -otry dist/*.zip
           cd try/*/ && ./offscroll.exe --screenshot "$(cygpath -m "$GITHUB_WORKSPACE")/windows.png" --scene match --size 1280x720 --tick 900
           test -s "$GITHUB_WORKSPACE/windows.png"
+      - name: Play the reference matches with the packaged game
+        run: |
+          # The game has no console, but it writes to a file.
+          cd try/*/ && ./offscroll.exe --identity > "$GITHUB_WORKSPACE/identity-windows.txt"
+          cat "$GITHUB_WORKSPACE/identity-windows.txt"
+      - uses: actions/upload-artifact@v4
+        with: { name: identity-windows, path: identity-windows.txt, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         with: { name: game-windows, path: dist/*.zip, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
@@ -133,14 +145,38 @@ jobs:
           mkdir try && ditto -x -k dist/*.zip try
           rm -rf blood/platform/vendor/sdl
           cd try && Offscroll.app/Contents/MacOS/offscroll --screenshot "$GITHUB_WORKSPACE/macos.png" --scene match --size 1280x720 --tick 900
+      - name: Play the reference matches with the packaged game
+        run: try/Offscroll.app/Contents/MacOS/offscroll --identity | tee identity-macos.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: identity-macos, path: identity-macos.txt, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         with: { name: game-macos, path: dist/*.zip, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         with: { name: picture-macos, path: macos.png }
 
+  # Players on different systems only meet if their games give the same state hash for the reference matches.
+  same-simulation:
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: identity-*, merge-multiple: true }
+      - name: Compare the state hash of the reference matches
+        run: |
+          for system in linux windows macos; do
+            # One line: protocol, content and simulation. An empty file must not pass for an agreement.
+            grep -qE '^protocol [0-9]+, content [0-9]+, simulation [0-9]+' "identity-$system.txt" ||
+              { echo "::error::no identity from $system"; exit 1; }
+            printf '%-8s %s\n' "$system" "$(tr -d '\r' < "identity-$system.txt")"
+          done | tee identities.txt
+          if [ "$(cut -c10- identities.txt | sort -u | wc -l)" -ne 1 ]; then
+            echo "::error::the systems do not play the same match, so their players cannot meet online"
+            exit 1
+          fi
+
   publish:
     if: github.ref_type == 'tag'
-    needs: [linux, windows, macos]
+    needs: [linux, windows, macos, same-simulation]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -18,7 +18,7 @@ priv fn skin_at(x: f32) -> sim.Moult {
     sim.Moult { stage: .Standing, pos: at, last_pos: at, floor: 0 }
 }
 
-test "his moves keep their frame data" {
+test "the moves of the forger keep their frame data" {
     provide { std.sys.Host } {
         let content = shipped()?
         assert paper_sheet(content, .Jab) == "4-5 of 19"

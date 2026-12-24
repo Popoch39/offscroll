@@ -161,6 +161,8 @@ priv fn outcome(data: GameData, victim: Fighter, hit: HitDef, shape: Capsule, sw
                 .Invincible
             } else if victim.counter_left > 0 && hit.damage > 0.0 {
                 .Counter
+            } else if hit.damage > 0.0 && closed(data.fighters[victim.def.to_u64()], victim).is_some() {
+                .Shell
             } else {
                 .Strike
             }

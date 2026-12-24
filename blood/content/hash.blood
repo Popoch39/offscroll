@@ -120,6 +120,16 @@ priv fn put_fighter(mut f: Fnv, d: sim.FighterDef) {
             whole(mut f, "Echo { projectile: ", projectile.to_u64())
             text(mut f, " }")
         },
+        .Downhill(r) => {
+            whole(mut f, "Downhill(DownhillDef { rows: ", r.rows.to_u64())
+            whole(mut f, ", every: ", r.every.to_u64())
+            whole(mut f, ", fade: ", r.fade.to_u64())
+            float(mut f, ", damage: ", r.damage)
+            float(mut f, ", knockback: ", r.knockback)
+            float(mut f, ", slide: ", r.slide)
+            float(mut f, ", armor: ", r.armor)
+            text(mut f, " })")
+        },
         .Threads(r) => {
             whole(mut f, "Threads { quills: ", r.quills.to_u64())
             whole(mut f, ", recall: ", r.recall.to_u64())
@@ -418,6 +428,50 @@ priv fn put_event(mut f: Fnv, kind: sim.EventKind) {
         },
         .Shed(frames) => {
             whole(mut f, "Shed(", frames.to_u64())
+            text(mut f, ")")
+        },
+        .Roll(r) => {
+            float(mut f, "Roll(RollDef { from: ", r.from)
+            float(mut f, ", to: ", r.to)
+            whole(mut f, ", over: ", r.over.to_u64())
+            float(mut f, ", air: ", r.air)
+            whole(mut f, ", least: ", r.least.to_u64())
+            whole(mut f, ", lasts: ", r.lasts.to_u64())
+            whole(mut f, ", punch: ", r.punch.to_u64())
+            whole(mut f, ", slam: ", r.slam.to_u64())
+            whole(mut f, ", brake: ", r.brake.to_u64())
+            whole(mut f, ", bounce: ", r.bounce.to_u64())
+            float(mut f, ", rebound: ", r.rebound)
+            float(mut f, ", broken_by: ", r.broken_by)
+            text(mut f, " })")
+        },
+        .Shell(s) => {
+            float(mut f, "Shell(ShellDef { takes: ", s.takes)
+            whole(mut f, ", least: ", s.least.to_u64())
+            whole(mut f, ", lasts: ", s.lasts.to_u64())
+            whole(mut f, ", next: ", s.next.to_u64())
+            text(mut f, " })")
+        },
+        .Spend(s) => {
+            whole(mut f, "Spend(SpendDef { first: ", s.first.to_u64())
+            whole(mut f, ", last: ", s.last.to_u64())
+            text(mut f, " })")
+        },
+        .Climb(c) => {
+            float(mut f, "Climb(ClimbDef { height: ", c.height)
+            float(mut f, ", row: ", c.row)
+            whole(mut f, ", frames: ", c.frames.to_u64())
+            text(mut f, " })")
+        },
+        .Escort(c) => {
+            whole(mut f, "Escort(EscortDef { frames: ", c.frames.to_u64())
+            float(mut f, ", distance: ", c.distance)
+            float(mut f, ", row: ", c.row)
+            float(mut f, ", lean: ", c.lean)
+            text(mut f, " })")
+        },
+        .Drop(v) => {
+            float(mut f, "Drop(", v)
             text(mut f, ")")
         },
         .Moult => text(mut f, "Moult"),

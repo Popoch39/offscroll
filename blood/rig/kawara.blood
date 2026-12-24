@@ -1,0 +1,233 @@
+/// Kawara: a pangolin roofed from the brow to the tip of the tail. This file has his joints and his points, see also
+/// `kawara_springs.blood` for the whip of the tail and what lifts and hangs, and `kawara_draw.blood` for the tiles.
+///
+/// Closed, he is a ball. The body stays folded inside it, so nothing jumps when he opens.
+namespace rig
+
+priv const KAWARA_PARTS: [str; 28] = [
+    "kw.sc0a", "kw.sc0b", "kw.sc1a", "kw.sc1b", "kw.sc2a", "kw.sc2b", "kw.gl0", "kw.gl1", "kw.gl2", "kw.torso", "kw.tail",
+    "kw.head", "kw.headHard", "kw.headPain", "kw.headShut", "kw.jaw", "kw.knot", "kw.scarf", "kw.apron", "kw.upperArm",
+    "kw.forearm", "kw.open", "kw.fist", "kw.thigh", "kw.shank", "kw.foot", "kw.disk", "kw.shade",
+]
+
+/// The clips stretch him by this much, so whatever is not stretched with him has to be.
+priv const KAWARA_SIZE: f32 = 1.24
+/// Hips, waist, chest, neck.
+priv const KAWARA_SPINE: [f32; 4] = [84.0, 92.0, 88.0, 62.0]
+priv const KAWARA_UPPER_ARM: f32 = 118.0
+priv const KAWARA_FOREARM: f32 = 130.0
+priv const KAWARA_THIGH: f32 = 100.0
+priv const KAWARA_SHANK: f32 = 88.0
+priv const KAWARA_TAIL: f32 = 430.0
+/// The ankle is this far above the sole.
+priv const KAWARA_ANKLE: f32 = 26.0
+/// From the centre of the ball to the floor it rolls on.
+priv const BALL_RADIUS: f32 = 170.0
+
+@derive(Copy)
+struct KawaraJoints {
+    /// Hips, waist, chest, neck, nape.
+    spine: [[f32; 2]; 5]
+    /// Directions of the hips, the waist, the chest and the neck.
+    angles: [f32; 4]
+    head: [f32; 2]
+    head_angle: f32
+    near_arm: [[f32; 2]; 3]
+    far_arm: [[f32; 2]; 3]
+    /// Directions of the hands.
+    hand_angles: [f32; 2]
+    near_leg: [[f32; 2]; 3]
+    far_leg: [[f32; 2]; 3]
+    foot_angles: [f32; 2]
+    /// Where the tail starts.
+    root: [f32; 2]
+    /// Direction of the tail where it leaves the body.
+    tail: f32
+    /// Where the apron hangs from.
+    belt: [f32; 2]
+    turn: f32
+    /// Closed, and how far the ball has turned.
+    ball: bool
+    ball_turn: f32
+}
+
+priv fn kawara_delay(p: P) -> f32 {
+    match p {
+        .A3 => 0.4,
+        .NH | .FH => 0.6,
+        .Kn => 1.0,
+        .Hd => 1.8,
+        _ => 0.0,
+    }
+}
+
+priv fn kawara_has_face(face: Face) -> bool {
+    match face {
+        .Calm | .Hard | .Pain | .Shut => true,
+        _ => false,
+    }
+}
+
+priv fn kawara_leg(q: Pose, turn: f32, hip: [f32; 2], from: [f32; 2], x: P, y: P, roll: P, b: P) -> [[f32; 2]; 3] {
+    // The foot rolls on its toes, which stay where they are.
+    let toe = turned(hip, [q.get(x) + 46.0, q.get(y)], turn)
+    let ankle = polar(toe, q.get(roll) + turn + 208.0, 56.0)
+    let (knee, _) = limb_to(from, ankle, KAWARA_THIGH, KAWARA_SHANK, q.get(b))
+    [from, knee, ankle]
+}
+
+priv fn kawara_joints(q: Pose) -> KawaraJoints {
+    let turn = q.get(.Rot)
+    let hip: [f32; 2] = [q.get(.Px), q.get(.Py)]
+    let angles: [f32; 4] = [q.get(.A1) + turn, q.get(.A2) + turn, q.get(.A3) + turn, q.get(.Kn) + turn]
+    let spine: [[f32; 2]; 5] = [hip; 5]
+    for i in 0..4u64 { spine[i + 1] = polar(spine[i], angles[i], KAWARA_SPINE[i]) }
+    let head_angle = q.get(.Hd) + turn
+    let shoulders = Frame.new(spine[3], angles[2])
+    let pelvis = Frame.new(hip, angles[0])
+    let twist = q.get(.Tw)
+    let near = shoulders.at(-26.0, 2.0 - twist * 22.0)
+    let far = shoulders.at(-14.0, 30.0 + twist * 24.0)
+    let (elbow, hand) = limb(near, q.get(.NA) + turn, q.get(.NR), KAWARA_UPPER_ARM, KAWARA_FOREARM, q.get(.NB))
+    let (far_elbow, far_hand) = limb(far, q.get(.FA) + turn, q.get(.FR), KAWARA_UPPER_ARM, KAWARA_FOREARM, q.get(.FB))
+    KawaraJoints {
+        spine,
+        angles,
+        head: polar(spine[4], head_angle, 38.0),
+        head_angle,
+        near_arm: [near, elbow, hand],
+        far_arm: [far, far_elbow, far_hand],
+        hand_angles: [angle_between(elbow, hand) + q.get(.NH), angle_between(far_elbow, far_hand) + q.get(.FH)],
+        near_leg: kawara_leg(q, turn, hip, pelvis.at(4.0, 18.0), .Lx, .Ly, .La, .Lb),
+        far_leg: kawara_leg(q, turn, hip, pelvis.at(0.0, 34.0), .Rx, .Ry, .Ra, .Rb),
+        foot_angles: [q.get(.La) + turn, q.get(.Ra) + turn],
+        root: pelvis.at(6.0, -30.0),
+        tail: tail_goal(q, turn, 0.0),
+        belt: pelvis.at(20.0, 58.0),
+        turn,
+        ball: q.get(.Fm) > 0.5,
+        ball_turn: q.get(.Ro),
+    }
+}
+
+/// The hands rest on the floor instead of going through it, and the snout lies along it.
+pub fn KawaraJoints.settle(mut j: KawaraJoints, q: Pose, floor: f32) {
+    if j.spine[0][1] > floor { return }
+    let lowest = floor - 32.0
+    if j.near_arm[2][1] > lowest && j.near_arm[0][1] < lowest {
+        let (elbow, hand) =
+            limb_to(j.near_arm[0], [j.near_arm[2][0], lowest], KAWARA_UPPER_ARM, KAWARA_FOREARM, q.get(.NB))
+        j.near_arm = [j.near_arm[0], elbow, hand]
+        j.hand_angles[0] = angle_between(elbow, hand) + q.get(.NH)
+    }
+    if j.far_arm[2][1] > lowest && j.far_arm[0][1] < lowest {
+        let (elbow, hand) =
+            limb_to(j.far_arm[0], [j.far_arm[2][0], lowest], KAWARA_UPPER_ARM, KAWARA_FOREARM, q.get(.FB))
+        j.far_arm = [j.far_arm[0], elbow, hand]
+        j.hand_angles[1] = angle_between(elbow, hand) + q.get(.FH)
+    }
+    let room = ((lowest - j.head[1]) / SNOUT).clamp(-1.0, 1.0)
+    let (dip, along) = sin_cos(j.head_angle)
+    if dip > room {
+        let flat = direction((1.0 - room * room).sqrt(), room)
+        j.head_angle += near_zero((if along < 0.0 { 180.0 - flat } else { flat }) - j.head_angle)
+    }
+}
+
+/// From the middle of the head to the end of the nose.
+priv const SNOUT: f32 = 160.0
+
+priv fn kawara_lowest(j: KawaraJoints, visit: ([f32; 2], f32) -> ()) {
+    if j.ball {
+        visit(j.spine[0], BALL_RADIUS * KAWARA_SIZE)
+        return
+    }
+    visit(j.head, 62.0)
+    visit(j.spine[3], 98.0)
+    visit(j.spine[2], 104.0)
+    visit(j.spine[1], 104.0)
+    visit(j.spine[0], 92.0)
+    visit(j.near_leg[2], KAWARA_ANKLE * KAWARA_SIZE)
+    visit(j.far_leg[2], KAWARA_ANKLE * KAWARA_SIZE)
+    visit(j.near_arm[2], 37.0)
+    visit(j.far_arm[2], 37.0)
+}
+
+/// The ball is one round target. The tail only counts near the body.
+priv fn kawara_hurtboxes(j: KawaraJoints, visit: ([f32; 2], [f32; 2], f32) -> ()) {
+    if j.ball {
+        for _ in 0..13 { visit(j.spine[0], j.spine[0], 196.0) }
+        return
+    }
+    let head = Frame.new(j.head, j.head_angle)
+    visit(head.at(-16.0, -4.0), head.at(104.0, 8.0), 58.0)
+    visit(j.spine[3], j.spine[2], 92.0)
+    visit(j.spine[2], j.spine[1], 100.0)
+    visit(j.spine[1], j.spine[0], 98.0)
+    for leg in [j.near_leg, j.far_leg] {
+        visit(leg[0], leg[1], 56.0)
+        visit(leg[1], leg[2], 44.0)
+    }
+    for arm in [j.near_arm, j.far_arm] {
+        visit(arm[0], arm[1], 44.0)
+        visit(arm[1], arm[2], 40.0)
+    }
+    visit(j.root, polar(j.root, j.tail, 100.0), 60.0)
+}
+
+/// Direction that the pose wants for the tail, `t` going from its root to its tip.
+priv fn tail_goal(q: Pose, turn: f32, t: f32) -> f32 { turn + q.get(.TA) + q.get(.TB) * t + q.get(.TC) * t * t }
+
+/// Where the tail is `t` of the way along, held as the pose wants it.
+priv fn kawara_tail(q: Pose, j: KawaraJoints, t: f32) -> [f32; 2] {
+    let at = j.root
+    let links: u64 = 14
+    for i in 0..(t * links.to_f32()).round().to_u64() {
+        at = polar(at, tail_goal(q, j.turn, i.to_f32() / (links - 1).to_f32()), KAWARA_TAIL / links.to_f32())
+    }
+    at
+}
+
+/// How far along the tail its named points are.
+priv fn tail_place(name: str) -> Option<u64> {
+    match name {
+        "tail" => .Some(14),
+        "tailMid" => .Some(9),
+        "tailRoot" => .Some(5),
+        _ => .None,
+    }
+}
+
+pub fn KawaraJoints.fist(j: KawaraJoints) -> [f32; 2] { polar(j.near_arm[2], j.hand_angles[0], 52.0) }
+
+pub fn KawaraJoints.far_fist(j: KawaraJoints) -> [f32; 2] { polar(j.far_arm[2], j.hand_angles[1], 52.0) }
+
+priv fn kawara_point(q: Pose, j: KawaraJoints, name: str) -> Option<[f32; 2]> {
+    if tail_place(name) is .Some(link) { return .Some(kawara_tail(q, j, link.to_f32() / 14.0)) }
+    let hip = j.spine[0]
+    match name {
+        "near" => .Some(j.near_arm[2]),
+        "far" => .Some(j.far_arm[2]),
+        "fist" => .Some(j.fist()),
+        "farFist" => .Some(j.far_fist()),
+        "both" => .Some(mix(j.fist(), j.far_fist(), 0.5)),
+        "elbow" => .Some(j.near_arm[1]),
+        "farElbow" => .Some(j.far_arm[1]),
+        "foot" => .Some(j.near_leg[2]),
+        "farFoot" => .Some(j.far_leg[2]),
+        "knee" => .Some(j.near_leg[1]),
+        "farKnee" => .Some(j.far_leg[1]),
+        // The hips are the centre of the ball.
+        "hip" | "ball" => .Some(hip),
+        "body" => .Some(j.spine[2]),
+        "chest" => .Some(j.spine[3]),
+        "head" => .Some(j.head),
+        "mouth" => .Some(polar(j.head, j.head_angle, 130.0)),
+        // The rim of the ball: one tile that turns with it, and three places that do not.
+        "rim" => .Some(polar(hip, j.ball_turn + 200.0, BALL_RADIUS)),
+        "top" => .Some(polar(hip, -100.0, 150.0)),
+        "heel" => .Some(polar(hip, 90.0, 150.0)),
+        "back" => .Some(polar(hip, 180.0, 120.0)),
+        _ => .None,
+    }
+}

@@ -35,8 +35,19 @@ out/game --help
 `blood build` optimises by default: `--release` gives the same file. `--dev` builds without
 optimising: never measure with it.
 
-The game looks for `data/` and `assets/` in the folders above the executable, then above the current directory. Two
-different builds cannot meet online: the identity of a build is a hash of its executable.
+The game looks for `data/` and `assets/` in the folders above the executable, then above the current directory.
+
+## Who can play together online
+
+Two games meet when they speak the same protocol, hold the same data and simulate the same matches. The executable does
+not matter: a normal build and a `--dev` one can play together. A game prints what it compares:
+
+```
+out/game --identity
+```
+
+The [architecture](../docs/architecture.md#who-can-play-together-online) says what each number covers, and when to raise
+the protocol.
 
 ## Pictures without a window
 
@@ -65,7 +76,7 @@ blood test --release --timeout 400            # everything
 ```
 
 Without `--release`, the tests that play whole matches exceed the default limit of 30 seconds. The online tests use the
-UDP ports 41001 to 41014 of the loopback address.
+UDP ports 41001 to 41015 of the loopback address.
 
 ## Releases
 
@@ -77,10 +88,13 @@ UDP ports 41001 to 41014 of the loopback address.
 | macOS 15, Apple silicon | on a Mac | `Offscroll.app`, signed without an identity |
 | Windows 10 or 11, x86-64 | LLVM IR written by Blood on Linux, then Clang on Windows (`tools/build_windows.sh`) | `offscroll.exe` and its DLLs |
 
-Each job then starts the packaged game to take a picture, and keeps it with the run. `tools/package.sh` makes the archives.
-The Windows game has no console: redirect its output to a file to read it.
+Each job then starts the packaged game to take a picture, and keeps it with the run. It also plays the reference matches
+with `--identity`, and `same-simulation` compares the three systems: if they differ, nothing is published.
+`tools/package.sh` makes the archives. The Windows game has no console: redirect its output to a file to read it.
 
-Two different executables cannot meet online, so players on different systems cannot either.
+So players on different systems can meet online. That rests on `same-simulation`, which no run of the workflow has
+confirmed yet: only builds for Linux have been compared so far. If a system computed something else, its players would be
+refused in the lobby, not thrown out of a match.
 
 ## Known gap
 

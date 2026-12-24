@@ -134,6 +134,24 @@ pub fn Ui.fitted(ui: Ui, mut list: draw.DrawList, text: str, at: [f32; 2], size:
     let _ = ui.text(mut list, text, at, size * (width / full).min(1.0), align, tint)
 }
 
+/// Several lines, broken between words to fit `width`. Returns the baseline of the line that would come next.
+pub fn Ui.paragraph(ui: Ui, mut list: draw.DrawList, text: str, at: [f32; 2], size: f32, width: f32, tint: Tint) -> f32 {
+    let y = at[1]
+    let line = ""
+    for word in text.split(" ") {
+        let longer = if line.is_empty() { word.clone() } else { "$line $word" }
+        if !line.is_empty() && ui.width(longer, size) > width {
+            let _ = ui.text(mut list, line, [at[0], y], size, .Left, tint)
+            y += size * 1.3
+            line = word.clone()
+        } else {
+            line = longer
+        }
+    }
+    let _ = ui.text(mut list, line, [at[0], y], size, .Left, tint)
+    y + size * 1.3
+}
+
 /// A brush stroke from `a` to `b`, painted up to `progress`. It starts loaded and ends dry.
 pub fn Ui.brush(ui: Ui, mut list: draw.DrawList, a: [f32; 2], b: [f32; 2], half_width: f32, progress: f32, seed: f32, tint: Tint) {
     let _ = ui.age

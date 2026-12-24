@@ -11,11 +11,12 @@ priv fn gather_grabs(data: GameData, state: MatchState) -> [u8; 4] {
         for active in active_hitboxes(data, attacker) {
             let mv: view MoveDef = current_move(data, attacker)
             if mv.hitboxes[active.index].kind != .Grab { continue }
+            let target = mv.hitboxes[active.index].hit.target
             for v in 0..MAX_FIGHTERS {
                 let victim: view Fighter = state.fighters[v]
                 let distance = gap(attacker, victim)
                 let closer = distance < nearest || (distance == nearest && odd(state.tick))
-                if v == a || !closer || !can_be_grabbed(victim) { continue }
+                if v == a || !closer || !can_be_grabbed(victim) || !target_matches(target, victim) { continue }
                 if mv.hitboxes[active.index].hit.target is .Unshielded && shield_shape(data, victim).is_some() { continue }
                 let size: f32 = if victim.grounded() { 1.0 } else { GRAB_AIRBORNE_SIZE }
                 let shape = Capsule { r: active.shape.r * size, ..active.shape }
@@ -145,16 +146,19 @@ priv fn be_held(mut f: Fighter, def: FighterDef, a: u64, facing: f32) {
     f.hold_damage = 0.0
     f.mash_jumps = 0
     f.mash_lock = 0
+    // In somebody's hands, every row goes out.
+    f.rows = 0
+    f.row_clock = 0
     f.restore_air_options(def)
 }
 
 /// Frames of a command throw to skip, so that it takes its victim from where it was caught: a short cast is reeled in
-/// sooner than a long one. Never past the first thing the throw does to the victim, nor into the choice of another throw.
+/// sooner than a long one. Never past the first thing the throw does to or with the victim, nor into the choice of another throw.
 /// `apart` goes from the feet of the holder to those of the victim, whose middle is `middle` above.
 priv fn reeled_from(mv: MoveDef, apart: Vec2, middle: f32) -> u16 {
     let first: u16 = 0
     for e in mv.events {
-        if e.kind is .Blow(_) | .Release {
+        if e.kind is .Blow(_) | .Release | .Escort(_) | .Drop(_) {
             first = e.frame
             break
         }

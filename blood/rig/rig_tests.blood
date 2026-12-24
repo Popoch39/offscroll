@@ -2,7 +2,7 @@ namespace rig
 
 // The tests run from blood/, next to data/.
 
-priv const FIGHTERS: [str; 5] = ["zibel", "ghanta", "brame", "istra", "vellum"]
+priv const FIGHTERS: [str; 6] = ["zibel", "ghanta", "brame", "istra", "kawara", "vellum"]
 
 priv fn read_test_file(path: str) -> str needs { std.sys.Fs } fails { Bad } {
     std.sys.Fs.read_text("../$path") catch { _ => fail bad("cannot read $path") }

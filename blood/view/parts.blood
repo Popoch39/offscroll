@@ -13,6 +13,8 @@ pub struct Parts {
     /// A quill away from its crest, and the tassel at its eye.
     pub needle: Option<draw.PartId> = .None
     pub tassel: Option<draw.PartId> = .None
+    /// Scales away from their back: two of clay, one glazed.
+    pub tiles: [Option<draw.PartId>; 3] = [.None; 3]
     /// A tail away from its owner, and a shred of an empty skin.
     pub leaf: Option<draw.PartId> = .None
     pub paper: Option<draw.PartId> = .None
@@ -37,6 +39,7 @@ pub fn Parts.find(atlas: draw.Atlas) -> Parts {
         platform: atlas.part("w.plat"),
         needle: atlas.part("i.needle"),
         tassel: atlas.part("i.tassel"),
+        tiles: [atlas.part("kw.sc1a"), atlas.part("kw.sc2b"), atlas.part("kw.gl1")],
         leaf: atlas.part("v.tail"),
         paper: atlas.part("m.collar"),
     }

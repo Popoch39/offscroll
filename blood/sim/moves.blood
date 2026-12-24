@@ -31,8 +31,9 @@ priv fn run_move(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Even
     }
     let frame = f.frame
     for event in mv.events {
-        if event.frame == frame && event.when.allows(grounded) { run_event(mut f, mut ctx, mut events, event.kind) }
+        if event.frame == frame && event.when.allows(grounded) { run_event(mut f, mut ctx, def, mut events, event.kind) }
     }
+    if ride(mut f, mut ctx, def, mut events) { return }
     if mv.kind == .Throw && f.partner != NONE { set_intangible(mut f, 1) }
 
     if mv.follow_up is .Some(next) {
@@ -125,7 +126,7 @@ priv fn follows_up(mut f: Fighter, next: FollowUp) -> bool {
     }
 }
 
-priv fn run_event(mut f: Fighter, mut ctx: Ctx, mut events: Events, event: EventKind) {
+priv fn run_event(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Events, event: EventKind) {
     let me = ctx.id()
     match event {
         .Velocity { x, y } => {
@@ -174,6 +175,16 @@ priv fn run_event(mut f: Fighter, mut ctx: Ctx, mut events: Events, event: Event
             ctx.interactions.push(.Haul { by: me, frames })
         }
         .Shed(frames) => ctx.interactions.push(.Shed { by: me, frames }),
+        .Climb(c) => rise(mut f, def, me, mut events, c),
+        .Spend(_) => begin_spend(mut f, def, me, mut events),
+        .Drop(speed) => if !f.grounded() {
+            f.dropping = true
+            f.vel = vec2(0.0, -speed)
+            f.move_speed.y = speed
+            let _ = drops(mut f, ctx)
+        },
+        // Read on every frame from this one on, see `ride`.
+        .Roll(_) | .Shell(_) | .Escort(_) => {}
         .Moult => ctx.interactions.push(.Moult { by: me }),
         .Trade => ctx.interactions.push(.Trade { by: me }),
         .Fold => ctx.interactions.push(.Fold { by: me }),

@@ -33,7 +33,7 @@ pub struct Rig {
     pub skeleton: Skeleton
     priv base: Pose
     /// Whether the skeleton has each value.
-    priv known: [bool; 80]
+    priv known: [bool; 86]
     priv poses: Map<str, Vec<Setting>>
     priv specs: Map<str, ClipSpec>
     priv clips: Vec<Clip>
@@ -47,7 +47,7 @@ pub fn Rig.parse(text: str) -> Rig fails { Bad } {
     let .Some(values) = file.base else { fail bad("base: missing") }
     let base = Pose {}
     apply(values, mut base) catch { Bad { message } => fail bad("base: $message") }
-    let known: [bool; 80] = [false; 80]
+    let known: [bool; 86] = [false; 86]
     for s in values {
         if s.value is .Number(_) {
             if P.parse(s.name) is .Some(p) { known[p.index()] = true }

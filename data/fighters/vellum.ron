@@ -5,6 +5,12 @@
 (
     name: "Vellum",
     title: "The Forger",
+    // The words of the move list. No numbers here: the list reads them in the moves and the mechanic below.
+    style: (
+        mechanic: "The moult",
+        rule: "Second Skin leaves an empty skin standing. It repeats every tilt and smash a moment later, from where it stands. Press again to trade places with it, or catch someone between the two with Close the Book.",
+        weakness: "Without his moult he hits like paper. It is slow to lay, anyone can tear it, and another one takes time to grow.",
+    ),
     portrait: [
         (part: "v.collar", at: (-222, 34), angle: -40, scale: (0.6, 0.6)),
         (part: "v.head", at: (-208, 10), angle: 4, scale: (0.72, 0.72)),
@@ -193,11 +199,13 @@
         (
             // He throws his longest limb to win a second.
             id: "SpecialNeutral", name: "Loose Leaf", clip: "special_neutral", total: 44, landing: Continue,
+            about: "Drops his tail, which trips whoever steps on it. Until another one grows, some of his moves are short.",
             events: [(12, Cue("snap")), (13, Projectile(name: "tail", point: "near", angle: 38, spread: 14))],
         ),
         (
             // One pair of palms pushes. With the skin across from him, the two pairs close.
             id: "SpecialSide", name: "Close the Book", clip: "special_side", total: 52, landing: Continue, once_per_air: true, ledge_from: 24,
+            about: "Claps his palms on whoever is in front. With the moult on the other side, both close and launch upward.",
             hits: [
                 (frames: (14, 24), point: "near", to: "elbow", radius: 2.2, hit: (damage: 7, angle: 35, growth: 62, base: 64, hitlag: 1.1, direction: Forward)),
                 (frames: (14, 24), point: "far", to: "farElbow", radius: 2.2, hit: (damage: 7, angle: 35, growth: 62, base: 64, hitlag: 1.1, direction: Forward)),
@@ -215,6 +223,7 @@
         (
             // The skin stays where he was. He leaves it backward.
             id: "SpecialDown", name: "Second Skin", clip: "special_down", total: 40, landing: Continue,
+            about: "Leaves an empty skin that repeats his tilts and smashes a moment later.",
             events: [
                 (1, InAir(Velocity(x: 0, y: 0.4))),
                 (1, Air(gravity: 0.5, drift: 0)),
@@ -226,6 +235,7 @@
         ),
         (
             id: "Trade", kind: Special, name: "Trade Places", clip: "trade", total: 31, landing: Continue,
+            about: "He and the moult change places, on the ground or in the air.",
             events: [(4, Intangible(3)), (5, Trade)],
         ),
         (
@@ -246,6 +256,7 @@
         (
             // Straight, long, any way he likes, and naked once it has started.
             id: "SpecialUp", name: "Climb the Margin", clip: "special_up", total: 29, landing: Continue, once_per_air: true, ledge_from: 12, helpless: true, tilts: Some((0, 4.1)),
+            about: "Runs up an invisible page, the way the stick is held.",
             hits: [(frames: (9, 12), point: "near", to: "head", radius: 2.2, hit: (damage: 5, angle: 60, growth: 50, base: 56, direction: Forward))],
             follow_up: (next: "Hold", window: (29, 29), trigger: Always),
             events: [
@@ -260,20 +271,24 @@
         (
             // A still target, and everyone can see the three ways out.
             id: "Hold", kind: Special, name: "Stuck", clip: "climb_hold", total: 25, landing: Continue, ledge_from: 1, helpless: true, tilts: Some((0, 4.1)),
+            about: "Stays on the page for a moment, open to anything.",
             follow_up: (next: "Kick", window: (3, 25), trigger: LetGo),
             events: [(1, Velocity(x: 0, y: 0)), (1, Air(gravity: 0, drift: 0)), (1, Cue("stick"))],
         ),
         (
             id: "Kick", kind: Special, name: "Let Go", clip: "climb_kick", total: 20, landing_lag: 20, ledge_from: 1, helpless: true, tilts: Some((0, 4.1)),
+            about: "Leaves the page to the left, to the right or straight down, then falls helpless.",
             events: [(1, KickOff(speed: 2, angle: 50, drop: 2)), (1, Cue("peel"))],
         ),
         (
             id: "Cling", kind: Special, name: "On the Wall", clip: "cling", total: 61, landing: Continue, ledge_from: 1,
+            about: "Holds on to a wall for a while, once before landing.",
             follow_up: (next: "WallKick", window: (4, 61), trigger: LetGo),
             events: [(1, Velocity(x: 0, y: 0)), (1, Air(gravity: 0, drift: 0)), (1, Cue("stick"))],
         ),
         (
             id: "WallKick", kind: Special, name: "Off the Wall", clip: "wall_kick", total: 20, landing_lag: 8, ledge_from: 1,
+            about: "Kicks away from the wall, still able to act.",
             events: [(1, KickOff(speed: 2.4, angle: 50, drop: 0.5)), (1, Cue("peel"))],
         ),
         // ---------------------------------------------------------------- grabs
@@ -372,6 +387,7 @@
         (
             // A palm that has to reach them, straight along the ground. A shield stops it.
             id: "FinalSmash", name: "The Whole Edition", clip: "final_smash", total: 60, landing_lag: 20,
+            about: "Has to touch them first, and a shield stops it.",
             hits: [(frames: (10, 26), kind: Grab, point: "near", to: "body", radius: 3, hit: (target: Unshielded))],
             follow_up: (next: "Edition", window: (10, 26), trigger: Hit),
             events: [
@@ -389,6 +405,7 @@
         (
             // Six skins, six moves the victim has already met, and he is the last page.
             id: "Edition", kind: Throw, name: "Last Page", clip: "final_smash_hit", total: 120,
+            about: "All of his skins press them between their pages, then launch.",
             throw: (
                 release: 80,
                 holds: [

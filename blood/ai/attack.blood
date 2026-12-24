@@ -139,6 +139,7 @@ priv fn on_ground(h: Hunt, i: u8, footing: Footing) -> Option<Script> {
         if !covers(h, slot, facing, 0, close) { return .None }
         // Crouching is the shortest way out of a run.
         let start = if running { new.then(sim.vec2(0.0, -1.0), 0, 1) } else { new }
+        if slot == .Jab && sim.rows_of(def_of(h.world, me)).is_some() { return .Some(string(start)) }
         return .Some(start.then(pushed(TILT_STICKS[i.to_u64()], side), sim.button.ATTACK, 1))
     }
     if i <= 6 {

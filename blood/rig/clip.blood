@@ -197,7 +197,7 @@ priv fn echo_of(echo: Option<Echo>, name: str) -> Option<P> fails { Bad } {
     .None
 }
 
-pub fn Clip.compile(name: str, spec: ClipSpec, base: Pose, poses: Map<str, Vec<Setting>>, known: [bool; 80], skeleton: Skeleton) -> Clip fails { Bad } {
+pub fn Clip.compile(name: str, spec: ClipSpec, base: Pose, poses: Map<str, Vec<Setting>>, known: [bool; 86], skeleton: Skeleton) -> Clip fails { Bad } {
     let len = spec.len
     if !(len >= 1.0 && len <= 6000.0) { fail bad("len: ${shown(len)}") }
     let numbers: Vec<Vec<Knot>> = Vec.with_capacity(PARAMS.len())
@@ -250,7 +250,7 @@ pub fn Clip.compile(name: str, spec: ClipSpec, base: Pose, poses: Map<str, Vec<S
     clip
 }
 
-priv fn compile_key(key: Key, spec: ClipSpec, poses: Map<str, Vec<Setting>>, known: [bool; 80], skeleton: Skeleton, mut numbers: Vec<Vec<Knot>>, mut words: Vec<TimedWord>) fails { Bad } {
+priv fn compile_key(key: Key, spec: ClipSpec, poses: Map<str, Vec<Setting>>, known: [bool; 86], skeleton: Skeleton, mut numbers: Vec<Vec<Knot>>, mut words: Vec<TimedWord>) fails { Bad } {
     for s in merged_values(key, poses)? {
         match s.value {
             .Word(v) => {

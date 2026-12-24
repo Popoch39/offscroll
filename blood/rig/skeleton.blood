@@ -18,7 +18,7 @@ struct Air {
 }
 
 @derive(Copy, Eq)
-pub enum Skeleton { Zibel, Ghanta, Brame, Istra, Vellum }
+pub enum Skeleton { Zibel, Ghanta, Brame, Istra, Kawara, Vellum }
 
 pub fn Skeleton.name(s: Skeleton) -> str {
     match s {
@@ -26,6 +26,7 @@ pub fn Skeleton.name(s: Skeleton) -> str {
         .Ghanta => "Ghanta",
         .Brame => "Brame",
         .Istra => "Istra",
+        .Kawara => "Kawara",
         .Vellum => "Vellum",
     }
 }
@@ -37,6 +38,7 @@ enum Joints {
     Ghanta(GhantaJoints)
     Brame(BrameJoints)
     Istra(IstraJoints)
+    Kawara(KawaraJoints)
     Vellum(VellumJoints)
 }
 
@@ -47,6 +49,7 @@ struct Springs {
     ghanta: Vec<GhantaSprings> = []
     brame: Vec<BrameSprings> = []
     istra: Vec<IstraSprings> = []
+    kawara: Vec<KawaraSprings> = []
     vellum: Vec<VellumSprings> = []
 }
 
@@ -57,6 +60,7 @@ enum Parts {
     Ghanta(GhantaParts)
     Brame(BrameParts)
     Istra(IstraParts)
+    Kawara(KawaraParts)
     Vellum(VellumParts)
 }
 
@@ -67,6 +71,7 @@ pub fn Skeleton.delay(s: Skeleton, p: P) -> f32 {
         .Ghanta => ghanta_delay(p),
         .Brame => brame_delay(p),
         .Istra => istra_delay(p),
+        .Kawara => kawara_delay(p),
         .Vellum => vellum_delay(p),
     }
 }
@@ -77,6 +82,7 @@ pub fn Skeleton.has_face(s: Skeleton, face: Face) -> bool {
         .Ghanta => ghanta_has_face(face),
         .Brame => brame_has_face(face),
         .Istra => istra_has_face(face),
+        .Kawara => kawara_has_face(face),
         .Vellum => vellum_has_face(face),
     }
 }
@@ -89,6 +95,7 @@ pub fn Skeleton.part_names(s: Skeleton) -> Vec<str> {
         .Ghanta => for name in GHANTA_PARTS { out.push(name.clone()) },
         .Brame => for name in BRAME_PARTS { out.push(name.clone()) },
         .Istra => for name in ISTRA_PARTS { out.push(name.clone()) },
+        .Kawara => for name in KAWARA_PARTS { out.push(name.clone()) },
         .Vellum => for name in VELLUM_PARTS { out.push(name.clone()) },
     }
     out
@@ -100,6 +107,7 @@ pub fn Skeleton.joints(s: Skeleton, q: Pose) -> Joints {
         .Ghanta => Joints.Ghanta(ghanta_joints(q)),
         .Brame => Joints.Brame(brame_joints(q)),
         .Istra => Joints.Istra(istra_joints(q)),
+        .Kawara => Joints.Kawara(kawara_joints(q)),
         .Vellum => Joints.Vellum(vellum_joints(q)),
     }
 }
@@ -110,6 +118,7 @@ pub fn Skeleton.springs(s: Skeleton) -> Springs {
         .Ghanta => Springs { ghanta: [GhantaSprings.new()] },
         .Brame => Springs { brame: [BrameSprings.new()] },
         .Istra => Springs { istra: [IstraSprings.new()] },
+        .Kawara => Springs { kawara: [KawaraSprings.new()] },
         .Vellum => Springs { vellum: [VellumSprings.new()] },
     }
 }
@@ -120,6 +129,7 @@ pub fn Skeleton.parts(s: Skeleton, atlas: draw.Atlas) -> Parts {
         .Ghanta => Parts.Ghanta(GhantaParts.new(atlas)),
         .Brame => Parts.Brame(BrameParts.new(atlas)),
         .Istra => Parts.Istra(IstraParts.new(atlas)),
+        .Kawara => Parts.Kawara(KawaraParts.new(atlas)),
         .Vellum => Parts.Vellum(VellumParts.new(atlas)),
     }
 }
@@ -131,6 +141,7 @@ pub fn Joints.lowest(joints: Joints, visit: ([f32; 2], f32) -> ()) {
         .Ghanta(j) => ghanta_lowest(j, visit),
         .Brame(j) => brame_lowest(j, visit),
         .Istra(j) => istra_lowest(j, visit),
+        .Kawara(j) => kawara_lowest(j, visit),
         .Vellum(j) => vellum_lowest(j, visit),
     }
 }
@@ -142,6 +153,7 @@ pub fn Joints.hurtboxes(joints: Joints, visit: ([f32; 2], [f32; 2], f32) -> ()) 
         .Ghanta(j) => ghanta_hurtboxes(j, visit),
         .Brame(j) => brame_hurtboxes(j, visit),
         .Istra(j) => istra_hurtboxes(j, visit),
+        .Kawara(j) => kawara_hurtboxes(j, visit),
         .Vellum(j) => vellum_hurtboxes(j, visit),
     }
 }
@@ -152,6 +164,7 @@ pub fn Joints.point(joints: Joints, q: Pose, name: str) -> Option<[f32; 2]> {
         .Ghanta(j) => ghanta_point(q, j, name),
         .Brame(j) => brame_point(q, j, name),
         .Istra(j) => istra_point(q, j, name),
+        .Kawara(j) => kawara_point(q, j, name),
         .Vellum(j) => vellum_point(q, j, name),
     }
 }
@@ -171,6 +184,9 @@ pub fn Springs.step(mut s: Springs, q: Pose, joints: Joints, air: Air) {
         .Istra(j) => {
             for springs in mut s.istra { springs.step(q, j, air) }
         },
+        .Kawara(j) => {
+            for springs in mut s.kawara { springs.step(q, j, air) }
+        },
         .Vellum(j) => {
             for springs in mut s.vellum { springs.step(q, j, air) }
         },
@@ -184,6 +200,7 @@ pub fn Springs.point(s: Springs, q: Pose, joints: Joints, name: str, blend: f32)
         .Ghanta(j) => if s.ghanta.is_empty() { .None } else { s.ghanta[0].point(q, j, name, blend) },
         .Brame(j) => if s.brame.is_empty() { .None } else { s.brame[0].point(q, j, name, blend) },
         .Istra(j) => if s.istra.is_empty() { .None } else { s.istra[0].point(q, j, name, blend) },
+        .Kawara(j) => if s.kawara.is_empty() { .None } else { s.kawara[0].point(q, j, name, blend) },
         .Vellum(_) => if s.vellum.is_empty() { .None } else { s.vellum[0].point(q, name, blend) },
     }
 }
@@ -196,6 +213,14 @@ pub fn Springs.ring(mut s: Springs, strength: f32) {
 /// How many threaded quills the crest shows.
 pub fn Springs.arm(mut s: Springs, quills: u8) {
     for springs in mut s.istra { springs.quills = quills }
+}
+
+/// How many rows of scales shine.
+pub fn Springs.light(mut s: Springs, rows: u8) {
+    for springs in mut s.kawara {
+        if rows > springs.lit { springs.flash = 1.0 }
+        springs.lit = rows
+    }
 }
 
 /// How much of his tail a fighter who can throw it has, from 0 to 1.
@@ -221,6 +246,9 @@ pub fn Parts.draw(parts: Parts, springs: Springs, atlas: draw.Atlas, q: Pose, jo
         },
         .Istra(p) => {
             if joints is .Istra(j) && !springs.istra.is_empty() { p.draw(springs.istra[0], atlas, q, j, blend, mut list) }
+        },
+        .Kawara(p) => {
+            if joints is .Kawara(j) && !springs.kawara.is_empty() { p.draw(springs.kawara[0], atlas, q, j, blend, mut list) }
         },
         .Vellum(p) => {
             if !springs.vellum.is_empty() { p.draw(springs.vellum[0], atlas, q, blend, mut list) }

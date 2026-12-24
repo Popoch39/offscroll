@@ -139,6 +139,29 @@ pub enum Event {
         fighter: u8,
         at: Vec2,
     },
+    /// Kawara's scales: one more row, one less, all of them put into a blow.
+    RowLit {
+        fighter: u8,
+        rows: u8,
+        at: Vec2,
+    },
+    RowFaded {
+        fighter: u8,
+        rows: u8,
+        at: Vec2,
+    },
+    RowsSpent {
+        fighter: u8,
+        rows: u8,
+        at: Vec2,
+    },
+    /// A blow or a shot has met a closed body. `from` is the way it was going.
+    Stopped {
+        fighter: u8,
+        at: Vec2,
+        from: f32,
+        shot: bool,
+    },
     /// An empty skin stands where its owner was.
     MoultLaid {
         owner: u8,

@@ -12,7 +12,7 @@ fn test_app() -> App needs { System } fails { Failure } {
     let devices = Devices.new(.Qwerty)
     devices.plug(1, "Pad", .Xbox)
     let print = print_now(content.game)
-    let app = App.new(content, move print, Store.in_memory(), devices, mute_control(), 1)
+    let app = App.new(content, move print, nobody_knows(), Store.in_memory(), devices, mute_control(), 1)
     app.shared.replay_dir = .None
     app
 }
@@ -261,7 +261,7 @@ test "what closes a menu does nothing in the match" {
         // "Reset positions".
         fight(mut app, true)
         app.focus_lost()
-        press(mut app, .DpadDown)
+        for _ in 0..2u64 { press(mut app, .DpadDown) }
         hold(mut app, .South, true)
         frames(mut app, 1)
         assert shown_state(app).tick == 0
@@ -330,7 +330,7 @@ test "the second player of the training gets the free controller" {
         app.shared.devices.plug(2, "Other", .Xbox)
         fight(mut app, true)
         app.focus_lost()
-        for _ in 0..6u64 { press(mut app, .DpadDown) }
+        for _ in 0..7u64 { press(mut app, .DpadDown) }
         // The one before the dummy.
         press(mut app, .DpadLeft)
         assert shown_play(app).bout.plan.drivers[1] == .Some(Driver.Human { source: .Pad(2), profile: 1 })
@@ -344,7 +344,7 @@ test "a free controller plugged later becomes the second player" {
         app.shared.devices.unplug(1)
         fight_with_the_keyboard(mut app, true)
         app.focus_lost()
-        for _ in 0..6u64 { press_key(mut app, .Down) }
+        for _ in 0..7u64 { press_key(mut app, .Down) }
         press_key(mut app, .Left)
         // Nothing left to play with.
         assert shown_play(app).bout.plan.drivers[1] == .Some(Driver.Dummy)

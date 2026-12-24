@@ -47,7 +47,7 @@ impl Read for FighterFile {
         v.check_fields(
             "FighterFile",
             [
-                "name", "title", "portrait", "clips", "attributes", "mechanic", "animations", "palettes",
+                "name", "title", "style", "portrait", "clips", "attributes", "mechanic", "animations", "palettes",
                 "projectiles", "moves",
             ],
             ["name", "title", "portrait", "clips", "attributes", "mechanic", "palettes", "moves"],
@@ -55,6 +55,7 @@ impl Read for FighterFile {
         FighterFile {
             name: need(v, "name")?,
             title: need(v, "title")?,
+            style: opt(v, "style", .None)?,
             portrait: need(v, "portrait")?,
             clips: need(v, "clips")?,
             attributes: need(v, "attributes")?,
@@ -63,6 +64,17 @@ impl Read for FighterFile {
             palettes: need(v, "palettes")?,
             projectiles: opt(v, "projectiles", [])?,
             moves: need(v, "moves")?,
+        }
+    }
+}
+
+impl Read for StyleFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("StyleFile", ["mechanic", "rule", "weakness"], ["mechanic", "rule", "weakness"])?
+        StyleFile {
+            mechanic: need(v, "mechanic")?,
+            rule: need(v, "rule")?,
+            weakness: need(v, "weakness")?,
         }
     }
 }
@@ -181,7 +193,7 @@ impl Read for MoveFile {
         v.check_fields(
             "MoveFile",
             [
-                "id", "name", "clip", "kind", "total", "sync", "hits", "events", "landing_lag", "autocancel",
+                "id", "name", "about", "clip", "kind", "total", "sync", "hits", "events", "landing_lag", "autocancel",
                 "charge", "follow_up", "landing", "helpless", "ledge_from", "once_per_air", "on_ground",
                 "aim_down", "tailless", "tilts", "throw",
             ],
@@ -190,6 +202,7 @@ impl Read for MoveFile {
         MoveFile {
             id: need(v, "id")?,
             name: need(v, "name")?,
+            about: opt(v, "about", "")?,
             clip: need(v, "clip")?,
             kind: opt(v, "kind", .None)?,
             total: need(v, "total")?,

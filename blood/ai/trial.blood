@@ -353,6 +353,9 @@ priv fn worth(h: Hunt, trial: Trial) -> f32 {
         return l.hit.damage * 0.25 + (if breaks { 45.0 } else { 0.0 }) - exposed * 0.7
     }
 
+    // His string only pays with its last hit, and the first one holds them for it.
+    if chained(def, l.mv) is .Some(sum) { return chance * sum - (1.0 - chance) * lag * 0.25 }
+
     let clapped = clap(h, l)
     let blow = Blow { hit: clapped ?? l.hit, mv: l.mv, direction: l.direction, scale: charge }
     let target = h.foe.at(l.at).body.center().sub(sim.vec2(0.0, 6.0))
@@ -372,4 +375,19 @@ priv fn worth(h: Hunt, trial: Trial) -> f32 {
     let distance = (h.foe.at(l.at).body.center().x - trial.last.pos.x).abs()
     let danger: f32 = if l.shot && distance > 45.0 { 0.05 } else { 0.3 }
     chance * gain - (1.0 - chance) * (lag - 8.0).max(0.0) * danger
+}
+
+/// Damage of a whole string of attacks, for a fighter who has to count on it: the others were tuned hit by hit.
+priv fn chained(def: sim.FighterDef, first: u8) -> Option<f32> {
+    if sim.rows_of(def).is_none() || first.to_u64() != sim.Slot.Jab.index() { return .None }
+    let sum: f32 = 0.0
+    let id = first
+    for _ in 0..4u64 {
+        let .Some(mv) = def.moves.get_view(id.to_u64()) else { break }
+        if mv.hitboxes.is_empty() { break }
+        sum += mv.hitboxes[0].hit.damage
+        let .Some(next) = mv.follow_up else { break }
+        id = next.next
+    }
+    .Some(sum)
 }

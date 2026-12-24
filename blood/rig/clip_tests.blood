@@ -44,7 +44,7 @@ test "every pose of a fighter has the same number of hurtboxes" {
 /// body hung: `ledge_hang` of data/fighters away from the corner, itself 3 units behind the feet.
 test "an attack from the ledge starts where the fighter hung" {
     provide { std.sys.Host } {
-        let hangs: [[f32; 2]; 5] = [[2.25, 10.88], [3.0, 14.25], [2.63, 12.75], [2.2, 10.3], [2.2, 10.4]]
+        let hangs: [[f32; 2]; 6] = [[2.25, 10.88], [3.0, 14.25], [2.63, 12.75], [2.2, 10.3], [2.7, 13.5], [2.2, 10.4]]
         let points: [str; 4] = ["near", "far", "hip", "head"]
         for i in 0..FIGHTERS.len() {
             let r = load_fighter(FIGHTERS[i])?

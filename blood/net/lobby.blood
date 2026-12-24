@@ -104,7 +104,7 @@ pub linear struct Lobby {
 /// Opens a lobby on this port, 0 for any free one.
 pub fn Lobby.host(port: u16, identity: Identity, me: Player) -> Lobby needs { std.sys.Net, std.sys.Clock, std.sys.Random } fails { Error } {
     let token = secret()?
-    let link = Link.bind(std.sys.SocketAddr.unspecified(port)) catch { e => fail Error.Io(e) }
+    let link = Link.bind(std.sys.SocketAddr.unspecified(port), identity.protocol) catch { e => fail Error.Io(e) }
     Lobby.new(alone(move link), identity, me, .Host { token })
 }
 
@@ -113,7 +113,7 @@ pub fn Lobby.join(address: str, identity: Identity, me: Player) -> Lobby needs {
     let text = address.trim()
     if parse_ip(text) is .Some(host) {
         if host.port() == 0 { fail Error.BadAddress(address.clone()) }
-        let link = call(host)?
+        let link = call(host, identity.protocol)?
         errdefer (move link).close()
         let nonce = secret()?
         return Lobby.new(alone(move link), identity, me, .Guest(Calling { host, nonce, heard: 0 }))
@@ -137,9 +137,9 @@ priv fn Lobby.new(move links: Vec<Link>, identity: Identity, me: Player, role: R
 }
 
 /// A socket to talk to this host.
-priv fn call(host: std.sys.SocketAddr) -> Link needs { std.sys.Net } fails { Error } {
+priv fn call(host: std.sys.SocketAddr, protocol: u8) -> Link needs { std.sys.Net } fails { Error } {
     let any = if host.is_v4() { std.sys.SocketAddr.unspecified(0) } else { std.sys.SocketAddr.unspecified_v6(0) }
-    Link.bind(any) catch { e => fail Error.Io(e) }
+    Link.bind(any, protocol) catch { e => fail Error.Io(e) }
 }
 
 /// The port to give to the others.
@@ -241,14 +241,14 @@ fn Lobby.poll_at(mut l: Lobby, now: u64, data: sim.GameData) -> Option<Session> 
         let .Found(ip) = answer else { fail Error.NoAnswer }
         let host = std.sys.SocketAddr.from_ip(ip, port)
         let nonce = secret()?
-        let link = call(host)?
+        let link = call(host, l.identity.protocol)?
         l.links.push_linear(move link)
         l.role = .Guest(Calling { host, nonce, heard: now })
     }
     for _ in 0..MAX_PACKETS_READ {
         if l.links.is_empty_linear() { break }
         let .Some(from) = l.links[0].receive() else { break }
-        if read(l.links[0].inbox.view_of()) is .Some(packet) { l.on_packet(packet, from, now)? }
+        if l.links[0].packet() is .Some(packet) { l.on_packet(packet, from, now)? } else { l.on_stranger(from) }
     }
     l.watch_silence(now)?
     if now >= l.next_send {
@@ -275,6 +275,12 @@ priv fn Lobby.on_packet(mut l: Lobby, packet: Packet, from: std.sys.SocketAddr, 
         .Guest(calling) => if calling.host == from { l.on_host_packet(packet, now, calling)? },
         .Resolving { .. } | .Idle => {}
     }
+}
+
+/// Only a host answers, so two games never go on refusing each other.
+priv fn Lobby.on_stranger(mut l: Lobby, from: std.sys.SocketAddr) needs { std.sys.Net } {
+    if !(l.role is .Host { .. }) { return }
+    if read_stranger(l.identity.protocol, l.links[0].inbox.view_of()) is .Some(stranger) { l.links[0].turn_away(stranger, from) }
 }
 
 priv fn meet(before: Meeting, packet: Packet, from: std.sys.SocketAddr) -> Meeting fails { Error } {
@@ -306,12 +312,13 @@ priv fn meet(before: Meeting, packet: Packet, from: std.sys.SocketAddr) -> Meeti
 
 priv fn Lobby.on_guest_packet(mut l: Lobby, packet: Packet, from: std.sys.SocketAddr, now: u64, token: u64) needs { std.sys.Net } {
     match packet {
-        .Join { nonce, token: given, build, content, player, stamp } => {
+        .Join { nonce, token: given, simulation, content, player, stamp } => {
             let known = l.guests.find_index { g => g.address == from }
-            let refusal: Option<Refusal> = if build != l.identity.build {
-                .Some(.Build)
-            } else if content != l.identity.content {
+            // Other data make other matches too, so the content comes first: it says more.
+            let refusal: Option<Refusal> = if content != l.identity.content {
                 .Some(.Content)
+            } else if simulation != l.identity.simulation {
+                .Some(.Simulation)
             } else if l.meeting is .Some(_) && known is .None {
                 .Some(.Started)
             } else if known is .None && l.guests.len() + 1 >= sim.MAX_FIGHTERS {
@@ -459,7 +466,7 @@ priv fn Lobby.send(mut l: Lobby, now: u64) needs { std.sys.Net } {
             let join: Packet = .Join {
                 nonce: calling.nonce,
                 token: calling.token,
-                build: l.identity.build,
+                simulation: l.identity.simulation,
                 content: l.identity.content,
                 player: l.me,
                 stamp: calling.ping.stamp(now),

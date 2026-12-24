@@ -47,7 +47,7 @@ priv fn incoherent(def: sim.FighterDef, i: u64, mut bad: str) {
                 acts = true
                 if shot.to_u64() >= def.projectiles.len() { bad.push("$name: projectile\n") }
             },
-            .Counter { .. } | .Reflect { .. } | .Pull | .Moult | .Trade | .KickOff { .. } => acts = true,
+            .Counter { .. } | .Reflect { .. } | .Pull | .Shell(_) | .Moult | .Trade | .KickOff { .. } => acts = true,
             _ => (),
         }
     }
@@ -57,7 +57,15 @@ priv fn incoherent(def: sim.FighterDef, i: u64, mut bad: str) {
     if def.mechanic is .Moult(rules) {
         acts = acts || i.to_u8() == rules.shell || i.to_u8() == rules.empty || mv.name.starts_with("Shell ")
     }
-    if !acts { bad.push("$name does nothing\n") }
+    if !acts && !ends_a_roll(def, i) { bad.push("$name does nothing\n") }
+}
+
+/// The two ways a roll ends without a blow: he brakes, or a shield sends him back.
+priv fn ends_a_roll(def: sim.FighterDef, i: u64) -> bool {
+    for mv in def.moves {
+        for e in mv.events { if e.kind is .Roll(r) { if r.brake.to_u64() == i || r.bounce.to_u64() == i { return true } } }
+    }
+    false
 }
 
 /// Everything a clip can swing. A fighter has only some of them.
@@ -117,7 +125,7 @@ priv fn find_stray(content: Content, f: u64, i: u64, mut stray: str) {
 /// One number per fighter, and one per stage for all its forms. After a change to a clip, a move or a stage, copy the new
 /// numbers that the test prints. If nothing changed, some arithmetic is not deterministic. Each number is on a line of its
 /// own, between lines that stay the same, so that git can merge changes to two of them.
-priv const PINS: [(str, u64); 8] = [
+priv const PINS: [(str, u64); 9] = [
     (
         "Zibel",
         4499549912651994879,
@@ -133,6 +141,10 @@ priv const PINS: [(str, u64); 8] = [
     (
         "Istra",
         7655988634876894475,
+    ),
+    (
+        "Kawara",
+        5063029276969559069,
     ),
     (
         "Vellum",

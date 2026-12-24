@@ -1,0 +1,105 @@
+/// The behaviour of the simulation in one number, so that two builds can tell whether they would play the same match.
+///
+/// It is the hash of reference matches played on this machine, by this build: a changed rule, a compiler or a processor
+/// that rounds differently all give another number. A build that only draws or sounds different gives the same one. The
+/// matches cannot go through everything, so a session still compares its states as it goes: see `Error.Desync`.
+namespace net
+
+/// Long enough to go through nearly everything, short enough to be over before anyone reaches the online page.
+priv const REFERENCE_TICKS: u32 = 7200
+/// A difference may fade, for instance when the fighter it touched is KO'd, so the state is hashed all along.
+priv const HASH_EVERY: u32 = 20
+
+/// Hash of one match of four on each stage, where all the fighters take turns. It takes about a fifth of a second.
+pub fn simulation_print(data: sim.GameData) -> u64 {
+    let print = sim.Digester {}
+    let events = sim.Events {}
+    for stage in 0..data.stages.len() {
+        let state = sim.new_match(data, reference_setup(data, stage))
+        let sparring = Sparring.new(stage)
+        for tick in 1..REFERENCE_TICKS + 1 {
+            let inputs = sparring.inputs(state)
+            sim.step(data, mut state, inputs, mut events)
+            if tick % HASH_EVERY == 0 { print.write(state.hash()) }
+        }
+    }
+    print.finish()
+}
+
+fn reference_setup(data: sim.GameData, stage: u64) -> sim.MatchSetup {
+    // Not a rate of 1, which would hide a difference in how it is applied.
+    let rules = sim.Rules { players: 4, stocks: 9, launch_rate: 1.1, final_smash: true }
+    let setup = sim.MatchSetup { stage: stage.to_u8(), rules, seed: stage + 1 }
+    let sticks: [sim.CStick; 4] = [.Smash, .Tilt, .Special, .Smash]
+    for i in 0..sim.MAX_FIGHTERS {
+        let controls = sim.Controls { tap_jump: i % 2 == 0, cstick: sticks[i], smash_shortcut: i < 2 }
+        setup.entrants[i] = .Some(sim.Entrant { fighter: ((stage * sim.MAX_FIGHTERS + i) % data.fighters.len()).to_u8(), controls })
+    }
+    setup
+}
+
+/// Four players who run at each other and press a bit of everything. Whole numbers only: what they do must depend on the
+/// machine through the simulation alone. A change here changes the print, so it needs another `PROTOCOL`.
+@derive(Copy)
+struct Sparring {
+    rng: sim.Rng
+    held: [sim.Input; 4] = [sim.Input {}; 4]
+    /// Ticks before the player changes their mind.
+    left: [u32; 4] = [0; 4]
+}
+
+fn Sparring.new(seed: u64) -> Sparring { Sparring { rng: sim.Rng.new(seed ^ 0x0ff5_c011) } }
+
+fn Sparring.inputs(mut s: Sparring, state: sim.MatchState) -> [sim.Input; 4] {
+    for i in 0..sim.MAX_FIGHTERS {
+        if s.left[i] == 0 { s.decide(i, state) }
+        s.left[i] -= 1
+    }
+    s.held
+}
+
+priv const HEIGHTS: [i8; 8] = [0, 0, 0, 120, 120, -120, 60, -60]
+
+priv fn Sparring.decide(mut s: Sparring, i: u64, state: sim.MatchState) {
+    let rival = (i + 1 + s.rng.below(3).to_u64()) % sim.MAX_FIGHTERS
+    let toward: i8 = if state.fighters[rival].pos.x > state.fighters[i].pos.x { 120 } else { -120 }
+    let sides: [i8; 6] = [toward, toward, toward, toward / 2, -toward, 0]
+    let input = sim.Input { stick: [sides[s.rng.below(6)], HEIGHTS[s.rng.below(8)]] }
+    s.left[i] = 2 + s.rng.below(10)
+    let what = s.rng.below(100)
+    if state.fighters[i].action is .Run {
+        // Attacks, grabs, turns around, jumps or stops.
+        let after: [sim.Input; 6] = [
+            sim.Input { stick: [toward, 0], buttons: sim.button.ATTACK },
+            sim.Input { stick: [toward, 0], buttons: sim.button.GRAB },
+            sim.Input { stick: [-toward, 0], buttons: sim.button.GRAB },
+            sim.Input { stick: [-toward, 0] },
+            sim.Input { stick: [toward, 0], buttons: sim.button.JUMP },
+            sim.Input {},
+        ]
+        input = after[s.rng.below(6)]
+    } else if state.fighters[i].action is .GrabHold {
+        // Pummels, or throws one of the four ways.
+        let holds: [sim.Input; 6] = [
+            sim.Input { buttons: sim.button.ATTACK },
+            sim.Input { buttons: sim.button.ATTACK },
+            sim.Input { stick: [120, 0] },
+            sim.Input { stick: [-120, 0] },
+            sim.Input { stick: [0, 120] },
+            sim.Input { stick: [0, -120] },
+        ]
+        input = holds[s.rng.below(6)]
+    } else if what < 12 {
+        input = sim.Input { stick: [toward, 0] }
+        s.left[i] = 15 + s.rng.below(25)
+    } else if what < 65 {
+        input.buttons = 1u16 << s.rng.below(7).to_u16()
+    } else if what < 72 {
+        input.cstick = [sides[s.rng.below(6)], HEIGHTS[s.rng.below(8)]]
+    } else if what < 76 {
+        // A long shield, or a rest on the floor.
+        input = sim.Input { buttons: if s.rng.chance(50) { sim.button.SHIELD } else { 0 } }
+        s.left[i] = 60 + s.rng.below(120)
+    }
+    s.held[i] = input
+}

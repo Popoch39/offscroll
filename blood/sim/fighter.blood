@@ -88,6 +88,9 @@ pub fn Fighter.start(mut f: Fighter, action: Action, length: u16) {
     f.counter_damage = 0.0
     f.stride = 1.0
     f.tripped = false
+    f.spent = 0
+    f.leaps = false
+    f.dropping = false
     f.grip = .Upright
     f.turn = 0.0
     // Still true during an air dodge bought out of a tumble, which can turn into a tech.
@@ -228,8 +231,9 @@ pub fn update(mut f: Fighter, mut ctx: Ctx, mut events: Events) {
         return
     }
     tick_timers(mut f)
+    tend_rows(mut f, def, ctx.id(), mut events)
 
-    let new_frame = true
+    let new_frame = !drops(mut f, ctx)
     if f.charging {
         let special = charges_special(f, def)
         let most = if special { SPECIAL_CHARGE } else { CHARGE_FRAMES + CHARGE_HOLD }
@@ -244,6 +248,7 @@ pub fn update(mut f: Fighter, mut ctx: Ctx, mut events: Events) {
 
     act(mut f, mut ctx, def, mut events)
     if f.action is .Move && new_frame { run_move(mut f, mut ctx, def, mut events) }
+    if f.action is .Move { brace(mut f, def) }
     if f.action.is_on_ledge() { return }
     if f.grounded() {
         move_on_ground(mut f, ctx, def)

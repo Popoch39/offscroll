@@ -5,6 +5,12 @@
 (
     name: "Istra",
     title: "The Needle Doctor",
+    // The words of the move list. No numbers here: the list reads them in the moves and the mechanic below.
+    style: (
+        mechanic: "Quills on threads",
+        rule: "Her quills stay planted in the ground, in the air or in a body. Pull the Thread brings them all home, and each thread strikes whoever stands between its quill and her hand. The first ones drag the victim in, then one bursts and launches.",
+        weakness: "Slow on foot and poor out of a shield. Without a quill on the stage she threatens nobody, and a strong hit shakes loose the ones she left in a body.",
+    ),
     portrait: [
         (part: "i.long1", at: (-226, 30), angle: 168, scale: (0.24, 0.4)),
         (part: "i.mid0", at: (-224, 22), angle: 184, scale: (0.3, 0.42)),
@@ -196,6 +202,7 @@
         (
             // Plants a quill two or three body lengths away. Held, twice as far. The stick aims it.
             id: "SpecialNeutral", name: "Loose Stitch", clip: "special_neutral", total: 33, charge: 11, landing: Continue,
+            about: "Plants a quill a short way ahead, or much further when held. Lean up or down to aim it.",
             events: [
                 (5, Cue("pluck")),
                 (10, InAir(Velocity(y: 0.5))),
@@ -209,6 +216,7 @@
         (
             // Two quills in the body, wherever it goes next. She ends up on the other side.
             id: "SpecialSide", name: "House Call", clip: "special_side", total: 42, landing: Continue, once_per_air: true, ledge_from: 20,
+            about: "Lunges through them, leaves quills in the body, and ends up on the other side.",
             hits: [(frames: (13, 17), point: "near", to: "body", radius: 2.4, hit: (damage: 8, angle: 40, growth: 32, base: 46, hitlag: 1.2, effect: Slash, stitches: 2))],
             events: [
                 (1, Air(gravity: 0.3, drift: 0.2)),
@@ -231,6 +239,7 @@
         (
             // The quill first, then the doctor. It stays up there, ready to be pulled.
             id: "SpecialUp", name: "Lifeline", clip: "special_up", total: 50, helpless: true, landing_lag: 26, ledge_from: 18,
+            about: "Throws a quill up and follows its thread. It is her recovery, and the quill hangs there, ready to be pulled.",
             hits: [
                 // The crest opens as she leaves.
                 (frames: (16, 18), point: "body", radius: 5.6, hit: (damage: 6, angle: 70, growth: 50, base: 60, effect: Slash)),
@@ -253,6 +262,7 @@
         (
             // Every planted quill comes home to her hand, through anything. One or two drag, the third one bursts.
             id: "SpecialDown", name: "Pull the Thread", clip: "special_down", total: 32, landing: Continue,
+            about: "Brings every planted quill home, through whoever stands in between.",
             events: [
                 (1, Air(gravity: 0.5, drift: 0.7)),
                 (2, Cue("taut")),
@@ -355,6 +365,7 @@
         (
             // It has to touch the patient first. A miss leaves her without a single quill for six seconds.
             id: "FinalSmash", name: "The Hundred Points", clip: "final_smash", total: 60, landing_lag: 20,
+            about: "Has to touch them first. A miss leaves her without a single quill for a while.",
             hits: [(frames: (12, 20), point: "near", to: "body", radius: 3.6, hit: (damage: 5, angle: 367, growth: 100, set: 12, hitlag: 1.4, sdi: 0, clank: Transcendent))],
             follow_up: (next: "HundredPoints", window: (12, 26), trigger: Hit),
             events: [
@@ -371,6 +382,7 @@
         ),
         (
             id: "HundredPoints", kind: Special, name: "One Hundred", clip: "final_smash_hit", total: 120, landing_lag: 20,
+            about: "Every quill she has goes through whoever she touched, then she pulls them all out.",
             hits: [
                 (frames: (6, 78), point: "body", offset: (-3, 0), reach: (17, 0), radius: 7.5, rehit: 6, hit: (damage: 1.2, angle: 367, growth: 100, set: 14, hitlag: 0.5, effect: Slash, sdi: 0, clank: Transcendent)),
                 (frames: (96, 99), point: "hip", offset: (0, 0), reach: (20, 0), radius: 9.5, group: 1, hit: (damage: 14, angle: 50, growth: 90, base: 54, hitlag: 1.6, effect: Cleave, clank: Transcendent, direction: Forward)),

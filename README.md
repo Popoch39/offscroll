@@ -40,6 +40,8 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
   motion, frame advance, and a dummy that can crouch, shield, DI and tech.
 - **Combo trials**: twelve combos each for Zibel, Ghanta and Brame, from the first link to the wildest, with a
   demonstration to watch and every step on screen.
+- **Move lists** in the pause menu: every move with your own buttons, its damage and its startup, and what makes each
+  fighter different.
 - **Replays** that check themselves, tick by tick, against the original match.
 - **Deep movement and defence**: dash dancing, short hops, fast falls, wavedashes, parries, directional influence, techs,
   ledge options and edgeguarding.

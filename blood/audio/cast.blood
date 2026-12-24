@@ -54,6 +54,8 @@ pub struct Kit {
     pub strokes: Option<(Sound, Sound)> = .None
     /// The life of a quill, see `Mechanic.Threads`.
     pub quills: Option<Quills> = .None
+    /// The rows of `Mechanic.Downhill`.
+    pub scales: Option<Scales> = .None
     /// The life of an empty skin, see `Mechanic.Moult`.
     pub skin: Option<Skin> = .None
     /// For menus: chosen, and victorious.
@@ -69,6 +71,16 @@ pub struct Quills {
     /// The threads go tight, then each quill comes back to the hand.
     pub pulled: Sound
     pub caught: Sound
+}
+
+@derive(Copy)
+pub struct Scales {
+    /// One more row, one less, and all of them put into a blow.
+    pub lit: Sound
+    pub faded: Sound
+    pub spent: Sound
+    /// A blow or a shot met by the closed body.
+    pub stopped: Sound
 }
 
 @derive(Copy)
@@ -151,6 +163,7 @@ pub fn kit(fighter: str) -> Kit {
         "Ghanta" => FERRY,
         "Brame" => KING,
         "Istra" => DOCTOR,
+        "Kawara" => ROOF,
         "Vellum" => FORGER,
         _ => Kit {},
     }
@@ -163,6 +176,7 @@ pub fn own_cue(fighter: str, cue: str) -> Option<Sound> {
         "Ghanta" => ferry_cue(cue),
         "Brame" => king_cue(cue),
         "Istra" => doctor_cue(cue),
+        "Kawara" => roof_cue(cue),
         "Vellum" => forger_cue(cue),
         _ => .None,
     }
@@ -330,6 +344,60 @@ const DOCTOR: Kit = Kit {
     }),
     pick: Sound.NeedlePick,
     cheer: Sound.NeedleCheer,
+}
+
+const ROOF: Kit = Kit {
+    tailored: true,
+    voice: .Some(Cries {
+        effort: Sound.TileEffort,
+        shout: Sound.TileShout,
+        hurt: Sound.TileHurt,
+        cry: Sound.TileCry,
+        fall: Sound.TileFall,
+        taunt: Sound.TileTaunt,
+        daze: Sound.TileDaze,
+    }),
+    rustle: .None,
+    step: .Some(Steps { sound: Sound.TileStep, walk: 2.25, run: 3.0 }),
+    jump: Sound.TileJump,
+    air_jump: Sound.TileAirJump,
+    land: Sound.TileLand,
+    land_hard: Sound.TileLandHard,
+    dash: Sound.TileDash,
+    skid: Sound.TileSkid,
+    dodge: Sound.TileDodge,
+    limbs: [(Sound.TileHeave, 1.15), (Sound.TileHeave, 1.0), (Sound.TileHeave, 0.84)],
+    weapon: [(Sound.TileSwingLight, 1.0), (Sound.TileSwing, 1.0), (Sound.TileSwingHeavy, 1.0)],
+    blow: Sound.TileBlow,
+    edge: Sound.TileEdge,
+    clang: Sound.TileBlow,
+    knell: false,
+    charge: Sound.TileCharge,
+    release: Sound.TileRelease,
+    scales: .Some(Scales {
+        lit: Sound.TileLit,
+        faded: Sound.TileFaded,
+        spent: Sound.TileSpent,
+        stopped: Sound.TileStopped,
+    }),
+    pick: Sound.TilePick,
+    cheer: Sound.TileCheer,
+}
+
+priv fn roof_cue(cue: str) -> Option<Sound> {
+    match cue {
+        "clack" => .Some(.TileClack),
+        "open" => .Some(.TileOpen),
+        "curl" => .Some(.TileCurl),
+        "scrape" => .Some(.TileRoll),
+        "slam" => .Some(.TileSlam),
+        "lunge" => .Some(.TileLunge),
+        "tear" => .Some(.TileClimb),
+        "rake" => .Some(.TileRake),
+        "gather" => .Some(.TileGather),
+        "final" => .Some(.TileWhole),
+        _ => .None,
+    }
 }
 
 const FORGER: Kit = Kit {

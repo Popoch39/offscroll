@@ -42,7 +42,7 @@ priv fn close_all(move lobbies: Vec<net.Lobby>) needs { std.sys.Net, net.Names }
 
 /// One session for each player, by seat.
 priv fn sessions(data: sim.GameData) -> Vec<net.Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } fails { net.Error } {
-    let identity = net.Identity.new("bench", 0, data)
+    let identity = net.Identity.new(0, 0, data)
     let lobbies = Vec.new_linear<net.Lobby>()
     defer close_all(move lobbies)
     let sessions = Vec.new_linear<net.Session>()

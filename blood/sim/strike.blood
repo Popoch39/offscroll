@@ -20,10 +20,11 @@ priv fn apply(
             freeze_source(mut state, hit, lag)
             events.push(.Armored { victim: hit.victim, at: hit.at })
         }
+        .Shell => stop_on_shell(data, mut state, mut events, hit, damage),
         .Wind => blow_away(mut state.fighters[hit.victim.to_u64()], hit),
     }
     if hit.source is .Projectile(p) { after_hit(data, mut state, p.to_u64(), hit, mut events) }
-    if hit.claps && hit.outcome is .Strike | .Shield { spend_moult(data, mut state, hit, mut events) }
+    if hit.claps && hit.outcome is .Strike | .Shield | .Shell { spend_moult(data, mut state, hit, mut events) }
 }
 
 priv fn blow_away(mut v: Fighter, hit: Hit) {
@@ -158,7 +159,10 @@ priv fn block(
         }
     }
     freeze_source(mut state, hit, lag + (if parried && melee { PARRY_HITLAG_ATTACKER } else { 0 }))
-    if hit.source is .Fighter(a) { state.fighters[a.to_u64()].push = -push_attacker * hit.direction }
+    if hit.source is .Fighter(a) {
+        state.fighters[a.to_u64()].push = -push_attacker * hit.direction
+        bounce_ball(data, mut state.fighters[a.to_u64()], a.to_u64(), mut events)
+    }
 }
 
 priv fn parry(mut f: Fighter, lag: u16) {

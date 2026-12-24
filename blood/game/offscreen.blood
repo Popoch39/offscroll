@@ -1,7 +1,7 @@
 /// Captures and benchmarks without a window.
 namespace game
 
-pub const SCENES: [str; 17] = [
+pub const SCENES: [str; 22] = [
     "title",
     "menu",
     "rules",
@@ -17,6 +17,11 @@ pub const SCENES: [str; 17] = [
     "match",
     "training",
     "pause",
+    "moves-ground",
+    "moves-air",
+    "moves-grabs",
+    "moves-specials",
+    "moves-style",
     "results",
     "wipe",
 ]
@@ -37,7 +42,7 @@ pub fn scene_list(between: str) -> str {
 /// The game without a window or a sound device.
 priv fn start_app(move content: content.Content) -> App needs { std.sys.Env } {
     let print = print_now(content.game)
-    App.new(content, move print, Store.in_memory(), move Devices.new(.Qwerty), mute_control(), 1)
+    App.new(content, move print, nobody_knows(), Store.in_memory(), move Devices.new(.Qwerty), mute_control(), 1)
 }
 
 priv fn start_renderer(image: render.AtlasImage, size: [u32; 2]) -> (render.Instance, render.Renderer) needs { render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
@@ -136,6 +141,18 @@ priv fn stage_scene(mut app: App, mut list: draw.DrawList, scene: str, tick: Opt
                 page.open_pause()
                 ticks = 30
             }
+            app.show(Page { scene: .Play, play: [page] }, .None)
+        },
+        "moves-ground" | "moves-air" | "moves-grabs" | "moves-specials" | "moves-style" => {
+            // The move list of the first fighter of the lineup.
+            let page = Play.local(app.shared, demo(app, lineup, 2, 3, 420)?)
+            play_page(mut app, mut page, mut list, size, tick ?? 240)
+            page.open_pause()
+            page.open_moves(app.shared)
+            for i in 0..MOVE_PAGES.len {
+                if scene == "moves-${std.text.ascii_lower_str(MOVE_PAGES[i])}" { page.pause.moves[0].tabs.cursor = i }
+            }
+            ticks = 60
             app.show(Page { scene: .Play, play: [page] }, .None)
         },
         "training" => {

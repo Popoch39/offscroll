@@ -109,8 +109,7 @@ test "matches always unfold the same way" {
 
 test "the test match never changes" {
     let data = net.fixture.game()
-    let identity = Identity.new("test", 1, data)
-    assert identity.build == 9784093123071286708
+    assert simulation_print(data) == 12627211334283167474
     let state = sim.new_match(data, everyone(endless(), 5))
     let mashers: [net.fixture.Masher; 4] = [net.fixture.Masher.new(0); 4]
     for i in 0..4u64 { mashers[i] = net.fixture.Masher.new(i) }
@@ -292,7 +291,7 @@ test "losing the last packets does not change the end" {
 
 /// Two players who met over real sockets, the host first.
 priv fn meet_for_real(data: sim.GameData, rules: sim.Rules) -> Vec<Session> needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } fails { Error } {
-    let identity = Identity.new("test", 1, data)
+    let identity = Identity.new(7, 1, data)
     let lobbies = Vec.new_linear<Lobby>()
     defer close_all(move lobbies)
     let sessions = Vec.new_linear<Session>()

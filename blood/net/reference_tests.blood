@@ -1,0 +1,48 @@
+namespace net
+
+test "the print is the same every time and follows what fighters do" {
+    let data = net.fixture.game()
+    assert simulation_print(data) == simulation_print(net.fixture.game())
+    let heavier = net.fixture.game()
+    heavier.fighters[0].attributes.weight += 0.001
+    assert simulation_print(heavier) != simulation_print(data)
+}
+
+priv fn count(seen: [bool; 64]) -> u64 {
+    let n: u64 = 0
+    for s in seen { if s { n += 1 } }
+    n
+}
+
+/// Otherwise two games could differ without their prints telling.
+test "the reference matches go through nearly everything" {
+    provide { std.sys.SystemFs } {
+        let game = content.load("..")?.game
+        let states: [bool; 64] = [false; 64]
+        let moves: Vec<[bool; 64]> = []
+        for _ in game.fighters { moves.push([false; 64]) }
+        let falls: u64 = 0
+        let events = sim.Events {}
+        for stage in 0..game.stages.len() {
+            let state = sim.new_match(game, reference_setup(game, stage))
+            let sparring = Sparring.new(stage)
+            for _ in 0..REFERENCE_TICKS {
+                sim.step(game, mut state, sparring.inputs(state), mut events)
+                for f in state.fighters {
+                    states[f.action.index()] = true
+                    if f.action == .Move { moves[f.def][f.mv] = true }
+                }
+            }
+            for f in state.fighters { falls += f.stats.falls.to_u64() }
+        }
+        assert falls > 50
+        // Of 53. Left out: tripping, techs on walls and ceilings, and the like.
+        assert count(states) >= 44
+        for i in 0..moves.len() {
+            // The poses of an empty skin are drawn, and nobody plays them.
+            let played: u64 = 0
+            for m in game.fighters[i].moves { if m.name != "Shell" && !m.name.starts_with("Shell ") { played += 1 } }
+            assert count(moves[i]) * 4 >= played * 3
+        }
+    }
+}

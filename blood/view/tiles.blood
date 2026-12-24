@@ -1,0 +1,147 @@
+/// The tiles that a roof on legs loses and calls back: real scales, thrown in sheaves that each have one clear direction,
+/// never all around a point.
+namespace view
+
+pub const TILES: u64 = 96
+/// Seconds that a tile lies on the floor before the ink fades.
+const TILE_REST: f32 = 0.55
+
+/// A scale in the air.
+@derive(Copy)
+pub struct Tile {
+    pub at: [f32; 2]
+    pub velocity: [f32; 2]
+    pub angle: f32
+    pub spin: f32
+    pub scale: f32
+    /// Which of `Parts.tiles`.
+    pub kind: u8
+    pub slot: u8
+    /// Where it left from and where it goes, for a tile that comes home.
+    pub home: Option<([f32; 2], [f32; 2])>
+    pub lies: bool
+    /// Below 0, it has not left yet.
+    pub age: f32
+    pub life: f32
+}
+
+/// Tiles thrown one behind the other.
+@derive(Copy)
+pub struct Sheaf {
+    pub count: u64
+    pub speed: f32
+    /// Degrees to each side. Small, or the direction is lost.
+    pub spread: f32
+    pub scale: f32
+    /// The glazed ones, which carry the pigment.
+    pub glazed: bool
+    pub slot: u8
+}
+
+pub fn Effects.loosen(mut fx: Effects, at: [f32; 2], angle: f32, sheaf: Sheaf) {
+    let Sheaf { count, speed, spread, scale, glazed, slot } = sheaf
+    for i in 0..count {
+        let share = (i.to_f32() + 1.0) / count.to_f32()
+        let direction = angle + fx.dice.spread() * spread
+        fx.tiles.push(Tile {
+            at: add(at, polar(direction, 60.0 * share)),
+            velocity: polar(direction, speed * (0.5 + 0.55 * share)),
+            angle: direction,
+            spin: fx.dice.range(260.0, 620.0) * (if polar(angle, 1.0)[0] < 0.0 { -1.0 } else { 1.0 }),
+            scale: scale * fx.dice.range(0.8, 1.12),
+            kind: if glazed { 2 } else { (i % 2).to_u8() },
+            slot,
+            home: .None,
+            lies: false,
+            age: 0.0,
+            life: 0.62,
+        })
+    }
+}
+
+/// Tiles that fly back to him in single file, from `from`.
+pub fn Effects.fetch(mut fx: Effects, from: [f32; 2], to: [f32; 2], count: u64, life: f32, slot: u8) {
+    let along = sub(to, from)
+    let across = [-along[1] * 0.12, along[0] * 0.12]
+    for i in 0..count {
+        let aside = fx.dice.spread()
+        let start = add(from, [across[0] * aside, across[1] * aside])
+        fx.tiles.push(Tile {
+            at: start,
+            velocity: [0.0; 2],
+            angle: fx.dice.range(0.0, 360.0),
+            spin: 540.0,
+            scale: fx.dice.range(0.6, 0.85),
+            kind: (i % 3).to_u8(),
+            slot,
+            home: .Some((start, to)),
+            lies: false,
+            age: -0.018 * i.to_f32(),
+            life,
+        })
+    }
+}
+
+/// False once the tile is gone.
+fn Tile.step(mut p: Tile, floors: [sim.Floor], dt: f32) -> bool {
+    p.age += dt
+    if p.age < 0.0 { return true }
+    if p.home is .Some((from, to)) {
+        let u = (p.age / p.life).min(1.0)
+        // Slow to answer, then all speed.
+        p.at = add(mix(from, to, u * u), [0.0, -160.0 * u * (1.0 - u)])
+        p.angle += p.spin * dt
+        return u < 1.0
+    }
+    if p.lies { return p.age < p.life }
+    let before = p.at
+    p.velocity[1] += GRAVITY * 0.8 * dt
+    let drag = (-1.1 * dt).exp()
+    p.velocity = [p.velocity[0] * drag, p.velocity[1] * drag]
+    p.at = add(before, [p.velocity[0] * dt, p.velocity[1] * dt])
+    p.angle += p.spin * dt
+    if crossed(floors, before, p.at) is .Some(floor) {
+        // One low hop, then it lies flat.
+        if p.velocity[1] > 900.0 {
+            p.velocity = [p.velocity[0] * 0.45, p.velocity[1] * -0.28]
+            p.at[1] = floor - 6.0
+        } else {
+            p.lies = true
+            p.at[1] = floor - 6.0
+            p.angle = if p.velocity[0] < 0.0 { 180.0 } else { 0.0 }
+            p.age = 0.0
+            p.life = TILE_REST
+        }
+    }
+    p.lies || p.age < p.life * 2.0
+}
+
+fn Effects.draw_tiles(fx: Effects, mut list: draw.DrawList, atlas: draw.Atlas, parts: Parts) {
+    for p in fx.tiles.items {
+        if p.age < 0.0 { continue }
+        let .Some(part) = parts.tiles[p.kind.to_u64()] else { continue }
+        list.pigment = p.slot
+        list.alpha = if p.home.is_some() {
+            smoothstep(0.0, 0.25, p.age / p.life)
+        } else if p.lies {
+            1.0 - smoothstep(0.3, 1.0, p.age / p.life)
+        } else {
+            1.0 - smoothstep(1.4, 2.0, p.age / p.life)
+        }
+        // Flat on the floor, it is seen from the side.
+        list.sprite(atlas, part, p.at, p.angle, [p.scale, p.scale * (if p.lies { 0.55 } else { 1.0 })])
+    }
+    list.reset()
+}
+
+/// The shutters fly open: low in front, high in front, and high behind, with a brush stroke down the middle of each.
+pub fn Effects.shutters(mut fx: Effects, at: [f32; 2], facing: f32, strength: f32, slot: u8) {
+    let sheaf = Sheaf { count: 4, speed: 2500.0 * strength.sqrt(), spread: 5.0, scale: 1.5, glazed: false, slot }
+    let ways: [(f32, bool); 3] = [(-9.0, false), (-47.0, true), (-146.0, false)]
+    for way in ways {
+        let angle = if facing < 0.0 { 180.0 - way.0 } else { way.0 }
+        fx.loosen(at, angle, Sheaf { glazed: way.1, ..sheaf })
+        let from = add(at, polar(angle, 130.0))
+        fx.cut(from, add(at, polar(angle, 130.0 + 330.0 * strength)), 30.0 * strength, 0.3, Tint { slot, ink: !way.1 })
+    }
+}

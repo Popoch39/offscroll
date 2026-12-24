@@ -147,6 +147,7 @@ priv fn jump_squat(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Ev
     if on_ground(mut f, mut ctx, def, mut events, Allowed { jump: false, ..OUT_OF_SHIELD }) { return }
     if f.frame <= f.length { return }
     let a: view Attributes = def.attributes
+    let leaps = f.leaps
     let wants_aerial = f.input.wants(.Attack)
     let held = f.input.holds_jump() || (f.input.tap_jumped && f.input.stick.y >= TILT_STICK)
     let short = !held || f.input.double_jump_press || wants_aerial
@@ -168,7 +169,8 @@ priv fn jump_squat(mut f: Fighter, mut ctx: Ctx, def: FighterDef, mut events: Ev
         f.vel.y = f.rise_speed
     }
     let limit = a.air_speed.max(a.run_speed * JUMP_KEEP)
-    f.vel.x = (f.vel.x * JUMP_KEEP + f.input.stick.x * JUMP_STICK).clamp(-limit, limit)
+    // A jump out of a roll leaves with all of its speed.
+    if !leaps { f.vel.x = (f.vel.x * JUMP_KEEP + f.input.stick.x * JUMP_STICK).clamp(-limit, limit) }
     events.push(.Jumped { fighter: ctx.id(), at: f.pos, in_air: false })
     let _ = in_air(mut f, mut ctx, def, mut events)
 }
