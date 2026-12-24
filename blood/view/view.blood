@@ -217,6 +217,7 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
             dt,
         }
         v.actors[i].puppet.arm(sim.quills_left(content.game, v.now, i.to_u8()))
+        v.actors[i].puppet.light(v.now.fighters[i].rows)
         v.actors[i].step(moment, mut v.effects)
     }
 

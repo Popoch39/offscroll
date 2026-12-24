@@ -11,6 +11,7 @@ test "the atlas has every drawing the view uses" {
         for p in parts.spikes { assert p.is_some() }
         for p in parts.blots { assert p.is_some() }
         for p in parts.dust { assert p.is_some() }
+        for p in parts.tiles { assert p.is_some() }
         assert parts.card.is_some() && parts.platform.is_some()
         for c in NUMERALS.chars() { assert parts.numeral(c).is_some() }
         for c in TEXT.chars() { assert data.atlas.glyph(c).is_some() }

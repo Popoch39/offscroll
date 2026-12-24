@@ -56,7 +56,8 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             let force =
                 if held { Force {} } else { force(knockback, (200.0, 400.0), struck.percent) }
             force.heat = force.heat.max(rise)
-            v.effects.impact(Impact { at, angle, power, slot: by, effect, freeze, force })
+            let one_way = sim.rows_of(content.game.fighters[v.now.fighters[attacker.to_u64()].def.to_u64()]).is_some()
+            v.effects.impact(Impact { at, angle, power, slot: by, effect, freeze, force, one_way })
             v.camera.shake(angle, 900.0 + power * 5200.0 + force.surge * 2400.0)
             if power > 0.3 { v.air.blow(polar(angle, power)[0] + 0.3 * power) }
             // Spiked while standing: the floor takes the blow first.
@@ -257,8 +258,43 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         }
         sim.Event.Caught { fighter, at } => v.effects.glint(paint(at), fighter),
         // Seen on the scales themselves.
-        sim.Event.RowLit { .. } | sim.Event.RowFaded { .. } | sim.Event.RowsSpent { .. } => {}
-        sim.Event.Stopped { .. } => {}
+        sim.Event.RowFaded { .. } => {}
+        sim.Event.RowLit { fighter, rows, at } => {
+            // A short stroke of glaze thrown up behind the ball, longer with each row.
+            let facing = v.now.fighters[fighter.to_u64()].facing
+            let from = add(paint(at), [-120.0 * facing, -230.0])
+            let long = 90.0 + 55.0 * rows.to_f32()
+            v.effects.cut(from, add(from, polar(-90.0 - 62.0 * facing, long)), 15.0, 0.3, Tint.pigment(fighter))
+        }
+        sim.Event.RowsSpent { fighter, rows, at } => {
+            // Every glazed row leaves his back at once, against the way he strikes.
+            let facing = v.now.fighters[fighter.to_u64()].facing
+            let back = add(paint(at), [-70.0 * facing, -330.0])
+            v.effects.loosen(
+                back,
+                -90.0 - 52.0 * facing,
+                Sheaf {
+                    count: 3 * rows.to_u64(),
+                    speed: 1500.0 + 300.0 * rows.to_f32(),
+                    spread: 9.0,
+                    scale: 1.25,
+                    glazed: true,
+                    slot: fighter,
+                },
+            )
+            v.camera.shake(0.0, 500.0 * rows.to_f32())
+        }
+        sim.Event.Stopped { fighter, at, from, .. } => {
+            // Chips fly on past him, the way the blow was going.
+            let way = -90.0 + 58.0 * from
+            v.effects.loosen(
+                paint(at),
+                way,
+                Sheaf { count: 3, speed: 1500.0, spread: 8.0, scale: 0.6, glazed: false, slot: fighter },
+            )
+            v.effects.clank(paint(at), 0.35)
+            v.camera.shake(0.0, 1400.0)
+        }
         sim.Event.Knockout { fighter, at, kind, .. } => {
             v.snap_threads(content, fighter, paint(at))
             v.knock_out(fighter, paint(at), kind)

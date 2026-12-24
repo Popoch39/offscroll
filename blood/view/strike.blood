@@ -30,6 +30,8 @@ enum Paint {
     Roar,
     /// The river, for a blast around the bell.
     Water,
+    /// The body of a ball, however big: nothing to add.
+    Body,
 }
 
 /// How far into a move its hitboxes have been looked at.
@@ -64,7 +66,11 @@ fn View.watch_strikes(mut v: View, content: content.Content, i: u64) {
 /// What the last cue given up to a frame of a move says to paint.
 priv fn painted_by(content: content.Content, f: sim.Fighter, frame: u16) -> Paint {
     let def = f.def.to_u64()
-    let bare = if content.game.fighters[def].mechanic is .Echo { .. } { Paint.Water } else { Paint.Bare }
+    let bare = match content.game.fighters[def].mechanic {
+        .Echo { .. } => Paint.Water,
+        .Downhill(_) => Paint.Body,
+        _ => Paint.Bare,
+    }
     let paint = bare
     for e in content.game.fighters[def].moves[f.mv.to_u64()].events {
         if e.frame <= frame && e.kind is .Cue(cue) {
@@ -85,7 +91,7 @@ fn View.show_strikes(mut v: View, content: content.Content) {
             continue
         }
         match strike.paint {
-            Paint.Bare => {}
+            Paint.Bare | Paint.Body => {}
             Paint.Water => {
                 if shape.r >= BLAST {
                     let floor = paint(strike.by.pos)[1]
@@ -102,7 +108,7 @@ fn View.show_strikes(mut v: View, content: content.Content) {
                 continue
             }
         }
-        if shape.r >= BLAST {
+        if shape.r >= BLAST && strike.paint != .Body {
             v.effects.oval(
                 mix(a, b, 0.5),
                 Hoop {

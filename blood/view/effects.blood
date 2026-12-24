@@ -254,6 +254,7 @@ pub struct Effects {
     pub swells: Pool<Swell>
     pub slips: Pool<Slip>
     pub strands: Pool<Strand>
+    pub tiles: Pool<Tile>
     pub trails: Vec<Trail>
     serial: u32
     pub dice: Dice
@@ -359,6 +360,8 @@ pub struct Impact {
     /// Seconds of hitlag.
     pub freeze: f32
     pub force: Force
+    /// Everything flies the way of the blow, nothing around it.
+    pub one_way: bool = false
 }
 
 /// What a launch adds to an effect that is already at full strength. The marks around the fighters keep their size:

@@ -534,6 +534,19 @@ fn Actor.play_cues(
                 a.puppet.ring(1.0)
             }
             "ring" => a.puppet.ring(cue.strength),
+            // Tiles that knock together: a few chips, up and behind him.
+            "clack" => fx.loosen(
+                a.point(look, "chest").unwrap_or(a.at),
+                -90.0 - 38.0 * a.facing,
+                Sheaf { count: 2, speed: 1100.0 * cue.strength, spread: 6.0, scale: 0.8, glazed: false, slot: a.slot },
+            ),
+            "open" => fx.shutters(a.point(look, "chest").unwrap_or(a.at), a.facing, cue.strength, a.slot),
+            "gather" => {
+                // The street gives its tiles back, all from behind him.
+                let back = a.point(look, "chest").unwrap_or(a.at)
+                fx.fetch(add(back, [-1150.0 * a.facing, -330.0]), back, 12, 0.26, a.slot)
+                fx.fetch(add(back, [-1350.0 * a.facing, 60.0]), back, 12, 0.3, a.slot)
+            }
             "splash" => fx.splash(a.at, cue.strength, a.slot),
             "whirl" => fx.whirl([a.at[0], a.at[1] - 190.0 * cue.strength], cue.strength, a.slot),
             "tug" => fx.flare(a.point(look, "near").unwrap_or(a.at), cue.strength, a.slot),
