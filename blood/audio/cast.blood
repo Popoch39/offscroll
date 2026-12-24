@@ -54,6 +54,8 @@ pub struct Kit {
     pub strokes: Option<(Sound, Sound)> = .None
     /// The life of a quill, see `Mechanic.Threads`.
     pub quills: Option<Quills> = .None
+    /// The life of an empty skin, see `Mechanic.Moult`.
+    pub skin: Option<Skin> = .None
     /// For menus: chosen, and victorious.
     pub pick: Sound = Sound.MenuConfirm
     pub cheer: Sound = Sound.MenuStart
@@ -67,6 +69,20 @@ pub struct Quills {
     /// The threads go tight, then each quill comes back to the hand.
     pub pulled: Sound
     pub caught: Sound
+}
+
+@derive(Copy)
+pub struct Skin {
+    /// It comes off and stands.
+    pub shed: Sound
+    /// It repeats a move.
+    pub copied: Sound
+    pub struck: Sound
+    /// Torn by a blow, or fallen apart with age.
+    pub gone: Sound
+    pub traded: Sound
+    /// The two pages of its owner meet on somebody.
+    pub clapped: Sound
 }
 
 /// The voice of a fighter.
@@ -135,6 +151,7 @@ pub fn kit(fighter: str) -> Kit {
         "Ghanta" => FERRY,
         "Brame" => KING,
         "Istra" => DOCTOR,
+        "Vellum" => FORGER,
         _ => Kit {},
     }
 }
@@ -146,6 +163,7 @@ pub fn own_cue(fighter: str, cue: str) -> Option<Sound> {
         "Ghanta" => ferry_cue(cue),
         "Brame" => king_cue(cue),
         "Istra" => doctor_cue(cue),
+        "Vellum" => forger_cue(cue),
         _ => .None,
     }
 }
@@ -312,6 +330,71 @@ const DOCTOR: Kit = Kit {
     }),
     pick: Sound.NeedlePick,
     cheer: Sound.NeedleCheer,
+}
+
+const FORGER: Kit = Kit {
+    tailored: true,
+    voice: .Some(Cries {
+        effort: Sound.ForgerEffort,
+        shout: Sound.ForgerShout,
+        hurt: Sound.ForgerHurt,
+        cry: Sound.ForgerCry,
+        fall: Sound.ForgerFall,
+        taunt: Sound.ForgerTaunt,
+        daze: Sound.ForgerDaze,
+    }),
+    rustle: .None,
+    step: .Some(Steps { sound: Sound.ForgerStep, walk: 2.25, run: 3.0 }),
+    jump: Sound.ForgerJump,
+    air_jump: Sound.ForgerAirJump,
+    land: Sound.ForgerLand,
+    land_hard: Sound.ForgerLandHard,
+    dash: Sound.ForgerDash,
+    skid: Sound.ForgerSkid,
+    dodge: Sound.ForgerDodge,
+    limbs: [(Sound.ForgerHeave, 1.15), (Sound.ForgerHeave, 1.0), (Sound.ForgerHeave, 0.86)],
+    weapon: [(Sound.ForgerSwingLight, 1.0), (Sound.ForgerSwing, 1.0), (Sound.ForgerSwingHeavy, 1.0)],
+    blow: Sound.ForgerBlow,
+    edge: Sound.ForgerEdge,
+    clang: Sound.ForgerBlow,
+    knell: false,
+    shot_hit: .Some(Sound.ForgerPalm),
+    charge: Sound.ForgerCharge,
+    release: Sound.ForgerRelease,
+    // The tail is heard when it comes off, and the kick when it leaves the page.
+    shots: NO_SHOTS,
+    shot_count: 2,
+    skin: .Some(Skin {
+        shed: Sound.ForgerShed,
+        copied: Sound.ForgerCopy,
+        struck: Sound.ForgerCrumple,
+        gone: Sound.ForgerShred,
+        traded: Sound.ForgerTrade,
+        clapped: Sound.ForgerClap,
+    }),
+    pick: Sound.ForgerPick,
+    cheer: Sound.ForgerCheer,
+}
+
+priv fn forger_cue(cue: str) -> Option<Sound> {
+    match cue {
+        "slap" => .Some(.ForgerPalm),
+        "slide" => .Some(.ForgerSlide),
+        "leaf" => .Some(.ForgerLeaf),
+        "press" => .Some(.ForgerPress),
+        "sweep" => .Some(.ForgerSwingHeavy),
+        "snap" => .Some(.ForgerSnap),
+        "lunge" => .Some(.ForgerLunge),
+        "tear" => .Some(.ForgerPeel),
+        "climb" => .Some(.ForgerClimb),
+        "stick" => .Some(.ForgerStick),
+        "peel" => .Some(.ForgerPeel),
+        "slam" => .Some(.ForgerSlam),
+        "page" => .Some(.ForgerPage),
+        "clap" => .Some(.ForgerClap),
+        "final" => .Some(.ForgerEdition),
+        _ => .None,
+    }
 }
 
 priv fn doctor_cue(cue: str) -> Option<Sound> {

@@ -137,12 +137,32 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
                 emit(mut c, q.caught, Shape { pan: side_of(data, state, at) })
             }
         }
-        .MoultLaid { .. }
-        | .MoultCopied { .. }
-        | .MoultStruck { .. }
-        | .MoultGone { .. }
-        | .Traded { .. }
-        | .Clapped { .. } => {}
+        .MoultLaid { owner, at } => {
+            if kit_of(data, state, owner).skin is .Some(s) { emit(mut c, s.shed, Shape { pan: side_of(data, state, at) }) }
+        }
+        .MoultCopied { owner, at, .. } => {
+            if kit_of(data, state, owner).skin is .Some(s) { emit(mut c, s.copied, Shape { pan: side_of(data, state, at) }) }
+        }
+        .MoultStruck { owner, at, damage } => {
+            if kit_of(data, state, owner).skin is .Some(s) {
+                let x = (damage / 12.0).clamp(0.0, 1.0)
+                let shape = Shape { gain: 0.7 + 0.4 * x, pitch: 1.1 - 0.2 * x, pan: side_of(data, state, at) }
+                emit(mut c, s.struck, shape)
+            }
+        }
+        .MoultGone { owner, at, .. } => {
+            if kit_of(data, state, owner).skin is .Some(s) { emit(mut c, s.gone, Shape { pan: side_of(data, state, at) }) }
+        }
+        .Traded { fighter, to, .. } => {
+            if kit_of(data, state, fighter).skin is .Some(s) {
+                emit(mut c, s.traded, Shape { pan: side_of(data, state, to), duck: 0.15 })
+            }
+        }
+        .Clapped { owner, at, .. } => {
+            if kit_of(data, state, owner).skin is .Some(s) {
+                emit(mut c, s.clapped, Shape { pan: side_of(data, state, at), duck: 0.4 })
+            }
+        }
         .Knockout { fighter, at, kind, .. } => {
             let sound: Sound = match kind {
                 .Side => .KoSide,
