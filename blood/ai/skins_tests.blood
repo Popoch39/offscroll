@@ -1,0 +1,34 @@
+/// A computer player with an empty skin.
+namespace ai
+
+test "a forger sheds his skin, makes it hit, and trades places with it" {
+    provide { std.sys.SystemFs } {
+        let data = real_game()?
+        let me: Option<u8> = .None
+        for i in 0..data.fighters.len() { if data.fighters[i].name == "Vellum" { me = .Some(i.to_u8()) } }
+        assert me.is_some()
+        let forger = me ?? 0
+        let laid: u32 = 0
+        let copies: u32 = 0
+        let trades: u32 = 0
+        for seed in 0..4u64 {
+            let state = arena.versus(data, 0, [forger, seed.to_u8() % 4], sim.Rules {}, seed)
+            let cpus = [Cpu.new(9, seed), Cpu.new(9, seed + 50)]
+            let events = sim.Events {}
+            while !(state.phase is .Over) && state.tick < 60 * 120 {
+                let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+                for k in 0..2u64 { inputs[k] = cpus[k].think(data, state, k.to_u8()) }
+                sim.step(data, mut state, inputs, mut events)
+                for e in events.as_slice() {
+                    match e {
+                        .MoultLaid { .. } => laid += 1,
+                        .MoultCopied { .. } => copies += 1,
+                        .Traded { .. } => trades += 1,
+                        _ => {},
+                    }
+                }
+            }
+        }
+        assert laid >= 8 && copies >= 8 && trades >= 2
+    }
+}

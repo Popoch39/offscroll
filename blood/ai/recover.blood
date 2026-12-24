@@ -60,6 +60,8 @@ priv fn walk_on(mut w: Walk, world: World, f: sim.Fighter) -> sim.Input {
         }
         w.acting = false
     }
+    // Stuck to the page or to a wall: the sooner he lets go, the harder he is to wait for.
+    if holds_on(world, f) { return sim.Input.new(stick, if f.input.holds(sim.button.SPECIAL) { 0 } else { sim.button.SPECIAL }) }
     if is_busy(f) || w.next >= w.route.count { return sim.Input.new(stick, 0) }
     let leg = w.route.legs[w.next]
     let button = button_of(leg.act)
@@ -80,6 +82,13 @@ priv fn walk_on(mut w: Walk, world: World, f: sim.Fighter) -> sim.Input {
         .Dodge { lift } => sim.polar(sim.angle_of(ledge_side(world, f).sub(f.pos)) + lift * inward, 1.0),
     }
     sim.Input.new(aimed, button)
+}
+
+/// In a move that lasts until its user lets go.
+priv fn holds_on(world: World, f: sim.Fighter) -> bool {
+    if f.action != .Move { return false }
+    let .Some(mv) = def_of(world, f).moves.get_view(f.mv.to_u64()) else { return false }
+    if mv.follow_up is .Some(then) { then.trigger is .LetGo } else { false }
 }
 
 /// Stick on the ticks after the press, while it still matters.

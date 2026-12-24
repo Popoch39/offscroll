@@ -1,0 +1,5 @@
+Package {
+    name: "tool_duel_rates"
+    entry: "tool_duel_rates.main"
+    deps: [Dep { name: "ai" }, Dep { name: "content" }, Dep { name: "sim" }]
+}

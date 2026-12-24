@@ -1,0 +1,99 @@
+/// Plays duels between computer players of one level and prints how often a fighter wins against each of the others,
+/// with what its skin did. `duel_rates FIGHTER [matches] [level]`, the fighter by its rank in the roster, from 0.
+namespace tool_duel_rates
+
+/// One duel, from the side of the fighter that is measured.
+@derive(Copy)
+priv struct Duel {
+    won: bool = false
+    drawn: bool = false
+    ticks: u32 = 0
+    laid: u32 = 0
+    copies: u32 = 0
+    copied_hits: u32 = 0
+    trades: u32 = 0
+    claps: u32 = 0
+    climbs: u32 = 0
+    tails: u32 = 0
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, content.Error } {
+    let me = number(0, 4).to_u8()
+    let matches = number(1, 100)
+    let level = number(2, 9).to_u8()
+    let loaded = content.load("..")?
+    let data = loaded.game
+    for foe in 0..data.fighters.len().to_u8() {
+        let jobs: Vec<u64> = []
+        for i in 0..matches { jobs.push(i) }
+        let duels = provide { std.tasks.PoolTasks } { std.tasks.par_map_dynamic(jobs, 1) { i => play(data, me, foe, level, i) } }
+        let sum = Duel {}
+        let won: u32 = 0
+        let drawn: u32 = 0
+        for d in duels {
+            if d.won { won += 1 }
+            if d.drawn { drawn += 1 }
+            sum.ticks += d.ticks
+            sum.laid += d.laid
+            sum.copies += d.copies
+            sum.copied_hits += d.copied_hits
+            sum.trades += d.trades
+            sum.claps += d.claps
+            sum.climbs += d.climbs
+            sum.tails += d.tails
+        }
+        let n = matches.to_f32()
+        std.sys.Stdio.write_out(
+            "${data.fighters[me.to_u64()].name} against ${data.fighters[foe.to_u64()].name}: ${won.to_f32() * 100.0 / n}% of $matches won, $drawn drawn, ${sum.ticks.to_f32() / n / 60.0} s; per match: ${sum.laid.to_f32() / n} skins, ${sum.copies.to_f32() / n} copies, ${sum.copied_hits.to_f32() / n} land, ${sum.trades.to_f32() / n} trades, ${sum.claps.to_f32() / n} claps, ${sum.tails.to_f32() / n} tails, ${sum.climbs.to_f32() / n} climbs\n",
+        )?
+    }
+}
+
+priv fn number(i: u64, usual: u64) -> u64 needs { std.sys.Env } {
+    let .Some(text) = std.sys.Env.arg(i) else { return usual }
+    std.num.parse_u64(text) ?? usual
+}
+
+/// Both sides and every stage in turn.
+priv fn play(data: sim.GameData, me: u8, foe: u8, level: u8, i: u64) -> Duel {
+    let mine = i % 2
+    let cast = if mine == 0 { [me, foe] } else { [foe, me] }
+    let stage = (i / 2 % data.stages.len()).to_u8()
+    let state = ai.arena.versus(data, stage, cast, sim.Rules {}, i + 1)
+    let cpus: Vec<ai.Cpu> = []
+    for k in 0..2u64 { cpus.push(ai.Cpu.new(level, (i + 1) * 8 + k)) }
+    let events = sim.Events {}
+    let d = Duel {}
+    let side = mine.to_u8()
+    while !(state.phase is .Over) && state.tick < 540 * 60 {
+        let inputs: [sim.Input; 4] = [sim.Input {}; 4]
+        for k in 0..2u64 { inputs[k] = cpus[k].think(data, state, k.to_u8()) }
+        events.clear()
+        sim.step(data, mut state, inputs, mut events)
+        for e in events.as_slice() {
+            match e {
+                .MoultLaid { owner, .. } => if owner == side { d.laid += 1 },
+                .MoultCopied { owner, .. } => if owner == side { d.copies += 1 },
+                .Traded { fighter, .. } => if fighter == side { d.trades += 1 },
+                .Clapped { owner, .. } => if owner == side { d.claps += 1 },
+                .Fired { fighter, .. } => if fighter == side { d.tails += 1 },
+                .MoveStarted { fighter, mv } => {
+                    if fighter == side && mv.to_u64() == sim.Slot.SpecialUp.index() { d.climbs += 1 }
+                },
+                .Hit { attacker, at, .. } => if attacker == side && by_skin(state, mine, at) { d.copied_hits += 1 },
+                _ => {},
+            }
+        }
+    }
+    d.ticks = state.tick
+    d.won = state.winner == side
+    d.drawn = state.winner == sim.NONE
+    d
+}
+
+/// The skin is in one of its blows, closer to it than its owner.
+priv fn by_skin(state: sim.MatchState, o: u64, at: sim.Vec2) -> bool {
+    let m: view sim.Moult = state.moults[o]
+    if m.stage != .Standing || m.mv == sim.NONE { return false }
+    m.pos.sub(at).length() < state.fighters[o].pos.sub(at).length()
+}

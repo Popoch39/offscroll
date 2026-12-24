@@ -53,7 +53,7 @@ pub fn moult_body(state: MatchState, o: u64, rules: MoultDef) -> Fighter {
 }
 
 /// Attacks that the skin repeats: tilts and smashes.
-priv fn is_copied(attack: u8) -> bool {
+pub fn is_copied(attack: u8) -> bool {
     attack >= Slot.TiltForward.index().to_u8() && attack <= Slot.SmashDown.index().to_u8()
 }
 

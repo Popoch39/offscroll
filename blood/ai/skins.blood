@@ -1,0 +1,209 @@
+/// The empty skin of a forger, seen by both sides: when he sheds it, what its copies add to his attacks, when he trades
+/// places with it, and how the others see its blows coming.
+namespace ai
+
+/// Distances at which there is time to shed a skin, and somebody to shed it for.
+priv const SHEDDING: (f32, f32) = (58.0, 130.0)
+/// Ticks that shedding takes.
+priv const SHED_LAG: u16 = 40
+/// How far back shedding carries him.
+priv const RECOIL: f32 = 30.0
+/// Ticks before both bodies are elsewhere, and before he can act again.
+priv const TRADED: u16 = 5
+priv const TRADE_LAG: u16 = 31
+/// Farther apart than this, the two bodies are not in the same fight.
+priv const APART: f32 = 24.0
+/// Falling lower than this takes the skin down with him before they trade.
+priv const TOO_LOW: f32 = 18.0
+
+/// The rules of the skin of this player, when it stands.
+priv fn standing_skin(world: World) -> Option<sim.MoultDef> {
+    if world.state.moults[world.me].stage != .Standing { return .None }
+    sim.moult_of(world.data, world.state.fighters[world.me].def)
+}
+
+/// His tail is still growing: there is nothing to throw.
+priv fn is_empty_handed(me: sim.Fighter) -> bool { me.tailless > 0 }
+
+// ---------------------------------------------------------------- shedding
+
+/// With nobody in reach, he leaves a skin on the ground.
+priv fn shed(h: Hunt) -> Option<Script> {
+    let me: view sim.Fighter = h.me
+    if sim.moult_of(h.world.data, me.def).is_none() || !me.grounded() { return .None }
+    if h.world.state.moults[h.world.me].stage != .Worn { return .None }
+    let away = (h.foe.now.pos.x - me.pos.x).abs()
+    let gone = is_offstage(h.world.stage, h.foe.now) || h.foe.now.action.is_on_ledge()
+    let busy = h.foe.free_at >= SHED_LAG || (gone && away > APART)
+    if !busy && (away < SHEDDING.0 || away > SHEDDING.1) { return .None }
+    if (me.pos.x - me.facing * RECOIL).abs() > main_edge(h.world) { return .None }
+    .Some(Script.new().then(sim.vec2(0.0, -TILT), sim.button.SPECIAL, 1))
+}
+
+// ---------------------------------------------------------------- copies
+
+/// The copy of an attack that starts on tick `from` could touch the opponent, whether he touches it himself or not.
+priv fn echo_covers(h: Hunt, slot: sim.Slot, delay: u16) -> bool {
+    if !sim.is_copied(slot.index().to_u8()) { return false }
+    let .Some(rules) = standing_skin(h.world) else { return false }
+    let .Some(reach) = h.arsenal.get(slot, true) else { return false }
+    let m: view sim.Moult = h.world.state.moults[h.world.me]
+    let body = h.foe.at(delay + rules.delay + reach.first).body
+    let gap = body.center().sub(m.pos).faced(m.laid)
+    let x = (body.a.x - body.b.x).abs() * 0.5 + body.r + 8.0
+    let y = (body.a.y - body.b.y).abs() * 0.5 + body.r + 8.0
+    gap.x > reach.back - x && gap.x < reach.front + x && gap.y > reach.low - y && gap.y < reach.high + y
+}
+
+/// What the skin does with an attack that its owner started on tick `from`. After `first`, the opponent is where that
+/// hit sends it.
+priv fn echo(h: Hunt, mv: u8, from: u16, first: Option<Landed>) -> Option<Landed> {
+    if !sim.is_copied(mv) { return .None }
+    let .Some(rules) = standing_skin(h.world) else { return .None }
+    if h.world.state.moults[h.world.me].folding { return .None }
+    let .Some(def) = def_of(h.world, h.me).moves.get_view(mv.to_u64()) else { return .None }
+    let skin = sim.moult_body(h.world.state, h.world.me, rules)
+    skin.mv = mv
+    skin.attack = mv
+    skin.hit_mask = [0; 8]
+    skin.facing = h.world.state.moults[h.world.me].laid
+    for frame in 1..def.total + 1 {
+        let t = from + rules.delay + frame - 1
+        if t.to_u64() > HORIZON { return .None }
+        skin.frame = frame
+        if !has_hitbox_out(h.world.data, skin) { continue }
+        let moment = h.foe.at(t).to_owned()
+        if first is .Some(l) {
+            if t <= l.at { continue }
+            let from_there = h.foe.at(l.at).body
+            let target = from_there.center().sub(sim.vec2(0.0, 6.0))
+            let blow = Blow { hit: l.hit, mv: l.mv, direction: l.direction, scale: 1.0 }
+            let flown = launch_for(h.world, h.me, h.foe.now, target, blow, t - l.at).to.sub(target)
+            moment = Moment { body: shifted(from_there, flown), shield: .None, open: true, grounded: false }
+        }
+        if meet(h, skin, moment, t) is .Some(hit) {
+            let copied = hit
+            copied.hit.damage *= rules.share
+            copied.copied = true
+            return .Some(copied)
+        }
+    }
+    .None
+}
+
+/// What the copy is worth once its owner has hit.
+priv fn echo_worth(h: Hunt, first: Landed, copied: Landed) -> f32 {
+    let hurt = h.foe.now
+    hurt.percent += first.hit.damage
+    hurt.floor = sim.NONE
+    let target = h.foe.at(first.at).body.center()
+    let blow = Blow { hit: copied.hit, mv: copied.mv, direction: copied.direction, scale: 1.0 }
+    let flight = launch(h.world, h.me, hurt, target, blow)
+    // It arrives after the opponent has had a word to say about where it flies.
+    0.6 * flight.damage + (if flight.kills { 20.0 } else { 3.0 })
+}
+
+/// Both pages meet on the opponent: the blow is another one.
+priv fn clap(h: Hunt, l: Landed) -> Option<sim.HitDef> {
+    if l.mv != sim.Slot.SpecialSide.index().to_u8() { return .None }
+    let .Some(rules) = standing_skin(h.world) else { return .None }
+    let m: view sim.Moult = h.world.state.moults[h.world.me]
+    let apart = h.me.pos.sub(m.pos)
+    if m.floor == sim.NONE || apart.x.abs() > rules.reach || apart.y.abs() > rules.level { return .None }
+    let x = h.foe.at(l.at).body.center().x
+    if (x - m.pos.x) * (h.me.pos.x - x) <= 0.0 { return .None }
+    .Some(rules.clap)
+}
+
+// ---------------------------------------------------------------- trading places
+
+/// The skin and he can trade on this tick, far enough from each other to matter.
+priv fn can_trade(world: World, me: sim.Fighter) -> bool {
+    if standing_skin(world).is_none() || is_busy(me) { return false }
+    let m: view sim.Moult = world.state.moults[world.me]
+    m.trade_lock == 0 && m.age + TRADED < 600 && m.pos.sub(me.pos).length() > APART
+}
+
+priv fn trade() -> Script { Script.new().then(sim.vec2(0.0, -TILT), sim.button.SPECIAL, 1) }
+
+/// Leaves the skin to take the blow that is coming.
+priv fn decoy(world: World, me: sim.Fighter, foe: Foe, threat: Threat) -> Option<Script> {
+    if threat.at < TRADED || threat.at > 14 || !can_trade(world, me) { return .None }
+    let m: view sim.Moult = world.state.moults[world.me]
+    if m.floor == sim.NONE || foe.now.pos.sub(m.pos).length() < APART { return .None }
+    .Some(trade())
+}
+
+/// Comes out behind an opponent that is busy next to the skin, or that is about to land there.
+priv fn ambush(h: Hunt) -> Option<Script> {
+    if !can_trade(h.world, h.me) { return .None }
+    let m: view sim.Moult = h.world.state.moults[h.world.me]
+    let there = h.foe.at(TRADE_LAG).body.center()
+    let near = (there.x - m.pos.x).abs() < APART && (there.y - m.pos.y).abs() < 30.0
+    let far = (there.x - h.me.pos.x).abs() > APART * 1.4
+    if m.floor == sim.NONE || !near || !far || h.foe.free_at < TRADE_LAG - 2 { return .None }
+    .Some(trade())
+}
+
+/// Beyond the edge, the skin that waits on the stage is a way back.
+priv fn can_be_rescued(world: World, me: sim.Fighter) -> bool {
+    if !can_trade(world, me) || world.state.moults[world.me].floor == sim.NONE { return false }
+    me.pos.y > world.stage.blast.bottom + TOO_LOW
+}
+
+/// Somebody waits at the edge he is coming back to.
+priv fn is_awaited(world: World, me: sim.Fighter, foe: sim.Fighter) -> bool {
+    let out = sim.sign(me.pos.x)
+    foe.grounded() && main_edge(world) - foe.pos.x * out < 36.0
+}
+
+// ---------------------------------------------------------------- the skins of others
+
+/// The first blow of somebody else's skin that will hit me. Its owner showed it a moment before.
+priv fn incoming_copy(world: World, shadow: Shadow, delay: u64) -> Option<Threat> {
+    let first: Option<Threat> = .None
+    for o in 0..world.state.players() {
+        let m: view sim.Moult = world.state.moults[o]
+        if o == world.me || m.stage != .Standing { continue }
+        let .Some(rules) = sim.moult_of(world.data, world.state.fighters[o].def) else { continue }
+        let plays = m.mv != sim.NONE
+        let id = if plays { m.mv } else { m.next }
+        let .Some(mv) = def_of(world, world.state.fighters[o]).moves.get_view(id.to_u64()) else { continue }
+        let wait = if plays { 0 } else { m.wait }
+        let seen = if m.folding { m.frame } else { num.sat_sub_u16(rules.delay, wait) + m.frame }
+        if seen.to_u64() < delay || has_touched(m, world.me) { continue }
+        let skin = sim.moult_body(world.state, o, rules)
+        skin.mv = id
+        skin.attack = id
+        for t in 1..ALERT + 1 {
+            let at = t.to_u16()
+            if at <= wait { continue }
+            skin.frame = (if plays { m.frame } else { 0 }) + at - wait
+            if skin.frame > mv.total { break }
+            if !reaches(world, skin, shadow, t) { continue }
+            let sooner = if first is .Some(other) { at < other.at } else { true }
+            let serial = (3 << 16) | m.serial.to_u32()
+            if sooner { first = .Some(Threat { at, until: at + 2, grab: false, serial }) }
+            break
+        }
+    }
+    first
+}
+
+priv fn has_touched(m: sim.Moult, me: u64) -> bool {
+    for mask in m.hit_mask { if (mask & (1 << me.to_u8())) != 0 { return true } }
+    false
+}
+
+priv fn reaches(world: World, skin: sim.Fighter, shadow: Shadow, t: u64) -> bool {
+    for h in sim.visible_hitboxes(world.data, skin) {
+        if (sim.Capsule { r: h.shape.r + 2.5, ..h.shape }).overlaps(shadow.bodies[t]) { return true }
+    }
+    false
+}
+
+priv fn sooner_of(a: Option<Threat>, b: Option<Threat>) -> Option<Threat> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    if y.at < x.at { b } else { a }
+}

@@ -237,12 +237,15 @@ priv fn play(mut c: Cpu, world: World, mut lab: Lab) -> sim.Input {
     if carry_on(mut c, me) is .Some(input) { return input }
     let outside = is_offstage(world.stage, me)
     if is_busy(me) && is_stuck(me, BUFFERED) && !outside && me.action != .ShieldStun {
+        if holds_on(world, me) {
+            return sim.Input.new(sim.vec2(inward(world, me), 0.0), if me.input.holds(sim.button.SPECIAL) { 0 } else { sim.button.SPECIAL })
+        }
         // Busy without a script: only the drift matters.
         return if me.grounded() { sim.Input {} } else { sideways(inward(world, me)) }
     }
 
     let shadow = Shadow.cast(world, mut lab)
-    let threat = incoming_shot(world, shadow, c.memory.delay())
+    let threat = sooner_of(incoming_shot(world, shadow, c.memory.delay()), incoming_copy(world, shadow, c.memory.delay()))
     let foe = Foe {}
     if !look_around(mut c, world, mut lab, shadow, mut foe, mut threat) {
         if outside { return come_back(mut c, world, mut lab) }
@@ -370,6 +373,11 @@ priv fn try_strike(
     if plant is .Some(script) {
         c.mood.reload = between(mut c, 25, 90)
         return .Some(start(mut c, script))
+    }
+    let skin: Option<Script> = .None
+    if threat.is_none() { skin = if ambush(hunt) is .Some(script) { .Some(script) } else { shed(hunt) } }
+    if skin is .Some(script) {
+        if chance(mut c, c.skill.zeal) { return .Some(start(mut c, script)) }
     }
     // Slow players do not look at every opening.
     c.mood.wait = between(mut c, 0, c.skill.pace[0].to_u16() / 3)
