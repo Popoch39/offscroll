@@ -9,10 +9,10 @@
             keys: [
                 // Take the Pulse: two fingers.
                 (0, (like: "stand")),
-                (2, (hx: -30, hy: -192, a2: -84, a3: -62, hd: 8, nA: 88, nR: 0.5, nH: -10, fA: 20, fR: 0.7, qu: 0.45, qk: 0.2, face: "headHard"), out),
-                (4, (hx: 26, hy: -182, a1: -82, a2: -50, a3: -46, hd: -2, nA: -6, nR: 1.08, nH: 0, fA: 104, fR: 0.66, lx: -88, la: 14, rx: 104, qu: 0.12, qs: 0.7)),
+                (2, (hx: -34, hy: -194, a1: -95, a2: -92, a3: -74, hd: 2, nA: 88, nR: 0.5, nH: -10, fA: 20, fR: 0.7, qu: 0.45, qk: 0.2, face: "headHard"), out),
+                (4, (hx: 28, hy: -178, a1: -77, a2: -42, a3: -34, hd: 6, nA: -6, nR: 1.08, nH: 0, fA: 104, fR: 0.66, lx: -88, la: 14, rx: 104, qu: 0.12, qs: 0.7)),
                 (6, (hx: 30, nR: 1.1), out),
-                (11, (hx: 14, hy: -188, a2: -58, nA: 14, nR: 0.9, nH: -12, fA: 78, la: 0, rx: 92, qk: 0, qu: 0.3)),
+                (11, (hx: 12, hy: -190, a1: -88, a2: -66, a3: -58, hd: -3, nA: 14, nR: 0.9, nH: -12, fA: 78, la: 0, rx: 92, qk: 0, qu: 0.3)),
                 (19, (like: "stand")),
             ],
         ),
@@ -22,10 +22,10 @@
             keys: [
                 // Two fingers of the other hand.
                 (0, (like: "stand", hx: 18, hy: -186, a1: -84, a2: -54, nA: 6, nR: 1, nH: 0, fA: 92, fR: 0.6, rx: 96, qu: 0.2, face: "headHard")),
-                (2, (hx: 6, a1: -90, a2: -70, nA: 30, nR: 0.7, fA: 70, fR: 0.5, fH: 0, fh: "point", qu: 0.4, qk: 0.2)),
-                (4, (hx: 42, hy: -180, a1: -78, a2: -42, a3: -40, hd: -2, nA: 112, nR: 0.62, fA: -8, fR: 1.08, lx: -92, la: 18, rx: 112, qu: 0.1, qs: 0.7)),
+                (2, (hx: 2, a1: -93, a2: -80, a3: -66, hd: 6, nA: 30, nR: 0.7, fA: 70, fR: 0.5, fH: 0, fh: "point", qu: 0.4, qk: 0.2)),
+                (4, (hx: 44, hy: -176, a1: -74, a2: -35, a3: -28, hd: 8, nA: 112, nR: 0.62, fA: -8, fR: 1.08, lx: -92, la: 18, rx: 112, qu: 0.1, qs: 0.7)),
                 (6, (hx: 46, fR: 1.1), out),
-                (12, (hx: 24, hy: -188, a2: -56, nA: 96, nR: 0.68, fA: 14, fR: 0.92, la: 0, qk: 0, qu: 0.3)),
+                (12, (hx: 20, hy: -190, a1: -87, a2: -64, a3: -56, hd: -3, nA: 96, nR: 0.68, fA: 14, fR: 0.92, la: 0, qk: 0, qu: 0.3)),
                 (21, (like: "stand", fh: "fist")),
             ],
         ),
@@ -371,8 +371,8 @@
             keys: [
                 // Exactly what she promised it would be.
                 (0, (like: "grip")),
-                (1, (nA: 60, nR: 0.6, nH: 0)),
-                (2, (hx: 26, nA: 6, nR: 0.96, a2: -50, qu: 0.2, face: "headFierce")),
+                (1, (hx: 8, a1: -88, a2: -70, a3: -62, hd: 4, nA: 60, nR: 0.6, nH: 0)),
+                (2, (hx: 32, hy: -168, a1: -73, a2: -42, a3: -30, hd: 14, nA: 6, nR: 0.96, qu: 0.2, face: "headFierce")),
                 (7, (like: "grip")),
             ],
         ),
