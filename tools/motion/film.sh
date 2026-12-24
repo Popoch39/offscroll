@@ -26,7 +26,9 @@ scenes=(
     "ground_moves|90|10:- 2:A 12:- 2:A 14:- 2:A 46:- 3:wA 44:- 3:eA 44:- 3:xA 40:- 14:r 2:rA 50:-"
     "smashes|90|10:- 2:> 66:- 2:^ 66:- 2:v 66:- 30:> 60:-"
     "specials|110|10:- 2:S 100:- 2:rS 80:- 2:dS 90:- 2:uS 110:-"
-    "throws|11|10:- 2:G 26:- 2:A 14:- 2:A 14:- 3:r 80:-"
+    # A pummel lasts about 20 frames, hitlag included, and the stick is only read once it is over.
+    "throws|11|10:- 2:G 26:- 2:A 28:- 2:A 30:- 3:r 80:-"
+    "throw_back|11|10:- 2:G 40:- 3:l 100:-"
     "throw_up|11|10:- 2:G 40:- 3:u 100:-"
     "throw_down|11|10:- 2:G 40:- 3:d 100:-"
     "defence|60|10:- 30:H 2:Hr 40:- 2:Hl 44:- 14:H 2:Hd 34:- 10:J 2:H 50:- 10:J 4:- 2:rH 60:-"
