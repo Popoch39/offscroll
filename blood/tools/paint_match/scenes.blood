@@ -197,9 +197,13 @@ fn scenes() -> Vec<Scene> {
                 Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
             ])
         },
+        throw("kawara_forward", [4, 0], R),
+        throw("kawara_back", [4, 1], L),
+        throw("kawara_up", [4, 2], U),
+        throw("kawara_down", [4, 3], D),
         // Three rows lit by one long roll, then all of them spent on the smash.
         Scene {
-            shots: every(4, 150, 4),
+            shots: every(4, 150, 2),
             ..versus("kawara_rows", [4, 0], Setup { percents: [0.0, 60.0], ..facing(-60.0, 40.0) }, [
                 Hold { player: 0, from: 5, to: 62, stick: R, buttons: sim.button.SPECIAL },
                 Hold { player: 0, from: 90, to: 92, stick: R, buttons: sim.button.ATTACK | sim.button.SPECIAL },
@@ -229,7 +233,7 @@ fn scenes() -> Vec<Scene> {
         },
         Scene {
             rules: sim.Rules { final_smash: true },
-            shots: every(4, 190, 4),
+            shots: every(4, 190, 2),
             ..versus("kawara_final", [4, 0], Setup { fight: true, ready: true, percents: [0.0, 60.0], ..facing(-50.0, -20.0) }, [
                 Hold { player: 0, from: 5, to: 6, buttons: sim.button.SPECIAL },
             ])
