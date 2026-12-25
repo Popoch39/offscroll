@@ -173,6 +173,8 @@ priv fn blow_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             t.strike(0.0, pitch, MEMBRANE, 0.06, 0.01, 0.9)
             t.air(Air { path: [900.0, 620.0, 380.0], q: 1.4, length: 0.07, gain: 0.8, grain: (0.5, 150.0) })
             t.crackle(0.0, 0.05, 6, (1500.0, 4000.0), 0.3)
+            // Whoever stands behind it. A strong blow is played lower, which brings this out.
+            taiko(mut t, 0.0, 104.0, 0.06, 0.05, 0.5)
             t.finish(-18.5)
         }
         .Parry => {
@@ -282,7 +284,8 @@ priv fn blow_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             slap(mut t, 0.0, 1700.0, 0.8)
             taiko(mut t, 0.0, 130.0, 0.05, 0.2, 0.6)
             t.air(Air { at: 0.02, path: [1200.0, 3000.0, 1600.0], length: 0.16, rise: 0.2, gain: 0.4 })
-            t.finish(-15.0)
+            // Under the lightest hit.
+            t.finish(-16.5)
         }
         .WhooshLight => {
             let t = recipe(sound, take, rate, 0.3)

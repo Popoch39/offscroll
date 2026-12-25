@@ -1,0 +1,202 @@
+namespace game
+
+priv const NOWHERE: sim.Vec2 = sim.Vec2.ZERO
+
+/// Player 0, still, next to player 1.
+priv fn still() -> sim.MatchState {
+    let state = sim.MatchState { tick: 100 }
+    for i in 0..2u64 { state.fighters[i].start(.Idle, 0) }
+    state
+}
+
+priv fn given(damage: f32) -> Feel { feel_of(blow(0, 1, damage, false), 0) }
+priv fn taken(damage: f32) -> Feel { feel_of(blow(1, 0, damage, false), 0) }
+priv fn guarded(damage: f32) -> sim.Event { sim.Event.Shielded { attacker: 1, victim: 0, at: NOWHERE, damage } }
+
+priv fn is_felt(f: Feel) -> bool { f.strength() > 0.0 && f.milliseconds > 0 }
+
+/// A smash of player 0 held for this many ticks.
+priv fn charging(ticks: u16) -> sim.MatchState {
+    let state = still()
+    state.fighters[0].start(.Move, 60)
+    state.fighters[0].charging = true
+    state.fighters[0].charge = ticks
+    state
+}
+
+test "the blows, the parry and the KO feel as they always did" {
+    let hit = taken(10.0)
+    assert hit.heavy == 0.3 + 0.7 * 0.5 && hit.sharp == 0.2 + 0.5 * 0.5 && hit.milliseconds == 260
+    let struck = given(10.0)
+    assert struck.heavy == 0.65 * 0.5 * 0.5 && struck.sharp == 0.25 + 0.6 * 0.5 && struck.milliseconds == 230
+    let parry = sim.Event.Parried { attacker: 1, victim: 0, at: NOWHERE }
+    assert feel_of(parry, 0) == Feel { heavy: 0.25, sharp: 1.0, milliseconds: 90 }
+    assert feel_of(parry, 1) == Feel { heavy: 0.5, sharp: 0.2, milliseconds: 90 }
+    let lost = sim.Event.Knockout { fighter: 0, by: 1, at: NOWHERE, kind: .Side }
+    assert feel_of(lost, 0) == Feel { heavy: 1.0, sharp: 0.8, milliseconds: 420 }
+    assert feel_of(lost, 1) == Feel { heavy: 0.7, sharp: 0.4, milliseconds: 220 }
+}
+
+test "a light contact is weaker than the lightest blow" {
+    let light: Vec<sim.Event> = [
+        sim.Event.LedgeGrabbed { fighter: 0, at: NOWHERE },
+        sim.Event.WallJumped { fighter: 0, at: NOWHERE },
+        sim.Event.Footstooled { fighter: 0, victim: 1, at: NOWHERE },
+        sim.Event.Footstooled { fighter: 1, victim: 0, at: NOWHERE },
+        sim.Event.Landed { fighter: 0, at: NOWHERE, hard: true },
+        sim.Event.Caught { fighter: 0, at: NOWHERE },
+    ]
+    for event in light {
+        let felt = feel_of(event, 0)
+        assert is_felt(felt) && !felt.blow
+        assert felt.strength() < given(1.0).strength() && felt.strength() < taken(1.0).strength()
+    }
+}
+
+test "a contact that hurts nobody is weaker than any blow taken" {
+    let state = still()
+    let contacts: Vec<sim.Event> = [
+        sim.Event.Armored { victim: 0, at: NOWHERE },
+        sim.Event.Stopped { fighter: 0, at: NOWHERE, from: 1.0, shot: false },
+        sim.Event.GrabBroken { fighter: 0, at: NOWHERE },
+        sim.Event.Teched { fighter: 0, at: NOWHERE },
+    ]
+    for event in contacts {
+        let felt = felt_in(state, event, 0)
+        assert is_felt(felt) && !felt.blow && felt.strength() < taken(1.0).strength()
+    }
+}
+
+test "a guard and a clank are weaker than the same blow on a body" {
+    let state = still()
+    state.fighters[0].start_late(.Rebound, 20)
+    for damage in 1..=30u64 {
+        let damage = damage.to_f32()
+        let clank = felt_in(state, sim.Event.Clanked { at: NOWHERE, damage }, 0)
+        for felt in [feel_of(guarded(damage), 0), feel_of(guarded(damage), 1), clank] {
+            assert is_felt(felt) && !felt.blow
+            assert felt.strength() < given(damage).strength() && felt.strength() < taken(damage).strength()
+        }
+    }
+}
+
+test "a guard tells a jab from a smash" {
+    let (jab, smash) = (feel_of(guarded(3.0), 0), feel_of(guarded(16.0), 0))
+    // Twice as long, and the weight moves to the other motor.
+    assert smash.milliseconds > jab.milliseconds * 2 && smash.heavy > jab.heavy * 3.0
+    assert jab.sharp > smash.sharp * 3.0
+}
+
+test "both sides of a grab feel it, each in its own way" {
+    let grab = sim.Event.Grabbed { attacker: 0, victim: 1, at: NOWHERE }
+    let (hand, held) = (feel_of(grab, 0), feel_of(grab, 1))
+    assert hand.sharp > hand.heavy && held.heavy > held.sharp && held.milliseconds > hand.milliseconds
+    assert !is_felt(feel_of(grab, 2))
+    let ledge = feel_of(sim.Event.LedgeGrabbed { fighter: 0, at: NOWHERE }, 0)
+    let tech = feel_of(sim.Event.Teched { fighter: 0, at: NOWHERE }, 0)
+    for felt in [hand, held] {
+        assert felt.strength() > tech.strength() && tech.strength() > ledge.strength()
+        // A tilt taken still matters more.
+        assert felt.strength() < taken(8.0).strength()
+    }
+}
+
+test "a counter is second to a parry" {
+    let counter = feel_of(sim.Event.Countered { fighter: 0, at: NOWHERE }, 0)
+    let reflect = feel_of(sim.Event.Reflected { fighter: 0, at: NOWHERE }, 0)
+    let parry = feel_of(sim.Event.Parried { attacker: 1, victim: 0, at: NOWHERE }, 0)
+    assert parry.strength() > counter.strength() && counter.strength() > reflect.strength() && is_felt(reflect)
+}
+
+test "only the fighters a clank stops feel it" {
+    let clank = sim.Event.Clanked { at: NOWHERE, damage: 8.0 }
+    let state = still()
+    state.fighters[1].start_late(.Rebound, 20)
+    assert !is_felt(felt_in(state, clank, 0)) && is_felt(felt_in(state, clank, 1))
+    // A clank between two others, a few ticks later.
+    state.fighters[1].frame = 4
+    assert !is_felt(felt_in(state, clank, 1))
+}
+
+test "the hand that loses its grip feels it less than who breaks free" {
+    let state = still()
+    for i in 0..2u64 { state.fighters[i].start_late(.GrabRelease, sim.GRAB_RELEASE) }
+    let broken = sim.Event.GrabBroken { fighter: 1, at: NOWHERE }
+    let (hand, free) = (felt_in(state, broken, 0), felt_in(state, broken, 1))
+    assert is_felt(hand) && hand.strength() < free.strength()
+    assert !is_felt(felt_in(state, broken, 2))
+}
+
+test "the hum of a smash climbs with the charge, under any blow" {
+    let last: f32 = 0.0
+    for ticks in CHARGE_FROM..=sim.CHARGE_FRAMES {
+        let felt = charge_feel(charging(ticks), 0)
+        assert felt.strength() > last && !felt.blow
+        last = felt.strength()
+    }
+    assert last < given(1.0).strength() && last > charge_feel(charging(CHARGE_FROM), 0).strength() * 3.0
+    // Held at the top, then nothing once it is let go.
+    assert charge_feel(charging(sim.CHARGE_FRAMES + 50), 0).strength() == last
+    let state = charging(30)
+    state.fighters[0].charging = false
+    assert !is_felt(charge_feel(state, 0)) && !is_felt(charge_feel(charging(30), 1))
+    // A press that is not held.
+    assert !is_felt(charge_feel(charging(1), 0))
+}
+
+test "the hum never stops before the next one" {
+    let state = charging(30)
+    let last: u32 = 0
+    for tick in 1..100u32 {
+        state.tick = tick
+        if !is_felt(charge_feel(state, 0)) { continue }
+        assert (tick - last) * 1000 < CHARGE_LASTS * sim.TICKS_PER_SECOND
+        last = tick
+    }
+    assert last > 90
+}
+
+test "a contact never cuts a blow short" {
+    provide { platform.Sdl } {
+        let d = Devices.new(.Qwerty)
+        defer (move d).close()
+        d.plug(7, "Pad", .Xbox)
+        let pad = Source.Pad(7)
+        let state = charging(30)
+        feel(mut d, pad, 0, state, [blow(1, 0, 10.0, false)])
+        assert d.rumbles.len() == 1
+        // Weaker, so lost while the blow lasts: 260 ms.
+        for _ in 0..15u64 {
+            d.tick(1.0 / 60.0)
+            feel(mut d, pad, 0, state, [sim.Event.Landed { fighter: 0, at: NOWHERE, hard: true }])
+        }
+        assert d.rumbles.len() == 1
+        // A second blow goes through, even a weaker one.
+        feel(mut d, pad, 0, state, [blow(1, 0, 2.0, false)])
+        assert d.rumbles.len() == 2
+        for _ in 0..20u64 { d.tick(1.0 / 60.0) }
+        feel(mut d, pad, 0, state, [])
+        assert d.rumbles.len() == 3
+        // The strongest of a tick, whatever the order.
+        for _ in 0..20u64 { d.tick(1.0 / 60.0) }
+        feel(mut d, pad, 0, state, [sim.Event.Landed { fighter: 0, at: NOWHERE, hard: true }, blow(1, 0, 20.0, false)])
+        assert d.rumbles.len() == 4 && d.rumbles[3].heavy == 65535
+    }
+}
+
+test "feeling a tick allocates nothing" {
+    provide { platform.Sdl } {
+        let d = Devices.new(.Qwerty)
+        defer (move d).close()
+        d.plug(7, "Pad", .Xbox)
+        let state = charging(30)
+        let events = [blow(1, 0, 10.0, false), sim.Event.LedgeGrabbed { fighter: 0, at: NOWHERE }]
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 {
+            d.tick(1.0 / 60.0)
+            feel(mut d, Source.Pad(7), 0, state, events)
+            d.rumbles.clear()
+        }
+        assert std.perf.heap_allocs() == before
+    }
+}

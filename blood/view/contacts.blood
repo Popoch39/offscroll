@@ -1,0 +1,231 @@
+/// The marks of contacts that hurt nobody, or not yet. Each one has a way of its own, so that it is known at a glance: a
+/// grab shuts, a broken grab parts, a ledge pulls down, a tech lies flat, a guard stands up. None of them is round.
+namespace view
+
+/// Part of the strength of a blow from which a guard bends under it.
+const HEAVY_GUARD: f32 = 0.42
+
+/// A stroke that starts broad and ends in a point at `to`, `delay` seconds from now.
+fn Effects.dart(mut fx: Effects, from: [f32; 2], to: [f32; 2], width: f32, life: f32, tint: Tint, delay: f32) {
+    let bow = fx.dice.spread() * 0.04 * length(sub(to, from))
+    let seed = fx.dice.range(0.0, 5.0)
+    fx.slashes.push(Slash { from, to, bow, jag: 0.0, flick: true, width, tint, seed, age: -delay, life })
+}
+
+/// A stroke as broad at both ends, centred on `at`. `bow` bends it, as a share of its length.
+fn Effects.bar(mut fx: Effects, at: [f32; 2], angle: f32, half: f32, bow: f32, width: f32, life: f32, tint: Tint) {
+    let reach = polar(angle, half)
+    let seed = fx.dice.range(0.0, 5.0)
+    let (from, to) = (sub(at, reach), add(at, reach))
+    fx.slashes.push(Slash { from, to, bow: bow * half * 2.0, jag: 0.0, flick: false, width, tint, seed, age: 0.0, life })
+}
+
+/// A grab: level strokes snap shut on both bodies, from either side. `facing` is that of the hand.
+pub fn Effects.clench(mut fx: Effects, at: [f32; 2], facing: f32, slot: u8) {
+    fx.flash(at, 0.9, 0.07)
+    // A slit of light, as tall as the grip.
+    fx.shine(at, [44.0, 190.0], 0.0, 0.18, slot)
+    for (side, height, width, ink) in [
+        (1.0f32, -130.0f32, 34.0f32, false),
+        (1.0, 0.0, 52.0, true),
+        (1.0, 120.0, 28.0, false),
+        (-1.0, -90.0, 30.0, false),
+        (-1.0, 40.0, 44.0, true),
+    ] {
+        // The hand has a body behind it, which would hide shorter ones.
+        let far = if side > 0.0 { 560.0 } else { 900.0 }
+        let from = add(at, [side * facing * (far - height.abs()), height])
+        fx.dart(from, add(at, [side * facing * 90.0, height]), width, 0.26, Tint { slot, ink }, 0.0)
+    }
+    // Squeezed out, above and below.
+    for angle in [-90.0f32, 90.0] {
+        fx.spray(at, angle, Spray { count: 5, speed: 1000.0, spread: 16.0, radius: 8.0, tint: .None, slot })
+    }
+}
+
+/// A grab that gives: the same strokes, torn apart. `holder` had the grip.
+pub fn Effects.tear(mut fx: Effects, at: [f32; 2], slot: u8, holder: u8) {
+    fx.flash(at, 0.8, 0.07)
+    for side in [-1.0f32, 1.0] {
+        for (height, reach, width, ink) in [(-120.0f32, 480.0f32, 30.0f32, false), (0.0, 620.0, 38.0, true), (100.0, 430.0, 24.0, false)] {
+            let by = if ink { holder } else { slot }
+            let from = add(at, [side * 90.0, height * 0.4])
+            let to = add(at, [side * reach, height])
+            fx.dart(from, to, width, 0.26, Tint { slot: by, ink }, 0.0)
+        }
+        let way = 90.0 - 90.0 * side
+        fx.spray(at, way, Spray { count: 6, speed: 1500.0, spread: 18.0, radius: 8.0, tint: .None, slot })
+    }
+}
+
+/// A hand on a ledge, and the weight of a body that stops under it. `inward` points to the stage, `weight` is 1 for a
+/// light fighter.
+pub fn Effects.hang(mut fx: Effects, corner: [f32; 2], inward: f32, weight: f32, slot: u8) {
+    // Nails along the edge.
+    fx.dart(add(corner, [inward * 40.0, -16.0]), add(corner, [inward * 420.0, -22.0]), 34.0, 0.3, Tint.pigment(slot), 0.0)
+    // The fall, cut short: strokes that drop past the back of the body.
+    for (out, top, long, width, ink) in
+        [(330.0f32, -160.0f32, 860.0f32, 42.0f32, true), (420.0, 40.0, 560.0, 28.0, false), (250.0, -230.0, 420.0, 20.0, false)]
+    {
+        let from = add(corner, [-inward * out, top])
+        fx.dart(from, add(from, [0.0, long * weight]), width * weight, 0.3, Tint { slot, ink }, 0.0)
+    }
+    // The edge crumbles.
+    fx.spray(corner, 90.0, Spray { count: 11, speed: 420.0, spread: 40.0, radius: 13.0, tint: .Some(Tint.ink(slot)), slot })
+}
+
+/// A tech: one flat slap that runs along the surface, both ways. `away` points out of it.
+pub fn Effects.slap(mut fx: Effects, at: [f32; 2], away: f32, slot: u8) {
+    let along = away + 90.0
+    let on = add(at, polar(away, 16.0))
+    fx.shine(add(at, polar(away, 40.0)), [260.0, 40.0], along, 0.2, slot)
+    for way in [-1.0f32, 1.0] {
+        let toward = polar(along, way)
+        for (start, reach, lift, width, ink) in [(20.0f32, 520.0f32, 0.0f32, 34.0f32, false), (90.0, 400.0, 46.0, 15.0, true)] {
+            let from = add(on, [toward[0] * start, toward[1] * start])
+            let to = add(add(on, [toward[0] * reach, toward[1] * reach]), polar(away, lift))
+            fx.dart(from, to, width, 0.28, Tint { slot, ink }, 0.0)
+        }
+        fx.spray(on, away + way * 72.0, Spray { count: 6, speed: 1300.0, spread: 12.0, radius: 7.0, tint: .None, slot })
+    }
+}
+
+/// A blow on a shield: the paper stands up against it. `way` is that of the blow. Past `HEAVY_GUARD` the wall bends,
+/// a second one cracks behind it and the blow runs past on both sides.
+pub fn Effects.guard(mut fx: Effects, at: [f32; 2], power: f32, way: f32, slot: u8) {
+    let across = way + 90.0
+    let half = 90.0 + 250.0 * power
+    let heavy = power > HEAVY_GUARD
+    fx.flash(at, 0.6 + 0.8 * power, 0.05 + 0.05 * power)
+    fx.shine(at, [64.0 + 30.0 * power, 110.0 + half], way, 0.16 + 0.06 * power, slot)
+    fx.bar(at, across, half, if heavy { -0.03 } else { 0.0 }, 12.0 + 30.0 * power, 0.2 + 0.14 * power, Tint.pigment(slot))
+    // Back at whoever struck.
+    let flecks = Cloud { count: 8 + (power * 12.0).to_u64(), speed: 1700.0, spread: 34.0, radius: 5.0, life: 0.4, slot }
+    fx.motes(at, way + 180.0, flecks, Timing {})
+    let chips = Spray { count: 4 + (power * 8.0).to_u64(), speed: 2300.0, spread: 50.0, radius: 13.0, tint: .None, slot }
+    fx.spray(at, way + 180.0, chips)
+    if !heavy { return }
+    let behind = add(at, polar(way, 70.0))
+    fx.bar(behind, across, half * 1.25, -0.03, 16.0 + 16.0 * power, 0.32, Tint.ink(slot))
+    for side in [-1.0f32, 1.0] {
+        let from = add(at, polar(across, side * half * 1.1))
+        let to = add(from, add(polar(way, 260.0 + 320.0 * power), polar(across, side * 70.0)))
+        fx.dart(from, to, 18.0 + 18.0 * power, 0.3, Tint { slot, ink: side < 0.0 }, 0.02)
+    }
+    let shove = Billow {
+        radius: (60.0, 120.0 + 120.0 * power),
+        speed: 1500.0 * power,
+        stretch: 1.5,
+        density: 0.35,
+        life: 0.36,
+        tint: Tint.ink(slot),
+    }
+    fx.smoke(behind, way, shove, 0.0)
+}
+
+/// Armor, or a closed shell: the blow splits on it like water on a bow. `way` is that of the blow.
+pub fn Effects.brace(mut fx: Effects, at: [f32; 2], way: f32, slot: u8) {
+    fx.flash(at, 0.8, 0.07)
+    let prow = add(at, polar(way + 180.0, 60.0))
+    for side in [-1.0f32, 1.0] {
+        for (lean, reach, width, ink) in [(34.0f32, 560.0f32, 40.0f32, true), (52.0, 460.0, 22.0, false)] {
+            fx.dart(prow, add(prow, polar(way + side * lean, reach)), width, 0.3, Tint { slot, ink }, 0.0)
+        }
+        // Those strokes pass behind the body. In front of it, two sparks thrown back on each side.
+        for (lean, reach, ink) in [(118.0f32, 230.0f32, false), (92.0, 170.0, true)] {
+            fx.spikes.push(Spike {
+                at: prow,
+                angle: way + side * lean,
+                inner: 34.0,
+                reach,
+                width: 1.2,
+                tint: Tint { slot, ink },
+                kind: if ink { 1 } else { 0 },
+                layer: Layer.Front,
+                age: 0.0,
+                life: 0.26,
+            })
+        }
+        fx.spray(prow, way + side * 100.0, Spray { count: 5, speed: 1200.0, spread: 14.0, radius: 9.0, tint: .None, slot })
+    }
+}
+
+/// A counter: the blow is pinched to a stop, then one long stroke answers it. `way` is that of the answer.
+pub fn Effects.answer(mut fx: Effects, at: [f32; 2], way: f32, slot: u8) {
+    fx.flash(at, 2.0, 0.16)
+    for side in [-1.0f32, 1.0] {
+        let from = add(at, add(polar(way + 90.0, side * 430.0), polar(way, 120.0)))
+        fx.dart(from, add(at, polar(way + 90.0, side * 30.0)), 30.0, 0.2, Tint.ink(slot), 0.0)
+    }
+    fx.shine(at, [380.0, 90.0], way, 0.34, slot)
+    let back = sub(at, polar(way, 340.0))
+    fx.dart(back, add(at, polar(way, 860.0)), 58.0, 0.42, Tint.pigment(slot), 0.07)
+    let under = add(back, polar(way + 90.0, 54.0))
+    fx.dart(under, add(under, polar(way, 960.0)), 17.0, 0.36, Tint.ink(slot), 0.09)
+    let flecks = Cloud { count: 20, speed: 2600.0, spread: 15.0, radius: 6.0, life: 0.6, slot }
+    fx.motes(at, way, flecks, Timing.after(0.07))
+}
+
+/// A shot sent back: it bends an upright stroke, and leaves the other way. `way` is the one it leaves by.
+pub fn Effects.deflect(mut fx: Effects, at: [f32; 2], way: f32, slot: u8) {
+    fx.flash(at, 1.8, 0.12)
+    fx.shine(at, [420.0, 150.0], way, 0.28, slot)
+    let front = add(at, polar(way, 200.0))
+    fx.bar(front, way + 90.0, 400.0, 0.06, 52.0, 0.34, Tint.pigment(slot))
+    fx.bar(add(front, polar(way, 62.0)), way + 90.0, 300.0, 0.06, 18.0, 0.3, Tint.ink(slot))
+    fx.streaks(front, way, 13.0, 0.4, slot, 0.03)
+    let flecks = Cloud { count: 14, speed: 2400.0, spread: 20.0, radius: 6.0, life: 0.5, slot }
+    fx.motes(at, way, flecks, Timing {})
+}
+
+/// Two blows that meet: the blades cross, and both sides are thrown back.
+pub fn Effects.clank(mut fx: Effects, at: [f32; 2], power: f32) {
+    fx.flash(at, 1.3 + power, 0.12)
+    fx.shine(at, [220.0 + power * 160.0; 2], 45.0, 0.26, 0)
+    fx.grit(at, -90.0, 1.6 + power)
+    for angle in [38.0f32, 142.0] {
+        let reach = polar(angle, 190.0 + power * 200.0)
+        fx.slash(sub(at, reach), add(at, reach), 16.0 + power * 12.0, 0.38, Tint.ink(0), 0.0)
+    }
+    for side in [-1.0f32, 1.0] {
+        for height in [-46.0f32, 46.0] {
+            let from = add(at, [side * 150.0, height])
+            let to = add(at, [side * (430.0 + 260.0 * power), height * 1.6])
+            fx.dart(from, to, 16.0 + 12.0 * power, 0.3, Tint.ink(0), 0.0)
+        }
+        let way = 90.0 - 90.0 * side
+        let drops = Spray { count: 12, speed: 1500.0, spread: 34.0, radius: 9.0, tint: .Some(Tint.ink(0)), slot: 0 }
+        fx.spray(at, way, drops)
+    }
+}
+
+/// The push of two feet off a wall. `away` points out of the wall, -1 or 1.
+pub fn Effects.push_off(mut fx: Effects, feet: [f32; 2], away: f32, slot: u8) {
+    let wall = [feet[0] - away * 150.0, feet[1] - 70.0]
+    fx.bar(wall, 90.0, 190.0, 0.0, 18.0, 0.24, Tint.ink(slot))
+    // Down and out, against the jump.
+    for (tilt, reach) in [(62.0f32, 260.0f32), (38.0, 180.0)] {
+        let way = if away > 0.0 { tilt } else { 180.0 - tilt }
+        fx.dart(wall, add(wall, polar(way, reach)), 15.0, 0.2, Tint.pigment(slot), 0.0)
+    }
+    let specks = Spray { count: 6, speed: 800.0, spread: 26.0, radius: 7.0, tint: .Some(Tint.ink(slot)), slot }
+    fx.spray(wall, if away > 0.0 { 50.0 } else { 130.0 }, specks)
+}
+
+/// A foot on a head: a flat stroke under the foot, and the weight that goes down on both sides of the body.
+pub fn Effects.step_on(mut fx: Effects, feet: [f32; 2], slot: u8, under: u8) {
+    fx.bar([feet[0], feet[1] + 14.0], 0.0, 190.0, 0.05, 26.0, 0.22, Tint.pigment(slot))
+    for side in [-1.0f32, 1.0] {
+        let from = [feet[0] + side * 170.0, feet[1] + 70.0]
+        fx.dart(from, [from[0] + side * 60.0, from[1] + 330.0], 22.0, 0.26, Tint.ink(under), 0.02)
+    }
+    let specks = Spray { count: 8, speed: 800.0, spread: 14.0, radius: 7.0, tint: .None, slot }
+    for angle in [8.0f32, 172.0] { fx.spray(feet, angle, specks) }
+}
+
+/// A quill back in the hand: one thin stroke that ends there. As many as four on the same tick, so it stays small.
+pub fn Effects.snatch(mut fx: Effects, hand: [f32; 2], facing: f32, slot: u8) {
+    fx.flash(hand, 0.5, 0.06)
+    let from = add(hand, [facing * 300.0, fx.dice.spread() * 120.0])
+    fx.dart(from, add(hand, [facing * 20.0, 0.0]), 13.0, 0.18, Tint.pigment(slot), 0.0)
+}

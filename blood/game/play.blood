@@ -148,7 +148,7 @@ priv fn Play.tick_local(mut p: Play, mut shared: Shared) -> bool {
     if shared.store.settings.video.rumble {
         for i in 0..PLAYERS {
             if p.bout.plan.drivers[i] is .Some(.Human { source, .. }) {
-                feel(mut shared.devices, source, i.to_u8(), p.bout.events.as_slice())
+                feel(mut shared.devices, source, i.to_u8(), p.bout.state, p.bout.events.as_slice())
             }
         }
     }
@@ -186,7 +186,7 @@ priv fn advance(
         picture.tick(content, state, events.as_slice())
         sound.chains(picture.chains())
         sound.events(content.game, state, events.as_slice())
-        if felt is .Some(source) { feel(mut devices, source, me, events.as_slice()) }
+        if felt is .Some(source) { feel(mut devices, source, me, state, events.as_slice()) }
     })?
 }
 
@@ -548,68 +548,6 @@ fn second_player(devices: Devices, player: Option<Driver>) -> Option<Driver> {
 fn set_partner(mut bout: Bout, shared: Shared, driver: Driver) {
     let controls = if driver is .Human { source, profile } { shared.controls(source, profile) } else { sim.Controls {} }
     bout.set_driver(1, driver, controls)
-}
-
-/// Rumble for what a player gives, takes and does. A controller plays one thing at a time, so only the strongest of the
-/// tick is kept.
-priv fn feel(mut devices: Devices, source: Source, me: u8, events: [sim.Event]) {
-    let best = Feel {}
-    for event in events {
-        let felt = feel_of(event, me)
-        if felt.heavy + felt.sharp > best.heavy + best.sharp { best = felt }
-    }
-    if best.milliseconds > 0 { devices.rumble(source, best) }
-}
-
-/// Blows given are sharp, blows taken are heavy, and both last as long as the freeze.
-fn feel_of(event: sim.Event, me: u8) -> Feel {
-    match event {
-        .Hit { attacker, victim, damage, hitlag, lethal, .. } => {
-            if victim != me && attacker != me { return Feel {} }
-            let freeze = hitlag.to_u32() * 1000 / sim.TICKS_PER_SECOND
-            if lethal { return Feel { heavy: 1.0, sharp: 1.0, milliseconds: freeze + 120 } }
-            let x = (damage / 20.0).clamp(0.0, 1.0)
-            if victim == me {
-                Feel { heavy: 0.3 + 0.7 * x, sharp: 0.2 + 0.5 * x, milliseconds: freeze + 60 }
-            } else {
-                Feel { heavy: 0.65 * x * x, sharp: 0.25 + 0.6 * x, milliseconds: freeze + 30 }
-            }
-        },
-        .Parried { attacker, victim, .. } => {
-            if victim == me {
-                Feel { heavy: 0.25, sharp: 1.0, milliseconds: 90 }
-            } else if attacker == me {
-                Feel { heavy: 0.5, sharp: 0.2, milliseconds: 90 }
-            } else {
-                Feel {}
-            }
-        },
-        .Shielded { victim, damage, .. } => {
-            if victim == me { Feel { heavy: 0.1 + damage / 50.0, sharp: 0.15, milliseconds: 60 } } else { Feel {} }
-        },
-        .Landed { fighter, hard, .. } => {
-            if fighter == me && hard { Feel { heavy: 0.22, sharp: 0.0, milliseconds: 50 } } else { Feel {} }
-        },
-        .Teched { fighter, .. } => {
-            if fighter == me { Feel { heavy: 0.2, sharp: 0.5, milliseconds: 60 } } else { Feel {} }
-        },
-        .Bounced { fighter, speed, .. } => {
-            if fighter == me { Feel { heavy: (speed / 5.0).min(1.0), sharp: 0.3, milliseconds: 110 } } else { Feel {} }
-        },
-        .Knockout { fighter, by, .. } => {
-            if fighter == me {
-                Feel { heavy: 1.0, sharp: 0.8, milliseconds: 420 }
-            } else if by == me {
-                Feel { heavy: 0.7, sharp: 0.4, milliseconds: 220 }
-            } else {
-                Feel {}
-            }
-        },
-        .ShieldBroken { fighter, .. } => {
-            if fighter == me { Feel { heavy: 0.9, sharp: 0.9, milliseconds: 350 } } else { Feel {} }
-        },
-        _ => Feel {},
-    }
 }
 
 priv fn notice_text(notice: net.Notice) -> str {
