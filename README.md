@@ -9,7 +9,7 @@
 
 A platform fighter painted in living ink, on an engine written from scratch in [Blood](https://github.com/anomalyco/blood).
 
-![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-CC2A13)
+![Blood 0.0.23](https://img.shields.io/badge/Blood-0.0.23-CC2A13)
 ![Rendering: wgpu](https://img.shields.io/badge/rendering-wgpu-141214)
 ![Netcode: rollback](https://img.shields.io/badge/netcode-rollback-1C7A64)
 
@@ -107,7 +107,7 @@ x86-64, for Macs with Apple silicon (macOS 15 or later) and for Windows 10 or 11
 game is not signed by a known publisher, so the first start needs your permission: on a Mac, *System Settings > Privacy &
 Security > Open Anyway*; on Windows, *More info > Run anyway*.
 
-To build it from source on Linux, you need [Blood](https://github.com/anomalyco/blood) 0.0.19, Clang 19 or later, the
+To build it from source on Linux, you need [Blood](https://github.com/anomalyco/blood) 0.0.23, Clang 19 or later, the
 [SDL3](https://github.com/libsdl-org/SDL) library, and a GPU with up-to-date Vulkan drivers.
 
 ```sh

@@ -1,14 +1,14 @@
 # Offscroll in Blood
 
-The whole game, in [Blood](https://github.com/anomalyco/blood) 0.0.19. It reads `../data` and `../assets`.
+The whole game, in [Blood](https://github.com/anomalyco/blood) 0.0.23. It reads `../data` and `../assets`.
 `CONVENTIONS.md` has the rules and the traps of the language, and `../docs/architecture.md` describes the packages.
 
 ## Prerequisites
 
-Developed on Linux x86-64. A Mac with Apple silicon and macOS 15 works too. Windows only gets releases, because Blood
-0.0.19 publishes no compiler for it: see [Releases](#releases).
+Developed on Linux x86-64. A Mac with Apple silicon and macOS 15 works too. Windows only gets releases, because
+the compiler of Blood is still experimental there: see [Releases](#releases).
 
-- `blood` 0.0.19 and Clang 19 or later on the `PATH` (Xcode 16.4 on a Mac)
+- `blood` 0.0.23 and Clang 19 or later on the `PATH` (Xcode 16.4 on a Mac)
 - on Linux, SDL 3 with its development files (`pkg-config --modversion sdl3`) and a Vulkan driver
 - `curl`, `unzip` and `sha256sum` for the next step
 
