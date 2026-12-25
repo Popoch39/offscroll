@@ -27,6 +27,8 @@ pub extern service Sdl {
     fn set_fullscreen(window: u64, on: bool) -> bool = "SDL_SetWindowFullscreen"
     fn start_text(window: u64) -> bool = "SDL_StartTextInput"
     fn stop_text(window: u64) -> bool = "SDL_StopTextInput"
+    fn watch_frame(window: u64) = "platform_watch_frame"
+    fn unshown(window: u64, patience: u64) -> u64 = "platform_unshown"
 
     fn poll(mut out: Flat, mut text: [u8]) -> bool = "platform_poll"
     fn key_from_scancode(scancode: u32, mods: u16, for_events: bool) -> u32 = "SDL_GetKeyFromScancode"

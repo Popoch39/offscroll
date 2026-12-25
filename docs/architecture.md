@@ -217,8 +217,9 @@ fn Control.silence(mut c: Control)   // when leaving a match
 // render
 fn Screen.destroy(move s: Screen) needs { Gpu }
 fn Screen.set_present_mode(mut s: Screen, renderer: Renderer, mode: PresentMode) -> PresentMode needs { Gpu }   // returns the one really used
-fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs { Gpu } fails { Error }   // may block, may say to skip this frame. Then: read inputs, tick, draw, present
-fn Screen.present(mut s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu }
+fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs { Gpu } fails { Error }   // may block, may say to skip this frame. Then: read inputs, tick, draw, paint, present
+fn Screen.paint(s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu }
+fn Screen.present(mut s: Screen) needs { Gpu }   // may block for as long as nobody sees the window: see `Window.wait_shown`
 fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error }
 fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error }   // everything but the atlas
 fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu } fails { Error }
@@ -261,6 +262,8 @@ fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Fail
 fn Window.show(w: Window) needs { Sdl }
 fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl }
 fn Window.is_seen(w: Window) -> bool needs { Sdl }
+fn Window.watch_frame(w: Window) needs { Sdl }   // just before Screen.present: Wayland tells when that frame was shown
+fn Window.wait_shown(w: Window) -> bool needs { Sdl }   // false after a tenth of a second
 fn Window.is_fullscreen(w: Window) -> bool needs { Sdl }
 fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed }
 fn Window.start_text(w: Window) needs { Sdl }

@@ -117,9 +117,16 @@ priv fn Graphics.acquire(mut g: Graphics) -> bool needs { render.Gpu } fails { r
     g.screen.acquire(mut g.renderer)? is .Ready
 }
 
-priv fn Graphics.present(mut g: Graphics, list: draw.DrawList) needs { render.Gpu } { g.screen.present(mut g.renderer, list) }
+priv fn Graphics.paint(mut g: Graphics, list: draw.DrawList) needs { render.Gpu } { g.screen.paint(mut g.renderer, list) }
 
-pub fn Display.present(mut d: Display, list: draw.DrawList) needs { render.Gpu } { d.gpu[0].present(list) }
+/// Shows the list. A driver that keeps in step with the display may wait for as long as nobody sees the window. `connected`
+/// says that other players would wait too: such a frame is then kept for later.
+pub fn Display.present(mut d: Display, list: draw.DrawList, connected: bool) needs { platform.Sdl, render.Gpu } {
+    d.gpu[0].paint(list)
+    if connected && d.gpu[0].screen.present_mode() == render.PresentMode.Fifo && !d.window.wait_shown() { return }
+    d.window.watch_frame()
+    d.gpu[0].screen.present()
+}
 
 /// Size of the drawing area, in pixels.
 pub fn Display.size(d: Display) -> [f32; 2] {

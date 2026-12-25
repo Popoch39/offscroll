@@ -113,6 +113,9 @@ pub fn Shared.save(mut s: Shared) needs { std.sys.Fs, std.sys.Stdio } {
     s.sound.volumes(s.store.settings.sound.volumes())
 }
 
+/// Whether other players hear from this game: in a lobby or in an online match.
+pub fn Shared.is_connected(s: Shared) -> bool { !s.meeting.is_empty_linear() || !s.session.is_empty_linear() }
+
 /// Leaves the lobby, which tells the others.
 pub fn Shared.close_meeting(mut s: Shared) needs { std.sys.Net, net.Names } {
     while !s.meeting.is_empty_linear() {

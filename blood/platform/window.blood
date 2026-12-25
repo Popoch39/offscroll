@@ -44,8 +44,17 @@ pub fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl } {
     [std.num.max(width, 0).to_u32(), std.num.max(height, 0).to_u32()]
 }
 
+/// Nanoseconds a frame may take to be shown before the window counts as hidden: more than any display needs.
+priv const PATIENCE: u64 = 100_000_000
+
 /// False when nobody can see the window: minimised, on another workspace, or behind other windows where the system tells.
-pub fn Window.is_seen(w: Window) -> bool needs { Sdl } { seen(Sdl.window_flags(w.handle)) }
+pub fn Window.is_seen(w: Window) -> bool needs { Sdl } { seen(Sdl.window_flags(w.handle)) && Sdl.unshown(w.handle, 0) < PATIENCE }
+
+/// Call just before a frame is presented: [[Window.is_seen]] and [[Window.wait_shown]] follow it.
+pub fn Window.watch_frame(w: Window) needs { Sdl } { Sdl.watch_frame(w.handle) }
+
+/// Waits until the watched frame was shown. False when nobody sees the window, after a tenth of a second.
+pub fn Window.wait_shown(w: Window) -> bool needs { Sdl } { Sdl.unshown(w.handle, PATIENCE) == 0 }
 
 priv fn seen(flags: u64) -> bool {
     if (flags & (HIDDEN | MINIMIZED)) != 0 { return false }

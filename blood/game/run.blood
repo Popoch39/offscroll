@@ -267,7 +267,7 @@ priv fn loop_window(
         }
         if ready {
             drawn = std.perf.now_ns()
-            display.present(list)
+            display.present(list, app.shared.is_connected())
         } else {
             // Minimised or hidden: nobody sees the frames, so do not burn a core on them.
             std.sys.Clock.sleep(std.time.millis(5))
