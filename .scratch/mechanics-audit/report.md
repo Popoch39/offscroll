@@ -29,7 +29,7 @@ Every line of the doc involved comes from `b28dca7` "Set up the workspace, proje
 ### D7. Grab hold during a freeze
 
 - **Doc**: the hold drops by 1 every frame
-- **Code**: it stops while the holder is in hitlag (`sim/grab.blood:185`)
+- **Code**: it stops while the holder is in hitlag (`sim/grab.blood:263`)
 - **Commit**: `1ece62d` "Add the deterministic simulation" (no body)
 - **Class**: on purpose (the test "a hold does not run down during the freeze of a pummel" says so)
 - **Player**: Each pummel would use up about 14 frames of the hold: fewer free pummels before a throw, and the victim gets out sooner.
@@ -428,17 +428,17 @@ Every line of the doc involved comes from `b28dca7` "Set up the workspace, proje
 | Aimed command grab, its slam and its aim down | `sim/moves.blood:230`, `sim/moves.blood:108` | side special throws where the stick points (`content/hook_tests.blood:101`)<br>a slam combos at low and mid percent (`content/combos_tests.blood:354`)<br>the aimed hook keeps the frames of the straight one (`content/hook_tests.blood:287`)<br>the hook goes down only in the air and with the stick (`content/hook_tests.blood:314`)<br>aiming the hook does not make her fall fast (`content/hook_tests.blood:419`) | matches |
 | Grab meets grab: 1%, 10 + 15 frames | `sim/consts.blood:155` | two grabs bounce apart (`sim_fixture/grabs_tests.blood:313`) | matches |
 | Hold floor(90 + 1.7 * p) | `sim/consts.blood:141` | a hold lasts longer with percent (`sim_fixture/grabs_tests.blood:18`) | matches |
-| The hold drops by 1 per frame | `sim/grab.blood:185` | a hold does not run down during the freeze of a pummel (`sim_fixture/frozen_tests.blood:129`) | **differs** D7 |
+| The hold drops by 1 per frame | `sim/grab.blood:263` | a hold does not run down during the freeze of a pummel (`sim_fixture/frozen_tests.blood:129`) | **differs** D7 |
 | 8 per direction, 14.4 per button, 19 frames at least | `sim/consts.blood:142`, `sim/consts.blood:144` | mashing shortens a hold but never below nineteen frames (`sim_fixture/grabs_tests.blood:35`) | matches |
 | Next input 2 frames later (same button) or 3 (other) | `sim/moves.blood:245` | the next input of a mash counts two or three frames later (`sim_fixture/reference_tests.blood:1367`) **new** | matches (was untested) |
 | C-stick and taunts do not count | `sim/buffer.blood:295` | the cstick and taunts do not mash (`sim_fixture/reference_tests.blood:617`) **new** | matches (was untested) |
 | Release: 29 frames for both, slide 1.9, upward from 4 jumps | `sim/consts.blood:145`, `sim/consts.blood:150` | four jump presses are released upward (`sim_fixture/reference_tests.blood:583`) **new** | matches (was untested) |
 | No new grab for 60 frames | `sim/consts.blood:152` | a fighter let go cannot be grabbed for sixty frames (`sim_fixture/reference_tests.blood:568`) **new**<br>a thrown fighter cannot be grabbed again at once (`sim_fixture/grabs_tests.blood:289`) | matches |
 | A third fighter: 11% in one hit or 10% in total | `sim/consts.blood:158`, `sim/consts.blood:159` | a third fighter breaks a grab by hitting hard enough (`sim_fixture/grabs_tests.blood:325`)<br>a third fighter breaks a grab with ten percent in several hits (`sim_fixture/reference_tests.blood:598`) **new** | matches |
-| Pummel hurts without letting go | `sim/grab.blood:185` | a pummel hurts without letting go (`sim_fixture/grabs_tests.blood:76`) | matches |
-| Four throws, thrower intangible until the release | `sim/strike.blood:338` | four throws (`sim_fixture/grabs_tests.blood:88`)<br>nothing touches a thrower before the release (`sim_fixture/crowd_tests.blood:309`) | matches |
+| Pummel hurts without letting go | `sim/grab.blood:263` | a pummel hurts without letting go (`sim_fixture/grabs_tests.blood:76`) | matches |
+| Four throws, thrower intangible until the release | `sim/strike.blood:559` | four throws (`sim_fixture/grabs_tests.blood:88`)<br>nothing touches a thrower before the release (`sim_fixture/crowd_tests.blood:309`) | matches |
 | Same speed whatever the weight | `sim/moves.blood:128` | a throw takes as long on a light and on a heavy victim (`sim_fixture/reference_tests.blood:1381`) **new** | matches (was untested) |
-| Blows hurt and freeze without letting go | `sim/strike.blood:29` | a blow hurts and freezes without letting go (`sim_fixture/grabs_tests.blood:241`) | matches |
+| Blows hurt and freeze without letting go | `sim/strike.blood:551` | a blow hurts and freezes without letting go (`sim_fixture/grabs_tests.blood:241`) | matches |
 | The data says where the victim is | `sim/grab.blood:206` | a throw turns its victim and puts it where the data says (`sim_fixture/grabs_tests.blood:223`)<br>every throw works at a ledge (`content/play_tests.blood:138`) | matches |
 
 ### Teching and knockdown
@@ -520,7 +520,7 @@ Every line of the doc involved comes from `b28dca7` "Set up the workspace, proje
 | Run turnaround: attacks and jump that keeps the speed | `sim/ground.blood:125` | a run turnaround cancels into attacks but not shield (`sim_fixture/movement_tests.blood:261`)<br>a reverse aerial rush ends in a back aerial that keeps its speed (`sim_fixture/turning_tests.blood:73`) | matches |
 | Turn and jump: 9 frames | `sim/ground.blood:101` | a flick turns a jump for nine ticks and not longer (`sim_fixture/turning_tests.blood:313`) | matches |
 | Late reverse aerial rush: frames 1-8 | `sim/consts.blood:264` | a flick back then forward then a jump is a reverse aerial rush from a dash too (`sim_fixture/turning_tests.blood:157`) | matches |
-| Standing turn: 11 frames | `sim/consts.blood:192` | a standing turn lasts eleven frames (`sim_fixture/reference_tests.blood:727`) **new** | matches (was untested) |
+| Standing turn: 11 frames | `sim/consts.blood:268` | a standing turn lasts eleven frames (`sim_fixture/reference_tests.blood:727`) **new** | matches (was untested) |
 | Stick let go: 4 frames | `sim/consts.blood:242` | a stick that springs past the center does not turn a standing walking or running fighter (`sim_fixture/turning_tests.blood:326`) | matches |
 | Crouch from 0.66 | `sim/consts.blood:274` | the stick crouches from 0.66 (`sim_fixture/reference_tests.blood:785`) **new** | matches (was untested) |
 | Traction | `sim/movement.blood:4` | traction stops a fighter who lets go (`sim_fixture/reference_tests.blood:775`) **new** | matches (was untested) |
@@ -546,7 +546,7 @@ Every line of the doc involved comes from `b28dca7` "Set up the workspace, proje
 | Drift, friction, gravity, fall speed | `sim/movement.blood:79`, `sim/movement.blood:103` | air drift and friction follow the attributes (`sim_fixture/movement_tests.blood:180`)<br>falling stops at the fall speed (`sim_fixture/movement_tests.blood:171`) | matches |
 | Fast fall: tap within 4 frames, falling, at once | `sim/consts.blood:295` | fast fall takes a push of four frames at most (`sim_fixture/reference_tests.blood:900`) **new**<br>fast fall needs a tap while falling (`sim_fixture/movement_tests.blood:154`) | matches |
 | No fast fall in tumble or air dodge, yes in an aerial | `sim/movement.blood:103` | an aerial can fast fall and an air dodge cannot (`sim_fixture/reference_tests.blood:913`) **new**<br>a tumble can act but not fast fall (`sim_fixture/knockdown_tests.blood:345`) | matches |
-| Limits 2.5 and 10, raised by the speed of a move | `sim/consts.blood:126` | air speeds stop at 2.5 and 10 (`sim_fixture/reference_tests.blood:860`) **new**<br>a move keeps the speed it sets in the air (`sim_fixture/chains_tests.blood:127`)<br>the speed of a move ends with it (`sim_fixture/chains_tests.blood:150`) | matches |
+| Limits 2.5 and 10, raised by the speed of a move | `sim/consts.blood:300` | air speeds stop at 2.5 and 10 (`sim_fixture/reference_tests.blood:860`) **new**<br>a move keeps the speed it sets in the air (`sim_fixture/chains_tests.blood:127`)<br>the speed of a move ends with it (`sim_fixture/chains_tests.blood:150`) | matches |
 | Landing: soft 1, hard after 4 full-speed frames | `sim/consts.blood:296` | a landing is hard after four frames at full speed (`sim_fixture/reference_tests.blood:836`) **new**<br>soft and hard landings (`sim_fixture/movement_tests.blood:193`) | matches |
 | Landing lag and autocancel of aerials | `sim/movement.blood:284` | landing during an aerial costs its lag unless it autocancels (`sim_fixture/combat_tests.blood:326`) | matches |
 | Helpless landing 29 by default | `sim/consts.blood:298` | a helpless landing lasts 29 frames unless the move says otherwise (`sim_fixture/reference_tests.blood:848`) **new** | matches (was untested) |
