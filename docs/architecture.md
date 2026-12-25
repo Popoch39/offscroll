@@ -44,6 +44,10 @@ draw ─> render ─> platform ────────┴─> game
 - **Effects**: `tools/fx/film.sh` films each effect on a staged scene, and `tools/fx/index.html` (served by
   `tools/clips/serve.mjs`) plays the videos and reloads them. What a hit throws hangs while its fighters are frozen, then
   flies off with the victim: `view.Beat`.
+- **Contacts**: what touches without hurting has a direction of its own, in `view/contacts.blood`: a grab shuts, a broken grab
+  parts, a ledge pulls down, a tech lies flat, a guard stands up, an armor splits the blow. No ring and no even burst.
+  `game/feel.blood` holds the rumble of every event, from the weakest to the strongest. A controller plays one thing at a
+  time: only the strongest of a tick is kept, and a contact never cuts a stronger rumble short. Tests hold the order.
 - **Motion**: hitboxes and hurtboxes come from the clips alone. What makes a body supple is added when it is drawn, and never
   reaches the simulation: `rig.Supple` gives a weight to each part of a fighter its player controls, `rig.Limp` to those of a
   thrown one, `rig.Bow` bends limbs behind their swing, and `Pose.blend` joins two animations from the hips outward. All of

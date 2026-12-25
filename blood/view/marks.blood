@@ -1,4 +1,4 @@
-/// The marks of guards, ledges, dashes and special moves.
+/// The marks of parries, broken shields, dashes and special moves. `contacts.blood` has the lighter contacts.
 namespace view
 
 /// A jump in mid-air pushes off a puddle of ink.
@@ -32,21 +32,6 @@ pub fn Effects.puddle(mut fx: Effects, at: [f32; 2], slot: u8) {
         }
         fx.smoke([at[0], at[1] + 30.0], 90.0 - side * 66.0, billow, 0.0)
     }
-}
-
-pub fn Effects.blocked(mut fx: Effects, at: [f32; 2], power: f32, slot: u8) {
-    fx.flash(at, 0.7 + power, 0.09)
-    fx.shine(at, [110.0 + power * 130.0; 2], 45.0, 0.2, slot)
-    let flecks =
-        Cloud { count: 8 + (power * 12.0).to_u64(), speed: 1500.0, spread: 180.0, radius: 5.0, life: 0.5, slot }
-    fx.motes(at, 0.0, flecks, Timing {})
-    fx.ring(at, (30.0, 150.0 + power * 200.0), 12.0, 0.3, Tint.ink(slot))
-    fx.ring(at, (20.0, 90.0 + power * 140.0), 6.0, 0.24, Tint.pigment(slot))
-    fx.spray(
-        at,
-        -90.0,
-        Spray { count: 6 + (power * 12.0).to_u64(), speed: 700.0, spread: 160.0, radius: 7.0, tint: .None, slot },
-    )
 }
 
 pub fn Effects.parry(mut fx: Effects, at: [f32; 2], slot: u8) {
@@ -88,53 +73,6 @@ pub fn Effects.parry(mut fx: Effects, at: [f32; 2], slot: u8) {
     }
 }
 
-pub fn Effects.clank(mut fx: Effects, at: [f32; 2], power: f32) {
-    fx.flash(at, 1.3 + power, 0.12)
-    fx.shine(at, [220.0 + power * 160.0; 2], 45.0, 0.26, 0)
-    fx.grit(at, -90.0, 1.6 + power, 1.0)
-    for toward in [-90.0f32, 90.0] {
-        let front = Front {
-            radius: (40.0, 260.0 + power * 220.0),
-            thickness: 0.16,
-            squash: 1.3,
-            life: 0.28,
-            delay: 0.0,
-            tint: Tint.ink(0),
-            layer: Layer.Behind,
-        }
-        fx.shock(at, toward, front)
-    }
-    for angle in [38.0f32, 142.0] {
-        let reach = polar(angle, 190.0 + power * 200.0)
-        fx.slash(sub(at, reach), add(at, reach), 16.0 + power * 12.0, 0.38, Tint.ink(0), 0.0)
-    }
-    for angle in [0.0f32, 180.0] {
-        fx.spray(
-            at,
-            angle,
-            Spray { count: 12, speed: 1500.0, spread: 34.0, radius: 9.0, tint: .Some(Tint.ink(0)), slot: 0 },
-        )
-    }
-}
-
-pub fn Effects.armor(mut fx: Effects, at: [f32; 2], slot: u8) {
-    fx.ring(at, (150.0, 70.0), 26.0, 0.26, Tint.ink(slot))
-    fx.shine(at, [130.0; 2], 0.0, 0.18, slot)
-    fx.spray(
-        at,
-        -90.0,
-        Spray { count: 10, speed: 800.0, spread: 180.0, radius: 8.0, tint: .Some(Tint.ink(slot)), slot },
-    )
-}
-
-pub fn Effects.counter(mut fx: Effects, at: [f32; 2], slot: u8) {
-    fx.flash(at, 2.0, 0.16)
-    fx.gather(at, 560.0, 30, slot)
-    fx.shine(at, [340.0; 2], 0.0, 0.36, slot)
-    fx.ring(at, (620.0, 60.0), 20.0, 0.3, Tint.pigment(slot))
-    fx.ring(at, (60.0, 420.0), 12.0, 0.5, Tint.ink(slot))
-}
-
 pub fn Effects.shield_break(mut fx: Effects, at: [f32; 2], slot: u8) {
     fx.flash(at, 3.4, 0.2)
     fx.shine(at, [480.0; 2], 22.5, 0.4, slot)
@@ -160,28 +98,6 @@ pub fn Effects.shield_break(mut fx: Effects, at: [f32; 2], slot: u8) {
         -90.0,
         Spray { count: 54, speed: 2400.0, spread: 120.0, radius: 20.0, tint: .Some(Tint.pigment(slot)), slot },
     )
-}
-
-/// The sparkle of a ledge grab or a tech.
-pub fn Effects.glint(mut fx: Effects, at: [f32; 2], slot: u8) {
-    fx.flash(at, 0.8, 0.12)
-    fx.shine(at, [130.0; 2], 0.0, 0.24, slot)
-    let flecks = Cloud { count: 9, speed: 1000.0, spread: 180.0, radius: 4.0, life: 0.45, slot }
-    fx.motes(at, 0.0, flecks, Timing {})
-    for i in 0..6 {
-        fx.spikes.push(Spike {
-            at,
-            angle: i.to_f32() * 60.0 + 30.0,
-            inner: 26.0,
-            reach: 120.0,
-            width: 0.6,
-            tint: Tint.ink(slot),
-            kind: (i % 4).to_u8(),
-            layer: Layer.Behind,
-            age: 0.0,
-            life: 0.24,
-        })
-    }
 }
 
 /// Last sight of a fighter thrown into the sky.

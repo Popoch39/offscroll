@@ -46,7 +46,9 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
         }
         .Shielded { at, damage, .. } => {
             let x = (damage / 20.0).clamp(0.0, 1.0)
-            emit(mut c, .Guard, Shape { gain: 0.6 + 0.7 * x, pitch: 1.12 - 0.3 * x, pan: side_of(data, state, at) })
+            // A tap on the frame for a jab, a drum almost an octave lower for a smash.
+            let pitch = 1.25 * powf(0.5, x)
+            emit(mut c, .Guard, Shape { gain: 0.5 + 0.8 * x, pitch, pan: side_of(data, state, at) })
         }
         .Parried { at, .. } => emit(mut c, .Parry, Shape { pan: side_of(data, state, at), duck: 0.55 }),
         .Armored { at, .. } => emit(mut c, .Armor, Shape { pan: side_of(data, state, at) }),

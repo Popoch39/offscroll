@@ -43,6 +43,13 @@ test "loudness of a full sine matches the standard" {
     assert (loudness(sine, TEST_RATE) + 3.01).abs() < 0.15
 }
 
+test "a contact that hurts nobody is quieter than the lightest hit" {
+    let hit = loudness(render_sound(.HitLight, 0, TEST_RATE).wave, TEST_RATE)
+    for sound in [Sound.Grab, .GrabBreak, .LedgeGrab, .Tech, .Footstool, .WallJump, .Guard, .LandHard] {
+        assert loudness(render_sound(sound, 0, TEST_RATE).wave, TEST_RATE) < hit
+    }
+}
+
 test "every sound has one name, a take and a table entry" {
     for i in 0..Sound.COUNT {
         assert Sound.ALL[i].index() == i

@@ -21,7 +21,8 @@
   // Served by tools/clips/serve.mjs, at /tools/fx/index.html. Reloads the videos when film.sh has run again.
   const SCENES = ['hit-light', 'hit-medium', 'hit-strong', 'hit-finisher', 'hit-slash', 'hit-electric', 'hit-toll', 'ko-side',
     'ko-bottom', 'ko-top', 'ko-star', 'ko-screen', 'shield', 'parry', 'clank', 'shield-break', 'slam', 'landing', 'dash', 'air-jump', 'run',
-    'hit-monster', 'spike-slow', 'spike-fast', 'ko-slow', 'ko-fast', 'combo'];
+    'hit-monster', 'spike-slow', 'spike-fast', 'ko-slow', 'ko-fast', 'combo',
+    'counter', 'reflect', 'wall-jump', 'stopped'];
   const main = document.querySelector('main'), speed = document.querySelector('#speed'), take = document.querySelector('#take');
   const videos = SCENES.map(name => {
     const video = Object.assign(document.createElement('video'), { muted: true, loop: true, autoplay: true, controls: true });

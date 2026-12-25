@@ -37,6 +37,18 @@ pub fn rise(hits: u16) -> f32 {
     ((hits.to_f32() - 1.0) / 7.0).clamp(0.0, 1.0)
 }
 
+/// Which way a blow travels, flat, in paint space: from its author to the victim, whose sides may have been swapped.
+fn View.way_of(v: View, attacker: u8, victim: u8) -> f32 {
+    let struck = v.now.fighters[victim.to_u64()]
+    if attacker.to_u64() >= sim.MAX_FIGHTERS { return 90.0 + 90.0 * struck.facing }
+    let by = v.now.fighters[attacker.to_u64()]
+    let gap = struck.pos.x - by.pos.x
+    90.0 - 90.0 * (if gap.abs() < 1.0 { by.facing } else { gap.signum() })
+}
+
+/// -1 when an angle points left, 1 when it points right.
+fn way_sign(angle: f32) -> f32 { if angle > 90.0 { -1.0 } else { 1.0 } }
+
 fn View.react(mut v: View, content: content.Content, event: sim.Event) {
     match event {
         sim.Event.Hit { attacker, victim, at, damage, knockback, angle, effect, hitlag, lethal, signed } => {
@@ -113,21 +125,36 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         }
         sim.Event.Shielded { attacker, victim, at, damage } => {
             let power = (damage / 24.0).min(1.0)
-            v.effects.blocked(paint(at), power, victim)
-            let side = v.now.fighters[slot(attacker, victim).to_u64()].facing
-            v.camera.shake(90.0 - 90.0 * side, 500.0 + power * 1600.0)
+            let way = v.way_of(attacker, victim)
+            v.effects.guard(paint(at), power, way, victim)
+            // A jab stops on the shield. A smash goes through it, into the body behind.
+            v.actors[victim.to_u64()].crush(way, 0.02 + 0.1 * power)
+            if power > HEAVY_GUARD {
+                v.actors[victim.to_u64()].hit(9.0 * power)
+                v.effects.kick(paint(v.now.fighters[victim.to_u64()].pos), 1.0 + power, way_sign(way))
+            }
+            v.camera.shake(way, 260.0 + 2300.0 * power * power)
         }
         sim.Event.Parried { victim, at, .. } => {
             v.effects.parry(paint(at), victim)
             v.camera.shake(90.0, 1500.0)
             v.camera.push_in(paint(at), 0.05, 0.18)
         }
-        sim.Event.Armored { victim, at } => v.effects.armor(paint(at), victim),
+        sim.Event.Armored { victim, at } => {
+            // The event does not say who struck: an armor is worn against what comes from the front.
+            let way = 90.0 + 90.0 * v.now.fighters[victim.to_u64()].facing
+            v.effects.brace(paint(at), way, victim)
+            v.camera.shake(way, 500.0)
+        }
         sim.Event.Countered { fighter, at } => {
-            v.effects.counter(paint(at), fighter)
+            v.effects.answer(paint(at), 90.0 - 90.0 * v.now.fighters[fighter.to_u64()].facing, fighter)
             v.camera.push_in(paint(at), 0.07, 0.2)
         }
-        sim.Event.Reflected { fighter, at } => v.effects.parry(paint(at), fighter),
+        sim.Event.Reflected { fighter, at } => {
+            let way = 90.0 - 90.0 * v.now.fighters[fighter.to_u64()].facing
+            v.effects.deflect(paint(at), way, fighter)
+            v.camera.shake(way, 700.0)
+        }
         sim.Event.Clanked { at, damage } => {
             let power = (damage / 20.0).min(1.0)
             v.effects.clank(paint(at), power)
@@ -147,11 +174,14 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         }
         sim.Event.WallJumped { fighter, at } => {
             let lean = v.now.fighters[fighter.to_u64()].facing
-            v.effects.kick(paint(at), 0.8, lean)
+            v.effects.push_off(paint(at), lean, fighter)
+            v.actors[fighter.to_u64()].squash(-0.08)
         }
-        sim.Event.Footstooled { fighter, victim, at } => {
-            v.effects.puddle(paint(at), fighter)
-            v.actors[victim.to_u64()].squash(0.14)
+        sim.Event.Footstooled { fighter, victim, .. } => {
+            v.effects.step_on(paint(v.now.fighters[fighter.to_u64()].pos), fighter, victim)
+            v.actors[fighter.to_u64()].squash(-0.08)
+            v.actors[victim.to_u64()].squash(0.2)
+            v.camera.shake(90.0, 500.0)
         }
         sim.Event.Landed { fighter, at, hard } => {
             let bulk = v.bulk_of(content, fighter)
@@ -177,8 +207,16 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
         }
         sim.Event.Dodged { at, .. } => v.effects.kick(paint(at), 0.6, 0.0),
         sim.Event.Teched { fighter, at } => {
-            v.effects.glint(paint(at), fighter)
-            v.effects.dust(paint(at), 1.0, 0.0)
+            let f = v.now.fighters[fighter.to_u64()]
+            let away: f32 = match f.action {
+                .TechWall => 90.0 - 90.0 * f.facing,
+                .TechCeiling => 90.0,
+                _ => -90.0,
+            }
+            v.effects.slap(paint(at), away, fighter)
+            if away == -90.0 { v.effects.dust(paint(at), 0.8, 0.0) }
+            v.actors[fighter.to_u64()].squash(if f.action == sim.Action.TechWall { -0.12 } else { 0.16 })
+            v.camera.shake(away, 700.0)
         }
         sim.Event.Bounced { fighter, at, speed } => {
             let strength = (speed / 4.5).clamp(0.35, 1.0)
@@ -216,9 +254,29 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             }
             v.camera.shake(away, 2600.0 * strength + 4200.0 * force.surge)
         }
-        sim.Event.LedgeGrabbed { fighter, at } => v.effects.glint(paint(at), fighter),
-        sim.Event.Grabbed { attacker, at, .. } => v.effects.glint(paint(at), attacker),
-        sim.Event.GrabBroken { fighter, at } => v.effects.blocked(paint(at), 0.3, fighter),
+        sim.Event.LedgeGrabbed { fighter, at } => {
+            // The arms stop, and the body goes on falling for an instant.
+            let bulk = v.bulk_of(content, fighter)
+            v.effects.hang(paint(at), v.now.fighters[fighter.to_u64()].facing, 0.8 + 0.2 * bulk, fighter)
+            v.actors[fighter.to_u64()].squash(-0.13 - 0.04 * bulk)
+            v.camera.shake(90.0, 380.0 * bulk)
+        }
+        sim.Event.Grabbed { attacker, victim, at } => {
+            // Both bodies tighten on the grip.
+            v.effects.clench(paint(at), v.now.fighters[attacker.to_u64()].facing, attacker)
+            v.actors[attacker.to_u64()].squash(-0.13)
+            v.actors[victim.to_u64()].squash(-0.2)
+            v.camera.shake(0.0, 750.0)
+            v.camera.push_in(paint(at), 0.035, 0.1)
+        }
+        sim.Event.GrabBroken { fighter, at } => {
+            let holder = v.before.fighters[fighter.to_u64()].partner
+            v.effects.tear(paint(at), fighter, slot(holder, fighter))
+            // They let go of each other: both open up.
+            v.actors[fighter.to_u64()].squash(0.12)
+            if holder.to_u64() < sim.MAX_FIGHTERS { v.actors[holder.to_u64()].squash(0.12) }
+            v.camera.shake(0.0, 650.0)
+        }
         sim.Event.Fired { fighter, at, .. } => {
             let angle = 90.0 - 90.0 * v.now.fighters[fighter.to_u64()].facing
             v.effects.spray(
@@ -259,7 +317,9 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
             v.actors[fighter.to_u64()].squash(-0.02 * count.to_f32())
             v.camera.shake(90.0, 260.0 * count.to_f32())
         }
-        sim.Event.Caught { fighter, at } => v.effects.glint(paint(at), fighter),
+        sim.Event.Caught { fighter, at } => {
+            v.effects.snatch(paint(at), v.now.fighters[fighter.to_u64()].facing, fighter)
+        }
         // Seen on the scales themselves.
         sim.Event.RowFaded { .. } => {}
         sim.Event.RowLit { fighter, rows, at } => {
@@ -295,8 +355,9 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
                 way,
                 Sheaf { count: 3, speed: 1500.0, spread: 8.0, scale: 0.6, glazed: false, slot: fighter },
             )
-            v.effects.clank(paint(at), 0.35)
-            v.camera.shake(0.0, 1400.0)
+            // Stopped by a shell, not by another blade: no crossed strokes here.
+            v.effects.brace(paint(at), 90.0 - 90.0 * from, fighter)
+            v.camera.shake(0.0, 1100.0)
         }
         sim.Event.Knockout { fighter, by, at, kind } => {
             if by.to_u64() < sim.MAX_FIGHTERS && by != fighter { v.actors[by.to_u64()].life.prevail() }
