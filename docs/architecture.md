@@ -93,9 +93,11 @@ draw ─> render ─> platform ────────┴─> game
 The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 
 - Side by side: the data files with one task per fighter, the graphics card (`render.Studio`, which needs no atlas), and on
-  Linux the search for controllers. `Renderer.open` then brings the atlas into the studio.
+  Linux the search for controllers. `Renderer.open` then brings the atlas into the studio. While the atlas is read, the
+  workers measure how far the two fighters of the title page reach (`game.Reaches`), which frames their portraits.
 - Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
-  (0.1 s). The sound is silent until `audio.deliver`.
+  (0.1 s), then the reach of everything else that the menus show (0.2 s). A page that opens before its turn measures what it
+  shows by itself. An animation that a page starts to show goes in `game/reach.blood`: a test finds the ones left out. The sound is silent until `audio.deliver`.
 - `atlas.bin` (47 MB) holds the pages compressed to BC7, without their empty tiles. A release carries it in `assets/`
   instead of the PNG files: `tools/package.sh` makes it with `game --pack-atlas`, and it only suits the `atlas.ron` of the
   same archive. In a checkout, which must not have one there, the first launch of a build makes it in `cache_dir()`, and it

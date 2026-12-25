@@ -23,7 +23,7 @@ pub struct ResultsPage {
 
 priv const CHOICES: [str; 4] = ["Rematch", "Save replay", "Fighters", "Main menu"]
 
-pub fn ResultsPage.new(content: content.Content, move outcome: Outcome) -> ResultsPage {
+pub fn ResultsPage.new(shared: Shared, move outcome: Outcome) -> ResultsPage {
     let ranking = standings(outcome.state)
     let portraits: Vec<Portrait> = []
     // One seed out of two, so a rematch shows the other one.
@@ -31,7 +31,7 @@ pub fn ResultsPage.new(content: content.Content, move outcome: Outcome) -> Resul
     for placed in ranking {
         let fighter = outcome.state.fighters[placed.player].def.to_u64()
         if placed.rank == 1 {
-            portraits.push(Portrait.acting(content, fighter, win))
+            portraits.push(Portrait.acting(shared, fighter, win))
             continue
         }
         let pose: sim.Anim = match placed.rank {
@@ -39,7 +39,7 @@ pub fn ResultsPage.new(content: content.Content, move outcome: Outcome) -> Resul
             3 => .Dizzy,
             _ => .Crouch,
         }
-        portraits.push(Portrait.new(content, fighter, pose))
+        portraits.push(Portrait.new(shared, fighter, pose))
     }
     ResultsPage { outcome: move outcome, ranking, portraits, list: List.across(CHOICES.len) }
 }

@@ -12,7 +12,7 @@ fn test_app() -> App needs { System } fails { Failure } {
     let devices = Devices.new(.Qwerty)
     devices.plug(1, "Pad", .Xbox)
     let print = print_now(content.game)
-    let app = App.new(content, move print, nobody_knows(), Store.in_memory(), devices, mute_control(), 1)
+    let app = App.new(content, move Reaches.new([]), move print, nobody_knows(), Store.in_memory(), devices, mute_control(), 1)
     app.shared.replay_dir = .None
     app
 }
@@ -178,7 +178,7 @@ test "the winner cheers as the animation starts" {
             before.release()
             state.phase = .Over
             state.winner = winner
-            let page = ResultsPage.new(app.shared.content, Outcome { plan, state, replay: .None, online: false })
+            let page = ResultsPage.new(app.shared, Outcome { plan, state, replay: .None, online: false })
             let _ = page.update(mut app.shared, Time { elapsed: 900_000_000, dt: 0.1, age: 0.0 })
             // A slow start shifts nothing.
             assert page.portraits[0].frame == 1.0
