@@ -145,7 +145,7 @@ test "a session waits for a peer who is too far behind" {
 }
 
 test "a session far ahead is told to wait" {
-    provide { std.sys.Host } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live } {
         let p = pair(SessionBuilder {})?
         let told: u32 = 0
         for i in 0..400u64 {
@@ -266,7 +266,7 @@ test "a player can be disconnected once" {
 }
 
 test "a silent peer is given up on" {
-    provide { std.sys.Host } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live } {
         let builder = SessionBuilder { disconnect_timeout: 60 * MILLI, disconnect_notify_start: 20 * MILLI }
         let p = pair(builder)?
         for i in 0..20u64 { p.advance([i, i])? }

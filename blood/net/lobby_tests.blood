@@ -324,6 +324,27 @@ priv fn join_error(address: str, identity: Identity) -> Option<Error> needs { st
     .None
 }
 
+/// Until the guest is in the lobby of the host, for at most 5 seconds.
+priv fn let_in(mut host: Lobby, mut guest: Lobby, data: sim.GameData) needs { std.sys.Net, std.sys.Clock, std.sys.Random, Names } {
+    let start = std.sys.Clock.now()
+    while guest.stage() != .Open {
+        // Otherwise localhost was not found.
+        assert std.sys.Clock.now() - start < 5000 * MILLI
+        assert poll_error(mut host, std.sys.Clock.now() - host.epoch, data) is .None
+        assert poll_error(mut guest, std.sys.Clock.now() - guest.epoch, data) is .None
+        std.sys.Clock.sleep(std.time.Duration { ns: 2_000_000 })
+    }
+}
+
+/// What the resolver says, or `Waiting` after 5 seconds.
+priv fn answer_to(lookup: Lookup) -> Answer needs { std.sys.Clock, Names } {
+    let start = std.sys.Clock.now()
+    while Names.poll(lookup) is .Waiting && std.sys.Clock.now() - start < 5000 * MILLI {
+        std.sys.Clock.sleep(std.time.Duration { ns: 2_000_000 })
+    }
+    Names.poll(lookup)
+}
+
 test "names are looked up without waiting" {
     provide { std.sys.Host, ResolverSys, Names.Live } {
         let data = net.fixture.game()
@@ -333,14 +354,8 @@ test "names are looked up without waiting" {
         let guest = Lobby.join("localhost:${host.port() ?? 0}", identity, ready(1))?
         defer (move guest).close()
         assert guest.stage() == .Connecting && guest.port() is .None
-        let start = std.sys.Clock.now()
-        while guest.stage() != .Open {
-            // Otherwise localhost was not found.
-            assert std.sys.Clock.now() - start < 5000 * MILLI
-            assert poll_error(mut host, std.sys.Clock.now() - host.epoch, data) is .None
-            assert poll_error(mut guest, std.sys.Clock.now() - guest.epoch, data) is .None
-            std.sys.Clock.sleep(std.time.Duration { ns: 2_000_000 })
-        }
+        let_in(mut host, mut guest, data)
+        assert guest.stage() == .Open
     }
 }
 
@@ -348,11 +363,7 @@ test "a name that nobody has is no answer" {
     provide { std.sys.Host, ResolverSys, Names.Live } {
         // Malformed, so the machine answers by itself and nothing goes out on the network.
         let lookup = Names.start("a..b")?
-        let start = std.sys.Clock.now()
-        while Names.poll(lookup) is .Waiting && std.sys.Clock.now() - start < 5000 * MILLI {
-            std.sys.Clock.sleep(std.time.Duration { ns: 2_000_000 })
-        }
-        assert Names.poll(lookup) is .Unknown
+        assert answer_to(lookup) is .Unknown
         Names.stop(lookup)
     }
 }
