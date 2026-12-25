@@ -27,8 +27,13 @@ priv fn joint_at(r: Rig, clip: ClipId, tick: f32, name: str) -> Option<[f32; 2]>
 }
 
 priv fn gap_between(r: Rig, clip: ClipId, name: str, a: f32, b: f32) -> f32 {
-    let .Some(p) = joint_at(r, clip, a, name) else { return 0.0 }
-    let .Some(q) = joint_at(r, clip, b, name) else { return 0.0 }
+    gap_of(joint_at(r, clip, a, name), joint_at(r, clip, b, name))
+}
+
+/// No gap for a joint that this body does not have.
+priv fn gap_of(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> f32 {
+    let .Some(p) = a else { return 0.0 }
+    let .Some(q) = b else { return 0.0 }
     distance(p, q)
 }
 
@@ -43,8 +48,19 @@ priv fn whole(x: f32) -> str {
 priv fn find_jumps(r: Rig, clip: ClipId, mut found: Vec<str>) {
     let info = r.clip_info(clip)
     let steps = (if info.looping { info.len.to_u32() } else { info.len.to_u32() - 1 }) * 8
-    for name in JOINTS {
+    // Every joint at every step: posing the body takes much longer than reading a joint.
+    let places: Vec<[Option<[f32; 2]>; 11]> = []
+    for i in 0..steps + 1 {
+        let pose = Pose {}
+        r.sample(clip, i.to_f32() / 8.0, mut pose)
+        let row: [Option<[f32; 2]>; 11] = [.None; 11]
+        for k in 0..JOINTS.len() { row[k] = r.point(pose, JOINTS[k]) }
+        places.push(row)
+    }
+    for k in 0..JOINTS.len() {
+        let name = JOINTS[k]
         for i in 0..steps {
+            if gap_of(places[i.to_u64()][k], places[i.to_u64() + 1][k]) < TOLERANCE { continue }
             let a = i.to_f32() / 8.0
             let b = (i + 1).to_f32() / 8.0
             // A fast move shrinks with the interval, a jump does not.

@@ -248,27 +248,31 @@ priv fn ends_on_the_last_side(mut g: Game, dash: u16, side: f32, release: bool) 
 
 test "the last flick is never lost at any rhythm on either side" {
     for dash in DASHES {
+        let g = Game.new()
+        g.data.fighters[0].attributes.dash_frames = dash
+        let start = g.state
         for way in crossings() {
             for period in way.len() + 1..31 {
-                for turn in 2..26u64 {
-                    let flicks = turn / 2
-                    let first: f32 = if turn % 2 == 0 { 1.0 } else { -1.0 }
-                    for release in [false, true] {
-                        let g = Game.new()
-                        g.data.fighters[0].attributes.dash_frames = dash
-                        let side: f32 = first
-                        for flick in 0..flicks {
-                            if flick > 0 {
-                                side = -side
-                            }
-                            let sign = side.to_i8()
-                            // Long rhythms cross the whole stage.
-                            g.state.fighters[0].pos.x = 0.0
-                            if flick > 0 { for x in way { g.tap(0, tilt(-x * sign, 0)) } }
-                            g.held[0] = tilt(120 * sign, 0)
-                            g.run(period - way.len())
+                for first in [1.0f32, -1.0] {
+                    g.state = start
+                    let side: f32 = first
+                    // Any of these flicks can be the last one: the next goes on as if it was not.
+                    for flick in 0..12u64 {
+                        if flick > 0 {
+                            side = -side
                         }
-                        ends_on_the_last_side(mut g, dash, side, release)
+                        let sign = side.to_i8()
+                        // Long rhythms cross the whole stage.
+                        g.state.fighters[0].pos.x = 0.0
+                        if flick > 0 { for x in way { g.tap(0, tilt(-x * sign, 0)) } }
+                        g.held[0] = tilt(120 * sign, 0)
+                        g.run(period - way.len())
+                        let here = g.state
+                        for release in [false, true] {
+                            g.state = here
+                            ends_on_the_last_side(mut g, dash, side, release)
+                        }
+                        g.state = here
                     }
                 }
             }
@@ -287,9 +291,11 @@ priv fn draw(mut seed: u32, below: u32) -> u64 {
 test "the last flick is never lost in an irregular rhythm" {
     // A small generator of its own: the same sequence on every run.
     let seed: u32 = 0x2545_f491
+    let g = Game.new()
+    let start = g.state
     for round in 0..3000 {
         let dash = DASHES[draw(mut seed, 4)]
-        let g = Game.new()
+        g.state = start
         g.data.fighters[0].attributes.dash_frames = dash
         let side: f32 = if draw(mut seed, 2) == 0 { 1.0 } else { -1.0 }
         for _ in 0..draw(mut seed, 12) + 1 {

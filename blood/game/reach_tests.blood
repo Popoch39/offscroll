@@ -1,0 +1,75 @@
+/// What is measured ahead for the portraits, against what the pages show.
+namespace game
+
+priv fn count(app: App) -> u64 { app.shared.reaches.known.with_mutex { mut known => known.len() } }
+
+/// What a page shows is framed as if the page had measured it.
+priv fn is_framed(app: App, portraits: [Portrait]) -> bool {
+    let content: view content.Content = app.shared.content
+    portraits.all { p =>
+        let still = Portrait.at_rest(content, p.fighter, p.anim)
+        still.act = p.act
+        p.reach == Reach.measure(content, still).edges
+    }
+}
+
+/// Every fighter takes every place, before and after a match, with both victories.
+priv fn visit_matches(mut app: App) -> bool needs { System } {
+    let cast = app.shared.content.fighters.len()
+    let framed = true
+    for first in 0..cast {
+        for seed in 0..2u64 {
+            let plan = bench_plan(app.shared.content)
+            plan.setup.seed = seed
+            for i in 0..PLAYERS { plan.setup.entrants[i] = .Some(sim.Entrant { fighter: ((first + i) % cast).to_u8() }) }
+            app.open(.Fight(plan))
+            if !is_framed(app, app.page.versus[0].portraits) { framed = false }
+            let state = sim.new_match(app.shared.content.game, plan.setup)
+            state.phase = .Over
+            state.winner = 0
+            for i in 0..PLAYERS { state.fighters[i].stocks = (PLAYERS - i).to_u8() }
+            app.open(.Results(std.Box.new(Outcome { plan, state, replay: .None, online: false })))
+            if !is_framed(app, app.page.results[0].portraits) { framed = false }
+        }
+    }
+    framed
+}
+
+test "the pages show nothing that was not measured ahead" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let content = app.shared.content.clone()
+        let ahead = Reaches.new(Reaches.first(content))
+        std.mem.replace(mut app.shared.reaches, move ahead).release()
+        let first = count(app)
+        app.open(.Title)
+        assert is_framed(app, app.page.title[0].fighters)
+        assert count(app) == first
+        for p in Reaches.later(content) { let _ = app.shared.reaches.of(content, p) }
+        let all = count(app)
+        for fighter in 0..content.fighters.len() {
+            app.shared.seed = fighter
+            app.open(.Menu)
+            assert is_framed(app, [app.page.menu[0].fighter.clone()])
+            app.shared.trial = RouteChoice { fighter: fighter.to_u8() }
+            app.open(.Combos)
+            assert is_framed(app, [app.page.combos[0].fighter.clone()])
+        }
+        app.open(.Select { training: false })
+        assert visit_matches(mut app)
+        assert count(app) == all
+        app.close()
+    }
+}
+
+test "a portrait nobody measured ahead is measured once" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let before = count(app)
+        let p = Portrait.new(app.shared, 0, .Dizzy)
+        assert is_framed(app, [p])
+        let _ = Portrait.new(app.shared, 0, .Dizzy)
+        assert count(app) == before + 1
+        app.close()
+    }
+}

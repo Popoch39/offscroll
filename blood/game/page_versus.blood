@@ -15,10 +15,10 @@ pub struct Versus {
     pub unfocused: bool = false
 }
 
-pub fn Versus.new(content: content.Content, plan: Plan) -> Versus {
+pub fn Versus.new(shared: Shared, plan: Plan) -> Versus {
     let portraits: Vec<Portrait> = []
     for entrant in plan.setup.entrants {
-        if entrant is .Some(e) { portraits.push(Portrait.acting(content, e.fighter.to_u64(), "versus")) }
+        if entrant is .Some(e) { portraits.push(Portrait.acting(shared, e.fighter.to_u64(), "versus")) }
     }
     Versus { plan, portraits }
 }

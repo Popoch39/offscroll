@@ -28,8 +28,8 @@ out/game --bench 20                         # only to measure frame times
 - **There is no CI**: run `blood check`, `blood lint` and the tests of the packages you touched before committing. Run the
   whole suite once, after the last rebase and before the push: it takes 4 minutes, and as long again on the same tree. After
   a red run, `blood test --failed --release --timeout 400` reruns only what failed. `tools/release.sh` runs everything again.
-  `.github/workflows/release.yml` only builds and packages: on a version tag, and on a pull request that touches C, a
-  `package.blood` or the packaging.
+  `.github/workflows/release.yml` only builds and packages: on a version tag, and on a pull request that touches C, the
+  `package.blood` of a game package or the packaging.
 - `tools/release.sh` makes a release: version, `CHANGELOG.md`, commit and tag. `--dry-run` previews it. It pushes nothing: publishing is the user's call. Pushing the tag publishes: GitHub builds the three archives and creates the release.
 
 ## Performance: 144 fps is the floor

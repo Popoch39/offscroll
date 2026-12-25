@@ -154,7 +154,8 @@ priv fn film(
         let picture = renderer.capture(list)?
         let wanted = middle(state, gap)
         for k in 0..2u64 { focus[k] += (wanted[k] - focus[k]) * 0.16 }
-        std.sys.Fs.write(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), focus))?
+        // `Fs.write` would wait for the disk, for each picture.
+        std.sys.Fs.write_atomic(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), focus))?
         count += 1
     }
     renderer.check()?
