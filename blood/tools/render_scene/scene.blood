@@ -2,12 +2,26 @@
 /// of ribbons and sprites, strokes, drops, HUD. It uses whatever parts the atlas has, so it does not depend on any fighter.
 namespace tool_render_scene
 
+/// The painted parts, compressed only once: kept with those of the game on Linux, where the tools run.
+pub fn pages(atlas: draw.Atlas, assets: str) -> render.AtlasImage needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { render.Error } {
+    let caches = std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+    if caches.is_empty() {
+        let home = std.sys.Env.var("HOME") ?? ""
+        if home.is_empty() { return render.AtlasImage.load(atlas, assets)? }
+        caches = "$home/.cache"
+    }
+    let folder = "$caches/platform-fighter"
+    // Without the folder nothing is kept, and the next tool compresses again.
+    let _ = try std.sys.Fs.make_dir_all(folder)
+    render.AtlasImage.load_kept(atlas, assets, folder)?
+}
+
 /// Reads the atlas and makes a renderer that works offscreen.
-pub fn open(instance: render.Instance, assets: str, size: [u32; 2]) -> (draw.Atlas, render.Renderer) needs { render.Gpu, std.sys.Fs, std.tasks.Tasks } fails { render.Error } {
+pub fn open(instance: render.Instance, assets: str, size: [u32; 2]) -> (draw.Atlas, render.Renderer) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { render.Error } {
     let file = std.path.join(assets, "atlas.ron")
     let bytes = std.sys.Fs.read(file) catch { e => fail render.Error.Image("$file: $e") }
     let atlas = draw.Atlas.parse(std.text.from_utf8_lossy(bytes)) catch { e => fail render.Error.Image("$file: ${e.message}") }
-    let image = render.AtlasImage.load(atlas, assets)?
+    let image = pages(atlas, assets)?
     let renderer = render.Renderer.new(instance, .None, size, image)?
     (move atlas, move renderer)
 }

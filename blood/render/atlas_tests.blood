@@ -35,6 +35,26 @@ test "a kept atlas comes back, unless the pages changed or the file is damaged" 
     }
 }
 
+test "the kept atlas follows what the pages hold, and the oldest ones go" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let atlas = draw.Atlas.parse("(size: (64, 64), padding: 16, pages: [\"0.png\"], parts: {})")?
+        std.sys.Fs.make_dir_all("/kept")?
+        for shade in 1..=5u8 {
+            // The same picture in two folders, as in two copies of the source.
+            for folder in ["/one", "/two"] {
+                std.sys.Fs.make_dir_all(folder)?
+                Image { size: [64, 64], rgba: Vec.filled(64 * 64 * 4, shade) }.write_png("$folder/0.png")?
+            }
+            let first = AtlasImage.load_kept(atlas, "/one", "/kept")?
+            let count = std.sys.Fs.list("/kept")?.len()
+            let second = AtlasImage.load_kept(atlas, "/two", "/kept")?
+            assert first.blocks() == second.blocks() && first.places == second.places
+            assert count == std.num.min(shade.to_u64(), KEPT)
+            assert std.sys.Fs.list("/kept")?.len() == count
+        }
+    }
+}
+
 test "a packed folder needs no page, and refuses a file that is not its own" {
     provide { std.sys.MemFs, std.tasks.PoolTasks } {
         let atlas = draw.Atlas.parse(SMALL)?
@@ -70,12 +90,12 @@ test "a kept atlas is read without a second copy, and made again when it is dama
         let painted = Image { size: [256, 128], rgba: Vec.filled(256 * 128 * 4, 90u8) }
         (move blank).write_png(std.path.join(dir, "0"))?
         (move painted).write_png(std.path.join(dir, "1"))?
-        let kept = std.path.join(dir, "atlas.bin")
-        let made = AtlasImage.load_kept(atlas, dir, kept)?
+        let made = AtlasImage.load_kept(atlas, dir, dir)?
+        let kept = kept_path(dir, pages_key(atlas, dir))
         let start = std.perf.heap_bytes()
         let file = std.sys.Fs.read(kept)?
         let read = std.perf.heap_bytes()
-        let back = AtlasImage.load_kept(atlas, dir, kept)?
+        let back = AtlasImage.load_kept(atlas, dir, dir)?
         assert std.perf.heap_bytes() - read < read - start + file.len() / 2
         assert back.blocks() == made.blocks()
 
@@ -83,7 +103,7 @@ test "a kept atlas is read without a second copy, and made again when it is dama
         foreign[0] ^= 1
         for damaged in [file.view_of()[..0], file.view_of()[..100], file.view_of()[..file.len() - 1], foreign.view_of()] {
             std.sys.Fs.write(kept, damaged.to_vec())?
-            assert AtlasImage.load_kept(atlas, dir, kept)?.blocks() == made.blocks()
+            assert AtlasImage.load_kept(atlas, dir, dir)?.blocks() == made.blocks()
             assert std.sys.Fs.read(kept)? == file
         }
     }

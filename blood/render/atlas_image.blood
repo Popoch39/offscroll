@@ -12,6 +12,8 @@ priv const MAGIC: u64 = 0x5341_4c54_414b_4e49
 priv const VERSION: u64 = 2
 /// Words before the table of tiles.
 priv const HEAD: u64 = 7
+/// Atlases kept side by side: copies of the game with other pictures take turns on a development machine.
+priv const KEPT: u64 = 3
 
 /// The pages of an atlas with their smaller levels, compressed and ready to upload.
 pub struct AtlasImage {
@@ -52,28 +54,45 @@ pub fn AtlasImage.load(atlas: draw.Atlas, directory: str) -> AtlasImage needs { 
     AtlasImage.from_pages(atlas, move pages)?
 }
 
-/// Like `load`, but compresses only once: `kept` is a file for the result, made again when the pages change.
+/// Like `load`, but compresses only once: the result stays in the folder `kept`, under a name that follows what the pages
+/// hold. Copies of the game with the same pictures share it, whatever the dates of their files.
 pub fn AtlasImage.load_kept(atlas: draw.Atlas, directory: str, kept: str) -> AtlasImage needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
     let key = pages_key(atlas, directory)
-    if move (try std.sys.Fs.read(kept)) is .Ok(bytes) { if move unpack(atlas, key, move bytes) is .Some(image) { return image } }
+    let path = kept_path(kept, key)
+    if move (try std.sys.Fs.read(path)) is .Ok(bytes) { if move unpack(atlas, key, move bytes) is .Some(image) { return image } }
     let image = AtlasImage.load(atlas, directory)?
-    if (try std.sys.Fs.write_atomic(kept, pack(image, key))) is .Err(_) {
+    make_room(kept)
+    if (try std.sys.Fs.write_atomic(path, pack(image, key))) is .Err(_) {
         // The next launch compresses again.
     }
     image
 }
 
-/// Changes when a page is written again.
+priv fn kept_path(kept: str, key: u64) -> str { std.path.join(kept, "atlas-$key.bin") }
+
+/// Changes with any byte of a page, and with `VERSION`.
 priv fn pages_key(atlas: draw.Atlas, directory: str) -> u64 needs { std.sys.Fs } {
-    let key: u64 = 0xcbf2_9ce4_8422_2325
+    let key = VERSION
     for name in atlas.pages() {
-        if (try std.sys.Fs.stat(std.path.join(directory, name))) is .Ok(s) {
-            for word in [s.len, s.modified.ns.to_u64()] {
-                key = (key ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29)
-            }
-        }
+        if (try std.sys.Fs.read(std.path.join(directory, name))) is .Ok(bytes) { key = std.hash.wyhash(bytes, key) }
     }
     key
+}
+
+/// Removes the oldest atlases until one more can be kept.
+priv fn make_room(kept: str) needs { std.sys.Fs } {
+    let .Ok(entries) = (try std.sys.Fs.list(kept)) else { return }
+    let old: Vec<(u64, str)> = []
+    for e in entries {
+        if !(e.name.starts_with("atlas-") && e.name.ends_with(".bin")) { continue }
+        let path = std.path.join(kept, e.name)
+        if (try std.sys.Fs.stat(path)) is .Ok(s) { old.push((s.modified.ns.to_u64(), path)) }
+    }
+    old.sort()
+    for i in 0..(old.len() + 1).saturating_sub(KEPT) {
+        // Another process may have removed it first, or may still read it.
+        let _ = try std.sys.Fs.remove(old[i].1)
+    }
 }
 
 priv fn head_of(a: AtlasImage, key: u64) -> [u64; 7] {

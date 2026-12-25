@@ -3,6 +3,6 @@ Package {
     entry: "tool_contact_sheet.main"
     deps: [
         Dep { name: "content" }, Dep { name: "draw" }, Dep { name: "render", allow_ffi: true }, Dep { name: "rig" },
-        Dep { name: "sim" },
+        Dep { name: "sim" }, Dep { name: "tool_render_scene" },
     ]
 }

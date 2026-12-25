@@ -100,8 +100,10 @@ The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
   shows by itself. An animation that a page starts to show goes in `game/reach.blood`: a test finds the ones left out. The sound is silent until `audio.deliver`.
 - `atlas.bin` (47 MB) holds the pages compressed to BC7, without their empty tiles. A release carries it in `assets/`
   instead of the PNG files: `tools/package.sh` makes it with `game --pack-atlas`, and it only suits the `atlas.ron` of the
-  same archive. In a checkout, which must not have one there, the first launch of a build makes it in `cache_dir()`, and it
-  follows the size and date of the PNG files.
+  same archive. In a checkout, which must not have one there, the first launch with new pictures makes
+  `atlas-<key>.bin` in `cache_dir()`. The key follows what the PNG files hold, so all the copies of the source with the
+  same pictures share one file, and the picture tools read it too (`tool_render_scene.pages`). The last three written are
+  kept.
 - `cache_dir()` also keeps `sounds.bin` (90 MB), which holds every sound, is mapped rather than read, and follows the
   executable. The first launch of a build makes it behind the first page, and plays no sound until then. The game can
   always make again what is in this folder.

@@ -56,7 +56,7 @@ priv fn run(
     let atlas = draw.Atlas.parse(text) catch {
         draw.Bad { message } => fail Bad { message: "atlas: $message" },
     }
-    let image = render.AtlasImage.load(atlas, "../assets")?
+    let image = tool_render_scene.pages(atlas, "../assets")?
     let size: [f32; 2] = [COLUMNS.to_f32() * CELL[0] * SCALE, ROWS.to_f32() * CELL[1] * SCALE]
     let instance = render.Instance.from_env()
     defer (move instance).destroy()

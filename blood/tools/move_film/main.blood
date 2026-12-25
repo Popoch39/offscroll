@@ -43,7 +43,7 @@ priv fn run(
     only: Vec<str>,
     gap: Option<f32>,
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
-    let pages = render.AtlasImage.load(data.atlas, "../assets")?
+    let pages = tool_render_scene.pages(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
     defer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
