@@ -1,0 +1,58 @@
+/// How far the animations of the menus reach, to frame a [[Portrait]] before it is drawn. The loose parts swing too far to
+/// be guessed, so each animation has to be played once, which takes up to 25 ms.
+namespace game
+
+/// Known for as long as the game runs, and shared with the task that measures ahead. Always worked out from the data that
+/// was loaded: nothing is written down that an edited clip could leave behind. Give it back with `release`.
+pub linear struct Reaches { known: std.sync.Shared<std.sync.Mutex<Vec<Reach>>> }
+
+/// What one animation of one fighter reaches.
+@derive(Copy)
+pub struct Reach {
+    fighter: u64
+    anim: sim.Anim
+    act: Option<Act>
+    /// See `Portrait.reach`.
+    edges: [f32; 3]
+}
+
+/// What the results show behind the winner.
+priv const BEATEN: [sim.Anim; 3] = [.Defeat, .Dizzy, .Crouch]
+priv const ACTS: [str; 3] = ["versus", "win_a", "win_b"]
+
+pub fn Reaches.new(known: Vec<Reach>) -> Reaches { Reaches { known: std.sync.Shared.new_mutex(known.clone()) } }
+
+pub fn Reaches.release(move r: Reaches) {
+    let Reaches { known } = move r
+    std.sync.Shared.release_mutex(move known)
+}
+
+/// Measures what nobody has measured yet.
+pub fn Reaches.of(r: Reaches, content: content.Content, p: Portrait) -> [f32; 3] {
+    let found = r.known.with_mutex { mut known => find(known, p) }
+    if found is .Some(edges) { return edges }
+    let fresh = Reach.measure(content, p)
+    r.known.with_mutex { mut known => if find(known, p).is_none() { known.push(fresh) } }
+    fresh.edges
+}
+
+priv fn find(known: [Reach], p: Portrait) -> Option<[f32; 3]> {
+    for k in known { if k.fighter == p.fighter && k.anim == p.anim && k.act == p.act { return .Some(k.edges) } }
+    .None
+}
+
+/// What the title page shows, side by side. No more than that, or the game would start later on a slow machine.
+pub fn Reaches.first(content: content.Content) -> Vec<Reach> needs { std.tasks.Tasks } {
+    let cast: Vec<Portrait> = []
+    for fighter in 0..TitlePage.cast(content) { cast.push(Portrait.at_rest(content, fighter, .Idle)) }
+    std.tasks.par_map_dynamic(cast, 1) { p => Reach.measure(content, p) }
+}
+
+/// Everything else that the pages show, the soonest needed first.
+pub fn Reaches.later(content: content.Content) -> Vec<Portrait> {
+    let shown: Vec<Portrait> = []
+    for fighter in TitlePage.cast(content)..content.fighters.len() { shown.push(Portrait.at_rest(content, fighter, .Idle)) }
+    for name in ACTS { for fighter in 0..content.fighters.len() { shown.push(Portrait.about_to(content, fighter, name)) } }
+    for anim in BEATEN { for fighter in 0..content.fighters.len() { shown.push(Portrait.at_rest(content, fighter, anim)) } }
+    shown
+}

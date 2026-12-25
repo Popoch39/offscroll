@@ -18,7 +18,7 @@ test "only painted tiles are kept, at every level" {
         assert image.levels == 4
         // Row 1 and column 2 of the second page, then half as far at each level.
         assert image.places == [place(0, 1, 1, 2, 1), place(1, 1, 0, 1, 1), place(2, 1, 0, 0, 1), place(3, 1, 0, 0, 1)]
-        assert image.blocks.len() == image.places.len() * TILE_BYTES
+        assert image.blocks().len() == image.places.len() * TILE_BYTES
     }
 }
 
@@ -27,11 +27,40 @@ test "a kept atlas comes back, unless the pages changed or the file is damaged" 
         let atlas = draw.Atlas.parse(SMALL)?
         let image = small_atlas(atlas)?
         let file = pack(image, 7)
-        let .Some(back) = unpack(atlas, 7, file) else { return assert false }
-        assert back.places == image.places && back.blocks == image.blocks
-        assert unpack(atlas, 8, file).is_none()
-        assert unpack(atlas, 7, file.view_of()[..file.len() - 1]).is_none()
+        let .Some(back) = unpack(atlas, 7, file.clone()) else { return assert false }
+        assert back.places == image.places && back.blocks() == image.blocks()
+        assert unpack(atlas, 8, file.clone()).is_none()
+        assert unpack(atlas, 7, file.view_of()[..file.len() - 1].to_vec()).is_none()
         assert unpack(atlas, 7, []).is_none()
+    }
+}
+
+test "a kept atlas is read without a second copy, and made again when it is damaged" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("atlas")?
+        defer { let _ = try (move folder).close() }
+        let dir = folder.path()
+        let atlas = draw.Atlas.parse(SMALL)?
+        let blank = Image { size: [256, 128], rgba: Vec.filled(256 * 128 * 4, 0u8) }
+        let painted = Image { size: [256, 128], rgba: Vec.filled(256 * 128 * 4, 90u8) }
+        (move blank).write_png(std.path.join(dir, "0"))?
+        (move painted).write_png(std.path.join(dir, "1"))?
+        let kept = std.path.join(dir, "atlas.bin")
+        let made = AtlasImage.load_kept(atlas, dir, kept)?
+        let start = std.perf.heap_bytes()
+        let file = std.sys.Fs.read(kept)?
+        let read = std.perf.heap_bytes()
+        let back = AtlasImage.load_kept(atlas, dir, kept)?
+        assert std.perf.heap_bytes() - read < read - start + file.len() / 2
+        assert back.blocks() == made.blocks()
+
+        let foreign = file.clone()
+        foreign[0] ^= 1
+        for damaged in [file.view_of()[..0], file.view_of()[..100], file.view_of()[..file.len() - 1], foreign.view_of()] {
+            std.sys.Fs.write(kept, damaged.to_vec())?
+            assert AtlasImage.load_kept(atlas, dir, kept)?.blocks() == made.blocks()
+            assert std.sys.Fs.read(kept)? == file
+        }
     }
 }
 

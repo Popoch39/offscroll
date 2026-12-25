@@ -42,6 +42,8 @@ pub struct LastLobby { pub hosted: bool, pub player: net.Player }
 /// `App.close` gives them back.
 pub linear struct Shared {
     pub content: content.Content
+    /// Of the portraits.
+    pub reaches: Reaches
     pub store: Store
     pub devices: Devices
     pub sound: audio.Control
@@ -204,13 +206,13 @@ fn nobody_knows() -> std.sync.Channel<net.Identity> {
 }
 
 /// `print` receives the [[fingerprint]] of the content, and `identity` its [[identity_of]], from any thread.
-pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>, move identity: std.sync.Channel<net.Identity>, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
+pub fn App.new(move content: content.Content, move reaches: Reaches, move print: std.sync.Channel<u64>, move identity: std.sync.Channel<net.Identity>, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
     for i in 0..content.fighters.len() { sound.cues(i, content.fighters[i].cues) }
     sound.volumes(store.settings.sound.volumes())
     let scenery = Scenery.find(content.atlas)
-    let title = TitlePage.new(content)
     let shared = Shared {
         content: move content,
+        reaches: move reaches,
         store: move store,
         devices: move devices,
         sound: move sound,
@@ -222,16 +224,18 @@ pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>,
         meeting: Vec.new_linear<net.Lobby>(),
         session: Vec.new_linear<net.Session>(),
     }
+    let title = TitlePage.new(shared)
     App { shared: move shared, page: Page { scene: .Title, title: [title] } }
 }
 
 /// Ends the network and the sound, and closes the controllers.
 pub fn App.close(move app: App) needs { std.sys.Net, net.Names, platform.Sdl } {
     let App { shared, .. } = move app
-    let Shared { devices, sound, meeting, session, print, identity, .. } = move shared
+    let Shared { devices, sound, meeting, session, print, identity, reaches, .. } = move shared
     (move devices).close()
     (move print).release()
     (move identity).release()
+    (move reaches).release()
     (move sound).release()
     (move meeting).drain_with { move lobby => (move lobby).close() }
     (move session).drain_with { move s => (move s).leave() }
@@ -244,7 +248,7 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
         .Stay => {},
         .Quit => { app.quit = true },
         .Title => {
-            let page = TitlePage.new(app.shared.content)
+            let page = TitlePage.new(app.shared)
             app.show(Page { scene: .Title, title: [page] }, music)
         },
         .Menu => {
@@ -274,7 +278,7 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
         .Rules => app.show(Page { scene: .Rules, rules: [RulesPage { list: List.new(4) }] }, music),
         .Fight(plan) => {
             let track = app.shared.battle_music(plan.setup.stage)
-            let page = Versus.new(app.shared.content, plan)
+            let page = Versus.new(app.shared, plan)
             app.show(Page { scene: .Versus, versus: [page] }, .Some(track))
         },
         .Watch(replay) => {
@@ -286,7 +290,7 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
             app.show_battle(move page)
         },
         .Results(outcome) => {
-            let page = ResultsPage.new(app.shared.content, outcome.take())
+            let page = ResultsPage.new(app.shared, outcome.take())
             app.show(Page { scene: .Results, results: [page] }, music)
         },
         .Options => app.show(Page { scene: .Options, options: [OptionsPage.new()] }, music),
