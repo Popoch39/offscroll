@@ -132,12 +132,12 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     let copy = content.clone()
     let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
     let printed = print.sink()
-    let simulation: std.sync.Channel<u64> = std.sync.Channel.new(1)
-    let simulated = simulation.sink()
+    let identity: std.sync.Channel<net.Identity> = std.sync.Channel.new(1)
+    let identified = identity.sink()
     let reaches = Reaches.new(first)
     let learnt = reaches.known.share()
     let leaving = std.sync.Atomic.new(false)
-    let app = App.new(content, move reaches, move print, move simulation, store, move Devices.new(platform.layout()), move control, seed)
+    let app = App.new(content, move reaches, move print, move identity, store, move Devices.new(platform.layout()), move control, seed)
     scope {
         // Nobody waits for them: the first launch of a build is silent for half a second.
         let sounds = fork { fetch_sounds(ready.share(), folder) }
@@ -146,8 +146,8 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
             let _ = to.try_send(fingerprint(copy.game))
             to.release()
             // Only online play waits for this one.
-            let next = simulated.share()
-            let _ = next.try_send(net.simulation_print(copy.game))
+            let next = identified.share()
+            let _ = next.try_send(identity_of(copy.game))
             next.release()
             // Before anybody has left the title page, or little after.
             let known = Reaches { known: learnt.share() }
@@ -173,7 +173,7 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
             leaving.store(true, .Relaxed)
             std.tasks.Task.join_ok(move hashing)
             printed.release()
-            simulated.release()
+            identified.release()
             learnt.release_mutex()
             ready.release()
             speaker.close()
