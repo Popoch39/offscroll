@@ -19,7 +19,7 @@ pub enum PauseItem {
     Percent,
     Hold,
     Fighters,
-    /// Combo trials: the demonstration, and the other routes.
+    /// Combo trials and lessons: the demonstration, and the other ones.
     Demo,
     NextRoute,
     PreviousRoute,
@@ -119,14 +119,17 @@ pub fn Play.pause_menu(mut p: Play, mut shared: Shared, dt: f32) -> Go {
             p.open_moves(shared)
             .Stay
         },
-        .NextRoute => .Trial(p.trial[0].choice.moved(shared.content, 1)),
-        .PreviousRoute => .Trial(p.trial[0].choice.moved(shared.content, -1)),
+        .NextRoute => p.trial[0].moved(shared.content, 1),
+        .PreviousRoute => p.trial[0].moved(shared.content, -1),
         .Fighters => .Reselect,
+        .Leave if p.is_lesson() => .Tutorial,
         .Leave if !p.trial.is_empty() => .Combos,
         .Leave => if p.online { .Online } else if p.bout.is_playback() { .Replays } else { .Menu },
         _ => .Stay,
     }
 }
+
+priv fn Play.is_lesson(p: Play) -> bool { !p.trial.is_empty() && p.trial[0].lesson.is_some() }
 
 priv fn Play.replay_again(mut p: Play, mut shared: Shared) {
     shared.sound.silence()
@@ -243,8 +246,8 @@ priv fn Play.pause_label(p: Play, item: PauseItem) -> str {
         .Hold => "Keep that damage",
         .Fighters => "Fighters",
         .Demo => "Watch it done",
-        .NextRoute => "Next combo",
-        .PreviousRoute => "Previous combo",
+        .NextRoute => if p.is_lesson() { "Next lesson" } else { "Next combo" },
+        .PreviousRoute => if p.is_lesson() { "Previous lesson" } else { "Previous combo" },
         .Leave => if p.online { "Leave the match" } else { "Leave" },
     }
 }
@@ -283,7 +286,7 @@ fn Play.draw_pause(p: Play, above: Ui, mut list: draw.DrawList, shared: Shared) 
         p.draw_moves(ui, mut list, shared)
         return
     }
-    ui.title(mut list, if !p.trial.is_empty() { "Combos" } else if p.training.is_some() { "Training" } else { "Pause" })
+    ui.title(mut list, if p.is_lesson() { "Tutorial" } else if !p.trial.is_empty() { "Combos" } else if p.training.is_some() { "Training" } else { "Pause" })
     let long = p.pause.items.len() > 6
     let rows = Rows {
         left: -760.0,

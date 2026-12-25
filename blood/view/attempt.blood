@@ -1,4 +1,4 @@
-/// Follows someone who plays a route: which attack is next, and how it ended.
+/// Follows someone who plays a route or a lesson: what is next, and how it ended.
 namespace view
 
 @derive(Copy, Eq)
@@ -13,17 +13,27 @@ pub enum Verdict {
     Dropped,
     /// This move landed instead of the next one.
     Wrong(u8),
+    /// A lesson: this slip happened, by its index.
+    Slipped(u8),
+    /// A lesson: the time is up.
+    Late,
 }
 
-pub fn Verdict.is_over(v: Verdict) -> bool { v is .Cleared | .Dropped | .Wrong(_) }
+pub fn Verdict.is_over(v: Verdict) -> bool { v is .Cleared | .Dropped | .Wrong(_) | .Slipped(_) | .Late }
 
 /// One try, by the first fighter on the second.
 pub struct Attempt {
     pub verdict: Verdict = Verdict.Waiting
-    /// Attacks landed so far.
+    /// Attacks landed so far, or steps done.
     pub done: u64 = 0
     combos: Combos = Combos {}
     landed: Landed = Landed {}
+    /// Lessons: how many times the next step has been done, and the ticks of this try.
+    pub times: u8 = 0
+    ticks: u16 = 0
+    /// Lessons: the last hit taken should have been the end, and the player has been beyond the edge.
+    doomed: bool = false
+    outside: bool = false
 }
 
 /// The combo so far. It goes on counting the last attack after the verdict.

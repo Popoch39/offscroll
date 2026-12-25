@@ -84,7 +84,7 @@ pub fn Versus.draw(mut p: Versus, shared: Shared, mut list: draw.DrawList, canva
 pub fn player_tag(plan: Plan, player: u64) -> str {
     match plan.drivers[player] {
         .Some(.Cpu(level)) => "CPU ${level}",
-        .Some(.Dummy) => "Dummy",
+        .Some(.Dummy | .Script) => "Dummy",
         .Some(.Human { profile, .. }) => "P${profile + 1}",
         .None => "P${player + 1}",
     }

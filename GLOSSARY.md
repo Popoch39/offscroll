@@ -16,6 +16,18 @@ _Avoid_: Recipe, sequence
 A route to play in training. It is cleared when every attack lands in order in one combo.
 _Avoid_: Challenge, mission
 
+**Lesson**:
+One thing to learn in the tutorial: a goal, a few steps, a demonstration, and a partner who always does the same. The lessons are in three chapters: move, fight, survive.
+_Avoid_: Tutorial step, exercise
+
+**Deed**:
+What a step of a lesson asks for, as the simulation sees it: a short hop, a parry, a knockout.
+_Avoid_: Objective, condition
+
+**Slip**:
+A deed that fails the lesson, with the sentence that says why.
+_Avoid_: Error, failure
+
 **Move list**:
 The pages of the pause menu that show every move of a fighter with the player's own buttons, then the fighter's mechanic and weakness.
 _Avoid_: Command list, movepool

@@ -1,4 +1,5 @@
-/// Combo trials: a route to play in training, step by step, with a demonstration to watch.
+/// Combo trials: a route to play in training, step by step, with a demonstration to watch. A lesson of the tutorial is
+/// played the same way, see `game/lesson.blood`.
 namespace game
 
 /// A route of the content.
@@ -11,19 +12,28 @@ pub fn RouteChoice.key(c: RouteChoice, content: content.Content) -> str {
 }
 
 pub fn RouteChoice.is_cleared(c: RouteChoice, shared: Shared) -> bool {
-    let key = c.key(shared.content)
-    shared.store.settings.cleared.any({ k => k == key })
+    shared.has_cleared(c.key(shared.content))
 }
+
+/// Whether the player has cleared the trial or the lesson behind this key.
+fn Shared.has_cleared(s: Shared, key: str) -> bool { s.store.settings.cleared.any({ k => k == key }) }
 
 /// Ticks between the end of a try and the next one: a failure is over at once, a success is worth a look.
 priv const AFTER_FAILURE: u16 = 45
 priv const AFTER_SUCCESS: u16 = 150
+/// The same in the tutorial, where there is something to read.
+priv const AFTER_SLIP: u16 = 120
+priv const AFTER_LESSON: u16 = 480
 
 /// What the panel says of an attack, written once.
 pub struct StepText { pub name: str, pub press: str }
 
 pub struct Trial {
     pub choice: RouteChoice
+    /// A lesson of the tutorial instead of `choice`, by its index.
+    pub lesson: Option<u64> = .None
+    /// The player asked for the next lesson.
+    pub onward: bool = false
     pub attempt: view.Attempt = view.Attempt {}
     /// Next input of the demonstration, while it plays.
     pub demo: Option<u64> = .None
@@ -32,6 +42,38 @@ pub struct Trial {
     pub steps: Vec<StepText>
     pub start: str
     pub help: str
+    /// What to say of each slip of the lesson.
+    pub slips: Vec<str> = []
+    /// What to say when its time is up.
+    pub late: str = ""
+}
+
+/// The inputs that do it, one per tick.
+priv fn Trial.demo_inputs(t: Trial, content: content.Content) -> view Vec<sim.Input> from { content } {
+    if t.lesson is .Some(i) { return content.lessons[i].demo }
+    content.routes[t.choice.fighter][t.choice.route].demo
+}
+
+/// Its name in the settings, once it has been cleared.
+priv fn Trial.key(t: Trial, content: content.Content) -> str {
+    if t.lesson is .Some(i) { lesson_key(content, i) } else { t.choice.key(content) }
+}
+
+/// Everyone where it starts.
+fn Trial.place(t: Trial, content: content.Content, mut state: sim.MatchState) {
+    if t.lesson is .Some(i) { content.lessons[i].place(content.game, mut state) } else { content.routes[t.choice.fighter][t.choice.route].place(mut state) }
+}
+
+/// Another one, further or back in the same list.
+fn Trial.moved(t: Trial, content: content.Content, by: i32) -> Go {
+    if t.lesson is .Some(i) { .Lesson(moved_by(i, by, content.lessons.len())) } else { .Trial(t.choice.moved(content, by)) }
+}
+
+/// Ticks between the verdict and the next try.
+priv fn Trial.rest(t: Trial) -> u16 {
+    if t.attempt.verdict != view.Verdict.Cleared { return if t.lesson.is_some() { AFTER_SLIP } else { AFTER_FAILURE } }
+    // The player chooses between the next lesson and this one again.
+    if t.lesson.is_some() && t.demo.is_none() { AFTER_LESSON } else { AFTER_SUCCESS }
 }
 
 pub fn Trial.new(shared: Shared, choice: RouteChoice, source: Source) -> Trial {
@@ -97,7 +139,7 @@ fn Play.tick_trial(mut p: Play, mut shared: Shared) -> bool {
     let .Some(.Human { source, profile }) = p.bout.plan.drivers[0] else { return false }
     let held = shared.devices.read(source, shared.store.settings.profiles[profile])
     let watching = p.trial[0].demo.is_some()
-    let rest = if p.trial[0].attempt.verdict is .Cleared { AFTER_SUCCESS } else { AFTER_FAILURE }
+    let rest = p.trial[0].rest()
     let given = held
     if held.holds(sim.button.TAUNT) && !watching {
         p.begin(mut shared, true)
@@ -107,19 +149,26 @@ fn Play.tick_trial(mut p: Play, mut shared: Shared) -> bool {
         given = sim.Input {}
     }
     let choice = p.trial[0].choice
-    let route: view content.Route = shared.content.routes[choice.fighter][choice.route]
     if p.trial[0].demo is .Some(at) {
-        given = if at < route.demo.len() { route.demo[at] } else { sim.Input {} }
+        let demo: view Vec<sim.Input> = p.trial[0].demo_inputs(shared.content)
+        given = if at < demo.len() { demo[at] } else { sim.Input {} }
         p.trial[0].demo = .Some(at + 1)
     }
     let before = p.bout.state
     if !p.bout.tick_with(shared.content.game, { _, _ => given }) { return false }
-    let landed = p.trial[0].attempt.tick(shared.content.game, route.steps, before, p.bout.state, p.bout.events.as_slice())
+    let landed = if p.trial[0].lesson is .Some(i) {
+        p.trial[0].attempt.practise(shared.content.game, shared.content.lessons[i], before, p.bout.state, p.bout.events.as_slice())
+    } else {
+        let route: view content.Route = shared.content.routes[choice.fighter][choice.route]
+        p.trial[0].attempt.tick(shared.content.game, route.steps, before, p.bout.state, p.bout.events.as_slice())
+    }
     if p.trial[0].attempt.verdict.is_over() { p.trial[0].after += 1 }
     if landed && p.trial[0].attempt.verdict is .Cleared && p.trial[0].demo.is_none() {
         shared.sound.play(.MenuStart)
-        if !choice.is_cleared(shared) { shared.store.settings.cleared.push(choice.key(shared.content)) }
+        let key = p.trial[0].key(shared.content)
+        if !shared.has_cleared(key) { shared.store.settings.cleared.push(key) }
     }
+    if p.trial[0].offers_next() && shared.devices.menu().has(.Confirm) { p.trial[0].onward = true }
     true
 }
 
@@ -134,6 +183,22 @@ priv const NIGHT: [f32; 4] = [0.05, 0.05, 0.05, 0.8]
 priv const PANEL_LEFT: f32 = -1230.0
 priv const PANEL_WIDTH: f32 = 640.0
 
+/// The paper of the panels, for when the stage passes behind the words. Its negative on a hit that will KO.
+fn panel_paper(list: draw.DrawList) -> [f32; 4] { if list.negative > 0.0 { NIGHT } else { DAY } }
+
+/// A stroke under the next step, and paper under the others.
+fn under_step(mut list: draw.DrawList, index: u64, next: bool, at: [f32; 2], width: f32, full: f32, step: f32) {
+    if next {
+        stroke(mut list, [at[0] - 40.0, at[1]], [at[0] + full, at[1]], step * 0.56, 1.0, 1.0 + index.to_f32() * 1.7, .Pigment(0), [0.0, 0.2])
+    } else {
+        list.line([at[0] + 6.0, at[1] + step * 0.01], [at[0] + width - 6.0, at[1] + step * 0.01], step * 0.84, panel_paper(list))
+    }
+}
+
+fn step_ink(attempt: view.Attempt, index: u64) -> Tint {
+    if index < attempt.done { .Pigment(0) } else if index == attempt.done && !attempt.verdict.is_over() { .Paper } else { .Ink }
+}
+
 /// The steps on the left, in colour once they have landed, the next one under the brush, and the verdict at the top.
 fn Play.draw_trial(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared) {
     let trial: view Trial = p.trial[0]
@@ -146,22 +211,15 @@ fn Play.draw_trial(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared) {
     for i in 0..trial.steps.len() {
         let y = -478.0 + step * i.to_f32()
         let next = i == trial.attempt.done && !trial.attempt.verdict.is_over()
-        let done = i < trial.attempt.done
-        if next {
-            stroke(mut list, [left - 40.0, y + step * 0.02], [left + PANEL_WIDTH, y + step * 0.02], step * 0.56, 1.0, 1.0 + i.to_f32() * 1.7, .Pigment(0), [0.0, 0.2])
-        }
-        // Paper under the words, for when the stage passes behind.
-        if !next {
-            let width = ui.width(trial.steps[i].name, size).max(ui.width(trial.steps[i].press, size * 0.68)).min(PANEL_WIDTH - 40.0)
-            list.line([left + 6.0, y + step * 0.03], [left + width - 6.0, y + step * 0.03], step * 0.84, if list.negative > 0.0 { NIGHT } else { DAY })
-        }
-        let ink: Tint = if next { .Paper } else if done { .Pigment(0) } else { .Ink }
+        let width = ui.width(trial.steps[i].name, size).max(ui.width(trial.steps[i].press, size * 0.68)).min(PANEL_WIDTH - 40.0)
+        under_step(mut list, i, next, [left, y + step * 0.02], width, PANEL_WIDTH, step)
+        let ink = step_ink(trial.attempt, i)
         ui.fitted(mut list, trial.steps[i].name, [left, y], size, PANEL_WIDTH - 40.0, .Left, ink)
         ui.fitted(mut list, trial.steps[i].press, [left, y + step * 0.36], size * 0.68, PANEL_WIDTH - 40.0, .Left, if next { .Paper } else { .Wash })
     }
     if trial.demo.is_none() {
         let y = -478.0 + step * trial.steps.len().to_f32() + 14.0
-        list.line([left + 6.0, y - 12.0], [left + ui.width(trial.help, 36.0) - 6.0, y - 12.0], 52.0, if list.negative > 0.0 { NIGHT } else { DAY })
+        list.line([left + 6.0, y - 12.0], [left + ui.width(trial.help, 36.0) - 6.0, y - 12.0], 52.0, panel_paper(list))
         let _ = ui.text(mut list, trial.help, [left, y], 36.0, .Left, .Wash)
     }
     match trial.attempt.verdict {

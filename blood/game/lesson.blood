@@ -1,0 +1,139 @@
+/// The tutorial: a lesson of `data/lessons` played as a [[Trial]], with a card that says what to do.
+namespace game
+
+/// Its name in the settings, once it has been cleared.
+pub fn lesson_key(content: content.Content, lesson: u64) -> str { "tutorial/${content.lessons[lesson].name}" }
+
+/// The first lesson that is still to do, or the first of all.
+pub fn Shared.next_lesson(s: Shared) -> u64 {
+    for i in 0..s.content.lessons.len() { if !s.has_cleared(lesson_key(s.content, i)) { return i } }
+    0
+}
+
+/// The sentence of a lesson, with the player's own buttons in place of the braces.
+pub fn Labels.filled(l: Labels, text: str) -> str {
+    let words: [(str, str); 12] = [
+        ("{attack}", l.attack.clone()),
+        ("{special}", l.special.clone()),
+        ("{grab}", l.grab.clone()),
+        ("{jump}", l.jump.clone()),
+        ("{shield}", l.shield.clone()),
+        ("{up}", l.up.clone()),
+        ("{down}", l.down.clone()),
+        ("{side}", l.across.clone()),
+        ("{forward}", l.forward.clone()),
+        ("{tilt}", l.tilt.clone()),
+        ("{smash}", l.smash.clone()),
+        ("{flick}", l.flick.clone()),
+    ]
+    let out = text.clone()
+    for w in words { out = out.replace(w.0, w.1) }
+    sentence(out)
+}
+
+fn Trial.teach(shared: Shared, lesson: u64, source: Source) -> Trial {
+    let l: view content.Lesson = shared.content.lessons[lesson]
+    let labels = Labels.of(shared, source, 0)
+    let steps: Vec<StepText> = []
+    for s in l.steps { steps.push(StepText { name: labels.filled(s.press), press: "" }) }
+    let slips: Vec<str> = []
+    for s in l.slips { slips.push(labels.filled(s.why)) }
+    Trial {
+        choice: RouteChoice { fighter: l.cast[0] },
+        lesson: .Some(lesson),
+        steps,
+        start: "${lesson + 1} of ${shared.content.lessons.len()}",
+        help: "${labels.taunt} · watch again     ${prompt(shared.devices, source, .Pause)} · skip or leave",
+        slips,
+        late: labels.filled(l.late),
+    }
+}
+
+/// The match of a lesson: the player with a partner who follows a script. A new lesson begins with its demonstration.
+pub fn Play.learn(shared: Shared, lesson: u64) -> Play {
+    let l: view content.Lesson = shared.content.lessons[lesson]
+    let source = shared.leader()
+    let plan = Plan.empty()
+    plan.setup = shared.content.lesson_setup(l)
+    if l.cast[0] == l.cast[1] { plan.palettes[1] = 1 }
+    plan.drivers[0] = .Some(.Human { source, profile: 0 })
+    plan.drivers[1] = .Some(.Script)
+    let play = Play.local(shared, plan)
+    play.bout.script = l.partner.clone()
+    play.training = .Some(TrainingOptions { frame_data: false, combos: false })
+    play.trial.push(Trial.teach(shared, lesson, source))
+    play.set_trial(shared, !shared.has_cleared(lesson_key(shared.content, lesson)))
+    play.bout.restart(shared.content.game)
+    l.place(shared.content.game, mut play.bout.state)
+    play.view.reset(play.bout.state)
+    play
+}
+
+/// Ticks after a success before a press asks for the next lesson: the last one may still be part of this one.
+priv const SETTLED: u16 = 60
+
+/// Whether a press goes on to the next lesson.
+fn Trial.offers_next(t: Trial) -> bool {
+    t.lesson.is_some() && t.demo.is_none() && t.attempt.verdict == view.Verdict.Cleared && t.after > SETTLED
+}
+
+/// Where the player goes once a lesson is done: the next one, or the list after the last.
+fn Play.onward(p: Play, shared: Shared) -> Option<Go> {
+    if p.trial.is_empty() || !p.trial[0].onward { return .None }
+    let .Some(lesson) = p.trial[0].lesson else { return .None }
+    .Some(if lesson + 1 < shared.content.lessons.len() { .Lesson(lesson + 1) } else { .Tutorial })
+}
+
+/// The card, at the top left: the middle of the screen belongs to the fighters.
+priv const CARD_LEFT: f32 = -1230.0
+priv const CARD_WIDTH: f32 = 800.0
+priv const CARD_STEP: f32 = 74.0
+priv const NOTE_WIDTH: f32 = 800.0
+
+/// What to do and how, then what went wrong.
+fn Play.draw_lesson(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared, lesson: u64) {
+    let trial: view Trial = p.trial[0]
+    let l: view content.Lesson = shared.content.lessons[lesson]
+    let paper = panel_paper(list)
+    let left = CARD_LEFT
+    list.line([left + 10.0, -600.0], [left + CARD_WIDTH - 30.0, -600.0], 170.0, paper)
+    ui.fitted(mut list, l.name, [left, -616.0], 80.0, CARD_WIDTH - 190.0, .Left, .Ink)
+    let _ = ui.text(mut list, trial.start, [left + CARD_WIDTH - 30.0, -616.0], 36.0, .Right, .Wash)
+    ui.fitted(mut list, l.goal, [left, -556.0], 46.0, CARD_WIDTH - 30.0, .Left, .Ink)
+    let y: f32 = -478.0
+    for i in 0..trial.steps.len() {
+        let next = i == trial.attempt.done && !trial.attempt.verdict.is_over()
+        let text: view str = trial.steps[i].name
+        let ink = step_ink(trial.attempt, i)
+        let count = l.steps[i].times > 1
+        let room = CARD_WIDTH - if count { 150.0 } else { 50.0 }
+        under_step(mut list, i, next, [left, y - 14.0], ui.width(text, 42.0).min(room), CARD_WIDTH - 20.0, CARD_STEP)
+        ui.fitted(mut list, text, [left, y], 42.0, room, .Left, ink)
+        if count && next { let _ = ui.text(mut list, "${trial.attempt.times} / ${l.steps[i].times}", [left + CARD_WIDTH - 50.0, y], 42.0, .Right, ink) }
+        y += CARD_STEP
+    }
+    match trial.attempt.verdict {
+        _ if trial.demo.is_some() => note(ui, mut list, "Demonstration · any button to play", y),
+        .Cleared => {
+            let after = left + ui.seal(mut list, [left, y + 26.0], "Cleared", 84.0, .Pigment(0)) + 30.0
+            if trial.offers_next() {
+                let x = after + ui.seal(mut list, [after, y + 20.0], prompt(shared.devices, shared.devices.last_used(), .Confirm), 40.0, .Ink) + 20.0
+                list.line([x + 6.0, y + 6.0], [x + 330.0, y + 6.0], 56.0, paper)
+                let _ = ui.text(mut list, "Next, or wait", [x, y + 20.0], 42.0, .Left, .Ink)
+            }
+        },
+        .Slipped(i) => note(ui, mut list, trial.slips[i], y),
+        .Late => note(ui, mut list, trial.late, y),
+        _ => {
+            list.line([left + 6.0, y - 10.0], [left + ui.width(trial.help, 32.0) - 6.0, y - 10.0], 48.0, paper)
+            let _ = ui.text(mut list, trial.help, [left, y], 32.0, .Left, .Wash)
+        },
+    }
+}
+
+/// One line on a stroke, under the steps: the top of the screen is where a launched fighter shows.
+priv fn note(ui: Ui, mut list: draw.DrawList, text: str, y: f32) {
+    let width = ui.width(text, 42.0).min(NOTE_WIDTH)
+    stroke(mut list, [CARD_LEFT - 40.0, y - 2.0], [CARD_LEFT + width + 50.0, y - 4.0], 38.0, 1.0, 5.0, .Ink, [0.0, 0.15])
+    ui.fitted(mut list, text, [CARD_LEFT, y + 10.0], 42.0, NOTE_WIDTH, .Left, .Paper)
+}

@@ -14,6 +14,8 @@ pub struct Content {
     pub stages: Vec<StageLook>
     /// The combo trials of each fighter, from the easiest to the hardest. Indexed like `GameData.fighters`.
     pub routes: Vec<Vec<Route>>
+    /// The tutorial, chapter after chapter.
+    pub lessons: Vec<Lesson>
 }
 
 /// How many stages the roster has, whatever their forms.
@@ -189,7 +191,8 @@ priv fn Start.finish(move s: Start, move cast: Vec<(sim.FighterDef, FighterLook)
         let file: RoutesFile = parse(at)?
         routes.push(build_routes(file, fighters[i].moves, s.roster.fighters, at)?)
     }
-    Content { game, atlas: s.atlas, fighters, stages, routes }
+    let lessons = load_lessons(s.root, fighters, s.roster.fighters)?
+    Content { game, atlas: s.atlas, fighters, stages, routes, lessons }
 }
 
 /// A fighter of the roster, to be loaded beside the others.

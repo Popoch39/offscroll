@@ -1,0 +1,78 @@
+// Lessons of the tutorial. In `press` and `why`, the braces become the player's own buttons: see `Labels.filled` in
+// `blood/game/lesson.blood`. `demo` does it and `mistake` is what usually goes wrong: tests play both, so check them again
+// after a change of frame data. An input is (ticks, stick, C-stick, buttons), as in `data/routes`.
+(
+    lessons: [
+        (
+            name: "First Stroke",
+            goal: "Dash, and keep running.",
+            tip: "The faster way everywhere. A gentle push only walks.",
+            cast: ("zibel", "ghanta"), at: ((-50, 0), (60, 0)),
+            steps: [
+                (does: Dash, press: "{flick}{forward}"),
+                (does: Run, press: "Then hold it"),
+            ],
+            slips: [
+                (on: Walk, why: "That was a walk: push all the way at once"),
+            ],
+            demo: [(40, (120, 0), (0, 0), 0)],
+            mistake: [(60, (60, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Short Stroke",
+            goal: "Make a short hop.",
+            tip: "Half the height, so you are back on the ground twice as soon.",
+            cast: ("zibel", "ghanta"), at: ((-30, 0), (30, 0)),
+            steps: [
+                (does: ShortHop, press: "{jump}, and let go at once"),
+            ],
+            slips: [
+                (on: FullHop, why: "That was a full hop: let go of {jump} sooner"),
+            ],
+            demo: [(20, (0, 0), (0, 0), 0), (2, (0, 0), (0, 0), 4), (40, (0, 0), (0, 0), 0)],
+            mistake: [(20, (0, 0), (0, 0), 0), (12, (0, 0), (0, 0), 4), (40, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Falling Ink",
+            goal: "Fall fast from the top of a jump.",
+            tip: "Nobody expects you back on the ground so soon.",
+            cast: ("zibel", "ghanta"), at: ((-30, 0), (30, 0)),
+            steps: [
+                (does: FastFall, press: "{jump}, then {flick}{down} once you start to fall"),
+            ],
+            slips: [
+                (on: Land, why: "Too slow: {flick}{down} at the top of the jump"),
+            ],
+            demo: [(20, (0, 0), (0, 0), 0), (8, (0, 0), (0, 0), 4), (24, (0, 0), (0, 0), 0), (4, (0, -120), (0, 0), 0), (30, (0, 0), (0, 0), 0)],
+            mistake: [(20, (0, 0), (0, 0), 0), (8, (0, 0), (0, 0), 4), (6, (0, 0), (0, 0), 0), (60, (0, -120), (0, 0), 0)],
+        ),
+        (
+            name: "Restless Brush",
+            goal: "Dance from one dash to the other.",
+            tip: "Stay just out of reach, and choose the moment to go in.",
+            cast: ("zibel", "ghanta"), at: ((-30, 0), (45, 0)),
+            steps: [
+                (does: DashBack, times: 4, press: "{flick}{side}, back and forth"),
+            ],
+            slips: [
+                (on: Run, why: "You started to run: turn back sooner"),
+            ],
+            demo: [(5, (120, 0), (0, 0), 0), (5, (-120, 0), (0, 0), 0), (5, (120, 0), (0, 0), 0), (5, (-120, 0), (0, 0), 0), (5, (120, 0), (0, 0), 0), (20, (0, 0), (0, 0), 0)],
+            mistake: [(30, (120, 0), (0, 0), 0), (30, (-120, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Through the Page",
+            goal: "Drop through the platform.",
+            tip: "You can also jump up through it from below.",
+            cast: ("zibel", "ghanta"), form: Three, at: ((-42, 24.1), (30, 0)),
+            steps: [
+                (does: Drop, press: "{flick}{down} on the platform"),
+            ],
+            slips: [
+                (on: Crouch, why: "That was a crouch: push down in one quick move"),
+            ],
+            demo: [(20, (0, 0), (0, 0), 0), (4, (0, -120), (0, 0), 0), (40, (0, 0), (0, 0), 0)],
+            mistake: [(20, (0, 0), (0, 0), 0), (10, (0, -60), (0, 0), 0), (50, (0, -100), (0, 0), 0)],
+        ),
+    ],
+)

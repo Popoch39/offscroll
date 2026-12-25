@@ -1,0 +1,138 @@
+// Lessons of the tutorial. In `press` and `why`, the braces become the player's own buttons: see `Labels.filled` in
+// `blood/game/lesson.blood`. `demo` does it and `mistake` is what usually goes wrong: tests play both, so check them again
+// after a change of frame data. An input is (ticks, stick, C-stick, buttons), as in `data/routes`.
+(
+    lessons: [
+        (
+            name: "Blank Paper",
+            goal: "Stop a blow with your shield.",
+            tip: "It shrinks while you hold it, and grows back when you let go.",
+            cast: ("zibel", "ghanta"), at: ((-8, 0), (8, 0)),
+            steps: [
+                (does: Block, press: "Hold {shield}"),
+            ],
+            slips: [
+                (on: Struck, why: "Too late: hold {shield} as soon as the bell moves"),
+            ],
+            time: 180, late: "They missed: stay close, and hold {shield}",
+            partner: [(80, (0, 0), (0, 0), 0), (2, (-120, 0), (0, 0), 1)],
+            demo: [(70, (0, 0), (0, 0), 0), (60, (0, 0), (0, 0), 8), (20, (0, 0), (0, 0), 0)],
+            mistake: [(160, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Perfect Stop",
+            goal: "Parry: let go as the blow lands.",
+            tip: "The attacker stays frozen, and you strike first.",
+            cast: ("zibel", "ghanta"), at: ((-8, 0), (8, 0)),
+            steps: [
+                (does: Parry, press: "Hold {shield}, and let go as it lands"),
+            ],
+            slips: [
+                (on: Block, why: "Too long: let go of {shield} just before it lands"),
+                (on: Struck, why: "You let go too soon: wait for the bell"),
+            ],
+            time: 180, late: "They missed: stay close, and hold {shield}",
+            partner: [(80, (0, 0), (0, 0), 0), (2, (-120, 0), (0, 0), 1)],
+            demo: [(75, (0, 0), (0, 0), 0), (24, (0, 0), (0, 0), 8), (40, (0, 0), (0, 0), 0)],
+            mistake: [(75, (0, 0), (0, 0), 0), (60, (0, 0), (0, 0), 8)],
+        ),
+        (
+            name: "Step Aside",
+            goal: "Dodge a grab.",
+            tip: "A shield does not stop a hand: be elsewhere for a moment.",
+            cast: ("zibel", "ghanta"), at: ((-7, 0), (7, 0)),
+            steps: [
+                (does: Dodge, press: "Hold {shield}, then {flick}{down}"),
+            ],
+            slips: [
+                (on: Held, why: "Caught: dodge when the hand reaches out"),
+            ],
+            time: 180, late: "They missed: stay within reach, and dodge",
+            partner: [(80, (0, 0), (0, 0), 0), (2, (0, 0), (0, 0), 16)],
+            demo: [(79, (0, 0), (0, 0), 0), (3, (0, -120), (0, 0), 8), (40, (0, 0), (0, 0), 0)],
+            mistake: [(70, (0, 0), (0, 0), 0), (60, (0, 0), (0, 0), 8)],
+        ),
+        (
+            name: "Bend the Line",
+            goal: "Survive a blow that should finish you.",
+            tip: "Push across the way you fly: a bent line is a longer one.",
+            cast: ("zibel", "brame"), at: ((-4, 0), (9, 0)), percents: (203, 0),
+            steps: [
+                (does: Survive, press: "As it hits, hold {side}"),
+            ],
+            slips: [
+                (on: Fall, why: "Hold {side} as it hits, before you fly off"),
+            ],
+            time: 420, late: "They missed: let them hit you",
+            partner: [(36, (0, 0), (0, 0), 0), (22, (0, -120), (0, 0), 0), (2, (0, 60), (0, 0), 1)],
+            demo: [(65, (0, 0), (0, 0), 0), (25, (120, 0), (0, 0), 0), (200, (0, 0), (0, 0), 0)],
+            mistake: [(300, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "On Your Feet",
+            goal: "Tech: land on your feet.",
+            tip: "On the floor you are an easy target. Add a direction to roll away.",
+            cast: ("zibel", "ghanta"), at: ((-4, 0), (9, 0)), percents: (20, 0),
+            steps: [
+                (does: Tech, press: "{shield}, just before you hit the floor"),
+            ],
+            slips: [
+                (on: Floored, why: "Press {shield} just before the floor, and only once"),
+                (on: Fall, why: "Press {shield} just before the floor"),
+            ],
+            time: 300, late: "They missed: let them hit you",
+            partner: [(60, (0, 0), (0, 0), 0), (2, (0, 0), (0, 120), 0)],
+            demo: [(153, (0, 0), (0, 0), 0), (2, (0, 0), (0, 0), 8), (80, (0, 0), (0, 0), 0)],
+            mistake: [(300, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Back to the Page",
+            goal: "Get back on the stage.",
+            tip: "Jump first: the last move leaves you helpless until you land.",
+            cast: ("zibel", "ghanta"), at: ((125, 4), (48, 0)),
+            steps: [
+                (does: Return, press: "{jump}, then {up} + {special} toward the stage"),
+            ],
+            slips: [
+                (on: Fall, why: "Use both: {jump}, then {up} + {special}"),
+            ],
+            demo: [(10, (-120, 0), (0, 0), 0), (6, (-120, 0), (0, 0), 4), (34, (-120, 0), (0, 0), 0), (2, (-85, 85), (0, 0), 2), (80, (-120, 0), (0, 0), 0)],
+            mistake: [(10, (-120, 0), (0, 0), 0), (200, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Around the Corner",
+            goal: "Roll up from the ledge, behind them.",
+            tip: "Wait for a slow attack. Hanging too long makes you easy to hit.",
+            cast: ("zibel", "ghanta"), at: ((84, -2), (66, 0)),
+            steps: [
+                (does: LedgeRoll, press: "On the ledge, {shield}"),
+            ],
+            slips: [
+                (on: Struck, why: "They waited for that: {shield} rolls past them"),
+                (on: LedgeStand, why: "You stood up in front of them: use {shield}"),
+                (on: Fall, why: "Hold on to the ledge, then {shield}"),
+            ],
+            time: 300, late: "You hung there too long: {shield}",
+            partner: [(60, (0, 0), (0, 0), 0), (2, (120, 0), (0, 0), 1)],
+            demo: [(60, (0, 0), (0, 0), 0), (2, (0, 0), (0, 0), 8), (100, (0, 0), (0, 0), 0)],
+            mistake: [(50, (0, 0), (0, 0), 0), (4, (-120, 0), (0, 0), 0), (100, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "The Last Word",
+            goal: "Strike as you climb back.",
+            tip: "For those who stand too close. {jump} goes over the others.",
+            cast: ("zibel", "ghanta"), at: ((84, -2), (70, 0)),
+            steps: [
+                (does: Strike, with: ["LedgeAttack"], press: "On the ledge, {attack}"),
+            ],
+            slips: [
+                (on: LedgeStand, why: "You only stood up: press {attack} on the ledge"),
+                (on: LedgeRoll, why: "You rolled past them: press {attack} on the ledge"),
+                (on: LedgeJump, why: "You jumped over them: press {attack} on the ledge"),
+                (on: Fall, why: "Hold on to the ledge, then {attack}"),
+            ],
+            demo: [(50, (0, 0), (0, 0), 0), (2, (0, 0), (0, 0), 1), (100, (0, 0), (0, 0), 0)],
+            mistake: [(50, (0, 0), (0, 0), 0), (4, (-120, 0), (0, 0), 0), (100, (0, 0), (0, 0), 0)],
+        ),
+    ],
+)

@@ -2,7 +2,7 @@
 namespace game
 
 @derive(Copy, Eq)
-pub enum Scene { Title, Menu, Rules, Stages, Select, Options, Controls, Online, Replays, Combos, Versus, Play, Results }
+pub enum Scene { Title, Menu, Rules, Stages, Select, Options, Controls, Online, Replays, Combos, Tutorial, Versus, Play, Results }
 
 /// The open page: the list of its kind holds it, the others are empty. A list, because the payload of an enum cannot be
 /// changed in place.
@@ -18,6 +18,7 @@ pub struct Page {
     pub online: Vec<OnlinePage> = []
     pub replays: Vec<ReplaysPage> = []
     pub combos: Vec<CombosPage> = []
+    pub tutorial: Vec<TutorialPage> = []
     pub versus: Vec<Versus> = []
     pub play: Vec<Play> = []
     pub results: Vec<ResultsPage> = []
@@ -58,6 +59,7 @@ pub fn Page.update(mut p: Page, mut shared: Shared, time: Time) -> Go needs { Pu
         .Online => p.online[0].update(mut shared, time),
         .Replays => p.replays[0].update(mut shared, time),
         .Combos => p.combos[0].update(mut shared, time),
+        .Tutorial => p.tutorial[0].update(mut shared, time),
         .Versus => p.versus[0].update(mut shared, time),
         .Play => p.play[0].update(mut shared, time),
         .Results => p.results[0].update(mut shared, time),
@@ -76,6 +78,7 @@ pub fn Page.draw(mut p: Page, shared: Shared, mut list: draw.DrawList, canvas: C
         .Online => p.online[0].draw(shared, mut list, canvas),
         .Replays => p.replays[0].draw(shared, mut list, canvas),
         .Combos => p.combos[0].draw(shared, mut list, canvas),
+        .Tutorial => p.tutorial[0].draw(shared, mut list, canvas),
         .Versus => p.versus[0].draw(shared, mut list, canvas),
         .Play => p.play[0].draw(shared, mut list, canvas),
         .Results => p.results[0].draw(shared, mut list, canvas),

@@ -217,8 +217,7 @@ fn Play.begin(mut p: Play, mut shared: Shared, demo: bool) {
     if !p.trial.is_empty() { p.set_trial(shared, demo) }
     p.bout.restart(shared.content.game)
     if !p.trial.is_empty() {
-        let choice = p.trial[0].choice
-        shared.content.routes[choice.fighter][choice.route].place(mut p.bout.state)
+        p.trial[0].place(shared.content, mut p.bout.state)
     } else if p.training is .Some(options) { p.bout.state.fighters[1].percent = options.percent.to_f32() }
     p.view.reset(p.bout.state)
     p.slow = 0.0
@@ -488,6 +487,7 @@ pub fn Play.update(mut p: Play, mut shared: Shared, time: Time) -> Go needs { Pu
                     shared.notice = .Some(reason)
                     return .Online
                 }
+                if p.onward(shared) is .Some(go) { return go }
             },
             .Ok(false) => return p.finish(shared),
             .Err(e) => {
@@ -529,7 +529,9 @@ pub fn Play.draw(mut p: Play, shared: Shared, mut list: draw.DrawList, canvas: C
     }
     p.view.frame(shared.content, p.alpha(), dt, canvas.size, shown, mut list)
     let ui = overlay_sheet(shared, mut list, canvas)
-    if !p.trial.is_empty() && !still { p.draw_trial(ui, mut list, shared) }
+    if !p.trial.is_empty() && !still {
+        if p.trial[0].lesson is .Some(lesson) { p.draw_lesson(ui, mut list, shared, lesson) } else { p.draw_trial(ui, mut list, shared) }
+    }
     p.banner(ui, mut list, shared)
     if p.paused { p.draw_pause(ui, mut list, shared) }
 }

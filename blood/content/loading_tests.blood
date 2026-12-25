@@ -212,7 +212,7 @@ priv struct Files { list: Vec<(str, str)> }
 
 priv fn Files.read() -> Files needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let list: Vec<(str, str)> = []
-    let folders: [str; 6] = ["data", "data/fighters", "data/stages", "data/clips", "data/routes", "assets"]
+    let folders: [str; 7] = ["data", "data/fighters", "data/stages", "data/clips", "data/routes", "data/lessons", "assets"]
     for folder in folders {
         for entry in std.sys.Fs.list("../$folder")? {
             if !entry.name.ends_with(".ron") { continue }
@@ -229,7 +229,7 @@ priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError }
 }
 
 priv fn Files.write(f: Files) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for folder in ["copy/data/fighters", "copy/data/stages", "copy/data/clips", "copy/data/routes", "copy/assets"] {
+    for folder in ["copy/data/fighters", "copy/data/stages", "copy/data/clips", "copy/data/routes", "copy/data/lessons", "copy/assets"] {
         std.sys.Fs.make_dir_all(folder)?
     }
     for file in f.list { put(file.0, file.1)? }
@@ -253,6 +253,7 @@ needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
 priv const ZIBEL: str = "data/fighters/zibel.ron"
 priv const SCROLL: str = "data/stages/scroll.ron"
 priv const ROUTES: str = "data/routes/zibel.ron"
+priv const LESSONS: str = "data/lessons/fight.ron"
 priv const SMASH: str = "id: \"SmashForward\""
 priv const BACK: str = "id: \"AirBack\""
 priv const UP: str = "id: \"TiltUp\""
@@ -264,7 +265,7 @@ test "errors name the file and the field" {
     provide { std.sys.MemFs } {
         files.write()?
         load("copy")?
-        let cases: [(str, str, str, str, str); 20] = [
+        let cases: [(str, str, str, str, str); 23] = [
             (ZIBEL, "weight:", "weight: ", "weight: -", "attributes.weight"),
             (ZIBEL, SMASH, "point: \"", "point: \"no_", "moves.SmashForward.hits[0].point"),
             (ZIBEL, SMASH, "clip: \"", "clip: \"no_", "moves.SmashForward.clip"),
@@ -285,6 +286,9 @@ test "errors name the file and the field" {
             (ROUTES, "routes:", "(\"AirNeutral", "(\"NoSuchMove", "routes[0].steps"),
             (ROUTES, "routes:", "victim: \"", "victim: \"no_", "routes[0].victim"),
             (ROUTES, "routes:", "level: 1", "level: 9", "routes[0].level"),
+            (LESSONS, "lessons:", "with: [\"TiltForward", "with: [\"NoSuchMove", "lessons[0].steps"),
+            (LESSONS, "lessons:", "cast: (\"", "cast: (\"no_", "lessons[0].cast"),
+            (LESSONS, "late:", "late: \"They got tired of waiting: go in and use {grab}\"", "late: \"\"", "lessons[3].late"),
         ]
         for c in cases {
             let e = files.damage(c.0, c.1, c.2, c.3)?

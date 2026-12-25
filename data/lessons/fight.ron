@@ -1,0 +1,103 @@
+// Lessons of the tutorial. In `press` and `why`, the braces become the player's own buttons: see `Labels.filled` in
+// `blood/game/lesson.blood`. `demo` does it and `mistake` is what usually goes wrong: tests play both, so check them again
+// after a change of frame data. An input is (ticks, stick, C-stick, buttons), as in `data/routes`.
+(
+    lessons: [
+        (
+            name: "Margin Notes",
+            goal: "Hit with a tilt.",
+            tip: "Quick and safe: the attacks you will use the most.",
+            cast: ("zibel", "ghanta"), at: ((-8, 0), (6, 0)),
+            steps: [
+                (does: Strike, with: ["TiltForward", "TiltUp", "TiltDown"], press: "{tilt}{forward} + {attack}"),
+            ],
+            slips: [
+                (on: Strike, why: "That was not a tilt: push gently, then {attack}"),
+            ],
+            demo: [(20, (0, 0), (0, 0), 0), (3, (60, 0), (0, 0), 0), (2, (60, 0), (0, 0), 1), (40, (0, 0), (0, 0), 0)],
+            mistake: [(20, (0, 0), (0, 0), 0), (2, (120, 0), (0, 0), 1), (60, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Capital Letter",
+            goal: "Hit with a smash attack.",
+            tip: "Slow and strong, to take a stock. Hold it to charge.",
+            cast: ("zibel", "ghanta"), at: ((-8, 0), (6, 0)), percents: (0, 60),
+            steps: [
+                (does: Strike, with: ["SmashForward", "SmashUp", "SmashDown"], press: "{smash}{forward} + {attack}, together"),
+            ],
+            slips: [
+                (on: Strike, why: "Not a smash: push and press at the same time"),
+            ],
+            demo: [(20, (0, 0), (0, 0), 0), (2, (120, 0), (0, 0), 1), (60, (0, 0), (0, 0), 0)],
+            mistake: [(20, (0, 0), (0, 0), 0), (8, (60, 0), (0, 0), 0), (2, (60, 0), (0, 0), 1), (40, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Pirouette",
+            goal: "Hit from a short hop.",
+            tip: "Low in the air, you are hard to read and quick to land.",
+            cast: ("zibel", "ghanta"), at: ((-20, 0), (6, 0)),
+            steps: [
+                (does: ShortHop, press: "{jump}, and let go at once"),
+                (does: Strike, with: ["AirNeutral", "AirForward", "AirBack", "AirUp", "AirDown"], press: "{attack} in the air"),
+            ],
+            slips: [
+                (on: FullHop, why: "That was a full hop: let go of {jump} sooner"),
+                (on: Strike, why: "Leave the ground first, then {attack}"),
+                (on: Land, why: "You landed first: press {attack} on the way up"),
+            ],
+            demo: [(20, (0, 0), (0, 0), 0), (2, (120, 0), (0, 0), 4), (16, (120, 0), (0, 0), 0), (2, (0, 0), (0, 0), 1), (40, (120, 0), (0, 0), 0)],
+            mistake: [(20, (0, 0), (0, 0), 0), (12, (120, 0), (0, 0), 4), (4, (120, 0), (0, 0), 0), (2, (0, 0), (0, 0), 1), (40, (120, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Turned Page",
+            goal: "Grab a shield, and throw.",
+            tip: "A shield stops every attack. It never stops a hand.",
+            cast: ("zibel", "ghanta"), at: ((-8, 0), (4, 0)),
+            steps: [
+                (does: Catch, press: "{grab}, close to them"),
+                (does: Strike, with: ["ThrowForward", "ThrowBack", "ThrowUp", "ThrowDown"], press: "Any direction, to throw"),
+            ],
+            slips: [
+                (on: Blocked, why: "The shield holds: do not hit it, use {grab}"),
+            ],
+            time: 300, late: "They got tired of waiting: go in and use {grab}",
+            partner: [(290, (0, 0), (0, 0), 8)],
+            demo: [(30, (0, 0), (0, 0), 0), (2, (0, 0), (0, 0), 16), (24, (0, 0), (0, 0), 0), (4, (120, 0), (0, 0), 0), (40, (0, 0), (0, 0), 0)],
+            mistake: [(30, (0, 0), (0, 0), 0), (3, (60, 0), (0, 0), 0), (2, (60, 0), (0, 0), 1), (40, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Linked Letters",
+            goal: "Make a combo: grab, throw down, claw.",
+            tip: "After a throw down they cannot act yet: jump at once.",
+            cast: ("zibel", "zibel"), at: ((-30, 0), (-6, 0)), percents: (0, 80),
+            steps: [
+                (does: Catch, press: "Dash, then {grab}"),
+                (does: Strike, with: ["ThrowDown"], press: "{down}, to throw"),
+                (does: Strike, with: ["AirForward"], press: "{jump}, then {forward} + {attack}"),
+            ],
+            slips: [
+                (on: Loose, why: "They got away: jump as soon as the throw ends"),
+                (on: Strike, why: "It hit, but it is not the next letter"),
+            ],
+            demo: [(1, (120, 0), (0, 0), 0), (2, (0, 0), (0, 0), 16), (7, (0, 0), (0, 0), 0), (2, (0, -120), (0, 0), 0), (55, (0, 0), (0, 0), 0), (4, (120, 0), (0, 0), 4), (2, (120, 0), (120, 0), 0), (7, (120, 0), (0, 0), 0)],
+            mistake: [(1, (120, 0), (0, 0), 0), (2, (0, 0), (0, 0), 16), (7, (0, 0), (0, 0), 0), (2, (0, -120), (0, 0), 0), (90, (0, 0), (0, 0), 0), (2, (0, 0), (0, 0), 4), (60, (0, 0), (0, 0), 0)],
+        ),
+        (
+            name: "Off the Page",
+            goal: "Knock them out before they get back.",
+            tip: "Beyond the edge they have few ways home. Wait on one of them.",
+            cast: ("zibel", "ghanta"), at: ((50, 0), (130, 30)), percents: (0, 110),
+            steps: [
+                (does: Knockout, press: "Jump off the edge, then {forward} + {attack}"),
+            ],
+            slips: [
+                (on: Fall, why: "You went too far: keep a jump to come back"),
+                (on: Escape, why: "They are back: meet them beyond the edge"),
+            ],
+            time: 420, late: "Go and meet them beyond the edge",
+            partner: [(10, (0, 0), (0, 0), 0), (6, (0, 0), (0, 0), 4), (60, (-120, 0), (0, 0), 0), (2, (-85, 85), (0, 0), 2), (100, (-120, 0), (0, 0), 0)],
+            demo: [(25, (0, 0), (0, 0), 0), (8, (120, 0), (0, 0), 0), (6, (120, 0), (0, 0), 4), (6, (120, 0), (0, 0), 0), (2, (120, 0), (120, 0), 0), (26, (-120, 0), (0, 0), 0), (6, (-120, 0), (0, 0), 4), (90, (-120, 0), (0, 0), 0)],
+            mistake: [(420, (0, 0), (0, 0), 0)],
+        ),
+    ],
+)
