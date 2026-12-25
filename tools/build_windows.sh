@@ -3,7 +3,7 @@
 #
 #   tools/build_windows.sh IR_FOLDER OUT.exe
 #
-# Blood 0.0.19 publishes no compiler for Windows, but the one for Linux writes what Clang needs to finish the work there:
+# The compiler of Blood for Windows is experimental, but the one for Linux writes what Clang needs to finish the work there:
 #   blood build game.main --emit ir --target x86_64-pc-windows-msvc -o IR_FOLDER
 # IR_FOLDER/bootstrap.ps1 does the same as this script, but cannot link SDL3 and wgpu-native.
 set -euo pipefail

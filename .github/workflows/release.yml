@@ -33,7 +33,7 @@ defaults:
     shell: bash
 
 jobs:
-  # Blood has no compiler that runs on Windows, but this one can do all the work that needs it. On its own, so that the
+  # The compiler of Blood is experimental on Windows, but this one can do all the work that needs it. On its own, so that the
   # Windows job waits for neither SDL nor the Linux game.
   windows-ir:
     runs-on: ubuntu-24.04

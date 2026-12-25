@@ -24,13 +24,14 @@ from Rust, so types and functions keep the names of the former crates: `sim::sta
 
 - **Silent copies**: `let x = list[i]` clones a value that holds a `Vec`, and so does indexing through a call that returns a
   view, as in `current_move(..).hitboxes[i]`. Bind a view first: `let mv: view MoveDef = ..`.
+- What `if x is .Some(y)` binds is a copy that cannot be changed. To edit it: `let z = y`, change `z`, write it back.
 - One file that does not parse blocks the check and the tests of the whole workspace.
 - Test files share the namespace of their package, so private names collide.
 - A type that owns a C handle, a thread or a socket is a `linear struct`, like `Window`, `Renderer` or `Lobby`: `blood check`
   then refuses every path that forgets to close it, also after an error. Write `defer (move x).close()` right after opening
   it, or `errdefer` when the function returns it.
 
-## From Rust to Blood 0.0.19
+## From Rust to Blood
 
 | Rust | Blood |
 |---|---|
