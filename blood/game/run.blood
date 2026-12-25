@@ -113,7 +113,7 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
         let found = std.tasks.Task.join_ok(move files)
         (move found, move easel)
     }
-    let Loaded { content, image, root } = match move found {
+    let Loaded { content, image, root, reaches: first } = match move found {
         .Ok(files) => files,
         .Err(e) => {
             match move opened {
@@ -129,23 +129,30 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
     let seed = std.sys.Clock.wall().ns.to_u64()
     // The title page does without these two, which take a while. The task below cannot read what the app owns.
-    let data = content.game.clone()
+    let copy = content.clone()
     let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
     let printed = print.sink()
     let simulation: std.sync.Channel<u64> = std.sync.Channel.new(1)
     let simulated = simulation.sink()
-    let app = App.new(content, move print, move simulation, store, move Devices.new(platform.layout()), move control, seed)
+    let reaches = Reaches.new(first)
+    let learnt = reaches.known.share()
+    let leaving = std.sync.Atomic.new(false)
+    let app = App.new(content, move reaches, move print, move simulation, store, move Devices.new(platform.layout()), move control, seed)
     scope {
         // Nobody waits for them: the first launch of a build is silent for half a second.
         let sounds = fork { fetch_sounds(ready.share(), folder) }
         let hashing = fork {
             let to = printed.share()
-            let _ = to.try_send(fingerprint(data))
+            let _ = to.try_send(fingerprint(copy.game))
             to.release()
             // Only online play waits for this one.
             let next = simulated.share()
-            let _ = next.try_send(net.simulation_print(data))
+            let _ = next.try_send(net.simulation_print(copy.game))
             next.release()
+            // Before anybody has left the title page, or little after.
+            let known = Reaches { known: learnt.share() }
+            for p in Reaches.later(copy) { if !leaving.load(.Relaxed) { let _ = known.of(copy, p) } }
+            known.release()
         }
         provide { Pump.Window } {
             let done = try { 
@@ -163,9 +170,11 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
             }
             app.close()
             std.tasks.Task.join_ok(move sounds)
+            leaving.store(true, .Relaxed)
             std.tasks.Task.join_ok(move hashing)
             printed.release()
             simulated.release()
+            learnt.release_mutex()
             ready.release()
             speaker.close()
             done?

@@ -40,9 +40,9 @@ pub fn scene_list(between: str) -> str {
 }
 
 /// The game without a window or a sound device.
-priv fn start_app(move content: content.Content) -> App needs { std.sys.Env } {
+priv fn start_app(move content: content.Content, reaches: Vec<Reach>) -> App needs { std.sys.Env } {
     let print = print_now(content.game)
-    App.new(content, move print, nobody_knows(), Store.in_memory(), move Devices.new(.Qwerty), mute_control(), 1)
+    App.new(content, move Reaches.new(reaches), move print, nobody_knows(), Store.in_memory(), move Devices.new(.Qwerty), mute_control(), 1)
 }
 
 priv fn start_renderer(image: render.AtlasImage, size: [u32; 2]) -> (render.Instance, render.Renderer) needs { render.Gpu, std.sys.Env, std.tasks.Tasks } fails { Failure } {
@@ -84,9 +84,9 @@ pub fn screenshot(path: str, scene: str, tick: Option<u32>, lineup: Option<Match
     let known = false
     for s in SCENES { if s == scene { known = true } }
     if !known { fail Failure { why: "unknown scene ${scene}: there are ${scene_list(", ")}" } }
-    let Loaded { content, image, .. } = load_all(cache_dir())?
+    let Loaded { content, image, reaches, .. } = load_all(cache_dir())?
     let (instance, renderer) = start_renderer(image, size)?
-    let app = start_app(content)
+    let app = start_app(content, reaches)
     let list = draw.DrawList.new()
     let done = try {
         provide { Pump.Silent } { stage_scene(mut app, mut list, scene, tick, lineup, [size[0].to_f32(), size[1].to_f32()])? }
@@ -187,9 +187,9 @@ pub fn played_out(app: App, plan: Plan) -> Outcome {
 
 /// Four CPUs, drawn as fast as the GPU allows, at a steady 144 simulated frames per second.
 pub fn bench_offscreen(seconds: u32, size: [u32; 2]) needs { System, platform.Sdl, render.Gpu } fails { Failure } {
-    let Loaded { content, image, .. } = load_all(cache_dir())?
+    let Loaded { content, image, reaches, .. } = load_all(cache_dir())?
     let (instance, renderer) = start_renderer(image, size)?
-    let app = start_app(content)
+    let app = start_app(content, reaches)
     app.shared.timings.push(Ticks.new(seconds.to_u64() * 60 * 20 + 600))
     let page = Play.local(app.shared, bench_plan(app.shared.content))
     app.show(Page { scene: .Play, play: [page] }, .None)
