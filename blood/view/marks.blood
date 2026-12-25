@@ -368,29 +368,67 @@ pub fn Effects.roots(mut fx: Effects, from: [f32; 2], to: [f32; 2], radius: f32,
     }
 }
 
-/// One wave of a roar, as large as the hitbox it belongs to. The next one starts further from the mouth.
-pub fn Effects.roar(mut fx: Effects, at: [f32; 2], radius: f32, facing: f32, slot: u8) {
-    for (from, to, squash, width, ink) in [(0.45f32, 1.0f32, 0.72f32, 26.0f32, false), (0.3, 0.78, 0.5, 15.0, true)] {
-        let hoop = Hoop {
-            radius: (radius * from, radius * to),
-            width,
-            life: 0.34,
-            tint: Tint { slot, ink },
-            angle: 0.0,
-            squash,
-            layer: Layer.Behind,
+/// Air drawn into a mouth, from in front of it only.
+pub fn Effects.inhale(mut fx: Effects, mouth: [f32; 2], facing: f32, strength: f32, slot: u8) {
+    let ahead = if facing < 0.0 { 180.0 } else { 0.0 }
+    for i in 0..9 {
+        let angle = ahead + fx.dice.spread() * 30.0
+        let reach = strength * fx.dice.range(200.0, 440.0)
+        let from = add(mouth, polar(angle, reach))
+        let tint = Tint { slot, ink: i % 2 == 1 }
+        if i < 4 {
+            fx.cut(from, add(mouth, polar(angle, reach * 0.2)), 13.0 * strength, fx.dice.range(0.12, 0.2), tint)
+        } else {
+            fx.motes.push(Mote {
+                at: from,
+                velocity: [0.0, 0.0],
+                radius: fx.dice.range(4.0, 9.0),
+                tint,
+                pull: .Some(mouth),
+                beat: Beat {},
+                age: 0.0,
+                life: fx.dice.range(0.12, 0.22),
+            })
         }
-        fx.oval(at, hoop)
     }
-    for side in [-1.0f32, 0.0, 1.0] {
-        // Breath torn off the edge of the wave.
-        let way = polar(side * 34.0, 1.0)
-        let from = add(at, [facing * way[0] * radius * 0.55, way[1] * radius * 0.55])
-        let to = add(at, [facing * way[0] * radius * 1.2, way[1] * radius * 1.2])
-        fx.cut(from, to, 20.0, 0.24, Tint { slot, ink: side == 0.0 })
+}
+
+/// Broad strokes in one gust of a roar. Thin ones run between them.
+const GUSTS: u64 = 5
+
+/// Ink that a roar tears out of a throat, as far as the hitbox it belongs to. Each gust goes further than the last.
+pub fn Effects.breath(mut fx: Effects, mouth: [f32; 2], at: [f32; 2], radius: f32, slot: u8) {
+    let way = angle_of(sub(at, mouth))
+    let reach = length(sub(at, mouth)) + radius
+    let edge = angle_of([reach, radius * 0.8])
+    for i in 0..GUSTS * 2 - 1 {
+        // From one edge of the breath to the other. The middle flies furthest, the edges curl away.
+        let across = i.to_f32() / (GUSTS - 1).to_f32() - 1.0
+        let broad = i % 2 == 0
+        let toward = way + across * edge + fx.dice.spread() * 2.5
+        let far = reach * (if broad { fx.dice.range(0.92, 1.12) } else { fx.dice.range(1.0, 1.3) }) * (1.0 - 0.2 * across.abs())
+        let near = reach * (if broad { 0.13 } else { fx.dice.range(0.25, 0.5) })
+        let width = radius * (if broad { fx.dice.range(0.1, 0.14) } else { 0.035 }) * (1.0 - 0.35 * across.abs())
+        let (from, to) = (add(mouth, polar(toward, near)), add(mouth, polar(toward, far)))
+        let (bow, seed) = (across * -0.07 * reach, fx.dice.range(0.0, 5.0))
+        let (life, age) = (fx.dice.range(0.2, 0.32), -0.02 * across.abs())
+        let tint = Tint { slot, ink: i % 4 == 2 || !broad }
+        fx.slashes.push(Slash { from, to, bow, jag: 0.0, flick: true, width, tint, seed, age, life })
     }
-    let way = if facing < 0.0 { 180.0 } else { 0.0 }
-    fx.spray(at, way, Spray { count: 7, speed: 2200.0, spread: 34.0, radius: 9.0, tint: .None, slot })
+    for side in [-1.0f32, 1.0] {
+        let billow = Billow {
+            radius: (radius * 0.1, radius * 0.3),
+            speed: reach * 4.0,
+            stretch: 3.0,
+            density: 0.34,
+            life: 0.3,
+            tint: Tint.ink(slot),
+        }
+        fx.smoke(add(mouth, polar(way, reach * 0.24)), way + side * edge * 0.5, billow, 0.02)
+    }
+    fx.spray(add(mouth, polar(way, reach * 0.1)), way, Spray { count: 12, speed: reach * 5.0, spread: edge * 0.8, radius: 11.0, tint: .None, slot })
+    let flecks = Cloud { count: 10, speed: reach * 5.0, spread: edge, radius: 7.0, life: 0.5, slot }
+    fx.motes(mouth, way, flecks, Timing {})
 }
 
 /// A thrust: one loaded stroke along the limb that goes a little further than it, between two thin ones.

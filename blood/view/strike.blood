@@ -104,7 +104,9 @@ fn View.show_strikes(mut v: View, content: content.Content) {
                 continue
             }
             Paint.Roar => {
-                v.effects.roar(mix(a, b, 0.5), radius, v.now.fighters[i].facing, slot)
+                let at = mix(a, b, 0.5)
+                let look = content.fighters[v.now.fighters[i].def.to_u64()]
+                v.effects.breath(v.actors[i].point(look, "mouth").unwrap_or(at), at, radius, slot)
                 continue
             }
         }

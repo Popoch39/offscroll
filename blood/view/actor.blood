@@ -585,6 +585,7 @@ priv fn Actor.play_cues(
             "splinter" => fx.splinter([a.point(look, "foot").unwrap_or(a.at)[0], a.at[1]], cue.strength * heavy, a.facing),
             "puddle" if own_dust => fx.puddle(a.at, a.slot),
             "charge" => a.gather(look, mut fx),
+            "inhale" => fx.inhale(a.point(look, "mouth").unwrap_or(a.at), a.facing, cue.strength, a.slot),
             "slip" => {
                 a.end_slip(mut fx)
                 fx.start_slip([a.at[0], a.at[1] - 190.0], a.facing, a.slot)

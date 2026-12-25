@@ -595,6 +595,33 @@
                 (40, (like: "apex")),
             ],
         ),
+        "special_neutral": (
+            len: 49, active: [(15, 26)], boxes: [("mouth", 300)], fx: [(7.5, "inhale", 0.8), (9.5, "inhale", 1), (13.4, "dust", 1)],
+            keys: [
+                (0, ()),
+                (3.4, (px: -34, py: -282, a1: -80, a2: -62, a3: -46, k1: -36, k2: -20, hd: 38, jw: 0.1, br: 0.9, ear: 0.3, tw: -0.5, nA: 62, nR: 0.78, sA: -10, gd: 1, fA: 116, fR: 0.62, sy: 0.89, face: "headShut"), out),
+                (5, (jw: 0.5)),
+                (10, (px: -64, py: -390, a1: -99, a2: -107, a3: -110, k1: -106, k2: -100, hd: -18, br: 1.24, jw: 0.35, ear: 0.6, tw: 0.3, nA: 88, nR: 0.86, sA: 72, fA: 128, fR: 0.86, rx: -164, sx: 0.98, sy: 0.96), io),
+                // Full, for the time of a heartbeat.
+                (11.4, (k1: -110, k2: -106, hd: -24)),
+                (12, (py: -396, a3: -113, br: 1.32, jw: 0, sA: 80)),
+                // The neck is always a little late on the chest: it starts first, and they arrive together.
+                (12.8, (k1: -40, k2: -36, hd: -31), in2),
+                (14, (px: -28, py: -352, a1: -82, a2: -74, a3: -62, br: 1.12, jw: 1, ear: 1, wd: 0.7, tw: 0.8, nA: 152, nR: 0.98, sA: 192, fA: 162, fR: 0.98, fh: "open", lx: 134, rx: -176, ra: 18, sx: 0.95, sy: 0.93, face: "headHard"), in2),
+                (16.5, (hd: -34, jw: 1, sA: 200)),
+                (18, (hd: -29, jw: 0.92, sA: 194)),
+                (19.5, (hd: -34, jw: 1, sA: 201)),
+                (21, (hd: -29, jw: 0.92, br: 1.02, sA: 194)),
+                (22.5, (hd: -34, jw: 1, sA: 199)),
+                (24, (hd: -29, jw: 0.9, sA: 190)),
+                (26, (px: -22, py: -350, a1: -81, a2: -72, a3: -59, k1: -37, k2: -32, hd: -30, br: 0.9, jw: 0.85, wd: 0.4)),
+                // Nothing left: the head falls, the sword with it, and he has to breathe in again.
+                (31, (px: -14, py: -286, a1: -76, a2: -56, a3: -38, k1: -22, k2: -2, hd: 44, br: 0.86, jw: 0.4, ear: 0.2, wd: 0, tw: 0, nA: 120, nR: 0.88, sA: 134, fA: 110, fR: 0.8, lx: 126)),
+                (38, (px: -34, py: -316, a1: -87, a2: -80, a3: -70, k1: -52, k2: -34, hd: 26, br: 1.06, jw: 0.15, nA: 74, nR: 0.82, sA: 34, fA: 140, face: "headShut")),
+                (43, (br: 0.98, nA: 50, sA: -30)),
+                (49, (like: "stand")),
+            ],
+        ),
         "special_side": (
             len: 60, active: [(18, 34)], air: true, fx: [(9, "dust", 0.7), (13, "dust", 0.7), (17, "dust", 1.6)], trail: [(pt: "antler", t: (16, 35), w: 44, rate: 2.4), (pt: "antlerLow", t: (16, 35), w: 26, ink: true, rate: 3)],
             keys: [
@@ -878,6 +905,5 @@
         "air_forward": (clip: "fair"),
         "air_up": (clip: "uair"),
         "air_down": (clip: "dair"),
-        "special_neutral": (clip: "bellow"),
     },
 )
