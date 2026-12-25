@@ -72,6 +72,11 @@ draw ─> render ─> platform ────────┴─> game
   in two versions that take turns. Hurtboxes follow the clip, so a pose decides whether the next blow of a combo lands: keep the
   body where the fighter stands, and run the tests of `content` and `game` after a change. The whole body leans away from the
   blow, and a strong one takes it off its feet. `tools/blows/film.sh` films every blow.
+- **Tutorial**: `data/lessons/<chapter>.ron`, one file per chapter. A lesson gives the cast, the start, the steps, the slips
+  and three lists of inputs: the partner, the demonstration and the usual mistake. `view/lesson.blood` judges the player from
+  the simulation, and `game/lesson.blood` plays the lesson as a combo trial. The tests of `game` play both lists: the
+  demonstration must succeed and the mistake must fail, so a change of frame data shows there. The lessons stay out of
+  `sim.GameData`, like the routes. `out/game --screenshot x.png --scene lesson-4` draws the fourth one.
 - **Combo trials**: `data/routes/<fighter>.ron`. Write the name, the level, the tip, the start, `ko` and the steps by hand, then
   `blood run tool_combo_lab.main --release -- solve <fighter>`, from `blood/`, finds the demonstration and the damage. `plant`
   is how many quills Istra throws behind her before the first attack, and all the quills of one pull count as one attack. Run it

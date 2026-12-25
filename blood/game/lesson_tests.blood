@@ -1,0 +1,186 @@
+namespace game
+
+priv fn verdict_of(p: Play) -> view.Verdict { p.trial[0].attempt.verdict }
+
+/// Plays what the lesson calls its demonstration, up to the verdict.
+priv fn play_lesson(mut app: App, lesson: u64) -> Play needs { System } {
+    let play = Play.learn(app.shared, lesson)
+    play.begin(mut app.shared, true)
+    for _ in 0..700 {
+        if verdict_of(play).is_over() { break }
+        let ticked = try play.tick(mut app.shared)
+        assert ticked is .Ok(true)
+    }
+    play
+}
+
+test "the tutorial has three chapters of short lessons" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let lessons: view Vec<content.Lesson> = app.shared.content.lessons
+        assert lessons.len() >= 15 && lessons.len() <= 20
+        for chapter in 0..content.CHAPTERS.len { assert chapter_span(app.shared.content, chapter).1 >= 5 }
+        // The whole of the basics, by what each step asks for.
+        for deed in [
+            content.Deed.Dash, .DashBack, .ShortHop, .FastFall, .Drop, .Strike, .Catch, .Knockout, .Block, .Parry, .Dodge,
+            .Survive, .Tech, .Return, .LedgeRoll,
+        ] {
+            assert lessons.any({ l => l.steps.any({ s => s.does == deed }) })
+        }
+        app.close()
+    }
+}
+
+test "every demonstration does its lesson" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for i in 0..app.shared.content.lessons.len() {
+            let play = play_lesson(mut app, i)
+            if verdict_of(play) != view.Verdict.Cleared { std.sys.Stdio.eprintln("${app.shared.content.lessons[i].name}: ${play.trial[0].attempt.done} steps") }
+            assert verdict_of(play) == view.Verdict.Cleared
+            // Watching is not doing.
+            assert app.shared.store.settings.cleared.is_empty()
+        }
+        app.close()
+    }
+}
+
+test "the usual mistake fails every lesson, and the player is told why" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for i in 0..app.shared.content.lessons.len() {
+            app.shared.content.lessons[i].demo = app.shared.content.lessons[i].mistake.clone()
+            let play = play_lesson(mut app, i)
+            if !(verdict_of(play) is .Slipped(_)) { std.sys.Stdio.eprintln("${app.shared.content.lessons[i].name}: no slip") }
+            assert verdict_of(play) is .Slipped(_)
+        }
+        app.close()
+    }
+}
+
+/// The lesson with this name.
+priv fn lesson_called(content: content.Content, name: str) -> u64 { content.lessons.find_index({ l => l.name == name }) ?? 0 }
+
+/// Opens a lesson, and takes over from its demonstration.
+priv fn take_over(mut app: App, lesson: u64) needs { System, Pump } {
+    app.open(.Lesson(lesson))
+    frames(mut app, 3)
+    assert app.page.play[0].trial[0].demo.is_some()
+    hold(mut app, .North, true)
+    frames(mut app, 2)
+    hold(mut app, .North, false)
+    frames(mut app, 60)
+    if app.page.play[0].trial[0].demo.is_some() || verdict_of(app.page.play[0]).is_over() { frames(mut app, 200) }
+    assert app.page.play[0].trial[0].demo.is_none()
+}
+
+test "a lesson done on a controller is saved, and leads to the next one" {
+    provide { TestWorld } {
+        let folder = test_folder("tutorial")
+        std.sys.Fs.make_dir_all(folder)?
+        let path = join_path(folder, "settings.ron")
+        let app = test_app()?
+        app.shared.store = Store.load(path)
+        press(mut app, .South)
+        let lesson = lesson_called(app.shared.content, "Short Stroke")
+        take_over(mut app, lesson)
+        // A full hop is not it.
+        hold(mut app, .West, true)
+        frames(mut app, 12)
+        hold(mut app, .West, false)
+        frames(mut app, 20)
+        assert verdict_of(app.page.play[0]) is .Slipped(_)
+        assert app.shared.store.settings.cleared.is_empty()
+        frames(mut app, 150)
+        hold(mut app, .West, true)
+        frames(mut app, 2)
+        hold(mut app, .West, false)
+        frames(mut app, 5)
+        assert verdict_of(app.page.play[0]) == view.Verdict.Cleared
+        assert app.shared.has_cleared("tutorial/Short Stroke")
+        frames(mut app, 80)
+        press(mut app, .South)
+        assert app.page.play[0].trial[0].lesson == .Some(lesson + 1)
+        // Written on the way, not only when the game ends.
+        let saved = Store.load(path)
+        assert saved.settings.cleared.any({ k => k == "tutorial/Short Stroke" })
+        app.close()
+    }
+}
+
+test "lessons are chosen, skipped, replayed and left from a controller" {
+    provide { TestWorld } {
+        let app = test_app()?
+        press(mut app, .South)
+        app.open(.Tutorial)
+        press(mut app, .DpadRight)
+        press(mut app, .DpadDown)
+        press(mut app, .South)
+        let first = chapter_span(app.shared.content, 1).0
+        assert app.page.play[0].trial[0].lesson == .Some(first + 1)
+        press(mut app, .Start)
+        // Up from the first line: leave, the previous lesson, the next one.
+        for _ in 0..3 { press(mut app, .DpadUp) }
+        press(mut app, .South)
+        assert app.page.play[0].trial[0].lesson == .Some(first + 2)
+        press(mut app, .Start)
+        for _ in 0..2 { press(mut app, .DpadUp) }
+        press(mut app, .South)
+        assert app.page.play[0].trial[0].lesson == .Some(first + 1)
+        press(mut app, .Start)
+        press(mut app, .DpadUp)
+        press(mut app, .South)
+        assert page_name(app.page) == "tutorial"
+        assert app.page.tutorial[0].lesson(app.shared.content) == first + 1
+        // One already done opens again, and starts with the player rather than the demonstration.
+        app.shared.store.settings.cleared.push(lesson_key(app.shared.content, first + 1))
+        press(mut app, .South)
+        assert app.page.play[0].trial[0].lesson == .Some(first + 1)
+        assert app.page.play[0].trial[0].demo.is_none()
+        app.close()
+    }
+}
+
+test "the page opens on the first lesson still to do" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for i in 0..4u64 { app.shared.store.settings.cleared.push(lesson_key(app.shared.content, i)) }
+        app.open(.Tutorial)
+        assert app.page.tutorial[0].lesson(app.shared.content) == 4
+        app.close()
+    }
+}
+
+test "the sentences name the player's own buttons, and fit on the card" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let ui = Ui { atlas: app.shared.content.atlas, scenery: app.shared.scenery, age: 1.0 }
+        for source in [Source.Pad(1), Source.Keys(.Alone)] {
+            for i in 0..app.shared.content.lessons.len() {
+                let l: view content.Lesson = app.shared.content.lessons[i]
+                let t = Trial.teach(app.shared, i, source)
+                for s in t.steps {
+                    assert !s.name.contains("{") && !s.name.contains("}")
+                    assert ui.width(s.name, 42.0) * 0.8 < CARD_WIDTH - 150.0
+                }
+                for why in t.slips {
+                    assert !why.contains("{")
+                    assert ui.width(why, 42.0) * 0.8 < NOTE_WIDTH
+                }
+                assert !t.late.contains("{") && ui.width(t.late, 42.0) * 0.8 < NOTE_WIDTH
+                let tip = Labels.of(app.shared, source, 0).filled(l.tip)
+                assert !tip.contains("{") && !l.goal.contains("{")
+                assert ui.width(l.goal, 46.0) * 0.8 < CARD_WIDTH
+                assert ui.width(t.help, 32.0) < CARD_WIDTH
+                assert ui.width(tip, 44.0) * 0.6 < 900.0
+            }
+        }
+        let hop = lesson_called(app.shared.content, "Short Stroke")
+        assert Trial.teach(app.shared, hop, .Pad(1)).steps[0].name == "X, and let go at once"
+        let own = input.Bindings.pad(.Xbox)
+        own.pad.insert(.Jump, [input.PadButton.RightShoulder])
+        app.shared.store.settings.profiles[0].pad = .Some(own)
+        assert Trial.teach(app.shared, hop, .Pad(1)).steps[0].name == "RB, and let go at once"
+        app.close()
+    }
+}

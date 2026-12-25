@@ -1,0 +1,119 @@
+/// Judges a try at a lesson, from what the simulation did.
+namespace view
+
+/// Ticks before a pose that a slow flick goes through counts as one.
+priv const WALK_TICKS: u16 = 15
+priv const CROUCH_TICKS: u16 = 20
+
+/// Call after each tick, instead of [[Attempt.tick]]. Returns whether a step has just been done.
+pub fn Attempt.practise(mut a: Attempt, data: sim.GameData, lesson: content.Lesson, before: sim.MatchState, state: sim.MatchState, events: [sim.Event]) -> bool {
+    a.combos.tick(before, state, events)
+    let seen = Seen {
+        data,
+        before,
+        state,
+        events,
+        hit: a.landed.tick(data, before, state, events, 0, 1),
+        loose: a.done > 0 && !a.combo().running,
+        doomed: a.doomed,
+        outside: a.outside,
+    }
+    if a.verdict.is_over() || a.done >= lesson.steps.len() { return false }
+    let step: view content.LessonStep = lesson.steps[a.done]
+    if seen.has(step.does, step.with) {
+        a.times += 1
+        if a.times < step.times { return false }
+        a.times = 0
+        a.done += 1
+        a.verdict = if a.done == lesson.steps.len() { .Cleared } else { .Running }
+        return true
+    }
+    for i in 0..lesson.slips.len() {
+        if seen.has(lesson.slips[i].on, lesson.slips[i].with) {
+            a.verdict = .Slipped(i.to_u8())
+            return false
+        }
+    }
+    let me: view sim.Fighter = state.fighters[0]
+    for e in events { if e is .Hit { victim: 0, lethal: true, .. } { a.doomed = true } }
+    if is_outside(data.stages[state.stage], me) { a.outside = true }
+    a.ticks = a.ticks.saturating_add(1)
+    if lesson.time > 0 && a.ticks >= lesson.time { a.verdict = .Late }
+    false
+}
+
+/// One tick, and what is remembered of the try.
+@derive(Copy)
+priv struct Seen {
+    data: view sim.GameData
+    before: view sim.MatchState
+    state: view sim.MatchState
+    events: view [sim.Event]
+    /// The attack of the player that has just landed.
+    hit: Option<u8>
+    loose: bool
+    doomed: bool
+    outside: bool
+}
+
+/// Beyond both ends of the main floor.
+priv fn is_outside(stage: sim.StageDef, f: sim.Fighter) -> bool {
+    !f.grounded() && (f.pos.x < stage.floors[0].x0 || f.pos.x > stage.floors[0].x1)
+}
+
+/// Whether this happened on this tick. `with` is for `Deed.Strike`.
+priv fn Seen.has(s: Seen, deed: content.Deed, with: [u8]) -> bool {
+    let me: view sim.Fighter = s.state.fighters[0]
+    let was: view sim.Fighter = s.before.fighters[0]
+    let foe: view sim.Fighter = s.state.fighters[1]
+    let turned = me.facing != was.facing
+    match deed {
+        .Walk => me.action is .Walk && me.frame == WALK_TICKS,
+        .Dash => s.starts(.Dash),
+        .DashBack => s.starts(.Dash) && was.action is .Dash && turned,
+        .Run => s.starts(.Run),
+        .Crouch => me.action is .Crouch && me.frame == CROUCH_TICKS,
+        .ShortHop => me.short_hop && !was.short_hop,
+        .FullHop => !me.short_hop && s.events.any({ e => e is .Jumped { fighter: 0, in_air: false, .. } }),
+        .FastFall => me.fast_fall && !was.fast_fall,
+        .Land => s.events.any({ e => e is .Landed { fighter: 0, .. } }),
+        .Drop => s.starts(.PlatformDrop),
+        .Strike => if s.hit is .Some(mv) { with.is_empty() || with.any({ x => x == mv }) } else { false },
+        .Blocked => s.events.any({ e => e is .Shielded { attacker: 0, victim: 1, .. } }),
+        .Catch => s.events.any({ e => e is .Grabbed { attacker: 0, victim: 1, .. } }),
+        .Loose => s.loose,
+        .Knockout => foe.action.is_absent(),
+        .Escape => foe.grounded() || foe.action.is_on_ledge(),
+        .Struck => s.events.any({ e => e is .Hit { attacker: 1, victim: 0, .. } }),
+        .Held => s.events.any({ e => e is .Grabbed { attacker: 1, victim: 0, .. } }),
+        .Block => s.events.any({ e => e is .Shielded { attacker: 1, victim: 0, .. } }),
+        .Parry => s.events.any({ e => e is .Parried { attacker: 1, victim: 0, .. } }),
+        .Dodge => me.intangible > 0 && me.action is .SpotDodge | .RollForward | .RollBack && s.goes_through(),
+        .Survive => s.doomed && (me.grounded() || me.action.is_on_ledge()),
+        .Tech => s.events.any({ e => e is .Teched { fighter: 0, .. } }),
+        .Floored => s.starts(.Bounce) || s.starts(.Lying),
+        .Return => s.outside && (me.grounded() || me.action.is_on_ledge()),
+        .LedgeStand => s.ends(.LedgeGetup),
+        .LedgeRoll => s.ends(.LedgeRoll),
+        .LedgeJump => s.ends(.LedgeJump),
+        .Fall => me.action.is_absent(),
+    }
+}
+
+priv fn Seen.starts(s: Seen, action: sim.Action) -> bool {
+    let me: view sim.Fighter = s.state.fighters[0]
+    me.action == action && (s.before.fighters[0].action != action || s.before.fighters[0].action_serial != me.action_serial)
+}
+
+/// Over, and not cut short by a hit.
+priv fn Seen.ends(s: Seen, action: sim.Action) -> bool {
+    s.before.fighters[0].action == action && s.state.fighters[0].action != action && !s.has(.Struck, [])
+}
+
+/// Whether an attack of the partner is inside the player's body.
+priv fn Seen.goes_through(s: Seen) -> bool {
+    for box in sim.visible_hitboxes(s.data, s.state.fighters[1]) {
+        for body in sim.hurtboxes(s.data, s.state.fighters[0]) { if box.shape.overlaps(body) { return true } }
+    }
+    false
+}

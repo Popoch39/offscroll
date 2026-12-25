@@ -27,6 +27,10 @@ pub enum Go {
     /// The list of combo trials.
     Combos,
     Trial(RouteChoice),
+    /// The list of lessons.
+    Tutorial,
+    /// One of them, by its index.
+    Lesson(u64),
     Quit,
 }
 
@@ -61,6 +65,8 @@ pub linear struct Shared {
     pub scenery: Scenery
     /// The last combo trial.
     pub trial: RouteChoice = RouteChoice {}
+    /// The last lesson of the tutorial.
+    pub lesson: Option<u64> = .None
     pub last_lobby: Option<LastLobby> = .None
     /// Why the last online match stopped, for the online page.
     pub notice: Option<str> = .None
@@ -247,7 +253,7 @@ pub fn App.close(move app: App) needs { std.sys.Net, net.Names, platform.Sdl } {
 }
 
 /// Opens a page at once, without a wipe.
-pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
+pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Random, net.Names } {
     let music: Option<audio.Track> = .Some(.Menu)
     match move go {
         .Stay => {},
@@ -320,6 +326,18 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
         .Trial(choice) => {
             app.shared.trial = choice
             let page = Play.practise(app.shared, choice)
+            page.leave_menu(mut app.shared)
+            app.show_battle(move page)
+        },
+        .Tutorial => {
+            let page = TutorialPage.new(app.shared)
+            app.show(Page { scene: .Tutorial, tutorial: [page] }, music)
+        },
+        .Lesson(lesson) => {
+            app.shared.lesson = .Some(lesson)
+            // What the lesson before this one cleared.
+            app.shared.save()
+            let page = Play.learn(app.shared, lesson)
             page.leave_menu(mut app.shared)
             app.show_battle(move page)
         },

@@ -155,8 +155,7 @@ priv fn build_routes(file: RoutesFile, moves: [str], roster: [str], report: Repo
         for other in out { check(report, other.name != r.name, "$at.name", "is used twice")? }
         let steps: Vec<RouteStep> = []
         for s in r.steps { steps.push(RouteStep { mv: find(moves, s.0, "$at.steps", "move", report)?, how: s.1.clone() }) }
-        let demo: Vec<sim.Input> = []
-        for held in r.demo { for _ in 0..held.ticks { demo.push(held.input) } }
+        let demo = unrolled(r.demo)
         out.push(Route {
             name: r.name.clone(),
             tip: r.tip.clone(),

@@ -1,0 +1,80 @@
+/// The tutorial: its lessons, one chapter at a time. Any of them can be played, in any order.
+namespace game
+
+pub struct TutorialPage {
+    pub chapter: u64
+    pub list: List
+    pub fighter: Portrait
+    pub saved: bool = false
+}
+
+/// The first lesson of a chapter, and how many it has.
+priv fn chapter_span(content: content.Content, chapter: u64) -> (u64, u64) {
+    let first: u64 = 0
+    let count: u64 = 0
+    for l in content.lessons { if l.chapter < chapter { first += 1 } else if l.chapter == chapter { count += 1 } }
+    (first, count)
+}
+
+/// Opens on the last lesson played, or on the first one still to do.
+pub fn TutorialPage.new(shared: Shared) -> TutorialPage { TutorialPage.at(shared, shared.lesson ?? shared.next_lesson()) }
+
+priv fn TutorialPage.at(shared: Shared, lesson: u64) -> TutorialPage {
+    let chapter = shared.content.lessons[lesson].chapter
+    let (first, count) = chapter_span(shared.content, chapter)
+    let list = List.new(count)
+    list.cursor = lesson - first
+    TutorialPage { chapter, list, fighter: Portrait.new(shared, shared.content.lessons[lesson].cast[0].to_u64(), .Idle) }
+}
+
+/// Index of the lesson under the cursor.
+pub fn TutorialPage.lesson(p: TutorialPage, content: content.Content) -> u64 { chapter_span(content, p.chapter).0 + p.list.cursor }
+
+pub fn TutorialPage.update(mut p: TutorialPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Stdio } {
+    if !p.saved {
+        // What the last lesson cleared.
+        shared.save()
+        p.saved = true
+    }
+    p.fighter.update(shared.content, time.dt)
+    let menu = shared.devices.menu()
+    let moved = p.list.update(menu, time.dt)
+    let by = sideways(menu)
+    if menu.has(.Next) { by = 1 }
+    if menu.has(.Previous) { by = -1 }
+    if by != 0 {
+        p = TutorialPage.at(shared, chapter_span(shared.content, moved_by(p.chapter, by, content.CHAPTERS.len)).0)
+        p.saved = true
+        moved = true
+    }
+    click(mut shared, menu, moved)
+    let lesson = p.lesson(shared.content)
+    if moved { shared.lesson = .Some(lesson) }
+    if menu.has(.Cancel) { return .Menu }
+    if menu.has(.Confirm) || menu.has(.Start) { .Lesson(lesson) } else { .Stay }
+}
+
+pub fn TutorialPage.draw(p: TutorialPage, shared: Shared, mut list: draw.DrawList, canvas: Canvas) {
+    let ui = sheet(shared, mut list, canvas)
+    ui.backdrop(mut list, 0.6)
+    ui.title(mut list, "Tutorial")
+    let (first, count) = chapter_span(shared.content, p.chapter)
+    let l: view content.Lesson = shared.content.lessons[p.lesson(shared.content)]
+    list.pigments[0] = shared.content.fighters[l.cast[0]].palettes[0].pigment
+    p.fighter.draw_centred(shared.content, mut list, [760.0, 440.0], p.fighter.fit(820.0, 800.0), -1.0, 0)
+    let _ = ui.text(mut list, "<  ${content.CHAPTERS[p.chapter]}  >", [760.0, -540.0], 110.0, .Center, .Ink)
+    let rows = Rows { left: -1110.0, right: 190.0, top: -360.0, step: 104.0, size: 70.0, list: p.list }
+    let cleared: u64 = 0
+    for i in 0..count {
+        ui.row(mut list, rows, i, shared.content.lessons[first + i].name, .None, true)
+        if shared.has_cleared(lesson_key(shared.content, first + i)) {
+            cleared += 1
+            let ink: Tint = if p.list.focus_of(i) > 0.5 { .Paper } else { .Pigment(0) }
+            let _ = ui.faded_text(mut list, "Cleared", [rows.right - 20.0, rows.top + rows.step * i.to_f32()], 46.0, .Right, ink, ui.enter(i + 1))
+        }
+    }
+    let _ = ui.text(mut list, "${cleared} of ${count} cleared", [760.0, -470.0], 48.0, .Center, .Wash)
+    ui.fitted(mut list, l.goal, [760.0, 540.0], 54.0, 900.0, .Center, .Ink)
+    ui.fitted(mut list, Labels.of(shared, shared.leader(), 0).filled(l.tip), [760.0, 604.0], 44.0, 900.0, .Center, .Wash)
+    ui.prompts(mut list, shared.devices, [hint(.Confirm, "Play"), hint(.Cancel, "Back"), hint(.Right, "Chapter")])
+}

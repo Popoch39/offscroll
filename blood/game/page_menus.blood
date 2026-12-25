@@ -47,9 +47,10 @@ pub fn TitlePage.draw(p: TitlePage, shared: Shared, mut list: draw.DrawList, can
     let _ = ui.faded_text(mut list, "Press ${button}", [0.0, 610.0], 76.0, .Center, .Ink, glow * shown)
 }
 
-priv const ENTRIES: [(str, str); 8] = [
+priv const ENTRIES: [(str, str); 9] = [
     ("Versus", "Two to four fighters, players or CPU"),
     ("Training", "Boxes, frame data, slow motion"),
+    ("Tutorial", "Move, fight, survive: one short lesson at a time"),
     ("Combos", "Learn them step by step, from the first link to the wildest"),
     ("Online", "Host a match or join by address"),
     ("Replays", "Watch saved matches"),
@@ -75,11 +76,12 @@ pub fn MainMenu.update(mut p: MainMenu, mut shared: Shared, time: Time) -> Go {
     match p.list.cursor {
         0 => .Select { training: false },
         1 => .Select { training: true },
-        2 => .Combos,
-        3 => .Online,
-        4 => .Replays,
-        5 => .Rules,
-        6 => .Options,
+        2 => .Tutorial,
+        3 => .Combos,
+        4 => .Online,
+        5 => .Replays,
+        6 => .Rules,
+        7 => .Options,
         _ => .Quit,
     }
 }
@@ -90,7 +92,7 @@ pub fn MainMenu.draw(p: MainMenu, shared: Shared, mut list: draw.DrawList, canva
     list.pigments[0] = shared.content.fighters[p.fighter.fighter].palettes[0].pigment
     let scale = p.fighter.fit(1400.0, 1120.0)
     p.fighter.draw_centred(shared.content, mut list, [560.0, 520.0], scale, -1.0, 0)
-    let rows = Rows { left: -1100.0, right: -260.0, top: -440.0, step: 132.0, size: 108.0, list: p.list }
+    let rows = Rows { left: -1100.0, right: -260.0, top: -440.0, step: 117.0, size: 100.0, list: p.list }
     for i in 0..ENTRIES.len { ui.row(mut list, rows, i, ENTRIES[i].0, .None, true) }
     let _ = ui.text(mut list, ENTRIES[p.list.cursor].1, [-1150.0, 590.0], 48.0, .Left, .Wash)
     ui.prompts(mut list, shared.devices, [hint(.Confirm, "Choose"), hint(.Cancel, "Back")])

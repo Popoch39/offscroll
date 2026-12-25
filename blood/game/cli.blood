@@ -12,7 +12,7 @@ pub const HELP: str = "Usage: game [OPTIONS]
   --bench <seconds>          4 CPU fighters at 2560x1440 with every effect, then report frame times
   --bench-offscreen          Same without a window (20 seconds unless --bench gives a length)
   --screenshot <file.png>    Draw one scene without a window
-  --scene <name>             Scene for --screenshot (--list-scenes prints them)
+  --scene <name>             Scene for --screenshot (--list-scenes prints them, and lesson-4 is the fourth lesson)
   --tick <n>                 Match tick for --screenshot (--match picks its fighters and stage)
   --size <width>x<height>    Picture size for --screenshot and the benchmarks (2560x1440)
   --list-scenes              Print the scene names

@@ -7,6 +7,8 @@ pub enum Driver {
     Human { source: Source, profile: u64 },
     Cpu(u8),
     Dummy,
+    /// Plays `Bout.script`: the partner of a lesson.
+    Script,
 }
 
 /// Everything decided before a match starts.
@@ -58,6 +60,8 @@ pub struct Bout {
     /// One per fighter, used only when `plan` says a CPU drives it.
     pub cpus: Vec<ai.Cpu>
     pub dummy: ai.Dummy
+    /// One input per tick from the start, then nothing.
+    pub script: Vec<sim.Input> = []
     pub recording: Option<Replay> = .None
     pub played: Option<Replay> = .None
     /// Nanoseconds the last tick took: deciding for the CPUs, then the simulation.
@@ -150,6 +154,7 @@ pub fn Bout.tick_with(mut b: Bout, data: sim.GameData, human: |Source, u64| -> s
                 .Human { source, profile } => human(source, profile),
                 .Cpu(_) => b.cpus[i].think(data, b.state, i.to_u8()),
                 .Dummy => b.dummy.think(data, b.state, i.to_u8()),
+                .Script => if tick.to_u64() < b.script.len() { b.script[tick] } else { sim.Input {} },
             }
         }
     }

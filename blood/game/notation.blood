@@ -7,6 +7,8 @@ pub struct Labels {
     pub special: str
     pub grab: str
     pub taunt: str
+    pub jump: str
+    pub shield: str
     /// Directions: words for a stick, the keys themselves on a keyboard.
     pub up: str = "up"
     pub down: str = "down"
@@ -14,6 +16,11 @@ pub struct Labels {
     /// What comes before the direction of a tilt and of a smash.
     pub tilt: str = "tilt "
     pub smash: str = "smash "
+    /// What comes before a direction pushed all the way at once.
+    pub flick: str = "flick "
+    pub forward: str = "forward"
+    /// Either side, inside a sentence.
+    pub across: str = "to the side"
     /// The keys behind "forward" and "back", which depend on where the fighter looks. Nothing for a stick.
     pub facing: str = ""
 }
@@ -30,6 +37,8 @@ pub fn Labels.of(shared: Shared, source: Source, profile: u64) -> Labels {
         special: bound_names(bindings, .Special, kind, style, layout)[0].clone(),
         grab: bound_names(bindings, .Grab, kind, style, layout)[0].clone(),
         taunt: bound_names(bindings, .Taunt, kind, style, layout)[0].clone(),
+        jump: bound_names(bindings, .Jump, kind, style, layout)[0].clone(),
+        shield: bound_names(bindings, .Shield, kind, style, layout)[0].clone(),
     }
     if kind == 1 {
         labels.up = bound_names(bindings, .Up, kind, style, layout)[0].clone()
@@ -38,6 +47,9 @@ pub fn Labels.of(shared: Shared, source: Source, profile: u64) -> Labels {
         let right = bound_names(bindings, .Right, kind, style, layout)[0].clone()
         labels.side = "$left/$right"
         labels.smash = "tap "
+        labels.flick = "tap "
+        labels.forward = labels.side.clone()
+        labels.across = labels.side.clone()
         labels.facing = "Forward and back: ${labels.side}"
         if bindings.keys.get_view(.Modifier) is .Some(keys) {
             if !keys.is_empty() { labels.tilt = "${keys[0].label(layout)} + " }

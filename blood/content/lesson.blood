@@ -1,0 +1,278 @@
+/// The lessons of the tutorial: where everyone stands, what the partner does, what has to happen, and what usually goes
+/// wrong instead. `view.Attempt` watches for both.
+namespace content
+
+/// Something the simulation can see happen. The player is the first fighter and the partner the second. A deed is a step
+/// to do in one lesson, and what ends the try in another.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Deed {
+    /// For a quarter of a second, so that a slow flick is not taken for one.
+    Walk,
+    Dash,
+    /// A dash that turns back into the opposite one.
+    DashBack,
+    Run,
+    /// For a third of a second.
+    Crouch,
+    ShortHop,
+    FullHop,
+    FastFall,
+    Land,
+    /// Drops through a platform.
+    Drop,
+    /// An attack of the player lands: one of `with`, or any when it is empty.
+    Strike,
+    /// The partner's shield stops an attack.
+    Blocked,
+    /// The player grabs the partner.
+    Catch,
+    /// The partner got out of the combo.
+    Loose,
+    /// The partner loses the stock.
+    Knockout,
+    /// The partner is back on the stage or on a ledge.
+    Escape,
+    /// An attack of the partner lands.
+    Struck,
+    /// The partner grabs the player.
+    Held,
+    /// The player's shield stops an attack.
+    Block,
+    Parry,
+    /// An attack goes through the player, who is dodging.
+    Dodge,
+    /// Back on the stage after a hit that should have taken the stock.
+    Survive,
+    Tech,
+    /// Falls on the floor without a tech.
+    Floored,
+    /// Back on the stage or on a ledge, from beyond the edge.
+    Return,
+    /// Each way up from a ledge, once it is over.
+    LedgeStand,
+    LedgeRoll,
+    LedgeJump,
+    /// The player loses the stock.
+    Fall,
+}
+
+priv const DEEDS: [str; 29] = [
+    "Walk", "Dash", "DashBack", "Run", "Crouch", "ShortHop", "FullHop", "FastFall", "Land", "Drop", "Strike", "Blocked", "Catch",
+    "Loose", "Knockout", "Escape", "Struck", "Held", "Block", "Parry", "Dodge", "Survive", "Tech", "Floored", "Return",
+    "LedgeStand", "LedgeRoll", "LedgeJump", "Fall",
+]
+
+/// One thing to do.
+pub struct LessonStep {
+    pub does: Deed
+    /// Indices into `FighterDef.moves`, for `Deed.Strike`.
+    pub with: Vec<u8>
+    /// How many times.
+    pub times: u8
+    /// How, with the buttons between braces: "{jump}, and let go at once".
+    pub press: str
+}
+
+/// What ends a try, and the advice that goes with it.
+pub struct Slip { pub on: Deed, pub with: Vec<u8>, pub why: str }
+
+pub struct Lesson {
+    pub name: str
+    /// What to do, in one sentence.
+    pub goal: str
+    /// Why, or when.
+    pub tip: str
+    /// Index into [[CHAPTERS]].
+    pub chapter: u64
+    /// Indices into `GameData.fighters`: the player, then the partner.
+    pub cast: [u8; 2]
+    pub form: Form
+    /// Off every floor, a fighter starts in the air.
+    pub at: [sim.Vec2; 2]
+    pub percents: [u16; 2]
+    pub steps: Vec<LessonStep>
+    pub slips: Vec<Slip>
+    /// Ticks after which the try starts again, 0 for never, and what to say then.
+    pub time: u16
+    pub late: str
+    /// The inputs of the partner, one per tick.
+    pub partner: Vec<sim.Input>
+    /// The inputs that do it, and those of the usual mistake, for the tests.
+    pub demo: Vec<sim.Input>
+    pub mistake: Vec<sim.Input>
+}
+
+/// The files of `data/lessons`, in order, and their titles.
+priv const CHAPTER_FILES: [str; 3] = ["move", "fight", "survive"]
+pub const CHAPTERS: [str; 3] = ["Move", "Fight", "Survive"]
+
+/// The match a lesson is played in: training, on the first stage.
+pub fn Content.lesson_setup(c: Content, lesson: Lesson) -> sim.MatchSetup {
+    sim.MatchSetup {
+        stage: c.stage_in(0, lesson.form),
+        rules: sim.Rules { training: true },
+        entrants: [
+            .Some(sim.Entrant { fighter: lesson.cast[0] }),
+            .Some(sim.Entrant { fighter: lesson.cast[1] }),
+            .None,
+            .None,
+        ],
+        seed: 1,
+    }
+}
+
+/// Puts both fighters where the lesson starts, face to face.
+pub fn Lesson.place(l: Lesson, data: sim.GameData, mut state: sim.MatchState) {
+    let stage: view sim.StageDef = data.stages[state.stage]
+    for i in 0..2u64 {
+        let at = l.at[i]
+        let f = state.fighters[i]
+        f.pos = at
+        f.last_pos = at
+        f.facing = if l.at[1 - i].x >= at.x { 1.0 } else { -1.0 }
+        f.percent = l.percents[i].to_f32()
+        f.floor = sim.NONE
+        for k in 0..stage.floors.len() {
+            let floor = stage.floors[k]
+            if at.y == floor.y && at.x >= floor.x0 && at.x <= floor.x1 { f.floor = k.to_u8() }
+        }
+        f.go_neutral()
+        state.fighters[i] = f
+    }
+}
+
+// ---------------------------------------------------------------- file
+
+priv struct LessonsFile { lessons: Vec<LessonFile> }
+
+priv struct StepFile { does: Deed, with: Vec<str>, times: u8, press: str }
+
+priv struct SlipFile { on: Deed, with: Vec<str>, why: str }
+
+priv struct LessonFile {
+    name: str
+    goal: str
+    tip: str
+    /// Fighters, as named in the roster.
+    cast: (str, str)
+    form: Form
+    at: (sim.Vec2, sim.Vec2)
+    percents: (u16, u16)
+    steps: Vec<StepFile>
+    slips: Vec<SlipFile>
+    time: u16
+    late: str
+    partner: Vec<Stretch>
+    demo: Vec<Stretch>
+    mistake: Vec<Stretch>
+}
+
+impl Read for Deed { fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "Deed", DEEDS)? } }
+impl Read for Form { fn read(v: ron.Value) -> Self fails { ron.Bad } { plain_variant(v, "Form", ["Original", "Flat", "Two", "Three"])? } }
+
+impl Read for StepFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("StepFile", ["does", "with", "times", "press"], ["does", "press"])?
+        StepFile { does: need(v, "does")?, with: opt(v, "with", [])?, times: opt(v, "times", 1)?, press: need(v, "press")? }
+    }
+}
+
+impl Read for SlipFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("SlipFile", ["on", "with", "why"], ["on", "why"])?
+        SlipFile { on: need(v, "on")?, with: opt(v, "with", [])?, why: need(v, "why")? }
+    }
+}
+
+impl Read for LessonFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields(
+            "LessonFile",
+            ["name", "goal", "tip", "cast", "form", "at", "percents", "steps", "slips", "time", "late", "partner", "demo", "mistake"],
+            ["name", "goal", "tip", "cast", "at", "steps", "demo", "mistake"],
+        )?
+        LessonFile {
+            name: need(v, "name")?,
+            goal: need(v, "goal")?,
+            tip: need(v, "tip")?,
+            cast: need(v, "cast")?,
+            form: opt(v, "form", Form.Flat)?,
+            at: need(v, "at")?,
+            percents: opt(v, "percents", (0u16, 0u16))?,
+            steps: need(v, "steps")?,
+            slips: opt(v, "slips", [])?,
+            time: opt(v, "time", 0)?,
+            late: opt(v, "late", "")?,
+            partner: opt(v, "partner", [])?,
+            demo: need(v, "demo")?,
+            mistake: need(v, "mistake")?,
+        }
+    }
+}
+
+impl Read for LessonsFile {
+    fn read(v: ron.Value) -> Self fails { ron.Bad } {
+        v.check_fields("LessonsFile", ["lessons"], ["lessons"])?
+        LessonsFile { lessons: need(v, "lessons")? }
+    }
+}
+
+/// One input per tick.
+priv fn unrolled(held: [Stretch]) -> Vec<sim.Input> {
+    let out: Vec<sim.Input> = []
+    for h in held { for _ in 0..h.ticks { out.push(h.input) } }
+    out
+}
+
+/// The moves with these names.
+priv fn named_moves(names: [str], moves: [str], field: str, report: Report) -> Vec<u8> fails { Error } {
+    let out: Vec<u8> = []
+    for name in names { out.push(find(moves, name, field, "move", report)?) }
+    out
+}
+
+/// Every lesson, chapter after chapter.
+priv fn load_lessons(root: str, fighters: [FighterLook], roster: [str]) -> Vec<Lesson> needs { std.sys.Fs } fails { Error } {
+    let out: Vec<Lesson> = []
+    for chapter in 0..CHAPTER_FILES.len {
+        let report = Report { file: std.path.join(root, "data/lessons/${CHAPTER_FILES[chapter]}.ron") }
+        let file: LessonsFile = parse(report)?
+        for i in 0..file.lessons.len() {
+            let l: view LessonFile = file.lessons[i]
+            let at = "lessons[$i]"
+            for other in out { check(report, other.name != l.name, "$at.name", "is used twice")? }
+            check(report, !l.steps.is_empty() && l.steps.len() <= MOST_LESSON_STEPS, "$at.steps", "a lesson has 1 to $MOST_LESSON_STEPS steps")?
+            check(report, l.time == 0 || !l.late.is_empty(), "$at.late", "says why the try starts again")?
+            let player = find(roster, l.cast.0, "$at.cast", "fighter", report)?
+            let partner = find(roster, l.cast.1, "$at.cast", "fighter", report)?
+            let steps: Vec<LessonStep> = []
+            for s in l.steps {
+                check(report, s.times > 0, "$at.steps", "a step is done at least once")?
+                steps.push(LessonStep { does: s.does, with: named_moves(s.with, fighters[player].moves, "$at.steps", report)?, times: s.times, press: s.press.clone() })
+            }
+            let slips: Vec<Slip> = []
+            for s in l.slips { slips.push(Slip { on: s.on, with: named_moves(s.with, fighters[player].moves, "$at.slips", report)?, why: s.why.clone() }) }
+            out.push(Lesson {
+                name: l.name.clone(),
+                goal: l.goal.clone(),
+                tip: l.tip.clone(),
+                chapter,
+                cast: [player, partner],
+                form: l.form,
+                at: [l.at.0, l.at.1],
+                percents: [l.percents.0, l.percents.1],
+                steps,
+                slips,
+                time: l.time,
+                late: l.late.clone(),
+                partner: unrolled(l.partner),
+                demo: unrolled(l.demo),
+                mistake: unrolled(l.mistake),
+            })
+        }
+    }
+    out
+}
+
+/// What the card of a lesson has room for.
+pub const MOST_LESSON_STEPS: u64 = 3

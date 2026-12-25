@@ -1,7 +1,7 @@
 /// Captures and benchmarks without a window.
 namespace game
 
-pub const SCENES: [str; 22] = [
+pub const SCENES: [str; 24] = [
     "title",
     "menu",
     "rules",
@@ -13,6 +13,8 @@ pub const SCENES: [str; 22] = [
     "replays",
     "combos",
     "trial",
+    "tutorial",
+    "lesson",
     "versus",
     "match",
     "training",
@@ -83,6 +85,7 @@ priv fn play_page(mut app: App, mut page: Play, mut list: draw.DrawList, size: [
 pub fn screenshot(path: str, scene: str, tick: Option<u32>, lineup: Option<MatchOptions>, size: [u32; 2]) needs { System, platform.Sdl, render.Gpu } fails { Failure } {
     let known = false
     for s in SCENES { if s == scene { known = true } }
+    if scene.starts_with("lesson-") && read_number(scene[7..]) is .Some(_) { known = true }
     if !known { fail Failure { why: "unknown scene ${scene}: there are ${scene_list(", ")}" } }
     let Loaded { content, image, reaches, .. } = load_all(cache_dir())?
     let (instance, renderer) = start_renderer(image, size)?
@@ -128,6 +131,12 @@ priv fn stage_scene(mut app: App, mut list: draw.DrawList, scene: str, tick: Opt
             choice.route = app.shared.content.routes[choice.fighter].len() - 1
             app.open(.Trial(choice))
             app.page.play[0].begin(mut app.shared, true)
+        },
+        "tutorial" => app.open(.Tutorial),
+        _ if scene.starts_with("lesson") => {
+            // The demonstration of the first one, or of the one whose number follows.
+            let number = if scene.len() > 7 { read_number(scene[7..]) ?? 1 } else { 1 }
+            app.open(.Lesson(std.num.clamp(number, 1, app.shared.content.lessons.len()) - 1))
         },
         "versus" => {
             ticks = tick ?? 45
