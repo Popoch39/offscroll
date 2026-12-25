@@ -138,7 +138,7 @@ priv const PINS: [(str, u64); 8] = [
     ),
     (
         "Kawara",
-        17733962679383948118,
+        7605974946332704521,
     ),
     (
         "Unfinished Scroll",
