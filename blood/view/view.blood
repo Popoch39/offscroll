@@ -217,6 +217,7 @@ fn View.advance(mut v: View, content: content.Content, alpha: f32, dt: f32, size
             dt,
             rival: v.nearest_rival(i),
             quiet: v.is_quiet(i),
+            opening: v.opening(alpha),
         }
         v.actors[i].puppet.arm(sim.quills_left(content.game, v.now, i.to_u8()))
         v.actors[i].puppet.light(v.now.fighters[i].rows)
@@ -262,6 +263,12 @@ priv fn View.nearest_rival(mut v: View, i: u64) -> Option<[f32; 2]> {
     }
     v.actors[i].life.rival = found
     if found is .Some(k) { .Some(v.actors[k.to_u64()].head) } else { .None }
+}
+
+/// Ticks since the fighters came on stage, while they wait for the match to begin. Sudden death has no time for that.
+priv fn View.opening(v: View, alpha: f32) -> Option<f32> {
+    if v.now.phase != sim.Phase.Countdown || v.now.sudden_death { return .None }
+    .Some((v.now.phase_ticks.to_f32() - 1.0 + alpha).max(0.0))
 }
 
 /// Nobody else is blinking.

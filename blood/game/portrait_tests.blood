@@ -1,0 +1,56 @@
+/// The fighters of the menus, through the real clips.
+namespace game
+
+priv fn clip_of(content: content.Content, fighter: u64, name: str) -> Option<rig.ClipId> { content.fighters[fighter].rig.clip(name) }
+
+test "nobody idles before a match" {
+    provide { std.sys.Host } {
+        let content = content.load("..")?
+        for fighter in 0..content.fighters.len() {
+            let p = Portrait.acting(content, fighter, "versus")
+            let at_rest = Portrait.new(content, fighter, .Idle)
+            assert p.act is .Some(act) && Option.Some(act.clip) == clip_of(content, fighter, "versus")
+            // Half of the time the card stays.
+            for _ in 0..39 {
+                p.update(content, 1.0 / 60.0)
+                at_rest.update(content, 1.0 / 60.0)
+            }
+            assert p.pose.values != at_rest.pose.values
+        }
+    }
+}
+
+test "a victory flows into its loop and never stops" {
+    provide { std.sys.Host } {
+        let content = content.load("..")?
+        for fighter in 0..content.fighters.len() {
+            for name in ["win_a", "win_b"] {
+                let p = Portrait.acting(content, fighter, name)
+                let before = p.pose.values
+                for _ in 0..900 {
+                    p.update(content, 1.0 / 60.0)
+                    assert p.pose.values != before
+                    before = p.pose.values
+                }
+                assert p.act is .Some(act) && Option.Some(act.clip) == clip_of(content, fighter, "${name}_on")
+            }
+        }
+    }
+}
+
+test "one match out of two shows the other victory" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let plan = bench_plan(app.shared.content)
+        for (seed, name) in [(6u64, "win_a"), (7, "win_b")] {
+            plan.setup.seed = seed
+            let state = sim.new_match(app.shared.content.game, plan.setup)
+            state.phase = .Over
+            state.winner = 0
+            let page = ResultsPage.new(app.shared.content, Outcome { plan, state, replay: .None, online: false })
+            let winner = page.portraits[0]
+            assert winner.act is .Some(act) && Option.Some(act.clip) == clip_of(app.shared.content, winner.fighter, name)
+        }
+        app.close()
+    }
+}

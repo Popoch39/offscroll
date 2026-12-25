@@ -4,10 +4,11 @@
 namespace view
 
 /// The clips a fighter plays on its own, in `data/clips/<fighter>_life.ron`: two for a long wait, one for a stock it took,
-/// one for a return from far away.
-const OWN_CLIPS: [str; 4] = ["wait_a", "wait_b", "pride", "relief"]
+/// one for a return from far away, and its entrance while the match counts down.
+const OWN_CLIPS: [str; 5] = ["wait_a", "wait_b", "pride", "relief", "enter"]
 const PRIDE: u8 = 2
 const RELIEF: u8 = 3
+const ENTER: u8 = 4
 
 /// Seconds without a word from the player before the hands get busy, the first time, then between two times.
 const PATIENCE: (f32, f32) = (4.5, 7.0)
@@ -38,6 +39,8 @@ struct Mood {
     waits: bool
     /// The facing changed on this frame.
     turned: bool
+    /// Ticks since the match began to count down, until it lets the players go.
+    opening: Option<f32>
 }
 
 @derive(Copy)
@@ -51,7 +54,7 @@ struct Act {
 
 pub struct Life {
     dice: Dice
-    clips: [Option<rig.ClipId>; 4]
+    clips: [Option<rig.ClipId>; 5]
     /// The opponent it watches.
     rival: Option<u8>
     /// How much the gaze holds the head, 0 to 1.
@@ -79,13 +82,15 @@ pub struct Life {
     /// A reaction and the seconds it can still wait.
     due: Option<(u8, f32)> = .None
     strayed: bool = false
+    /// The player touched something during the entrance, which ends it for good.
+    hurried: bool = false
 }
 
 fn Life.new(slot: u8, look: content.FighterLook) -> Life {
     let dice = Dice.new(0x9E37_79B9u32.wrapping_mul(slot.to_u32() * 2 + 3))
     // The first numbers of neighbouring seeds look alike.
     for _ in 0..8 { let _ = dice.unit() }
-    let clips: [Option<rig.ClipId>; 4] = [.None; 4]
+    let clips: [Option<rig.ClipId>; 5] = [.None; 5]
     for i in 0..OWN_CLIPS.len() { clips[i] = look.rig.clip(OWN_CLIPS[i]) }
     Life {
         clips,
@@ -106,6 +111,7 @@ fn Life.reset(mut l: Life) {
     l.act = .None
     l.due = .None
     l.strayed = false
+    l.hurried = false
     l.waited = 0.0
 }
 
@@ -180,6 +186,13 @@ priv fn Life.stray(mut l: Life, f: sim.Fighter, floors: [sim.Floor]) {
 /// The hands of a fighter that waits, and its reactions.
 priv fn Life.busy(mut l: Life, look: content.FighterLook, f: sim.Fighter, mood: Mood, mut pose: rig.Pose, dt: f32) {
     let free = mood.waits && hands_off(f) && f.hitlag == 0
+    if mood.opening is .Some(tick) {
+        if !free { l.hurried = true }
+        l.waited = 0.0
+        l.act = if l.hurried { .None } else { l.entrance(look, tick) }
+        if l.act is .Some(act) { look.rig.overlay(mut pose, act.clip, act.tick, l.presence()) }
+        return
+    }
     if l.due is .Some((which, left)) {
         if free {
             l.due = .None
@@ -218,10 +231,18 @@ priv fn Life.play(mut l: Life, look: content.FighterLook, which: u8) {
     l.act = .Some(Act { which, clip, tick: 0.0, len: look.rig.clip_info(clip).len.to_f32() })
 }
 
-/// How much of the body the current clip has: it comes and goes without a jump.
+/// The entrance follows the clock of the match, so that a replay shows the same moment of it.
+priv fn Life.entrance(l: Life, look: content.FighterLook, tick: f32) -> Option<Act> {
+    let .Some(clip) = l.clips[ENTER.to_u64()] else { return .None }
+    let len = look.rig.clip_info(clip).len.to_f32()
+    if tick < len { .Some(Act { which: ENTER, clip, tick, len }) } else { .None }
+}
+
+/// How much of the body the current clip has: it comes and goes without a jump. An entrance has nothing to come from.
 fn Life.presence(l: Life) -> f32 {
     let .Some(act) = l.act else { return 0.0 }
-    smoothstep(0.0, 9.0, act.tick) * smoothstep(0.0, 12.0, act.len - act.tick)
+    let come = if act.which == ENTER { 1.0 } else { smoothstep(0.0, 9.0, act.tick) }
+    come * smoothstep(0.0, 12.0, act.len - act.tick)
 }
 
 /// The share of the way to go in `dt` seconds at this rate.

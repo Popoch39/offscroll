@@ -39,6 +39,8 @@ pub struct Actor {
     /// What it does on its own, and the pose without it.
     life: Life
     plain: rig.Pose
+    /// Tick of its entrance last shown, for cues.
+    entered: f32
     /// Its head on screen, in paint space, for those who watch it.
     pub head: [f32; 2]
     /// Stretch along the flight of a launched body: its direction times its strength.
@@ -108,6 +110,8 @@ pub struct Moment {
     pub rival: Option<[f32; 2]>
     /// Nobody else has just blinked.
     pub quiet: bool
+    /// Ticks since the fighters came on stage, until the match lets them go.
+    pub opening: Option<f32>
 }
 
 /// Position between two ticks. A fighter that was put somewhere goes there at once.
@@ -147,6 +151,7 @@ pub fn Actor.new(slot: u8, look: content.FighterLook, atlas: draw.Atlas, f: sim.
         pose,
         life: Life.new(slot, look),
         plain: pose,
+        entered: -1.0,
         head: add(paint(f.pos), [0.0, -300.0]),
         at: paint(f.pos),
         facing: f.facing,
@@ -201,6 +206,7 @@ pub fn Actor.reset(mut a: Actor, mut fx: Effects) {
     a.limp.stiffen()
     a.supple.settle()
     a.life.reset()
+    a.entered = -1.0
     a.smear = [0.0; 2]
     a.crush = [0.0; 2]
     a.dye_left = 0.0
@@ -402,8 +408,14 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
     a.shown = alpha
     let tick = look.timelines[to.anim].tick(frame)
     a.paint_limbs(look, to.anim, tick, mut fx)
-    a.play_cues(look, to.anim, tick, def.attributes.weight, (f.action_serial, f.mv), f.grounded(), mut fx)
+    let own_dust = to.anim >= sim.Anim.COUNT || to.anim == sim.Anim.Run.index()
+    let dash = (f.action_serial, f.mv)
+    a.play_cues(look, look.clips[to.anim], (a.tick, tick), own_dust, def.attributes.weight, dash, f.grounded(), mut fx)
     a.tick = tick
+    if a.life.act is .Some(act) && act.which == ENTER {
+        a.play_cues(look, act.clip, (a.entered, act.tick), true, def.attributes.weight, dash, f.grounded(), mut fx)
+        a.entered = act.tick
+    }
     if a.slip is .Some((serial, mv)) && (serial != f.action_serial || mv != f.mv || f.action != sim.Action.Move) {
         a.end_slip(mut fx)
     }
@@ -419,7 +431,7 @@ fn Actor.live(mut a: Actor, m: Moment, look: content.FighterLook, anim: u64, tur
     let rival: Option<[f32; 2]> = .None
     if m.rival is .Some(at) { rival = .Some([(at[0] - a.at[0]) * a.facing, at[1] - a.at[1]]) }
     let waits = m.now.action == sim.Action.Idle && anim == sim.Anim.Idle.index()
-    a.life.step(look, m.now, m.floors, Mood { rival, quiet: m.quiet, waits, turned }, mut a.pose, dt)
+    a.life.step(look, m.now, m.floors, Mood { rival, quiet: m.quiet, waits, turned, opening: m.opening }, mut a.pose, dt)
     let head = look.rig.point(a.plain, "head").unwrap_or([0.0, -300.0])
     a.head = [a.at[0] + head[0] * a.facing, a.at[1] + head[1]]
 }
@@ -547,21 +559,22 @@ fn Actor.paint_limbs(mut a: Actor, look: content.FighterLook, anim: u64, tick: f
 }
 
 /// Effects written next to the clip. Steps, jumps and landings come from the simulation's events instead.
-fn Actor.play_cues(
+priv fn Actor.play_cues(
     mut a: Actor,
     look: content.FighterLook,
-    anim: u64,
-    tick: f32,
+    clip: rig.ClipId,
+    // The ticks of the clip on the last frame and on this one.
+    ticks: (f32, f32),
+    own_dust: bool,
     weight: f32,
     dash: (u16, u8),
     grounded: bool,
     mut fx: Effects,
 ) {
-    let info = look.rig.clip_info(look.clips[anim])
-    let own_dust = anim >= sim.Anim.COUNT || anim == sim.Anim.Run.index()
+    let info = look.rig.clip_info(clip)
     for cue in info.cues {
         let every = if info.looping { info.len.to_f32() } else { std.f32.MAX }
-        if !passes(a.tick, tick, cue.tick, every) {
+        if !passes(ticks.0, ticks.1, cue.tick, every) {
             continue
         }
         let heavy = bulk(weight)

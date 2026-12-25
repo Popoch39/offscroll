@@ -7,13 +7,43 @@ pub struct Portrait {
     pub frame: f32
     pub pose: rig.Pose
     pub puppet: rig.Puppet
+    /// Plays instead of `anim`.
+    pub act: Option<Act> = .None
+    /// The end of the clip before `act`, still leaving the body.
+    left: Option<rig.Pose> = .None
     /// Left, top and right edges of everything the animation paints, with the feet at (0, 0), facing right.
     pub reach: [f32; 3]
 }
 
+/// A clip of `data/clips/<fighter>_life.ron`, which only menus show, and the one that follows it for as long as the page
+/// is open.
+@derive(Copy)
+pub struct Act {
+    pub clip: rig.ClipId
+    pub next: Option<rig.ClipId>
+}
+
+/// What follows a clip has its name and this.
+priv const NEXT: str = "_on"
+/// Ticks the body takes to flow from one clip into the next.
+priv const FLOW: f32 = 12.0
+
 pub fn Portrait.new(content: content.Content, fighter: u64, anim: sim.Anim) -> Portrait {
-    let p = Portrait.at_rest(content, fighter, anim)
-    let measured = Portrait.at_rest(content, fighter, anim)
+    Portrait.ready(content, Portrait.at_rest(content, fighter, anim), Portrait.at_rest(content, fighter, anim))
+}
+
+/// A fighter that plays its own clip of this name.
+pub fn Portrait.acting(content: content.Content, fighter: u64, name: str) -> Portrait {
+    let r: view rig.Rig = content.fighters[fighter].rig
+    let act: Option<Act> = if r.clip(name) is .Some(clip) { .Some(Act { clip, next: r.clip("$name${NEXT}") }) } else { .None }
+    let p = Portrait.at_rest(content, fighter, .Idle)
+    let measured = Portrait.at_rest(content, fighter, .Idle)
+    p.act = act
+    measured.act = act
+    Portrait.ready(content, move p, move measured)
+}
+
+priv fn Portrait.ready(content: content.Content, move p: Portrait, move measured: Portrait) -> Portrait {
     p.reach = measured.measure(content)
     p.update(content, 0.0)
     p
@@ -34,6 +64,11 @@ priv fn Portrait.at_rest(content: content.Content, fighter: u64, anim: sim.Anim)
 priv fn Portrait.measure(mut p: Portrait, content: content.Content) -> [f32; 3] {
     let step: f32 = 4.0
     let frames = content.game.fighters[p.fighter].animations[p.anim.index()].frames
+    if p.act is .Some(act) {
+        let r: view rig.Rig = content.fighters[p.fighter].rig
+        frames = r.clip_info(act.clip).len
+        if act.next is .Some(next) { frames += r.clip_info(next).len }
+    }
     let list = draw.DrawList.new()
     // Far enough back that nothing is outside the view.
     list.begin(draw.View { center: [0.0, 0.0], zoom: 0.1, size: [2560.0, 1440.0], time: 0.0 })
@@ -63,11 +98,41 @@ pub fn Portrait.draw_centred(p: Portrait, content: content.Content, mut list: dr
 
 /// Plays another animation once, then goes back to breathing.
 pub fn Portrait.play(mut p: Portrait, anim: sim.Anim) {
+    p.act = .None
     p.anim = anim
     p.frame = 1.0
 }
 
 pub fn Portrait.update(mut p: Portrait, content: content.Content, dt: f32) {
+    if p.act is .Some(act) {
+        p.perform(content, act, dt)
+    } else {
+        p.animate(content, dt)
+    }
+    let motion = rig.Motion { position: [0.0, 0.0], facing: 1.0, ground: .Some(0.0) }
+    p.puppet.step(content.fighters[p.fighter].rig, p.pose, motion, dt)
+}
+
+priv fn Portrait.perform(mut p: Portrait, content: content.Content, playing: Act, dt: f32) {
+    let r: view rig.Rig = content.fighters[p.fighter].rig
+    let act = playing
+    p.frame += dt * 60.0
+    let len = r.clip_info(act.clip).len.to_f32()
+    if act.next is .Some(next) && p.frame >= len {
+        r.sample(act.clip, len, mut p.pose)
+        p.frame = 1.0 + p.frame - len
+        p.left = .Some(p.pose)
+        act = Act { clip: next, next: .None }
+    }
+    r.sample(act.clip, p.frame - 1.0, mut p.pose)
+    if p.left is .Some(left) {
+        let t = (p.frame - 1.0) / FLOW
+        if t < 1.0 { p.pose.blend(left, t) } else { p.left = .None }
+    }
+    p.act = .Some(act)
+}
+
+priv fn Portrait.animate(mut p: Portrait, content: content.Content, dt: f32) {
     let look = content.fighters[p.fighter]
     let animation = content.game.fighters[p.fighter].animations[p.anim.index()]
     let length = std.num.max(animation.frames, 1).to_f32()
@@ -82,7 +147,6 @@ pub fn Portrait.update(mut p: Portrait, content: content.Content, dt: f32) {
         }
     }
     look.sample(sim.Pose { anim: p.anim.index(), frame: p.frame }, mut p.pose)
-    p.puppet.step(look.rig, p.pose, rig.Motion { position: [0.0, 0.0], facing: 1.0, ground: .Some(0.0) }, dt)
 }
 
 /// Feet at `at`. The pigment is the slot of the list to paint with.
