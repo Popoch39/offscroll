@@ -85,8 +85,19 @@ test "every recording starts and ends without a click" {
     }
 }
 
-priv fn everything_in_blocks(block: u64) -> Vec<f32> needs { std.tasks.Tasks } {
-    let (control, mixer) = mixer(LOW_RATE)
+/// Like `mixer`, with recordings that several mixers share: making them takes longer than most tests.
+fn mixer_with(recordings: [u8]) -> (Control, Mixer) {
+    let (control, mixer, ready) = silent_mixer(LOW_RATE)
+    deliver(move ready, Bank.read(std.ReadMap.from_vec(recordings.to_vec()), LOW_RATE.to_f32(), 0) ?? Bank.empty())
+    mixer.take_recordings()
+    (move control, move mixer)
+}
+
+/// What `mixer_with` plays.
+fn recordings() -> std.bytes.Bytes needs { std.tasks.Tasks } { record_all(LOW_RATE.to_f32(), 0) }
+
+priv fn everything_in_blocks(recordings: [u8], block: u64) -> Vec<f32> {
+    let (control, mixer) = mixer_with(recordings)
     control.music(.Some(.Scroll))
     play_everything(mut control)
     let out = seconds(mut mixer, 4.0, block)
@@ -97,9 +108,10 @@ priv fn everything_in_blocks(block: u64) -> Vec<f32> needs { std.tasks.Tasks } {
 
 test "the size of the blocks changes nothing" {
     provide { std.tasks.PoolTasks } {
-        let reference = everything_in_blocks(1024)
+        let made = recordings()
+        let reference = everything_in_blocks(made.view_of(), 1024)
         for block in [1u64, 77, 128] {
-            let other = everything_in_blocks(block)
+            let other = everything_in_blocks(made.view_of(), block)
             for i in 0..reference.len() { assert other[i] == reference[i] }
         }
     }
