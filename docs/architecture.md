@@ -118,7 +118,7 @@ often costs the processor more, so draw effects of one kind together.
 `App.frame_limit` decides, before each turn of `game.loop_window`. A match that moves, online or not, is drawn as often as the
 player's own limit allows, and by default there is none. Anything else (menus, results, a local pause, a frozen training) is
 drawn no more often than the display shows, unless the player asks for less: 60 times a second at least, and 240 when the
-display does not tell its rate. The rate is read on every turn, because the window can move to another display.
+display does not tell its rate. The rate is read again on each of these turns, because the window can move to another display.
 
 ## Who can play together online
 
