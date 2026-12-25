@@ -1,0 +1,406 @@
+/// Training as a laboratory: recordings of the dummy, its replies, and situations to come back to.
+namespace game
+
+/// The dummy at each tick.
+@derive(Copy, Eq)
+priv struct Trace { action: sim.Action, x: f32, y: f32 }
+
+priv fn trace_of(app: App) -> Trace {
+    let f: view sim.Fighter = shown_state(app).fighters[1]
+    Trace { action: f.action, x: f.pos.x, y: f.pos.y }
+}
+
+/// One press, without the wait of `press`.
+priv fn tap(mut app: App, button: input.PadButton) needs { System, Pump } {
+    hold(mut app, button, true)
+    frames(mut app, 1)
+    hold(mut app, button, false)
+}
+
+/// Both shoulders, then this button.
+priv fn chord(mut app: App, button: input.PadButton) needs { System, Pump } {
+    hold(mut app, .LeftShoulder, true)
+    hold(mut app, .RightShoulder, true)
+    frames(mut app, 1)
+    tap(mut app, button)
+    hold(mut app, .LeftShoulder, false)
+    hold(mut app, .RightShoulder, false)
+}
+
+/// Runs right, jumps, and attacks on the way down, for 80 ticks.
+priv fn act_out(mut app: App, tick: u64) {
+    app.shared.devices.axis(1, .LeftX, if tick < 25 { 32767 } else { 0 })
+    if tick == 15 { hold(mut app, .West, true) }
+    if tick == 20 { hold(mut app, .West, false) }
+    if tick == 30 { hold(mut app, .South, true) }
+    if tick == 33 { hold(mut app, .South, false) }
+}
+
+test "a controller alone records the dummy, which does the same again" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, true)
+        press(mut app, .RightStick)
+        press(mut app, .LeftStick)
+        assert shown_play(app).bout.dummy.is_recording()
+        let mine = shown_state(app).fighters[0].pos
+        let shown: Vec<Trace> = []
+        for tick in 0..80u64 {
+            act_out(mut app, tick)
+            frames(mut app, 1)
+            shown.push(trace_of(app))
+        }
+        press(mut app, .LeftStick)
+        assert !shown_play(app).bout.dummy.is_recording()
+        // The player's own fighter waited.
+        assert shown_state(app).fighters[0].pos == mine
+        assert shown.any({ t => t.action == .JumpSquat }) && shown.any({ t => t.action == .Move })
+        // Back to where the recording began, then B with both shoulders.
+        press(mut app, .Back)
+        let start = trace_of(app)
+        chord(mut app, .East)
+        let left: u64 = 10
+        while trace_of(app) == start && left > 0 {
+            frames(mut app, 1)
+            left -= 1
+        }
+        let first = shown.find_index({ t => t != start }) ?? 0
+        for i in first..80 {
+            assert trace_of(app) == shown[i]
+            frames(mut app, 1)
+        }
+        app.close()
+    }
+}
+
+test "the shortcut fills the five recordings and erases none" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, true)
+        for slot in 0..5u64 {
+            tap(mut app, .LeftStick)
+            frames(mut app, 2)
+            assert shown_play(app).bout.dummy.recording == .Some(slot.to_u8())
+            // Nothing is kept of the time before the first press.
+            tap(mut app, .West)
+            frames(mut app, slot + 3)
+            tap(mut app, .LeftStick)
+            frames(mut app, 2)
+            assert shown_play(app).bout.dummy.takes[slot].inputs.len() >= slot + 3
+            assert shown_play(app).bout.dummy.takes[slot].inputs[0].holds(sim.button.JUMP)
+        }
+        tap(mut app, .LeftStick)
+        frames(mut app, 2)
+        assert !shown_play(app).bout.dummy.is_recording()
+        assert shown_play(app).notice == .Some("No empty recording")
+        app.close()
+    }
+}
+
+test "a controller alone sets everything in the menu" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, true)
+        press(mut app, .Start)
+        // Save the situation, then freeze.
+        for _ in 0..3u64 { press(mut app, .DpadDown) }
+        press(mut app, .South)
+        assert shown_play(app).bout.situation.is_some()
+        for _ in 0..2u64 { press(mut app, .DpadDown) }
+        press(mut app, .South)
+        assert shown_play(app).is_frozen()
+        press(mut app, .South)
+        // The dummy: on wake-up, one step from getting up.
+        press(mut app, .RightShoulder)
+        for _ in 0..4u64 { press(mut app, .DpadDown) }
+        press(mut app, .DpadRight)
+        assert shown_play(app).bout.dummy.drill.reply_to(.Wakeup) == ai.Reply.Do(.RollIn)
+        press(mut app, .DpadDown)
+        press(mut app, .DpadLeft)
+        assert shown_play(app).bout.dummy.drill.reply_to(.Hitstun) == ai.Reply.Play(.Random)
+        // Records the second slot.
+        press(mut app, .RightShoulder)
+        press(mut app, .DpadDown)
+        press(mut app, .South)
+        assert app.page.reads_ticks() && shown_play(app).bout.dummy.recording == .Some(1)
+        press(mut app, .West)
+        // The menu stops it and opens where it was left. Out of the random choice, then again and again.
+        press(mut app, .Start)
+        assert !shown_play(app).bout.dummy.is_recording() && shown_play(app).tab == TAKES_PAGE
+        press(mut app, .DpadDown)
+        press(mut app, .DpadLeft)
+        assert !shown_play(app).bout.dummy.takes[1].enabled
+        for _ in 0..4u64 { press(mut app, .DpadDown) }
+        press(mut app, .DpadRight)
+        assert shown_play(app).bout.dummy.drill.plays == ai.Pick.One(1)
+        press(mut app, .DpadDown)
+        press(mut app, .DpadRight)
+        press(mut app, .DpadDown)
+        press(mut app, .South)
+        assert app.page.reads_ticks() && shown_play(app).bout.dummy.is_playing()
+        // Reloading keeps it playing.
+        press(mut app, .Back)
+        assert shown_play(app).bout.dummy.is_playing()
+        app.close()
+    }
+}
+
+// ---------------------------------------------------------------- situations
+
+/// What only this fighter has is on the stage or on its victim.
+priv fn shows_mechanic(def: sim.FighterDef, state: sim.MatchState) -> bool {
+    match def.mechanic {
+        .Signature { .. } => state.fighters[1].stroke_count() > 0,
+        .Echo { .. } => state.projectiles.any({ p => p.active }),
+        .Threads(_) => state.projectiles.any({ p => p.active && p.thread == .Planted }),
+        .Downhill(_) => state.fighters[0].rows > 0,
+        .None => state.fighters[0].percent > 0.0,
+    }
+}
+
+test "a situation comes back bit for bit, with what each fighter has of its own" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let data: view sim.GameData = app.shared.content.game
+        for fighter in 0..data.fighters.len() {
+            let plan = pair_plan(.Cpu(9), .Cpu(9), sim.Controls {})
+            plan.setup.entrants[0] = .Some(sim.Entrant { fighter: fighter.to_u8() })
+            plan.setup.rules.training = true
+            let bout = Bout.new(data, plan, .None)
+            // A computer seldom keeps a row, so this one just rolls.
+            let rolls = data.fighters[fighter].mechanic is .Downhill(_)
+            while bout.state.tick < 7200 {
+                if rolls {
+                    let buttons: u16 = if bout.state.tick % 120 > 10 { sim.button.SPECIAL } else { 0 }
+                    let roll = sim.Input.new(sim.vec2(-num.signum(bout.state.fighters[0].pos.x), 0.0), buttons)
+                    bout.follow(data, bout.state.tick, [roll, sim.Input {}, sim.Input {}, sim.Input {}])
+                    if shows_mechanic(data.fighters[fighter], bout.state) { break }
+                    continue
+                }
+                let _ = bout.tick_with(data) { _, _ => sim.Input {} }
+                if bout.state.tick > 300 && bout.state.fighters[1].percent > 0.0 && shows_mechanic(data.fighters[fighter], bout.state) { break }
+            }
+            assert shows_mechanic(data.fighters[fighter], bout.state)
+            let saved = bout.state
+            let hash = bout.state.hash()
+            bout.save_situation()
+            for _ in 0..300u64 { bout.follow(data, bout.state.tick, busy_inputs(bout.state.tick)) }
+            let after = bout.state.hash()
+            assert after != hash
+            assert bout.load_situation()
+            assert bout.state.hash() == hash && bout.state == saved
+            // The same inputs then give the same match.
+            for _ in 0..300u64 { bout.follow(data, bout.state.tick, busy_inputs(bout.state.tick)) }
+            assert bout.state.hash() == after
+            // And as often as wanted.
+            assert bout.load_situation() && bout.state.hash() == hash
+            std.sys.Stdio.eprintln("${fighter_name(app.shared.content, fighter.to_u8())}: tick ${saved.tick}, state ${hash}, reloaded ${bout.state.hash()}")
+        }
+        app.close()
+    }
+}
+
+test "one button saves a situation and another reloads it" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, true)
+        app.shared.devices.axis(1, .LeftX, 32767)
+        frames(mut app, 25)
+        app.shared.devices.axis(1, .LeftX, 0)
+        frames(mut app, 60)
+        tap(mut app, .RightStick)
+        frames(mut app, 1)
+        let .Some(saved) = shown_play(app).bout.situation else {
+            assert false
+            return
+        }
+        frames(mut app, 90)
+        hold(mut app, .Back, true)
+        let left: u64 = 6
+        // The frame that reloads plays the next tick too.
+        while shown_state(app).tick > saved.state.tick + 1 && left > 0 {
+            frames(mut app, 1)
+            left -= 1
+        }
+        hold(mut app, .Back, false)
+        assert shown_state(app).tick == saved.state.tick + 1
+        frames(mut app, 60)
+        // The menu goes back to the starting places, and forgets it.
+        press(mut app, .Start)
+        for _ in 0..2u64 { press(mut app, .DpadDown) }
+        press(mut app, .South)
+        assert shown_play(app).bout.situation.is_none() && shown_state(app).tick < 60
+        app.close()
+    }
+}
+
+// ---------------------------------------------------------------- the first possible frame
+
+/// The state before each tick, and the tick on which the reply began.
+priv struct Lesson { states: Vec<sim.MatchState>, locked: u64, began: u64 }
+
+priv fn is_locked(opening: ai.Opening, action: sim.Action) -> bool {
+    match opening {
+        .Wakeup => action is .Bounce,
+        .Hitstun => action is .Hitstun,
+        .Shieldstun => action is .ShieldStun,
+        .Ledge => action is .LedgeSnap,
+    }
+}
+
+/// Reached only after something else: the end of a shield, a landing, or standing up.
+priv fn is_late(opening: ai.Opening, m: ai.Maneuver) -> bool {
+    match opening {
+        .Wakeup => !(m is .Getup | .RollIn | .RollAway | .Attack),
+        .Shieldstun => m is .Grab | .Attack | .SmashDown,
+        _ => false,
+    }
+}
+
+/// Puts the dummy through this opening, `gap` away from its opponent. `.None` when the blow misses.
+priv fn put_through(data: sim.GameData, fighter: u8, opening: ai.Opening, mut dummy: ai.Dummy, m: ai.Maneuver, gap: f32) -> Option<Lesson> {
+    let plan = pair_plan(.Dummy, .Dummy, sim.Controls {})
+    plan.setup.entrants[1] = .Some(sim.Entrant { fighter })
+    plan.setup.rules.training = true
+    let state = sim.new_match(data, plan.setup)
+    // A light blow for what is done standing, a launch for the rest.
+    let light = opening is .Shieldstun || (opening is .Hitstun && m is .Shield | .Grab)
+    if opening is .Ledge {
+        let ledge = data.stages[state.stage].ledges[0]
+        state.fighters[1].pos = sim.vec2(ledge.corner.x - ledge.inward * 3.0, ledge.corner.y - 8.0)
+        state.fighters[1].facing = ledge.inward
+        state.fighters[1].floor = sim.NONE
+        state.fighters[1].start(.Air, 0)
+    } else {
+        // Far from the ledge it is sent to, for a knockdown to end on the stage.
+        let middle: f32 = if opening is .Wakeup { -50.0 } else { 0.0 }
+        state.fighters[0].pos.x = middle - gap * 0.5
+        state.fighters[1].pos.x = middle + gap * 0.5
+        state.fighters[1].percent = if light { 0.0 } else if opening is .Wakeup { 40.0 } else { 70.0 }
+    }
+    for i in 0..2u64 { state.fighters[i].last_pos = state.fighters[i].pos }
+    let events = sim.Events {}
+    let states: Vec<sim.MatchState> = [state]
+    let locked: Option<u64> = .None
+    for tick in 0..600u64 {
+        let blow = if light { sim.Input { buttons: sim.button.ATTACK } } else { sim.Input.new(sim.vec2(1.0, 0.0), sim.button.ATTACK) }
+        let first = if tick == 12 && !(opening is .Ledge) { blow } else { sim.Input {} }
+        let second = dummy.think(data, state, 1)
+        sim.step(data, mut state, [first, second, sim.Input {}, sim.Input {}], mut events)
+        states.push(state)
+        if locked.is_none() && is_locked(opening, state.fighters[1].action) { locked = .Some(tick + 1) }
+        if locked is .Some(since) {
+            if m.begins(states[tick].fighters[1], state.fighters[1]) { return .Some(Lesson { states, locked: since, began: tick }) }
+        }
+    }
+    .None
+}
+
+/// Holding the same input on any earlier tick, by the rules of the match alone, gives nothing.
+priv fn proves_first(data: sim.GameData, l: Lesson, m: ai.Maneuver) -> bool {
+    let events = sim.Events {}
+    for t in l.locked..l.began + 1 {
+        let state = l.states[t]
+        let toward: f32 = if state.fighters[0].pos.x < state.fighters[1].pos.x { -1.0 } else { 1.0 }
+        let input = m.input(state.fighters[1], toward)
+        sim.step(data, mut state, [sim.Input {}, input, sim.Input {}, sim.Input {}], mut events)
+        if m.begins(l.states[t].fighters[1], state.fighters[1]) != (t == l.began) { return false }
+    }
+    true
+}
+
+/// Every fighter gives this reply on the first frame where the rules let it.
+priv fn check_reply(app: App, opening: ai.Opening, reply: ai.Reply, m: ai.Maneuver) needs { std.sys.Stdio } {
+    let data: view sim.GameData = app.shared.content.game
+    let line = "${OPENING_NAMES[opening.index()]}, ${reply_name(opening, reply)}:"
+    for fighter in 0..data.fighters.len() {
+        let drill = ai.Drill { stance: if opening is .Shieldstun { .Shield } else { .Stand } }.with_reply(opening, reply)
+        let lesson: Option<Lesson> = .None
+        let gap: f32 = 8.0
+        while lesson.is_none() && gap < 30.0 {
+            let dummy = ai.Dummy.new(drill, 3)
+            // A take that starts with the same press.
+            for _ in 0..3u64 { dummy.takes[2].inputs.push(m.input(sim.Fighter {}, 1.0)) }
+            lesson = put_through(data, fighter.to_u8(), opening, mut dummy, m, gap)
+            gap += 2.0
+        }
+        let .Some(l) = move lesson else {
+            std.sys.Stdio.eprintln("$line fighter $fighter never does it")
+            assert false
+            return
+        }
+        assert proves_first(data, l, m)
+        let last: u64 = 0
+        for t in 0..l.began + 1 { if is_locked(opening, l.states[t].fighters[1].action) { last = t } }
+        // What comes first starts without delay too.
+        let next = l.states[last + 1].fighters[1].action
+        if opening is .Wakeup && is_late(opening, m) { assert next == .GetupStand }
+        if opening is .Shieldstun && is_late(opening, m) { assert next is .Shield | .ShieldDrop }
+        // Not one free frame in between.
+        if !is_late(opening, m) { assert last == l.began && l.states[l.began + 1].fighters[1].frame <= 1 }
+        line.push(" ${fighter_name(app.shared.content, fighter.to_u8())} +${l.began - last + 1}")
+    }
+    std.sys.Stdio.eprintln(line)
+}
+
+priv const OPENING_NAMES: [str; 4] = ["wake-up", "hitstun", "shieldstun", "ledge"]
+
+priv fn check_opening(opening: ai.Opening) needs { System, platform.Sdl } fails { Failure } {
+    let app = test_app()?
+    for i in 1..opening.reply_count() - ai.TAKES - 1 {
+        let reply = opening.reply_at(i)
+        if reply is .Do(m) { check_reply(app, opening, reply, m) }
+    }
+    let first: ai.Maneuver = if opening is .Wakeup | .Ledge { .Attack } else { .Jump }
+    check_reply(app, opening, .Play(.One(2)), first)
+    check_reply(app, opening, .Play(.Random), first)
+    app.close()
+}
+
+test "the dummy answers on the first possible frame of its wake-up" { provide { TestWorld } { check_opening(.Wakeup)? } }
+
+test "the dummy answers on the first possible frame after hitstun" { provide { TestWorld } { check_opening(.Hitstun)? } }
+
+test "the dummy answers on the first possible frame after shieldstun" { provide { TestWorld } { check_opening(.Shieldstun)? } }
+
+test "the dummy answers on the first possible frame from the ledge" { provide { TestWorld } { check_opening(.Ledge)? } }
+
+// ---------------------------------------------------------------- memory
+
+/// Records, plays, saves and reloads, with a dummy that answers everything.
+priv fn lab_round(mut app: App, mut list: draw.DrawList) needs { System, Pump } {
+    for tick in 0..600u64 {
+        if tick == 5 || tick == 120 { hold(mut app, .LeftStick, true) }
+        if tick == 8 || tick == 123 { hold(mut app, .LeftStick, false) }
+        if tick >= 20 && tick < 100 { act_out(mut app, tick - 20) }
+        if tick == 150 { hold(mut app, .RightStick, true) }
+        if tick == 153 { hold(mut app, .RightStick, false) }
+        if tick == 160 { app.page.play[0].bout.dummy.play() }
+        if tick == 400 { hold(mut app, .Back, true) }
+        if tick == 403 { hold(mut app, .Back, false) }
+        app.update(TEST_FRAME)
+        app.draw(mut list, [2560.0, 1440.0], to_seconds(TEST_FRAME))
+    }
+    // It did all that. The next round records the same slot.
+    let bout: view Bout = app.page.play[0].bout
+    assert !bout.dummy.takes[0].inputs.is_empty() && bout.situation.is_some() && bout.dummy.is_playing()
+    app.page.play[0].bout.dummy.takes[0].inputs.clear()
+}
+
+test "the lab allocates nothing while the match runs" {
+    provide { TestWorld } {
+        let app = test_app()?
+        fight(mut app, true)
+        let drill = ai.Drill { repeats: true }
+        for i in 0..ai.OPENINGS { drill = drill.with_reply(std.arena.Ordinal.of(i), .Play(.Random)) }
+        app.page.play[0].bout.dummy.drill = drill
+        let list = draw.DrawList.new()
+        for _ in 0..4u64 { lab_round(mut app, mut list) }
+        let before = std.perf.heap_allocs()
+        lab_round(mut app, mut list)
+        let made = std.perf.heap_allocs() - before
+        std.sys.Stdio.eprintln("allocations in 600 ticks of the lab: $made")
+        assert made == 0
+        app.close()
+    }
+}

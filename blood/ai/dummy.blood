@@ -41,13 +41,36 @@ pub struct Drill {
     pub stance: Stance = Stance.Stand
     pub influence: Influence = Influence.None
     pub tech: Tech = Tech.Miss
-    /// Air dodges on the first tick it can after each hit.
-    pub air_dodge: bool = false
+    /// By `Opening`. Each is given on the first frame where it can be.
+    pub replies: [Reply; 4] = [Reply.Do(.Getup), Reply.Nothing, Reply.Nothing, Reply.Do(.Getup)]
+    /// What it plays when it is told to, and whether it starts over.
+    pub plays: Pick = Pick.One(0)
+    pub repeats: bool = false
 }
 
-@derive(Copy)
+pub fn Drill.reply_to(d: Drill, opening: Opening) -> Reply { d.replies[opening.index()] }
+
+pub fn Drill.with_reply(d: Drill, opening: Opening, reply: Reply) -> Drill {
+    let other = d
+    other.replies[opening.index()] = reply
+    other
+}
+
 pub struct Dummy {
     pub drill: Drill
+    pub takes: Vec<Take>
+    pub mind: DummyMind
+    /// Slot being recorded, by a player who drives the dummy.
+    pub recording: Option<u8> = .None
+    /// The first input of that take has come.
+    pub started: bool = false
+    /// Side the dummy faced then.
+    priv side: f32 = 1.0
+}
+
+/// What the dummy has in mind during a match. It is part of a situation that the player saves.
+@derive(Copy)
+pub struct DummyMind {
     priv rng: sim.Rng
     priv was_frozen: bool = false
     /// Side of the last attacker, -1 or 1.
@@ -56,102 +79,115 @@ pub struct Dummy {
     priv tech: Tech = Tech.Miss
     /// The tech button went down for this launch.
     priv pressed: bool = false
-    /// Was hit, and has not dodged or landed since.
-    priv owes_dodge: bool = false
     /// Lets a worn shield grow back.
     priv resting: bool = false
+    /// What it has not answered yet, and the action that asked for it.
+    priv owed: Option<Opening> = .None
+    priv noted: u16 = 0
+    /// The take drawn for that answer.
+    priv chosen: Option<u8> = .None
+    /// The take on its way, its next input, and the side it is played to.
+    priv playing: Option<u8> = .None
+    priv at: u16 = 0
+    priv side: f32 = 1.0
+    /// Was told to play takes.
+    priv running: bool = false
 }
 
-pub fn Dummy.new(drill: Drill, seed: u64) -> Dummy { Dummy { drill, rng: sim.Rng.new(seed) } }
+pub fn Dummy.new(drill: Drill, seed: u64) -> Dummy {
+    Dummy {
+        drill,
+        takes: [Take.new(), Take.new(), Take.new(), Take.new(), Take.new()],
+        mind: DummyMind { rng: sim.Rng.new(seed) },
+    }
+}
+
+/// The match starts over, or comes back to a situation where the dummy had this in mind. Its luck goes on, otherwise a
+/// random choice would always be the same one after a reload.
+pub fn Dummy.recall(mut d: Dummy, saved: Option<DummyMind>) {
+    let now = d.mind
+    d.mind = saved ?? DummyMind { rng: now.rng }
+    d.mind.rng = now.rng
+    if d.mind.playing.is_none() { d.mind.running = now.running || (d.drill.repeats && now.playing.is_some()) }
+    if d.started { d.stop_recording() }
+}
 
 /// The input for the next tick.
 pub fn Dummy.think(mut d: Dummy, data: sim.GameData, state: sim.MatchState, me: u8) -> sim.Input {
     let f: view sim.Fighter = state.fighters[me.to_u64()]
     let frozen = f.action is .Hitstun && f.hitlag > 0
-    if frozen && !d.was_frozen { new_hit(mut d, f) }
-    d.was_frozen = frozen
+    if frozen && !d.mind.was_frozen { new_hit(mut d, f) }
+    d.mind.was_frozen = frozen
 
-    d.owes_dodge = match f.action {
-        .Hitstun | .Tumble => d.drill.air_dodge,
-        .Air | .AirJump => d.owes_dodge && d.drill.air_dodge,
-        _ => false,
+    note_opening(mut d, f)
+    if d.mind.owed is .Some(opening) {
+        if answer(mut d, data, state, me, opening) is .Some(input) { return input }
+    } else if d.mind.playing is .Some(slot) {
+        return play_on(mut d, slot)
+    } else if d.mind.running {
+        if next_take(mut d, data, state, me) is .Some(input) { return input }
     }
-    if d.owes_dodge && can_air_dodge(data, state, me) { return sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD) }
 
-    // Down, then released, so a stick or a button held for long is a new press each time.
-    let blink = state.tick % 2 == 0
     match f.action {
         .Hitstun | .Tumble => fly_away(mut d, data, state, me),
         .AirDodge => sim.Input.new(landing_stick(d), 0),
-        .Lying => if blink { sim.Input.new(sim.vec2(0.0, 1.0), 0) } else { sim.Input {} },
-        .LedgeHang => if blink { sim.Input.new(sim.vec2(f.facing, 0.0), 0) } else { sim.Input {} },
-        .Bounce => sim.Input {},
+        .Lying | .LedgeHang | .LedgeSnap | .Bounce => sim.Input {},
         _ => hold_stance(mut d, f.grounded(), f.shield, state.tick),
     }
 }
 
 priv fn new_hit(mut d: Dummy, f: sim.Fighter) {
     // A launched fighter faces the way it came from.
-    d.attacker_side = f.facing
-    d.pressed = false
+    d.mind.attacker_side = f.facing
+    d.mind.pressed = false
     // The random entry is the last one of both lists, so it is never drawn.
-    d.influence = if d.drill.influence == .Random {
-        std.arena.Ordinal.of(d.rng.below(5).to_u64())
+    d.mind.influence = if d.drill.influence == .Random {
+        std.arena.Ordinal.of(d.mind.rng.below(5).to_u64())
     } else {
         d.drill.influence
     }
-    d.tech = if d.drill.tech == .Random { std.arena.Ordinal.of(d.rng.below(4).to_u64()) } else { d.drill.tech }
+    d.mind.tech = if d.drill.tech == .Random { std.arena.Ordinal.of(d.mind.rng.below(4).to_u64()) } else { d.drill.tech }
 }
 
 priv fn landing_stick(d: Dummy) -> sim.Vec2 {
-    match d.tech {
-        .RollIn => sim.vec2(d.attacker_side * 0.7, 0.0),
-        .RollAway => sim.vec2(-d.attacker_side * 0.7, 0.0),
+    match d.mind.tech {
+        .RollIn => sim.vec2(d.mind.attacker_side * 0.7, 0.0),
+        .RollAway => sim.vec2(-d.mind.attacker_side * 0.7, 0.0),
         _ => sim.Vec2.ZERO,
     }
 }
 
 priv fn fly_away(mut d: Dummy, data: sim.GameData, state: sim.MatchState, me: u8) -> sim.Input {
     let f: view sim.Fighter = state.fighters[me.to_u64()]
-    if f.action is .Hitstun && f.hitlag > 0 && !d.pressed {
-        let stick = match d.influence {
+    if f.action is .Hitstun && f.hitlag > 0 && !d.mind.pressed {
+        let stick = match d.mind.influence {
             .None | .Random => sim.Vec2.ZERO,
-            .In => sim.vec2(d.attacker_side, 0.0),
-            .Away => sim.vec2(-d.attacker_side, 0.0),
+            .In => sim.vec2(d.mind.attacker_side, 0.0),
+            .Away => sim.vec2(-d.mind.attacker_side, 0.0),
             .Up => sim.vec2(0.0, 1.0),
             .Down => sim.vec2(0.0, -1.0),
         }
         return sim.Input.new(stick, 0)
     }
-    if d.tech == .Miss { return sim.Input {} }
-    if d.pressed { return sim.Input.new(landing_stick(d), 0) }
+    if d.mind.tech == .Miss { return sim.Input {} }
+    if d.mind.pressed { return sim.Input.new(landing_stick(d), 0) }
     let .Some(stage) = data.stages.get_view(state.stage.to_u64()) else { return sim.Input {} }
     let world = World { data, state, stage, me: me.to_u64() }
     let lab = Lab.new(world)
     if !about_to_crash(world, mut lab, f) { return sim.Input {} }
-    d.pressed = true
+    d.mind.pressed = true
     // Past hitstun the button is an air dodge, which must not get a direction.
     let stick = if f.action is .Tumble { sim.Vec2.ZERO } else { landing_stick(d) }
     sim.Input.new(stick, sim.button.SHIELD)
 }
 
 priv fn hold_stance(mut d: Dummy, grounded: bool, shield: f32, tick: u32) -> sim.Input {
-    d.resting = if d.resting { shield < 25.0 } else { shield < 8.0 }
+    d.mind.resting = if d.mind.resting { shield < 25.0 } else { shield < 8.0 }
     if !grounded { return sim.Input {} }
     match d.drill.stance {
         .Crouch => sim.Input.new(sim.vec2(0.0, -1.0), 0),
         .Jump => if tick % 8 == 0 { sim.Input.new(sim.Vec2.ZERO, sim.button.JUMP) } else { sim.Input {} },
-        .Shield => if d.resting { sim.Input {} } else { sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD) },
+        .Shield => if d.mind.resting { sim.Input {} } else { sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD) },
         .Stand => sim.Input {},
     }
-}
-
-/// Shield pressed now starts an air dodge on the next tick. Pressed any sooner, it would only spend the tech.
-priv fn can_air_dodge(data: sim.GameData, state: sim.MatchState, me: u8) -> bool {
-    let f = state.fighters[me.to_u64()]
-    if f.hitlag > 0 || f.grounded() { return false }
-    let .Some(stage) = data.stages.get_view(state.stage.to_u64()) else { return false }
-    let lab = Lab.new(World { data, state, stage, me: me.to_u64() })
-    lab.tick(mut f, me.to_u64(), sim.Input.new(sim.Vec2.ZERO, sim.button.SHIELD))
-    f.action is .AirDodge
 }

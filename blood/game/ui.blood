@@ -217,6 +217,20 @@ pub fn Ui.title_at(ui: Ui, mut list: draw.DrawList, left: f32, text: str) {
     let _ = ui.faded_text(mut list, text, [left - (1.0 - p) * 40.0, -550.0], 150.0, .Left, .Ink, p)
 }
 
+/// The names of the pages at the top, ending at `right`, the open one under the brush. Returns where they begin.
+pub fn Ui.tabs(ui: Ui, mut list: draw.DrawList, right: f32, names: [str], tabs: List) -> f32 {
+    let x = right
+    for k in 0..names.len {
+        let i = names.len - 1 - k
+        let width = ui.width(names[i], 60.0)
+        let focus = tabs.focus_of(i)
+        if focus > 0.01 { stroke(mut list, [x - width - 26.0, -582.0], [x + 26.0, -582.0], 40.0, focus, 1.0 + i.to_f32() * 1.7, .Pigment(ACCENT), [0.0, 0.1]) }
+        let _ = ui.text(mut list, names[i], [x, -562.0], 60.0, .Right, if focus > 0.5 { .Paper } else { .Wash })
+        x -= width + 76.0
+    }
+    x + 76.0
+}
+
 /// A stamped seal with a short text on it.
 pub fn Ui.seal(ui: Ui, mut list: draw.DrawList, at: [f32; 2], text: str, size: f32, tint: Tint) -> f32 {
     let width = (ui.width(text, size) + size * 0.7).max(size * 1.35)

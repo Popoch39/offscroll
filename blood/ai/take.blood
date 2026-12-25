@@ -1,0 +1,128 @@
+/// The sequences of inputs that the player records for the training partner.
+namespace ai
+
+pub const TAKES: u64 = 5
+/// Ten seconds.
+pub const TAKE_TICKS: u64 = 10 * sim.TICKS_PER_SECOND.to_u64()
+
+pub struct Take {
+    /// As if the fighter faced right. Never grows past the room it was made with.
+    pub inputs: Vec<sim.Input>
+    /// Part of the random choice.
+    pub enabled: bool = true
+}
+
+pub fn Take.new() -> Take { Take { inputs: Vec.with_capacity(TAKE_TICKS) } }
+
+/// Which take to play.
+@derive(Copy, Eq)
+pub enum Pick {
+    One(u8),
+    /// A new one each time, among those that are enabled.
+    Random,
+}
+
+/// The same input for a fighter that faces the other way, when `side` is negative.
+priv fn turned(input: sim.Input, side: f32) -> sim.Input {
+    if side >= 0.0 { return input }
+    sim.Input {
+        stick: [opposite(input.stick[0]), input.stick[1]],
+        cstick: [opposite(input.cstick[0]), input.cstick[1]],
+        buttons: input.buttons,
+    }
+}
+
+/// The lowest number has no opposite.
+priv fn opposite(v: i8) -> i8 { if v == -128 { 127 } else { -v } }
+
+/// Nothing pressed, and sticks that the simulation reads as centred.
+priv fn is_neutral(input: sim.Input) -> bool {
+    input.buttons == 0 && rests(input.stick[0]) && rests(input.stick[1]) && rests(input.cstick[0]) && rests(input.cstick[1])
+}
+
+priv fn rests(v: i8) -> bool { v > -sim.STICK_DEADZONE && v < sim.STICK_DEADZONE }
+
+/// Which take answers this choice now. `.None` when there is nothing to play.
+priv fn pick_take(takes: [Take], pick: Pick, mut rng: sim.Rng) -> Option<u8> {
+    let .One(slot) = pick else {
+        let ready: u32 = 0
+        for t in takes { if t.enabled && !t.inputs.is_empty() { ready += 1 } }
+        if ready == 0 { return .None }
+        let nth = rng.below(ready)
+        for i in 0..takes.len {
+            if !takes[i].enabled || takes[i].inputs.is_empty() { continue }
+            if nth == 0 { return .Some(i.to_u8()) }
+            nth -= 1
+        }
+        return .None
+    }
+    if slot.to_u64() < takes.len && !takes[slot].inputs.is_empty() { .Some(slot) } else { .None }
+}
+
+/// Waits for the first input of the player, who holds the dummy until `stop_recording`. What the slot held is only
+/// lost then.
+pub fn Dummy.record(mut d: Dummy, slot: u8) {
+    d.recording = .Some(slot)
+    d.started = false
+    d.mind.owed = .None
+    d.halt()
+}
+
+pub fn Dummy.stop_recording(mut d: Dummy) {
+    d.recording = .None
+    d.started = false
+}
+
+pub fn Dummy.is_recording(d: Dummy) -> bool { d.recording.is_some() }
+
+/// The slot that a shortcut may record without erasing anything.
+pub fn Dummy.empty_slot(d: Dummy) -> Option<u8> {
+    for i in 0..d.takes.len() { if d.takes[i].inputs.is_empty() { return .Some(i.to_u8()) } }
+    .None
+}
+
+/// While recording: what the player holds goes to the dummy, and into the take.
+pub fn Dummy.follow(mut d: Dummy, held: sim.Input, f: sim.Fighter) -> sim.Input {
+    let .Some(slot) = d.recording else { return held }
+    if !d.started {
+        // The first input must come at once when the take answers something.
+        if is_neutral(held) { return sim.Input {} }
+        d.started = true
+        d.side = f.facing
+        d.takes[slot].inputs.clear()
+    }
+    d.takes[slot].inputs.push(turned(held, d.side))
+    if d.takes[slot].inputs.len() >= TAKE_TICKS { d.stop_recording() }
+    held
+}
+
+/// Plays the take of the drill as soon as the dummy is free, once or again and again.
+pub fn Dummy.play(mut d: Dummy) { d.mind.running = true }
+
+pub fn Dummy.halt(mut d: Dummy) {
+    d.mind.running = false
+    d.mind.playing = .None
+}
+
+pub fn Dummy.is_playing(d: Dummy) -> bool { d.mind.running || d.mind.playing.is_some() }
+
+/// Gives the first input of a take, for a fighter that faces this way.
+priv fn begin_take(mut d: Dummy, slot: u8, facing: f32) -> sim.Input {
+    d.mind.playing = .Some(slot)
+    d.mind.at = 0
+    d.mind.side = facing
+    play_on(mut d, slot)
+}
+
+priv fn play_on(mut d: Dummy, slot: u8) -> sim.Input {
+    let at = d.mind.at.to_u64()
+    let length = d.takes[slot].inputs.len()
+    // Recorded again since, and shorter.
+    if at >= length {
+        d.mind.playing = .None
+        return sim.Input {}
+    }
+    d.mind.at += 1
+    if at + 1 == length { d.mind.playing = .None }
+    turned(d.takes[slot].inputs[at], d.mind.side)
+}

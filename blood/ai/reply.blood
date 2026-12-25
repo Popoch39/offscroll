@@ -1,0 +1,289 @@
+/// What the training partner does on the first frame it can act after something happened to it.
+namespace ai
+
+/// What it answers to.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Opening {
+    /// On the floor after a knockdown, or up again after a tech.
+    Wakeup,
+    Hitstun,
+    Shieldstun,
+    Ledge,
+}
+
+pub const OPENINGS: u64 = 4
+
+/// The same act reads as the option of the place: an attack is a getup attack on the floor and a jab on the feet.
+@derive(Copy, Eq, std.arena.Ordinal)
+pub enum Maneuver {
+    Getup,
+    /// Toward the opponent.
+    RollIn,
+    RollAway,
+    Attack,
+    Jump,
+    /// A jump and an attack together: a short hop aerial.
+    JumpAttack,
+    /// Lets go of the ledge.
+    Drop,
+    Shield,
+    SpotDodge,
+    AirDodge,
+    Grab,
+    SmashUp,
+    SmashDown,
+    SpecialNeutral,
+    SpecialSide,
+    SpecialUp,
+    SpecialDown,
+}
+
+@derive(Copy, Eq)
+pub enum Reply {
+    /// Stays on the floor, hangs from the ledge, or goes back to its stance.
+    Nothing,
+    Do(Maneuver),
+    Play(Pick),
+}
+
+priv const WAKEUP_MANEUVERS: [Maneuver; 11] = [.Getup, .RollIn, .RollAway, .Attack, .Shield, .SpotDodge, .Jump, .Grab, .SmashDown, .SpecialNeutral, .SpecialUp]
+priv const HITSTUN_MANEUVERS: [Maneuver; 9] = [.AirDodge, .Attack, .Jump, .Shield, .Grab, .SpecialNeutral, .SpecialSide, .SpecialUp, .SpecialDown]
+priv const SHIELDSTUN_MANEUVERS: [Maneuver; 10] = [.Grab, .Jump, .JumpAttack, .SpotDodge, .RollIn, .RollAway, .SmashUp, .SpecialUp, .Attack, .SmashDown]
+priv const LEDGE_MANEUVERS: [Maneuver; 5] = [.Getup, .RollIn, .Attack, .Jump, .Drop]
+
+/// How many maneuvers make sense at this opening.
+priv fn maneuver_count(m: Opening) -> u64 {
+    match m {
+        .Wakeup => WAKEUP_MANEUVERS.len,
+        .Hitstun => HITSTUN_MANEUVERS.len,
+        .Shieldstun => SHIELDSTUN_MANEUVERS.len,
+        .Ledge => LEDGE_MANEUVERS.len,
+    }
+}
+
+priv fn maneuver_at(m: Opening, i: u64) -> Maneuver {
+    match m {
+        .Wakeup => WAKEUP_MANEUVERS[i],
+        .Hitstun => HITSTUN_MANEUVERS[i],
+        .Shieldstun => SHIELDSTUN_MANEUVERS[i],
+        .Ledge => LEDGE_MANEUVERS[i],
+    }
+}
+
+/// Every reply of an opening: nothing, its maneuvers, each take, then a random take.
+pub fn Opening.reply_count(m: Opening) -> u64 { 1 + maneuver_count(m) + TAKES + 1 }
+
+/// They are in the order of the menu.
+pub fn Opening.reply_at(m: Opening, i: u64) -> Reply {
+    let count = maneuver_count(m)
+    if i == 0 {
+        .Nothing
+    } else if i <= count {
+        .Do(maneuver_at(m, i - 1))
+    } else if i <= count + TAKES {
+        .Play(.One((i - count - 1).to_u8()))
+    } else {
+        .Play(.Random)
+    }
+}
+
+/// Where a reply is in that list, the first position when it is not there.
+pub fn Opening.index_of(m: Opening, reply: Reply) -> u64 {
+    for i in 0..m.reply_count() { if m.reply_at(i) == reply { return i } }
+    0
+}
+
+priv fn aimed(x: f32, y: f32, buttons: u16) -> sim.Input { sim.Input.new(sim.vec2(x, y), buttons) }
+
+/// What to hold for one tick, from a stick at rest. Buttons and the left stick only: they mean the same whatever the
+/// player's options. `toward` is the side of the opponent.
+pub fn Maneuver.input(a: Maneuver, f: sim.Fighter, toward: f32) -> sim.Input {
+    let hangs = f.action.is_on_ledge()
+    let lies = f.action is .Bounce | .Lying | .JabLock
+    match a {
+        .Getup => if hangs { aimed(f.facing, 0.0, 0) } else { aimed(0.0, 1.0, 0) },
+        .RollIn | .RollAway => {
+            let side = if a == Maneuver.RollIn { toward } else { -toward }
+            if hangs { aimed(0.0, 0.0, sim.button.SHIELD) } else if lies { aimed(side, 0.0, 0) } else { aimed(side, 0.0, sim.button.SHIELD) }
+        },
+        .Attack => aimed(0.0, 0.0, sim.button.ATTACK),
+        .Jump => aimed(0.0, 0.0, sim.button.JUMP),
+        .JumpAttack => aimed(0.0, 0.0, sim.button.JUMP | sim.button.ATTACK),
+        .Drop => aimed(-f.facing, 0.0, 0),
+        .Shield | .AirDodge => aimed(0.0, 0.0, sim.button.SHIELD),
+        .SpotDodge => aimed(0.0, -1.0, sim.button.SHIELD),
+        .Grab => aimed(0.0, 0.0, sim.button.GRAB),
+        .SmashUp => aimed(0.0, 1.0, sim.button.ATTACK),
+        .SmashDown => aimed(0.0, -1.0, sim.button.ATTACK),
+        .SpecialNeutral => aimed(0.0, 0.0, sim.button.SPECIAL),
+        .SpecialSide => aimed(toward, 0.0, sim.button.SPECIAL),
+        .SpecialUp => aimed(0.0, 1.0, sim.button.SPECIAL),
+        .SpecialDown => aimed(0.0, -1.0, sim.button.SPECIAL),
+    }
+}
+
+/// Whether the act began on the tick between these two states.
+pub fn Maneuver.begins(a: Maneuver, before: sim.Fighter, after: sim.Fighter) -> bool {
+    if after.action_serial == before.action_serial { return false }
+    let slot: Option<sim.Slot> = match a {
+        .Getup => return after.action is .GetupStand | .LedgeGetup,
+        // From a standstill the shield comes up first, and the dodge follows by itself on the next tick.
+        .RollIn | .RollAway => return after.action is .GetupRoll | .LedgeRoll | .RollForward | .RollBack || dodges_next(after),
+        .SpotDodge => return after.action is .SpotDodge || dodges_next(after),
+        .Jump | .JumpAttack => return after.action is .JumpSquat | .AirJump | .LedgeJump,
+        .Drop => return before.action.is_on_ledge() && after.action is .Air,
+        .Shield => return after.action is .Shield,
+        .AirDodge => return after.action is .AirDodge,
+        .Attack => .None,
+        .Grab => .Some(.Grab),
+        .SmashUp => .Some(.SmashUp),
+        .SmashDown => .Some(.SmashDown),
+        .SpecialNeutral => .Some(.SpecialNeutral),
+        .SpecialSide => .Some(.SpecialSide),
+        .SpecialUp => .Some(.SpecialUp),
+        .SpecialDown => .Some(.SpecialDown),
+    }
+    if !(after.action is .Move) { return false }
+    // The attack the player chose, whatever version of it came out.
+    if slot is .Some(one) { return after.attack == one.index().to_u8() }
+    for one in [sim.Slot.Jab, sim.Slot.AirNeutral, sim.Slot.GetupAttack, sim.Slot.LedgeAttack] {
+        if after.attack == one.index().to_u8() { return true }
+    }
+    false
+}
+
+priv fn dodges_next(f: sim.Fighter) -> bool { f.action is .Shield && f.input.dodge_age <= sim.BUFFER }
+
+/// Comes out of a raised shield. For the others the dummy has to lower it first.
+priv fn leaves_shield(a: Maneuver) -> bool {
+    a is .RollIn | .RollAway | .Jump | .JumpAttack | .Shield | .SpotDodge | .Grab | .SmashUp | .SpecialUp
+}
+
+/// The fighter after one more tick with this input, by the real rules.
+priv fn tried(data: sim.GameData, state: sim.MatchState, me: u8, input: sim.Input) -> sim.Fighter {
+    let f = state.fighters[me.to_u64()]
+    let .Some(stage) = data.stages.get_view(state.stage.to_u64()) else { return f }
+    let lab = Lab.new(World { data, state, stage, me: me.to_u64() })
+    lab.tick(mut f, me.to_u64(), input)
+    f
+}
+
+/// Side of the closest opponent, -1 or 1.
+priv fn side_of_opponent(state: sim.MatchState, me: u8) -> f32 {
+    let at = state.fighters[me.to_u64()].pos
+    let best = std.f32.MAX
+    let side = state.fighters[me.to_u64()].facing
+    for i in 0..sim.MAX_FIGHTERS {
+        if i == me.to_u64() || !state.fighters[i].is_present() { continue }
+        let away = state.fighters[i].pos.x - at.x
+        if away.abs() < best {
+            best = away.abs()
+            side = if away < 0.0 { -1.0 } else { 1.0 }
+        }
+    }
+    side
+}
+
+/// Notes what has just happened to the dummy, and drops what it was doing when that calls for an answer.
+priv fn note_opening(mut d: Dummy, f: sim.Fighter) {
+    let opening: Option<Opening> = match f.action {
+        .Hitstun => .Some(.Hitstun),
+        .ShieldStun => .Some(.Shieldstun),
+        .Bounce | .TechPlace | .TechRoll => .Some(.Wakeup),
+        .LedgeSnap => .Some(.Ledge),
+        _ => .None,
+    }
+    if f.action.is_absent() || f.action.is_respawning() ||
+        f.action is .Hitstun | .Bounce | .Grabbed | .BreakLaunch | .BreakStand | .Dizzy | .LedgeTrumped {
+        d.mind.owed = .None
+        d.mind.playing = .None
+    }
+    let .Some(new) = opening else { return }
+    // Hitstun is noted again on each of its ticks, which changes nothing.
+    if f.action_serial == d.mind.noted && !(new is .Hitstun | .Wakeup) { return }
+    // Another blow draws again.
+    if f.action_serial != d.mind.noted { d.mind.chosen = .None }
+    d.mind.noted = f.action_serial
+    let reply = d.drill.reply_to(new)
+    // Up again after a tech: there is nothing left to get up from.
+    let vain = f.action is .TechPlace | .TechRoll && reply == Reply.Do(.Getup)
+    if reply == Reply.Nothing || vain {
+        if new == Opening.Shieldstun { d.mind.owed = .None }
+        return
+    }
+    d.mind.owed = .Some(new)
+    d.mind.playing = .None
+}
+
+/// The input that answers this opening, or the one that waits for it. `.None` leaves the dummy to its usual behaviour.
+priv fn answer(mut d: Dummy, data: sim.GameData, state: sim.MatchState, me: u8, opening: Opening) -> Option<sim.Input> {
+    let f: view sim.Fighter = state.fighters[me.to_u64()]
+    // Whether the answer comes straight out of a shield.
+    let from_shield = false
+    match d.drill.reply_to(opening) {
+        .Nothing => {
+            d.mind.owed = .None
+            return .None
+        },
+        .Do(act) => {
+            // Back on its feet, there is no air left to dodge in.
+            if act == Maneuver.AirDodge && f.grounded() && !(f.action is .Hitstun) {
+                d.mind.owed = .None
+                return .None
+            }
+            let input = act.input(f, side_of_opponent(state, me))
+            if act.begins(f, tried(data, state, me, input)) {
+                d.mind.owed = .None
+                return .Some(input)
+            }
+            from_shield = leaves_shield(act)
+        },
+        .Play(pick) => {
+            if d.mind.chosen.is_none() { d.mind.chosen = pick_take(d.takes.view_of(), pick, mut d.mind.rng) }
+            let .Some(slot) = d.mind.chosen else {
+                d.mind.owed = .None
+                return .None
+            }
+            let first = turned(d.takes[slot].inputs[0], f.facing)
+            if take_can_start(data, state, me, first) {
+                d.mind.owed = .None
+                d.mind.chosen = .None
+                return .Some(begin_take(mut d, slot, f.facing))
+            }
+            from_shield = first.holds(sim.button.GRAB)
+        },
+    }
+    match f.action {
+        .Hitstun | .Tumble => .None,
+        // Nothing but the getup options can be done from the floor: up is held already when it can act.
+        .Bounce | .Lying => .Some(sim.Input.new(sim.vec2(0.0, 1.0), 0)),
+        .Shield | .ShieldStun if from_shield => .Some(sim.Input { buttons: sim.button.SHIELD }),
+        _ => .Some(sim.Input {}),
+    }
+}
+
+/// Whether the dummy is free on the next tick, so that the first input of a take acts at once.
+priv fn take_can_start(data: sim.GameData, state: sim.MatchState, me: u8, first: sim.Input) -> bool {
+    let f: view sim.Fighter = state.fighters[me.to_u64()]
+    if f.hitlag > 0 { return false }
+    if f.action is .Shield | .ShieldStun {
+        // Straight out of the shield, or once it is down for what the shield does not allow.
+        let after = tried(data, state, me, first)
+        return if after.action is .Shield { first.holds(sim.button.SHIELD) } else { !(after.action is .ShieldStun | .ShieldDrop) }
+    }
+    !is_busy(tried(data, state, me, sim.Input {}))
+}
+
+/// The next take of a dummy that plays them, once it stands and is free.
+priv fn next_take(mut d: Dummy, data: sim.GameData, state: sim.MatchState, me: u8) -> Option<sim.Input> {
+    let f: view sim.Fighter = state.fighters[me.to_u64()]
+    // Its stance would keep the shield up for ever.
+    if f.action is .Shield | .ShieldDrop && is_busy(tried(data, state, me, sim.Input {})) { return .Some(sim.Input {}) }
+    if !f.grounded() || f.action is .Lying || is_busy(tried(data, state, me, sim.Input {})) { return .None }
+    let .Some(slot) = pick_take(d.takes.view_of(), d.drill.plays, mut d.mind.rng) else {
+        d.mind.running = false
+        return .None
+    }
+    d.mind.running = d.drill.repeats
+    .Some(begin_take(mut d, slot, f.facing))
+}

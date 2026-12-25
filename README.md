@@ -37,7 +37,9 @@ you leave the scroll: past the edge of the paper, the world turns to its negativ
   three competitive forms: flat, 2 platforms, 3 platforms.
 - **Online with rollback**: host a match, or join one by address.
 - **A real training mode**: hitboxes and hurtboxes, startup, active and recovery frames, true combo counter, slow
-  motion, frame advance, and a dummy that can crouch, shield, DI and tech.
+  motion, frame advance, and a dummy that can crouch, shield, DI and tech. Teach it up to five recordings, choose what it
+  does on the first frame after hitstun, shieldstun, a knockdown or a ledge, and save a situation to come back to it with
+  one button.
 - **Combo trials**: twelve combos each for Zibel, Ghanta, Brame and Istra, from the first link to the wildest, with a
   demonstration to watch and every step on screen.
 - **Move lists** in the pause menu: every move with your own buttons, its damage and its startup, and what makes each

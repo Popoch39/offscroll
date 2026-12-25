@@ -77,6 +77,12 @@ draw ─> render ─> platform ────────┴─> game
   is how many quills Istra throws behind her before the first attack, and all the quills of one pull count as one attack. Run it
   again after a change of frame data: a test replays every demonstration. `explore <fighter index> <length>` searches for new
   combos in real matches. `view.Attempt` judges a try. Routes are not in `sim.GameData`, so they do not change its fingerprint.
+- **Training lab**: the dummy is `ai.Dummy`. `ai/take.blood` holds what it was taught, always as if it faced right, in buffers
+  made once. `ai/reply.blood` holds what it answers: on each tick it tries its reply on a copy of itself with the real rules
+  (`ai.Lab`), and only presses when the reply comes out, so it needs no table of frames and a change of frame data costs
+  nothing. `game.Situation` is a copy of the match state and of `ai.DummyMind`, all but its luck: otherwise a random
+  recording would be the same one after every reload. A new state that lives outside `sim.MatchState` would be missing from it.
+  `game/lab_tests.blood` proves the first frames against the rules, and prints them with `--show-output`.
 - **Move lists**: `game/move_list.blood` reads names, damage and startup in `sim.GameData`, and buttons in the player's bindings.
   Only the prose is written by hand, in `data/fighters/<fighter>.ron`: `style` for the mechanic and the weakness, `about` for
   each special. It goes to `content.FighterLook`, outside the fingerprint, and never quotes a number of the frame data.

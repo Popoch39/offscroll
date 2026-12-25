@@ -115,7 +115,9 @@ test "random choices change between hits" {
 }
 
 priv fn after_punch(air_dodge: bool, percent: f32) -> Vec<sim.Action> {
-    let l = lesson(Drill { air_dodge }, percent, 80)
+    let drill = Drill {}
+    if air_dodge { drill = drill.with_reply(.Hitstun, .Do(.AirDodge)) }
+    let l = lesson(drill, percent, 80)
     punch(mut l)
     run(mut l, 200)
 }

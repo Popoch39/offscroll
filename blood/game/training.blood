@@ -38,6 +38,44 @@ pub const TECHS: [str; 5] = ["Miss", "In place", "Roll in", "Roll away", "Random
 /// Next position in a list of choices, wrapping.
 pub fn cycled(now: u64, count: u64, forward: bool) -> u64 { (now + if forward { 1 } else { count - 1 }) % count }
 
+/// Names of the maneuvers of the dummy, in the order of the enum.
+pub const MANEUVERS: [str; 17] = [
+    "Get up", "Roll in", "Roll away", "Attack", "Jump", "Jump and attack", "Let go", "Shield", "Spot dodge", "Air dodge",
+    "Grab", "Up smash", "Down smash", "Neutral special", "Side special", "Up special", "Down special",
+]
+pub const TAKE_NAMES: [str; 5] = ["Recording 1", "Recording 2", "Recording 3", "Recording 4", "Recording 5"]
+
+pub fn pick_name(pick: ai.Pick) -> str {
+    match pick {
+        .One(slot) => TAKE_NAMES[slot],
+        .Random => "Random recording",
+    }
+}
+
+pub fn reply_name(opening: ai.Opening, reply: ai.Reply) -> str {
+    match reply {
+        .Nothing => match opening {
+            .Wakeup => "Stay down",
+            .Ledge => "Hang on",
+            _ => "Nothing",
+        },
+        .Do(maneuver) => MANEUVERS[maneuver.index()],
+        .Play(pick) => pick_name(pick),
+    }
+}
+
+/// The next reply in the list of this opening, wrapping.
+pub fn next_reply(opening: ai.Opening, now: ai.Reply, by: i32) -> ai.Reply {
+    opening.reply_at(moved_by(opening.index_of(now), by, opening.reply_count()))
+}
+
+/// Each take, then a random one.
+pub fn next_pick(now: ai.Pick, by: i32) -> ai.Pick {
+    let at: u64 = if now is .One(slot) { slot.to_u64() } else { ai.TAKES }
+    let next = moved_by(at, by, ai.TAKES + 1)
+    if next == ai.TAKES { .Random } else { .One(next.to_u8()) }
+}
+
 pub fn next_stance(now: ai.Stance, forward: bool) -> ai.Stance {
     std.arena.Ordinal.of(cycled(now.index(), STANCES.len, forward))
 }

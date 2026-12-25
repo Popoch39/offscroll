@@ -16,6 +16,22 @@ _Avoid_: Recipe, sequence
 A route to play in training. It is cleared when every attack lands in order in one combo.
 _Avoid_: Challenge, mission
 
+**Recording**:
+One of the five sequences of inputs that the player teaches the training dummy by driving it. `Take` in the code, where a recording is that of a match.
+_Avoid_: Macro, replay, sequence
+
+**Opening**:
+What has just happened to the dummy and calls for a reply: a knockdown, the end of hitstun, the end of shieldstun, or a ledge.
+_Avoid_: Trigger, event
+
+**Reply**:
+What the dummy does at an opening, on the first frame where the rules let it: a maneuver or a recording.
+_Avoid_: Reversal, punish, answer (which belongs to the stages)
+
+**Situation**:
+A moment of a training match that the player saves and comes back to: the whole state, and what the dummy was about to do.
+_Avoid_: Save state, checkpoint
+
 **Move list**:
 The pages of the pause menu that show every move of a fighter with the player's own buttons, then the fighter's mechanic and weakness.
 _Avoid_: Command list, movepool

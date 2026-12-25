@@ -413,7 +413,7 @@ test "the second player of the training gets the free controller" {
         app.shared.devices.plug(2, "Other", .Xbox)
         fight(mut app, true)
         app.focus_lost()
-        for _ in 0..7u64 { press(mut app, .DpadDown) }
+        press(mut app, .RightShoulder)
         // The one before the dummy.
         press(mut app, .DpadLeft)
         assert shown_play(app).bout.plan.drivers[1] == .Some(Driver.Human { source: .Pad(2), profile: 1 })
@@ -427,7 +427,7 @@ test "a free controller plugged later becomes the second player" {
         app.shared.devices.unplug(1)
         fight_with_the_keyboard(mut app, true)
         app.focus_lost()
-        for _ in 0..7u64 { press_key(mut app, .Down) }
+        press_key(mut app, .E)
         press_key(mut app, .Left)
         // Nothing left to play with.
         assert shown_play(app).bout.plan.drivers[1] == .Some(Driver.Dummy)
