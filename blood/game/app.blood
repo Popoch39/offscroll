@@ -42,13 +42,15 @@ pub struct LastLobby { pub hosted: bool, pub player: net.Player }
 /// `App.close` gives them back.
 pub linear struct Shared {
     pub content: content.Content
+    /// Of the portraits.
+    pub reaches: Reaches
     pub store: Store
     pub devices: Devices
     pub sound: audio.Control
     /// Holds the [[fingerprint]] of the frame data once it is known.
     priv print: std.sync.Channel<u64>
-    /// Holds the `net.simulation_print` of the frame data once it is known.
-    priv simulation: std.sync.Channel<u64>
+    /// Holds the [[identity_of]] the frame data once it is known.
+    priv identity: std.sync.Channel<net.Identity>
     pub lobby: Option<Lobby> = .None
     /// The last choice on the stage page, for [[Shared.stage_for]].
     pub stage: u8 = 0
@@ -113,6 +115,9 @@ pub fn Shared.save(mut s: Shared) needs { std.sys.Fs, std.sys.Stdio } {
     s.sound.volumes(s.store.settings.sound.volumes())
 }
 
+/// Whether other players hear from this game: in a lobby or in an online match.
+pub fn Shared.is_connected(s: Shared) -> bool { !s.meeting.is_empty_linear() || !s.session.is_empty_linear() }
+
 /// Leaves the lobby, which tells the others.
 pub fn Shared.close_meeting(mut s: Shared) needs { std.sys.Net, net.Names } {
     while !s.meeting.is_empty_linear() {
@@ -173,6 +178,8 @@ pub linear struct App {
     pub quit: bool = false
     /// Frames per second, shown when the player asks for it.
     pub frame_rate: f32 = 0.0
+    /// Pictures per second of the display, 0 when nobody knows.
+    pub refresh_rate: f32 = 0.0
 }
 
 priv const WIPE: f32 = 0.42
@@ -181,58 +188,59 @@ priv const WIPE: f32 = 0.42
 pub fn Shared.data_print(s: Shared) -> u64 { print_from(s.print) ?? fingerprint(s.content.game) }
 
 /// What the other players' games must share with this one. Also waits in the first moments.
-pub fn Shared.identity(s: Shared) -> net.Identity {
-    identity_of(s.content, print_from(s.simulation) ?? net.simulation_print(s.content.game))
+pub fn Shared.identity(s: Shared) -> net.Identity { print_from(s.identity) ?? identity_of(s.content.game) }
+
+/// It takes 0.15 s, so off the main thread.
+fn identity_of(data: sim.GameData) -> net.Identity {
+    net.Identity.new(net.simulation_print(data), content.data_hash(data), data)
 }
 
-fn identity_of(content: content.Content, simulation: u64) -> net.Identity {
-    net.Identity.new(simulation, content.hash(), content.game)
-}
-
-/// The number that a thread is working out, or nothing when nobody is.
-priv fn print_from(print: std.sync.Channel<u64>) -> Option<u64> {
+/// What a thread is working out, or nothing when nobody is.
+priv fn print_from<T: std.Copy>(print: std.sync.Channel<T>) -> Option<T> {
     let known = print.recv() catch { std.sync.ChannelClosed => return .None }
     // Back for the next one who asks.
     let _ = print.try_send(known)
     .Some(known)
 }
 
-/// A number that will be worked out if somebody asks, for [[App.new]].
-fn nobody_knows() -> std.sync.Channel<u64> {
-    let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
+/// An identity that will be worked out if somebody asks, for [[App.new]].
+fn nobody_knows() -> std.sync.Channel<net.Identity> {
+    let print: std.sync.Channel<net.Identity> = std.sync.Channel.new(1)
     print.close()
     print
 }
 
-/// `print` receives the [[fingerprint]] of the content, and `simulation` its `net.simulation_print`, from any thread.
-pub fn App.new(move content: content.Content, move print: std.sync.Channel<u64>, move simulation: std.sync.Channel<u64>, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
+/// `print` receives the [[fingerprint]] of the content, and `identity` its [[identity_of]], from any thread.
+pub fn App.new(move content: content.Content, move reaches: Reaches, move print: std.sync.Channel<u64>, move identity: std.sync.Channel<net.Identity>, move store: Store, move devices: Devices, move sound: audio.Control, seed: u64) -> App needs { std.sys.Env } {
     for i in 0..content.fighters.len() { sound.cues(i, content.fighters[i].cues) }
     sound.volumes(store.settings.sound.volumes())
     let scenery = Scenery.find(content.atlas)
-    let title = TitlePage.new(content)
     let shared = Shared {
         content: move content,
+        reaches: move reaches,
         store: move store,
         devices: move devices,
         sound: move sound,
         print: move print,
-        simulation: move simulation,
+        identity: move identity,
         replay_dir: replay_dir(),
         scenery,
         seed,
         meeting: Vec.new_linear<net.Lobby>(),
         session: Vec.new_linear<net.Session>(),
     }
+    let title = TitlePage.new(shared)
     App { shared: move shared, page: Page { scene: .Title, title: [title] } }
 }
 
 /// Ends the network and the sound, and closes the controllers.
 pub fn App.close(move app: App) needs { std.sys.Net, net.Names, platform.Sdl } {
     let App { shared, .. } = move app
-    let Shared { devices, sound, meeting, session, print, simulation, .. } = move shared
+    let Shared { devices, sound, meeting, session, print, identity, reaches, .. } = move shared
     (move devices).close()
     (move print).release()
-    (move simulation).release()
+    (move identity).release()
+    (move reaches).release()
     (move sound).release()
     (move meeting).drain_with { move lobby => (move lobby).close() }
     (move session).drain_with { move s => (move s).leave() }
@@ -245,7 +253,7 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
         .Stay => {},
         .Quit => { app.quit = true },
         .Title => {
-            let page = TitlePage.new(app.shared.content)
+            let page = TitlePage.new(app.shared)
             app.show(Page { scene: .Title, title: [page] }, music)
         },
         .Menu => {
@@ -275,7 +283,7 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
         .Rules => app.show(Page { scene: .Rules, rules: [RulesPage { list: List.new(4) }] }, music),
         .Fight(plan) => {
             let track = app.shared.battle_music(plan.setup.stage)
-            let page = Versus.new(app.shared.content, plan)
+            let page = Versus.new(app.shared, plan)
             app.show(Page { scene: .Versus, versus: [page] }, .Some(track))
         },
         .Watch(replay) => {
@@ -287,7 +295,7 @@ pub fn App.open(mut app: App, move go: Go) needs { std.sys.Fs, std.sys.Net, std.
             app.show_battle(move page)
         },
         .Results(outcome) => {
-            let page = ResultsPage.new(app.shared.content, outcome.take())
+            let page = ResultsPage.new(app.shared, outcome.take())
             app.show(Page { scene: .Results, results: [page] }, music)
         },
         .Options => app.show(Page { scene: .Options, options: [OptionsPage.new()] }, music),
@@ -398,15 +406,25 @@ pub fn App.focus_lost(mut app: App) {
     app.unfocused = app.leaving.is_some()
 }
 
-/// Frames per second when the player works in another window: a menu still moves, for little.
-priv const ASIDE: u32 = 60
+/// A menu still answers quickly on a slower display, and still moves behind another window.
+priv const LEAST: f32 = 60.0
+/// For a menu on a display that does not tell its rate: enough for nearly all of them.
+priv const UNKNOWN: f32 = 240.0
 
-/// The frame limit to follow, 0 for none. A match that runs without the focus is online, or a replay someone watches: it
-/// keeps the player's.
+/// The frame limit to follow, 0 for none. A match that moves keeps the player's. Anything else is drawn no more often than
+/// the display can show, and no more than `LEAST` while the player works in another window, unless the player asks for less.
 pub fn App.frame_limit(app: App) -> u32 {
     let chosen = app.shared.store.settings.video.frame_limit
-    if app.shared.devices.focused || app.page.reads_ticks() { return chosen }
-    if chosen == 0 { ASIDE } else { std.num.min(chosen, ASIDE) }
+    if app.page.is_live() { return chosen }
+    let rate = if !app.shared.devices.focused {
+        LEAST
+    } else if app.refresh_rate > 0.0 {
+        app.refresh_rate
+    } else {
+        UNKNOWN
+    }
+    let shown = rate.max(LEAST).ceil().to_u32()
+    if chosen == 0 { shown } else { std.num.min(chosen, shown) }
 }
 
 pub fn App.draw(mut app: App, mut list: draw.DrawList, size: [f32; 2], dt: f32) needs { std.sys.Net } {

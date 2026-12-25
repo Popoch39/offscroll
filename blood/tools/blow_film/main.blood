@@ -75,7 +75,7 @@ priv fn run(
     only: str,
     mode: Mode,
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
-    let pages = render.AtlasImage.load(data.atlas, std.path.join(root, "assets"))?
+    let pages = tool_render_scene.pages(data.atlas, std.path.join(root, "assets"))?
     let instance = render.Instance.from_env()
     defer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
@@ -140,7 +140,8 @@ priv fn film(
         let name = "$tick"
         while name.len() < 4 { name = "0$name" }
         let picture = renderer.capture(list)?
-        std.sys.Fs.write(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), [focus[0], focus[1] - 230.0]))?
+        // `Fs.write` would wait for the disk, for each picture.
+        std.sys.Fs.write_atomic(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), [focus[0], focus[1] - 230.0]))?
     }
     ends
 }

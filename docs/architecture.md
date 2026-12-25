@@ -93,13 +93,20 @@ draw ─> render ─> platform ────────┴─> game
 The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 
 - Side by side: the data files with one task per fighter, the graphics card (`render.Studio`, which needs no atlas), and on
-  Linux the search for controllers. `Renderer.open` then brings the atlas into the studio.
-- Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
-  (0.1 s). The sound is silent until `audio.deliver`.
-- `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
-  without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (90 MB) holds every sound, is
-  mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
-  of all cores, and plays no sound for the first half second.
+  Linux the search for controllers. `Renderer.open` then brings the atlas into the studio. While the atlas is read, the
+  workers measure how far the two fighters of the title page reach (`game.Reaches`), which frames their portraits.
+- Behind the first page: the sounds, the fingerprint that replays carry, then the numbers that online play compares
+  (0.15 s), then the reach of everything else that the menus show (0.2 s). A page that opens before its turn measures what it
+  shows by itself. An animation that a page starts to show goes in `game/reach.blood`: a test finds the ones left out. The sound is silent until `audio.deliver`.
+- `atlas.bin` (47 MB) holds the pages compressed to BC7, without their empty tiles. A release carries it in `assets/`
+  instead of the PNG files: `tools/package.sh` makes it with `game --pack-atlas`, and it only suits the `atlas.ron` of the
+  same archive. In a checkout, which must not have one there, the first launch with new pictures makes
+  `atlas-<key>.bin` in `cache_dir()`. The key follows what the PNG files hold, so all the copies of the source with the
+  same pictures share one file, and the picture tools read it too (`tool_render_scene.pages`). The last three written are
+  kept.
+- `cache_dir()` also keeps `sounds.bin` (90 MB), which holds every sound, is mapped rather than read, and follows the
+  executable. The first launch of a build makes it behind the first page, and plays no sound until then. The game can
+  always make again what is in this folder.
 - A change to `render/bc7.blood` or `render/atlas_image.blood` that gives other bytes needs another `VERSION` there.
 
 The graphics card must read BC7, as every desktop one does. Vulkan is tried alone first, except on macOS: loading OpenGL
@@ -107,6 +114,13 @@ beside it takes 30 MB. `WGPU_BACKEND` still decides when it is set.
 
 Each quad is drawn by one of three pipelines (`render.brush_of`), in painter's order. A list that switches between them
 often costs the processor more, so draw effects of one kind together.
+
+## How often a frame is drawn
+
+`App.frame_limit` decides, before each turn of `game.loop_window`. A match that moves, online or not, is drawn as often as the
+player's own limit allows, and by default there is none. Anything else (menus, results, a local pause, a frozen training) is
+drawn no more often than the display shows, unless the player asks for less: 60 times a second at least, and 240 when the
+display does not tell its rate. The rate is read again on each of these turns, because the window can move to another display.
 
 ## Who can play together online
 
@@ -116,7 +130,7 @@ checks them in this order, and the guest reads why it was refused.
 | Number | Covers | Changes |
 |---|---|---|
 | `net.PROTOCOL` | Packets, what they mean, the lobby, the rollback | By hand: raise it with any of these |
-| `Content.hash()` | Every number of `sim.GameData` | By itself, with `data/` or the baking |
+| `content.data_hash()` | Every number of `sim.GameData` | By itself, with `data/` or the baking |
 | `net.simulation_print()` | What the code does with these numbers, on this machine | By itself, with the rules, the compiler or the processor |
 
 The simulation print is the state hash of reference matches, taken every 20 ticks: on each stage, four players driven by
@@ -217,8 +231,9 @@ fn Control.silence(mut c: Control)   // when leaving a match
 // render
 fn Screen.destroy(move s: Screen) needs { Gpu }
 fn Screen.set_present_mode(mut s: Screen, renderer: Renderer, mode: PresentMode) -> PresentMode needs { Gpu }   // returns the one really used
-fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs { Gpu } fails { Error }   // may block, may say to skip this frame. Then: read inputs, tick, draw, present
-fn Screen.present(mut s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu }
+fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs { Gpu } fails { Error }   // may block, may say to skip this frame. Then: read inputs, tick, draw, paint, present
+fn Screen.paint(s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu }
+fn Screen.present(mut s: Screen) needs { Gpu }   // may block for as long as nobody sees the window: see `Window.wait_shown`
 fn Renderer.new(instance: Instance, surface: Option<Surface>, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu, std.tasks.Tasks } fails { Error }
 fn Studio.new(instance: Instance, surface: Option<Surface>) -> Studio needs { Gpu, std.tasks.Tasks } fails { Error }   // everything but the atlas
 fn Renderer.open(move studio: Studio, size: [u32; 2], atlas: AtlasImage) -> Renderer needs { Gpu } fails { Error }
@@ -260,7 +275,11 @@ fn Window.close(move w: Window) needs { Sdl }
 fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Failed }
 fn Window.show(w: Window) needs { Sdl }
 fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl }
+fn Window.is_seen(w: Window) -> bool needs { Sdl }
+fn Window.watch_frame(w: Window) needs { Sdl }   // just before Screen.present: Wayland tells when that frame was shown
+fn Window.wait_shown(w: Window) -> bool needs { Sdl }   // false after a tenth of a second
 fn Window.is_fullscreen(w: Window) -> bool needs { Sdl }
+fn Window.refresh_rate(w: Window) -> f32 needs { Sdl }   // of the display that shows it now, 0 when unknown
 fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed }
 fn Window.start_text(w: Window) needs { Sdl }
 fn Window.stop_text(w: Window) needs { Sdl }

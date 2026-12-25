@@ -118,7 +118,7 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
         let found = std.tasks.Task.join_ok(move files)
         (move found, move easel)
     }
-    let Loaded { content, image, root } = match move found {
+    let Loaded { content, image, root, reaches: first } = match move found {
         .Ok(files) => files,
         .Err(e) => {
             match move opened {
@@ -134,23 +134,30 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     if audible { if (try speaker.connect()) is .Err(e) { std.sys.Stdio.eprintln("no sound: ${e.why}") } }
     let seed = std.sys.Clock.wall().ns.to_u64()
     // The title page does without these two, which take a while. The task below cannot read what the app owns.
-    let data = content.game.clone()
+    let copy = content.clone()
     let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
     let printed = print.sink()
-    let simulation: std.sync.Channel<u64> = std.sync.Channel.new(1)
-    let simulated = simulation.sink()
-    let app = App.new(content, move print, move simulation, store, move Devices.new(platform.layout()), move control, seed)
+    let identity: std.sync.Channel<net.Identity> = std.sync.Channel.new(1)
+    let identified = identity.sink()
+    let reaches = Reaches.new(first)
+    let learnt = reaches.known.share()
+    let leaving = std.sync.Atomic.new(false)
+    let app = App.new(content, move reaches, move print, move identity, store, move Devices.new(platform.layout()), move control, seed)
     scope {
         // Nobody waits for them: the first launch of a build is silent for half a second.
         let sounds = fork { fetch_sounds(ready.share(), folder) }
         let hashing = fork {
             let to = printed.share()
-            let _ = to.try_send(fingerprint(data))
+            let _ = to.try_send(fingerprint(copy.game))
             to.release()
             // Only online play waits for this one.
-            let next = simulated.share()
-            let _ = next.try_send(net.simulation_print(data))
+            let next = identified.share()
+            let _ = next.try_send(identity_of(copy.game))
             next.release()
+            // Before anybody has left the title page, or little after.
+            let known = Reaches { known: learnt.share() }
+            for p in Reaches.later(copy) { if !leaving.load(.Relaxed) { let _ = known.of(copy, p) } }
+            known.release()
         }
         provide { Pump.Window } {
             let done = try { 
@@ -168,9 +175,11 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
             }
             app.close()
             std.tasks.Task.join_ok(move sounds)
+            leaving.store(true, .Relaxed)
             std.tasks.Task.join_ok(move hashing)
             printed.release()
-            simulated.release()
+            identified.release()
+            learnt.release_mutex()
             ready.release()
             speaker.close()
             done?
@@ -198,6 +207,9 @@ priv fn open_first(mut app: App, options: CliOptions) needs { System, Pump } fai
     }
 }
 
+/// How often the picture moves on while nobody sees it, in nanoseconds: as long as the view lets one frame last.
+priv const GLANCE: u64 = 100_000_000
+
 priv fn loop_window(
     mut app: App,
     mut display: Display,
@@ -207,13 +219,18 @@ priv fn loop_window(
     bench: Option<u32>,
 ) needs { System, Pump, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
     let report = Report.new(bench ?? 0)
+    display.always = bench.is_some()
     let list = draw.DrawList.new()
     let limiter = FrameLimiter {}
     let last = std.perf.now_ns()
     let begin: Option<u64> = .None
     let typing = false
+    let unseen: u64 = 0
     while !app.quit && !app.shared.devices.asked.quit {
-        limiter.wait(if bench.is_some() { 0 } else { app.frame_limit() })
+        let live = app.page.is_live()
+        // A match that moves does not follow the display.
+        if !live { app.refresh_rate = display.window.refresh_rate() }
+        limiter.wait(if bench.is_some() { 0 } else { app.frame_limit() }, live)
         let ready = match (try display.acquire()) {
             .Ok(ready) => ready,
             .Err(.DeviceLost) => {
@@ -259,13 +276,20 @@ priv fn loop_window(
         }
         let updated = std.perf.now_ns()
         let drawn = updated
+        unseen += elapsed
+        // The picture lives on while nobody sees it, or the effects of a whole match would burst out at the first look.
+        if ready || unseen >= GLANCE {
+            app.draw(mut list, display.size(), to_seconds(unseen))
+            unseen = 0
+        }
         if ready {
-            app.draw(mut list, display.size(), to_seconds(elapsed))
             drawn = std.perf.now_ns()
-            display.present(list)
+            display.present(list, app.shared.is_connected())
         } else {
             // Minimised or hidden: nobody sees the frames, so do not burn a core on them.
             std.sys.Clock.sleep(std.time.millis(5))
+            // The first frame back does not wait for its turn.
+            limiter.next = .None
         }
         if bench is .Some(seconds) {
             // The first second covers the countdown and the window settling.

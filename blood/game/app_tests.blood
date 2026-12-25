@@ -12,7 +12,7 @@ fn test_app() -> App needs { System } fails { Failure } {
     let devices = Devices.new(.Qwerty)
     devices.plug(1, "Pad", .Xbox)
     let print = print_now(content.game)
-    let app = App.new(content, move print, nobody_knows(), Store.in_memory(), devices, mute_control(), 1)
+    let app = App.new(content, move Reaches.new([]), move print, nobody_knows(), Store.in_memory(), devices, mute_control(), 1)
     app.shared.replay_dir = .None
     app
 }
@@ -183,7 +183,7 @@ test "the winner cheers as the animation starts" {
             before.release()
             state.phase = .Over
             state.winner = winner
-            let page = ResultsPage.new(app.shared.content, Outcome { plan, state, replay: .None, online: false })
+            let page = ResultsPage.new(app.shared, Outcome { plan, state, replay: .None, online: false })
             let _ = page.update(mut app.shared, Time { elapsed: 900_000_000, dt: 0.1, age: 0.0 })
             // A slow start shifts nothing.
             assert page.portraits[0].frame == 1.0
@@ -319,19 +319,77 @@ test "a frame played by hand moves the whole picture" {
 test "menus and paused matches slow down behind another window" {
     provide { TestWorld } {
         let app = test_app()?
-        for limit in [(0u32, 60u32), (240, 60), (30, 30)] {
-            app.shared.store.settings.video.frame_limit = limit.0
+        app.refresh_rate = 144.0
+        for (chosen, front, behind) in [(0u32, 144u32, 60u32), (120, 120, 60), (30, 30, 30)] {
+            app.shared.store.settings.video.frame_limit = chosen
             app.shared.devices.focused = true
-            assert app.frame_limit() == limit.0
+            assert app.frame_limit() == front
             app.shared.devices.focused = false
-            assert app.frame_limit() == limit.1
+            assert app.frame_limit() == behind
         }
         app.shared.store.settings.video.frame_limit = 0
         fight(mut app, false)
+        assert app.frame_limit() == 0
         app.focus_lost()
         assert app.frame_limit() == 60
         app.shared.devices.focused = true
-        assert app.frame_limit() == 0
+        assert app.frame_limit() == 144
+        app.close()
+    }
+}
+
+/// With no limit chosen, on a 144 Hz display.
+priv fn limit_at_144(mut app: App) -> u32 {
+    app.refresh_rate = 144.0
+    app.shared.store.settings.video.frame_limit = 0
+    app.frame_limit()
+}
+
+test "only a match that moves is drawn more often than the display can show" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let pages: Vec<Go> =
+            [.Title, .Menu, .Select { training: false }, .Stages, .Rules, .Options, .Controls, .Online, .Replays, .Combos]
+        while !pages.is_empty() {
+            app.open(move pages.pop() catch { std.NotFound { .. } => .Stay })
+            assert limit_at_144(mut app) == 144
+        }
+        app.open(.Fight(duel(app, true)))
+        // The loading card.
+        assert limit_at_144(mut app) == 144
+        frames(mut app, 200)
+        assert page_name(app.page) == "versus" && limit_at_144(mut app) == 0
+        press_key(mut app, .F2)
+        assert shown_play(app).is_frozen() && limit_at_144(mut app) == 144
+        press_key(mut app, .F2)
+        assert limit_at_144(mut app) == 0
+        app.focus_lost()
+        assert limit_at_144(mut app) == 144
+        press(mut app, .South)
+        assert limit_at_144(mut app) == 0
+        let outcome = played_out(app, short_plan(app))
+        app.open(.Results(std.Box.new(outcome)))
+        assert limit_at_144(mut app) == 144
+        app.close()
+    }
+}
+
+test "menus follow the display, and the player who asks for less" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for (rate, shown) in [(60.0f32, 60u32), (59.94, 60), (143.98, 144), (240.0, 240), (24.0, 60), (0.0, 240)] {
+            app.refresh_rate = rate
+            for (chosen, limit) in [(0u32, shown), (30, 30), (1000, shown)] {
+                app.shared.store.settings.video.frame_limit = chosen
+                assert app.frame_limit() == limit
+            }
+        }
+        // A match keeps what the player chose, whatever the display.
+        fight(mut app, false)
+        for chosen in [0u32, 30, 1000] {
+            app.shared.store.settings.video.frame_limit = chosen
+            assert app.frame_limit() == chosen
+        }
         app.close()
     }
 }
@@ -725,6 +783,47 @@ test "a match allocates nothing, neither to play nor to draw" {
             app.draw(mut list, size, to_seconds(TEST_FRAME))
         }
         assert std.perf.heap_allocs() == before
+        app.close()
+    }
+}
+
+test "a lobby opens with the identity that was worked out ahead" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let game: view sim.GameData = app.shared.content.game
+        // What players have always compared.
+        let today = net.Identity.new(net.simulation_print(game), content.data_hash(game), game)
+        assert identity_of(game) == today
+        // Not what this data gives, so it can only come from the channel.
+        let ahead = net.Identity.new(1, 2, game)
+        let identity: std.sync.Channel<net.Identity> = std.sync.Channel.new(1)
+        let _ = identity.try_send(ahead)
+        std.mem.replace(mut app.shared.identity, move identity).release()
+        assert app.shared.identity() == ahead
+        // And again for a rematch.
+        assert app.shared.identity() == ahead
+        app.close()
+    }
+}
+
+test "a player who is faster than the start of the game waits for the identity" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let ahead = net.Identity.new(1, 2, app.shared.content.game)
+        let identity: std.sync.Channel<net.Identity> = std.sync.Channel.new(1)
+        let identified = identity.sink()
+        std.mem.replace(mut app.shared.identity, move identity).release()
+        scope {
+            let late = fork {
+                let to = identified.share()
+                std.sys.Clock.sleep(std.time.millis(50))
+                let _ = to.try_send(ahead)
+                to.release()
+            }
+            assert app.shared.identity() == ahead
+            std.tasks.Task.join_ok(move late)
+        }
+        identified.release()
         app.close()
     }
 }

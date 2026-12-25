@@ -16,7 +16,7 @@ pub fn CombosPage.new(shared: Shared) -> CombosPage { CombosPage.at(shared, shar
 priv fn CombosPage.at(shared: Shared, choice: RouteChoice) -> CombosPage {
     let list = List.new(shared.content.routes[choice.fighter].len())
     list.cursor = choice.route
-    CombosPage { choice, list, fighter: Portrait.new(shared.content, choice.fighter.to_u64(), .Idle) }
+    CombosPage { choice, list, fighter: Portrait.new(shared, choice.fighter.to_u64(), .Idle) }
 }
 
 pub fn CombosPage.update(mut p: CombosPage, mut shared: Shared, time: Time) -> Go needs { std.sys.Fs, std.sys.Stdio } {

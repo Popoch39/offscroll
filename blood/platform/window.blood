@@ -2,8 +2,11 @@ namespace platform
 
 /// Flags of SDL_WindowFlags.
 priv const FULLSCREEN: u64 = 0x1
+priv const OCCLUDED: u64 = 0x4
 priv const HIDDEN: u64 = 0x8
 priv const RESIZABLE: u64 = 0x20
+priv const MINIMIZED: u64 = 0x40
+priv const INPUT_FOCUS: u64 = 0x200
 priv const HIGH_PIXEL_DENSITY: u64 = 0x2000
 
 /// Give it back with `close`.
@@ -41,7 +44,28 @@ pub fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl } {
     [std.num.max(width, 0).to_u32(), std.num.max(height, 0).to_u32()]
 }
 
+/// Nanoseconds a frame may take to be shown before the window counts as hidden: more than any display needs.
+priv const PATIENCE: u64 = 100_000_000
+
+/// False when nobody can see the window: minimised, on another workspace, or behind other windows where the system tells.
+pub fn Window.is_seen(w: Window) -> bool needs { Sdl } { seen(Sdl.window_flags(w.handle)) && Sdl.unshown(w.handle, 0) < PATIENCE }
+
+/// Call just before a frame is presented: [[Window.is_seen]] and [[Window.wait_shown]] follow it.
+pub fn Window.watch_frame(w: Window) needs { Sdl } { Sdl.watch_frame(w.handle) }
+
+/// Waits until the watched frame was shown. False when nobody sees the window, after a tenth of a second.
+pub fn Window.wait_shown(w: Window) -> bool needs { Sdl } { Sdl.unshown(w.handle, PATIENCE) == 0 }
+
+priv fn seen(flags: u64) -> bool {
+    if (flags & (HIDDEN | MINIMIZED)) != 0 { return false }
+    // Should the system forget to say that nothing covers it any more, the player who types in it has the last word.
+    (flags & OCCLUDED) == 0 || (flags & INPUT_FOCUS) != 0
+}
+
 pub fn Window.is_fullscreen(w: Window) -> bool needs { Sdl } { (Sdl.window_flags(w.handle) & FULLSCREEN) != 0 }
+
+/// Pictures per second of the display that shows the window now. 0 when the system does not say.
+pub fn Window.refresh_rate(w: Window) -> f32 needs { Sdl } { Sdl.refresh_rate(w.handle) }
 
 /// The window manager has the last word: an event says when it is done.
 pub fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed } {

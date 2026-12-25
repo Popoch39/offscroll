@@ -12,6 +12,8 @@ priv const MAGIC: u64 = 0x5341_4c54_414b_4e49
 priv const VERSION: u64 = 2
 /// Words before the table of tiles.
 priv const HEAD: u64 = 7
+/// Atlases kept side by side: copies of the game with other pictures take turns on a development machine.
+priv const KEPT: u64 = 3
 
 /// The pages of an atlas with their smaller levels, compressed and ready to upload.
 pub struct AtlasImage {
@@ -20,9 +22,14 @@ pub struct AtlasImage {
     priv levels: u32
     /// Where each strip of tiles goes: see `place`.
     priv places: Vec<u64>
-    /// The strips, in the same order, each row of blocks from its first tile to its last.
-    priv blocks: Vec<u8>
+    /// Ends with the strips. It is the whole file when they come from one, so that they are not copied.
+    priv data: Vec<u8>
+    /// Bytes of `data` before the strips.
+    priv before: u64
 }
+
+/// The strips, in the order of `places`, each row of blocks from its first tile to its last.
+fn AtlasImage.blocks(a: AtlasImage) -> [u8] from { a } { a.data.view_of()[a.before..] }
 
 /// A strip of `length` tiles side by side, packed for the C side: 8 bits each for the level and the page, then 16 each for
 /// the row and the column of its first tile, and its length.
@@ -47,28 +54,45 @@ pub fn AtlasImage.load(atlas: draw.Atlas, directory: str) -> AtlasImage needs { 
     AtlasImage.from_pages(atlas, move pages)?
 }
 
-/// Like `load`, but compresses only once: `kept` is a file for the result, made again when the pages change.
+/// Like `load`, but compresses only once: the result stays in the folder `kept`, under a name that follows what the pages
+/// hold. Copies of the game with the same pictures share it, whatever the dates of their files.
 pub fn AtlasImage.load_kept(atlas: draw.Atlas, directory: str, kept: str) -> AtlasImage needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
     let key = pages_key(atlas, directory)
-    if (try std.sys.Fs.read(kept)) is .Ok(bytes) { if unpack(atlas, key, bytes) is .Some(image) { return image } }
+    let path = kept_path(kept, key)
+    if move (try std.sys.Fs.read(path)) is .Ok(bytes) { if move unpack(atlas, key, move bytes) is .Some(image) { return image } }
     let image = AtlasImage.load(atlas, directory)?
-    if (try std.sys.Fs.write_atomic(kept, pack(image, key))) is .Err(_) {
+    make_room(kept)
+    if (try std.sys.Fs.write_atomic(path, pack(image, key))) is .Err(_) {
         // The next launch compresses again.
     }
     image
 }
 
-/// Changes when a page is written again.
+priv fn kept_path(kept: str, key: u64) -> str { std.path.join(kept, "atlas-$key.bin") }
+
+/// Changes with any byte of a page, and with `VERSION`.
 priv fn pages_key(atlas: draw.Atlas, directory: str) -> u64 needs { std.sys.Fs } {
-    let key: u64 = 0xcbf2_9ce4_8422_2325
+    let key = VERSION
     for name in atlas.pages() {
-        if (try std.sys.Fs.stat(std.path.join(directory, name))) is .Ok(s) {
-            for word in [s.len, s.modified.ns.to_u64()] {
-                key = (key ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29)
-            }
-        }
+        if (try std.sys.Fs.read(std.path.join(directory, name))) is .Ok(bytes) { key = std.hash.wyhash(bytes, key) }
     }
     key
+}
+
+/// Removes the oldest atlases until one more can be kept.
+priv fn make_room(kept: str) needs { std.sys.Fs } {
+    let .Ok(entries) = (try std.sys.Fs.list(kept)) else { return }
+    let old: Vec<(u64, str)> = []
+    for e in entries {
+        if !(e.name.starts_with("atlas-") && e.name.ends_with(".bin")) { continue }
+        let path = std.path.join(kept, e.name)
+        if (try std.sys.Fs.stat(path)) is .Ok(s) { old.push((s.modified.ns.to_u64(), path)) }
+    }
+    old.sort()
+    for i in 0..(old.len() + 1).saturating_sub(KEPT) {
+        // Another process may have removed it first, or may still read it.
+        let _ = try std.sys.Fs.remove(old[i].1)
+    }
 }
 
 priv fn head_of(a: AtlasImage, key: u64) -> [u64; 7] {
@@ -76,15 +100,15 @@ priv fn head_of(a: AtlasImage, key: u64) -> [u64; 7] {
 }
 
 priv fn pack(a: AtlasImage, key: u64) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity((HEAD + a.places.len()) * 8 + a.blocks.len())
+    let out: Vec<u8> = Vec.with_capacity((HEAD + a.places.len()) * 8 + a.blocks().len())
     for word in head_of(a, key) { out.push_u64_le(word) }
     for place in a.places { out.push_u64_le(place) }
-    out.append_copy(a.blocks)
+    out.push_bytes(a.blocks())
     out
 }
 
 /// `.None` for a file that `pack` did not make from these pages.
-priv fn unpack(atlas: draw.Atlas, key: u64, bytes: [u8]) -> Option<AtlasImage> {
+priv fn unpack(atlas: draw.Atlas, key: u64, move bytes: Vec<u8>) -> Option<AtlasImage> {
     if bytes.len() < HEAD * 8 { return .None }
     let count = std.bytes.load_u64_le(bytes, (HEAD - 1) * 8)
     if count > bytes.len() / TILE_BYTES { return .None }
@@ -98,11 +122,13 @@ priv fn unpack(atlas: draw.Atlas, key: u64, bytes: [u8]) -> Option<AtlasImage> {
         layers: atlas.pages().len().to_u32(),
         levels: mip_levels(atlas),
         places: Vec.with_capacity(count),
-        blocks: bytes[blocks..].to_vec(),
+        data: [],
+        before: blocks,
     }
     for i in 0..count { out.places.push(std.bytes.load_u64_le(bytes, (HEAD + i) * 8)) }
     let head = head_of(out, key)
     for i in 0..HEAD { if std.bytes.load_u64_le(bytes, i * 8) != head[i] { return .None } }
+    out.data = move bytes
     .Some(out)
 }
 
@@ -121,7 +147,7 @@ pub fn AtlasImage.from_pages(atlas: draw.Atlas, move pages: Vec<Image>) -> Atlas
             fail Error.Image("atlas page $i is [${page.size[0]}, ${page.size[1]}], the atlas says [${size[0]}, ${size[1]}]")
         }
     }
-    let out = AtlasImage { texels: size, layers: pages.len().to_u32(), levels: mip_levels(atlas), places: [], blocks: [] }
+    let out = AtlasImage { texels: size, layers: pages.len().to_u32(), levels: mip_levels(atlas), places: [], data: [], before: 0 }
     let level: Vec<Level> = []
     for page in move pages { level.push(Level { size: page.size, rgba: move page.rgba }) }
     for l in 0..out.levels {
@@ -147,7 +173,7 @@ pub fn AtlasImage.from_pages(atlas: draw.Atlas, move pages: Vec<Image>) -> Atlas
             }
             out.places.push(place(l.to_u64(), first.page, first.row.to_u64(), first.column.to_u64(), end - i))
             for at in 0..(TILE / 4).to_u64() {
-                for t in i..end { out.blocks.push_bytes(done[t].view_of()[at * TILE_ROW..(at + 1) * TILE_ROW]) }
+                for t in i..end { out.data.push_bytes(done[t].view_of()[at * TILE_ROW..(at + 1) * TILE_ROW]) }
             }
             i = end
         }
@@ -206,6 +232,33 @@ priv fn compressed(t: Tile) -> Vec<u8> {
         }
     }
     out
+}
+
+/// The file of a release, which carries it instead of the pages.
+priv const PACKED: str = "atlas.bin"
+
+/// Compresses the pages of an assets folder into one file beside them. Only for a folder that players get: once there,
+/// the file comes before the pages.
+pub fn AtlasImage.pack_folder(atlas: draw.Atlas, directory: str) needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let file = pack(AtlasImage.load(atlas, directory)?, layout_key(directory)?)
+    std.sys.Fs.write_atomic(std.path.join(directory, PACKED), file) catch { e => fail Error.Image("$e") }
+}
+
+/// The file of `pack_folder`, or nothing in a folder without one. There is no way back to the pages from a file that
+/// does not suit: the ones beside it, if any, were left by an older version.
+pub fn AtlasImage.load_packed(atlas: draw.Atlas, directory: str) -> Option<AtlasImage> needs { std.sys.Fs } fails { Error } {
+    let path = std.path.join(directory, PACKED)
+    let there = std.sys.Fs.exists(path) catch { e => fail Error.Image("$e") }
+    if !there { return .None }
+    let bytes = std.sys.Fs.read(path) catch { e => fail Error.Image("$e") }
+    let image = unpack(atlas, layout_key(directory)?, move bytes)
+    if image.is_none() { fail Error.Image("$path is damaged or comes from another version") }
+    image
+}
+
+/// Follows the text of `atlas.ron`, where `tools/package.sh` also writes the checksums of the pages.
+priv fn layout_key(directory: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    std.hash.wyhash(std.sys.Fs.read(std.path.join(directory, "atlas.ron")) catch { e => fail Error.Image("$e") }, 0)
 }
 
 /// How many mip levels keep neighbours apart. Parts are 2 * padding texels from each other, a quad may reach one

@@ -429,3 +429,37 @@ test "the limb freezes on the hitbox" {
         }
     }
 }
+
+/// Marks of a blow, gone in less than a second.
+fn short_marks(fx: Effects) -> u64 { fx.spikes.items.len() + fx.slashes.items.len() + fx.smokes.items.len() + fx.flashes.items.len() }
+
+/// The loop of the game counts on it while the window is hidden.
+test "a picture that nobody sees stays true with ten looks a second" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [0, 1, 0, 1], sim.Rules { stocks: 9 })
+        let players = [ai.Cpu.new(9, 1), ai.Cpu.new(9, 2), ai.Cpu.new(9, 3), ai.Cpu.new(9, 4)]
+        let seen = View.new(data, state, plain_looks())
+        let glanced = View.new(data, state, plain_looks())
+        let forgotten = View.new(data, state, plain_looks())
+        let list = draw.DrawList.new()
+        let events = sim.Events {}
+        for i in 0..1800 {
+            let held = [sim.Input {}; 4]
+            for k in 0..4 { held[k] = players[k].think(data.game, state, k.to_u8()) }
+            events.clear()
+            sim.step(data.game, mut state, held, mut events)
+            seen.tick(data, state, events.as_slice())
+            glanced.tick(data, state, events.as_slice())
+            forgotten.tick(data, state, events.as_slice())
+            seen.frame(data, 1.0, 1.0 / 60.0, SIZE, Overlay {}, mut list)
+            if i % 6 == 5 { glanced.frame(data, 1.0, 0.1, SIZE, Overlay {}, mut list) }
+        }
+        // Without a look, the blows of the whole half minute would burst out at once.
+        assert short_marks(forgotten.effects) > short_marks(seen.effects) * 4
+        assert short_marks(glanced.effects) < short_marks(seen.effects) * 2
+        // Within the glide of a tenth of a second.
+        for axis in 0..2 { assert ((glanced.seen.center[axis] - seen.seen.center[axis]) * seen.seen.zoom).abs() < 60.0 }
+        assert (glanced.seen.zoom / seen.seen.zoom - 1.0).abs() < 0.1
+    }
+}

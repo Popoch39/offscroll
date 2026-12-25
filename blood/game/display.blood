@@ -6,6 +6,8 @@ pub linear struct Display {
     /// Empty only while the GPU starts again. A list, because what is in an `Option` cannot be changed in place.
     pub gpu: Vec<Graphics>
     pub window: platform.Window
+    /// Draws even when nobody would see it.
+    pub always: bool = false
 }
 
 pub linear struct Graphics {
@@ -95,6 +97,7 @@ pub fn Display.close(move d: Display) needs { platform.Sdl, render.Gpu } {
 
 /// Waits for a frame to draw on. False when there is none now: minimised, hidden or being rebuilt.
 pub fn Display.acquire(mut d: Display) -> bool needs { platform.Sdl, render.Gpu, std.sys.Stdio } fails { render.Error } {
+    if !d.always && !d.window.is_seen() { return false }
     d.gpu[0].screen.resize(d.window.pixels())
     if d.gpu[0].screen.is_lost() {
         match move (try d.window.surface(d.gpu[0].instance)) {
@@ -114,9 +117,16 @@ priv fn Graphics.acquire(mut g: Graphics) -> bool needs { render.Gpu } fails { r
     g.screen.acquire(mut g.renderer)? is .Ready
 }
 
-priv fn Graphics.present(mut g: Graphics, list: draw.DrawList) needs { render.Gpu } { g.screen.present(mut g.renderer, list) }
+priv fn Graphics.paint(mut g: Graphics, list: draw.DrawList) needs { render.Gpu } { g.screen.paint(mut g.renderer, list) }
 
-pub fn Display.present(mut d: Display, list: draw.DrawList) needs { render.Gpu } { d.gpu[0].present(list) }
+/// Shows the list. A driver that keeps in step with the display may wait for as long as nobody sees the window. `connected`
+/// says that other players would wait too: such a frame is then kept for later.
+pub fn Display.present(mut d: Display, list: draw.DrawList, connected: bool) needs { platform.Sdl, render.Gpu } {
+    d.gpu[0].paint(list)
+    if connected && d.gpu[0].screen.present_mode() == render.PresentMode.Fifo && !d.window.wait_shown() { return }
+    d.window.watch_frame()
+    d.gpu[0].screen.present()
+}
 
 /// Size of the drawing area, in pixels.
 pub fn Display.size(d: Display) -> [f32; 2] {

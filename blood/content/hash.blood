@@ -69,8 +69,8 @@ priv fn capsules(mut f: Fnv, before: str, list: [sim.Capsule]) {
     text(mut f, "]")
 }
 
-/// Covers every field, bit for bit.
-priv fn data_hash(data: sim.GameData) -> u64 {
+/// Covers every field, bit for bit: two players can only fight if theirs are equal. It takes 45 ms, so off the main thread.
+pub fn data_hash(data: sim.GameData) -> u64 {
     let f = Fnv {}
     text(mut f, "GameData { fighters: [")
     for i in 0..data.fighters.len() {

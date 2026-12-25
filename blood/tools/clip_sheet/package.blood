@@ -6,5 +6,6 @@ Package {
         Dep { name: "rig" }
         Dep { name: "content" }
         Dep { name: "render", allow_ffi: true }
+        Dep { name: "tool_render_scene" }
     ]
 }

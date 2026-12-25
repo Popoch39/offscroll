@@ -71,12 +71,13 @@ exit status is 1, when other programs kept the machine busy.
 
 ```
 blood check
+../tools/test_changed.sh                      # only the tests that have not passed yet with this code and data
 blood test game --release --timeout 400       # one package
 blood test --release --timeout 400            # everything
 ```
 
-Without `--release`, the tests that play whole matches exceed the default limit of 30 seconds. The online tests use the
-UDP ports 41001 to 41016 of the loopback address.
+Without `--release`, the tests that play whole matches exceed the default limit of 30 seconds. The online tests use UDP
+ports of the loopback address that the system gives them, so several test suites can run at once.
 
 ## Releases
 

@@ -48,7 +48,7 @@ film() {
     [ "$1" = brame ] && rival=zibel
     (cd blood && "$program" "$data" "$root/$frames" "$1" "$rival" "$gap" "$keys" "${percents:-30,30}" "$answer")
     cat "$frames"/*.rgba | ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s 800x600 -framerate 60 -i - \
-        -c:v libx264 -crf 16 -pix_fmt yuv420p "$out/$1-$name.mp4"
+        -c:v libx264 -preset veryfast -crf 14 -pix_fmt yuv420p "$out/$1-$name.mp4"
     rm -r "$frames"
 }
 for fighter in zibel ghanta brame istra kawara; do
