@@ -43,6 +43,87 @@ void platform_close_window(SDL_Window *window) {
     SDL_DestroyWindow(window);
 }
 
+#ifdef SDL_PLATFORM_LINUX
+// The part of wayland-client that tells when a frame was shown. Wayland says nothing while nobody sees the window.
+static struct {
+    void *(*marshal)(void *proxy, uint32_t request, const void *result, uint32_t version, uint32_t flags, ...);
+    int (*listen)(void *proxy, void (**listener)(void), void *data);
+    uint32_t (*version)(void *proxy);
+    void (*destroy)(void *proxy);
+    const void *callback;
+} wayland;
+
+enum { WL_SURFACE_FRAME = 3, WL_SURFACE_COMMIT = 6 };
+
+// When the frame that is still to be shown was presented, 0 without one.
+static uint64_t presented_at, nudged_at;
+
+static void *wayland_surface(SDL_Window *window) {
+    return SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
+}
+
+static bool load_wayland(void) {
+    static bool tried;
+    if (tried) return wayland.callback;
+    tried = true;
+    // SDL has it open already, and keeps it.
+    SDL_SharedObject *library = SDL_LoadObject("libwayland-client.so.0");
+    if (!library) return false;
+    *(SDL_FunctionPointer *)&wayland.marshal = SDL_LoadFunction(library, "wl_proxy_marshal_flags");
+    *(SDL_FunctionPointer *)&wayland.listen = SDL_LoadFunction(library, "wl_proxy_add_listener");
+    *(SDL_FunctionPointer *)&wayland.version = SDL_LoadFunction(library, "wl_proxy_get_version");
+    *(SDL_FunctionPointer *)&wayland.destroy = SDL_LoadFunction(library, "wl_proxy_destroy");
+    if (wayland.marshal && wayland.listen && wayland.version && wayland.destroy)
+        *(SDL_FunctionPointer *)&wayland.callback = SDL_LoadFunction(library, "wl_callback_interface");
+    return wayland.callback;
+}
+
+static void frame_shown(void *data, void *callback, uint32_t time) {
+    (void)data, (void)time;
+    wayland.destroy(callback);
+    presented_at = 0;
+}
+#endif
+
+// Call just before a frame is presented, to learn from `platform_unshown` when it was shown.
+void platform_watch_frame(SDL_Window *window) {
+#ifdef SDL_PLATFORM_LINUX
+    static void (*listener[])(void) = {(void (*)(void))frame_shown};
+    void *surface = wayland_surface(window);
+    if (!surface || presented_at || !load_wayland()) return;
+    void *callback = wayland.marshal(surface, WL_SURFACE_FRAME, wayland.callback, wayland.version(surface), 0, NULL);
+    if (!callback) return;
+    wayland.listen(callback, listener, NULL);
+    presented_at = nudged_at = SDL_GetTicksNS();
+#else
+    (void)window;
+#endif
+}
+
+// Nanoseconds for which the watched frame has not been shown, 0 once it was or where the system does not tell. Waits for it
+// until that reaches `patience`.
+uint64_t platform_unshown(SDL_Window *window, uint64_t patience) {
+#ifdef SDL_PLATFORM_LINUX
+    while (presented_at) {
+        uint64_t now = SDL_GetTicksNS();
+        if (now - presented_at >= patience) {
+            // A frame that was refused took its watch with it: this sends the watch alone.
+            if (now - nudged_at >= SDL_NS_PER_SECOND) {
+                nudged_at = now;
+                void *surface = wayland_surface(window);
+                wayland.marshal(surface, WL_SURFACE_COMMIT, NULL, wayland.version(surface), 0);
+            }
+            return now - presented_at;
+        }
+        SDL_DelayNS(500000);
+        SDL_PumpEvents();
+    }
+#else
+    (void)window, (void)patience;
+#endif
+    return 0;
+}
+
 // What the window system calls the window. A window has the handles of only one system.
 void platform_handles(SDL_Window *window, Handles *out) {
     SDL_PropertiesID p = SDL_GetWindowProperties(window);

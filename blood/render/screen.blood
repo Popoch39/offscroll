@@ -28,7 +28,7 @@ pub fn Surface.destroy(move s: Surface) needs { Gpu } {
 
 /// A window's surface, kept usable whatever happens to the window.
 ///
-/// Every frame: `acquire`, read inputs, advance the game, build the draw list, `present`. All the waiting happens in
+/// Every frame: `acquire`, read inputs, advance the game, build the draw list, `paint`, `present`. All the waiting happens in
 /// `acquire`, so inputs are read as late as possible.
 pub linear struct Screen {
     /// Held from `acquire` to `present`, 0 the rest of the time. A frame that is never presented stays here and serves
@@ -131,14 +131,19 @@ pub fn Screen.acquire(mut s: Screen, mut renderer: Renderer) -> Acquired needs {
     if s.texture != 0 { .Ready } else { .Skip }
 }
 
-/// Paints the list on the acquired frame and shows it. Does nothing when no frame was acquired.
-pub fn Screen.present(mut s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu } {
+/// Paints the list on the acquired frame. Does nothing when no frame was acquired.
+pub fn Screen.paint(s: Screen, mut renderer: Renderer, list: draw.DrawList) needs { Gpu } {
     if s.texture == 0 { return }
     let view = Gpu.view(s.texture, renderer.format(), 0, 0, ALL, 0, ALL)
     renderer.resize([Gpu.texture_width(s.texture), Gpu.texture_height(s.texture)])
     renderer.render(list, view)
-    let _ = Gpu.present(s.surface.handle)
     Gpu.release_view(view)
+}
+
+/// Shows the painted frame. With `Fifo`, some systems wait here until the one before was shown.
+pub fn Screen.present(mut s: Screen) needs { Gpu } {
+    if s.texture == 0 { return }
+    let _ = Gpu.present(s.surface.handle)
     drop_frame(mut s)
 }
 

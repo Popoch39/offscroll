@@ -202,6 +202,9 @@ priv fn open_first(mut app: App, options: CliOptions) needs { System, Pump } fai
     }
 }
 
+/// How often the picture moves on while nobody sees it, in nanoseconds: as long as the view lets one frame last.
+priv const GLANCE: u64 = 100_000_000
+
 priv fn loop_window(
     mut app: App,
     mut display: Display,
@@ -211,11 +214,13 @@ priv fn loop_window(
     bench: Option<u32>,
 ) needs { System, Pump, platform.Sdl, render.Gpu, SoundThread } fails { Failure } {
     let report = Report.new(bench ?? 0)
+    display.always = bench.is_some()
     let list = draw.DrawList.new()
     let limiter = FrameLimiter {}
     let last = std.perf.now_ns()
     let begin: Option<u64> = .None
     let typing = false
+    let unseen: u64 = 0
     while !app.quit && !app.shared.devices.asked.quit {
         let live = app.page.is_live()
         // A match that moves does not follow the display.
@@ -266,13 +271,20 @@ priv fn loop_window(
         }
         let updated = std.perf.now_ns()
         let drawn = updated
+        unseen += elapsed
+        // The picture lives on while nobody sees it, or the effects of a whole match would burst out at the first look.
+        if ready || unseen >= GLANCE {
+            app.draw(mut list, display.size(), to_seconds(unseen))
+            unseen = 0
+        }
         if ready {
-            app.draw(mut list, display.size(), to_seconds(elapsed))
             drawn = std.perf.now_ns()
-            display.present(list)
+            display.present(list, app.shared.is_connected())
         } else {
             // Minimised or hidden: nobody sees the frames, so do not burn a core on them.
             std.sys.Clock.sleep(std.time.millis(5))
+            // The first frame back does not wait for its turn.
+            limiter.next = .None
         }
         if bench is .Some(seconds) {
             // The first second covers the countdown and the window settling.
