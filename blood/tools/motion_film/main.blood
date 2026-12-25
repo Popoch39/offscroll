@@ -8,12 +8,36 @@
 ///   r l u d   stick, all the way      w b e x   stick, halfway forward, backward, up or down
 ///   > < ^ v   right stick             A S J G H   attack, special, jump, grab, shield
 /// `percents` is the damage of the fighter and of its opponent, "30,30" unless given. `answer` is the script of the opponent,
-/// who does nothing without one.
+/// who does nothing without one. It prints the contacts with the number of their picture.
 namespace tool_motion_film
 
 /// The match is painted at the size of a real screen, and only the part around the fighter is kept.
 const SIZE: [u32; 2] = [2560, 1440]
 const KEPT: [u32; 2] = [800, 600]
+
+/// The name of an event where two bodies, or a body and the stage, touch.
+priv fn contact_name(event: sim.Event) -> Option<str> {
+    match event {
+        .Hit { .. } => .Some("hit"),
+        .Shielded { .. } => .Some("shielded"),
+        .Parried { .. } => .Some("parried"),
+        .Armored { .. } => .Some("armored"),
+        .Countered { .. } => .Some("countered"),
+        .Reflected { .. } => .Some("reflected"),
+        .Clanked { .. } => .Some("clanked"),
+        .ShieldBroken { .. } => .Some("shield broken"),
+        .WallJumped { .. } => .Some("wall jumped"),
+        .Footstooled { .. } => .Some("footstooled"),
+        .Teched { .. } => .Some("teched"),
+        .Bounced { .. } => .Some("bounced"),
+        .LedgeGrabbed { .. } => .Some("ledge grabbed"),
+        .Grabbed { .. } => .Some("grabbed"),
+        .GrabBroken { .. } => .Some("grab broken"),
+        .Caught { .. } => .Some("caught"),
+        .Stopped { .. } => .Some("stopped"),
+        _ => .None,
+    }
+}
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
     let args = std.os.args()
@@ -91,7 +115,7 @@ priv fn film(
     percents: [f32; 2],
     steps: [sim.Input],
     answer: [sim.Input],
-) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
     std.sys.Fs.make_dir_all(folder)?
     let pages = render.AtlasImage.load(data.atlas, std.path.join(root, "assets"))?
     let instance = render.Instance.from_env()
@@ -122,6 +146,9 @@ priv fn film(
         sim.step(data.game, mut state, [steps[i], other, sim.Input {}, sim.Input {}], mut events)
         shown.tick(data, state, events.as_slice())
         shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
+        for event in events.as_slice() {
+            if contact_name(event) is .Some(contact) { std.sys.Stdio.write_out("$count $contact\n")? }
+        }
         let name = "$count"
         while name.len() < 4 { name = "0$name" }
         let picture = renderer.capture(list)?

@@ -21,6 +21,9 @@ pub struct Pad {
     pub name: str
     pub style: input.PadStyle
     pub state: input.PadState
+    /// Strength of what it plays now, and the seconds left.
+    pub felt: f32 = 0.0
+    pub felt_left: f32 = 0.0
 }
 
 /// Room for every cursor: whole keyboard, its two halves, and more controllers than players.
@@ -199,7 +202,10 @@ pub fn Devices.release_all(mut d: Devices) {
 /// Call once per simulation tick during a match, once per frame in menus, after the events.
 pub fn Devices.tick(mut d: Devices, dt: f32) {
     d.keys.tick()
-    for i in 0..d.pads.len() { d.pads[i].state.tick() }
+    for i in 0..d.pads.len() {
+        d.pads[i].state.tick()
+        d.pads[i].felt_left = (d.pads[i].felt_left - dt).max(0.0)
+    }
     d.all = input.MenuSet {}
     for i in 0..d.cursors.len() {
         let source = d.cursors[i].source
@@ -301,13 +307,23 @@ pub fn Devices.controls(d: Devices, source: Source, profile: Profile) -> sim.Con
 }
 
 /// What a hand feels: a thump from the heavy motor, a tick from the sharp one, each from 0 to 1.
-@derive(Copy)
-pub struct Feel { pub heavy: f32 = 0.0, pub sharp: f32 = 0.0, pub milliseconds: u32 = 0 }
+@derive(Copy, Eq)
+pub struct Feel {
+    pub heavy: f32 = 0.0
+    pub sharp: f32 = 0.0
+    pub milliseconds: u32 = 0
+    /// Played whatever the controller is doing. Anything else waits for a stronger one to end, and is lost.
+    pub blow: bool = true
+}
 
 pub fn Devices.rumble(mut d: Devices, source: Source, feel: Feel) {
-    if source is .Pad(id) {
-        d.rumbles.push(Rumble { pad: id, heavy: motor(feel.heavy), sharp: motor(feel.sharp), milliseconds: feel.milliseconds })
+    let .Pad(id) = source else { return }
+    if d.pad_at(id) is .Some(i) {
+        if !feel.blow && d.pads[i].felt_left > 0.0 && feel.strength() < d.pads[i].felt { return }
+        d.pads[i].felt = feel.strength()
+        d.pads[i].felt_left = feel.milliseconds.to_f32() / 1000.0
     }
+    d.rumbles.push(Rumble { pad: id, heavy: motor(feel.heavy), sharp: motor(feel.sharp), milliseconds: feel.milliseconds })
 }
 
 priv fn motor(strength: f32) -> u16 { (strength.clamp(0.0, 1.0) * 65535.0).to_u16() }
