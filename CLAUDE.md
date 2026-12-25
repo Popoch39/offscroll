@@ -26,8 +26,8 @@ out/game --bench 20                         # only to measure frame times
 - In the changelog: `feat`, `fix`, `balance` (tuning of existing moves), `art`, `perf`. Left out: `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`. Mark a breaking change with `!`.
 - `.githooks/commit-msg` enforces it. Enable it once per clone: `git config core.hooksPath .githooks`.
 - **There is no CI**: run `blood check`, `blood lint` and the tests before committing. `tools/release.sh` runs them again.
-  `.github/workflows/release.yml` only builds and packages: on a version tag, and on a pull request that touches C, a
-  `package.blood` or the packaging.
+  `.github/workflows/release.yml` only builds and packages: on a version tag, and on a pull request that touches C, the
+  `package.blood` of a game package or the packaging.
 - `tools/release.sh` makes a release: version, `CHANGELOG.md`, commit and tag. `--dry-run` previews it. It pushes nothing: publishing is the user's call. Pushing the tag publishes: GitHub builds the three archives and creates the release.
 
 ## Performance: 144 fps is the floor
