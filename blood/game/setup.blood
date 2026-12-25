@@ -2,13 +2,13 @@
 namespace game
 
 /// Everything read from the disk.
-pub struct Loaded { pub content: content.Content, pub image: render.AtlasImage, pub root: str }
+pub struct Loaded { pub content: content.Content, pub image: render.AtlasImage, pub root: str, pub reaches: Vec<Reach> }
 
 /// `cache` is `cache_dir()`: a worker, which may call this, cannot ask.
 pub fn load_all(cache: Option<str>) -> Loaded needs { std.sys.Fs, std.sys.FsSys, std.os.Libc, std.tasks.Tasks } fails { Failure } {
     let (content, root) = load_content()?
-    let image = load_atlas(content.atlas, root, cache)?
-    Loaded { content: move content, image: move image, root }
+    let (image, reaches) = all { load_atlas(content.atlas, root, cache)?, Reaches.first(content) }
+    Loaded { content: move content, image: move image, root, reaches }
 }
 
 /// Without the pictures, and the folder it comes from.
@@ -20,15 +20,29 @@ fn load_content() -> (content.Content, str) needs { std.sys.Fs, std.sys.FsSys, s
     (move content, root)
 }
 
-/// The painted parts. The first launch compresses them, the next ones find them in the cache.
+/// The painted parts. A release carries them compressed. From the sources, the first launch compresses them and the next
+/// ones find them in the cache.
 pub fn load_atlas(atlas: draw.Atlas, root: str, cache: Option<str>) -> render.AtlasImage needs { std.sys.Fs, std.tasks.Tasks } fails { Failure } {
     let folder = join_path(root, "assets")
+    if (render.AtlasImage.load_packed(atlas, folder) catch { e => fail no_pictures(e) }) is .Some(image) { return image }
     let .Some(dir) = cache else {
-        return render.AtlasImage.load(atlas, folder) catch { e => fail Failure { why: e.message() } }
+        return render.AtlasImage.load(atlas, folder) catch { e => fail no_pictures(e) }
     }
     // Without the folder nothing is kept, and the next launch compresses again.
     let _ = try std.sys.Fs.make_dir_all(dir)
-    render.AtlasImage.load_kept(atlas, folder, join_path(dir, "atlas.bin")) catch { e => fail Failure { why: e.message() } }
+    render.AtlasImage.load_kept(atlas, folder, join_path(dir, "atlas.bin")) catch { e => fail no_pictures(e) }
+}
+
+priv fn no_pictures(e: render.Error) -> Failure {
+    Failure { why: "cannot read the pictures of the game, unpack the download again: ${e.message()}" }
+}
+
+/// Makes the compressed pictures of a release. It asks for the folder, so that a checkout never gets them by accident.
+fn pack_atlas(folder: str) needs { std.sys.Fs, std.tasks.Tasks } fails { Failure } {
+    let path = join_path(folder, "atlas.ron")
+    let text = std.sys.Fs.read_text(path) catch { _ => fail Failure { why: "cannot read ${path}" } }
+    let atlas = draw.Atlas.parse(text) catch { draw.Bad { message } => fail Failure { why: "${path}: $message" } }
+    render.AtlasImage.pack_folder(atlas, folder) catch { e => fail Failure { why: e.message() } }
 }
 
 /// A number, or a title whatever its case.
