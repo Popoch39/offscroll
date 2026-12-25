@@ -13,6 +13,7 @@ cd blood                                    # every command runs from here
 blood build game.main -o out/game           # then out/game: run the game, check a change
 blood check && blood lint
 blood test sim --release --timeout 400      # tests of one package; without a name, all of them
+../tools/test_changed.sh                    # only the tests that have not passed yet with this code and data
 ../tools/bench.sh                           # only to measure frame times: 1% lows without a window
 ```
 
