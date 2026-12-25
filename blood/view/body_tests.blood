@@ -146,21 +146,23 @@ test "a held body stays above the floor" {
     }
 }
 
-/// The blade is longer than he is high when someone holds him.
-test "the sword of a held Brame stays above the floor" {
+/// The blade is longer than his hand is high, in somebody's hands as in his own throws.
+test "the sword of Brame stays above the floor in a grab" {
     provide { std.sys.Host } {
         let data = load_game()?
         let brame: u64 = 2
         assert data.fighters[brame].rig.skeleton.name() == "Brame"
-        for thrower in 0..data.fighters.len() {
-            if thrower == brame { continue }
+        for other in 0..data.fighters.len() {
+            // Held by each of the others, then holding.
+            let pair = if other == brame { [brame.to_u8(), 0] } else { [other.to_u8(), brame.to_u8()] }
+            let held = if other == brame { 0u64 } else { 1 }
             let deepest = std.f32.MIN
             let seen: u64 = 0
-            throws_on(data, [thrower.to_u8(), brame.to_u8()], 80) { view, state =>
-                if state.fighters[1].action == sim.Action.Grabbed {
+            throws_on(data, pair, 80) { view, state =>
+                if held == 0 || state.fighters[1].action == sim.Action.Grabbed {
                     seen += 1
                     // The floor of this stage is at height 0.
-                    let tip = view.actors[1].point(data.fighters[brame], "tip").unwrap_or([0.0, std.f32.MAX])
+                    let tip = view.actors[held].point(data.fighters[brame], "tip").unwrap_or([0.0, std.f32.MAX])
                     deepest = deepest.max(tip[1])
                 }
             }

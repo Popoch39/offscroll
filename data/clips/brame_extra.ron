@@ -15,7 +15,7 @@
         "supine": (px: -10, py: -84, a1: -166, a2: -180, a3: -186, k1: -190, k2: -172, hd: -86, jw: 0.2, ear: 1, tw: 0.3, nA: -152, nR: 0.9, nB: 1, fA: -208, fR: 0.9, fB: 1, fH: 0, fg: 0, sA: -172, sp: 0, gp: 0, fo: 0, pl: 0, lx: 164, ly: -4, la: 0, rx: 96, ry: 0, ra: 0, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headPain", fh: "open"),
         "kneel": (px: -46, py: -176, a1: -80, a2: -60, a3: -50, k1: -40, k2: -24, hd: 32, jw: 0, ear: 0, tw: 0, nA: 20, nR: 0.8, nB: 1, fA: 20, fR: 0.8, fB: 1, fH: 0, fg: 1, sA: 94, sp: 0, gp: 0.8, fo: 0, pl: 1, plx: 190, lx: 88, ly: 0, la: 0, rx: -168, ry: 0, ra: 50, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
         "hang": (px: -40, py: -150, a1: -86, a2: -78, a3: -72, k1: -66, k2: -70, hd: -16, jw: 0, ear: 0.2, tw: -0.3, nA: 104, nR: 0.92, nB: 1, fA: -69.3, fR: 1.07, fB: 1, fH: 70, fg: 0, sA: 108, sp: 0, gp: 0, fo: 0, pl: 0, lx: 6, ly: 216, la: 40, rx: -56, ry: 196, ra: 52, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
-        "grip": (px: 10, py: -308, a1: -80, a2: -68, a3: -58, k1: -50, k2: -42, hd: 16, jw: 0, ear: 0.3, tw: 0.9, nA: 140, nR: 0.84, nB: 1, fA: 0, fR: 1, fB: 1, fH: 0, fg: 0, sA: -166, sp: 0, gp: 0, fo: 0, pl: 0, lx: 134, ly: 0, la: 0, rx: -150, ry: 0, ra: 12, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
+        "grip": (px: 10, py: -308, a1: -80, a2: -68, a3: -58, k1: -50, k2: -42, hd: 16, jw: 0, ear: 0.3, tw: -0.5, nA: 138, nR: 0.88, nB: 1, fA: -4, fR: 1.2, fB: 1, fH: 0, fg: 0, sA: 156, gd: 1, sp: 0, gp: 0, fo: 0, pl: 0, lx: 134, ly: 0, la: 0, rx: -150, ry: 0, ra: 12, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "fist"),
         "brace": (px: -50, py: -264, a1: -78, a2: -58, a3: -46, k1: -44, k2: -30, hd: 34, jw: 0, ear: 0.8, tw: -0.5, nA: 30, nR: 0.86, nB: 1, fA: 20, fR: 0.6, fB: 1, fH: 0, fg: 1, sA: -62, sp: 0, gp: 0, fo: -46, pl: 0, plx: 150, lx: 110, ly: 0, la: 0, rx: -180, ry: 0, ra: 18, rot: 0, sx: 0.93, sy: 0.93, yaw: 1, face: "headHard", fh: "open"),
         "brake": (px: -112, py: -258, a1: -104, a2: -102, a3: -92, k1: -80, k2: -64, hd: 10, jw: 0, ear: 0.4, tw: -0.6, nA: 30, nR: 0.9, nB: 1, fA: 176, fR: 0.92, fB: 1, fH: 0, fg: 0, sA: -58, sp: 0, gp: 0, fo: 0, pl: 0, lx: 104, ly: 0, la: -16, rx: -84, ry: 0, ra: 10, wd: 0, rot: 0, sx: 0.93, sy: 0.9, yaw: 1, face: "headHard", fh: "open"),
         "bound": (px: 4, py: -372, a1: -62, a2: -50, a3: -40, k1: -34, k2: -26, hd: 14, jw: 0, ear: 0.8, tw: 0.8, nA: 162, nR: 0.92, nB: 1, fA: 8, fR: 0.92, fB: 1, fH: 0, fg: 0, sA: -166, sp: 0, gp: 0, fo: 0, pl: 0, lx: 170, ly: -150, la: -12, rx: -220, ry: -140, ra: 82, rot: 0, sx: 0.95, sy: 0.91, yaw: 1, face: "headHard", fh: "open"),
@@ -371,10 +371,11 @@
             len: 56, loop: true,
             keys: [
                 (0, (like: "grip")),
-                // The prey pulls, he leans back against it, then brings it under his eyes.
-                (12, (px: -8, py: -298, a1: -85, a2: -77, a3: -69, k1: -62, k2: -54, hd: 6, tw: 0.6, fA: -8, fR: 0.95, nA: 148, sA: -158)),
-                (28, (px: 20, py: -328, a1: -76, a2: -61, a3: -49, k1: -42, k2: -32, hd: 27, tw: 1, fA: 6, fR: 1, nA: 132, sA: -174, jw: 0.2)),
-                (42, (px: 15, py: -314, a1: -79, a2: -67, a3: -56, hd: 13, fA: 2, jw: 0)),
+                // He hauls the prey in, all his weight on the back leg, and the sword swings forward under him.
+                (8, (px: -26, py: -286, a1: -88, a2: -82, a3: -74, k1: -68, k2: -60, hd: 2, tw: -0.9, fA: -4, fR: 1.24, nA: 122, nR: 0.88, sA: 132, sy: 0.91, ear: 0.7)),
+                // It pulls away, and the sword goes back to hold him.
+                (28, (px: 22, py: -326, a1: -76, a2: -61, a3: -49, k1: -42, k2: -32, hd: 27, tw: -0.4, fA: 4, fR: 1.16, nA: 148, nR: 0.86, sA: 180, jw: 0.2, sy: 0.93, ear: 0.3)),
+                (42, (px: 16, py: -314, a1: -79, a2: -67, a3: -56, hd: 13, fA: 0, nA: 142, sA: 166, jw: 0)),
             ],
         ),
         "grabbed": (
@@ -595,6 +596,7 @@
                 (40, (like: "apex")),
             ],
         ),
+        // Same frames as the move: he empties himself, fills up to the antlers, and lets it all go.
         "special_neutral": (
             len: 49, active: [(15, 26)], boxes: [("mouth", 300)], fx: [(7.5, "inhale", 0.8), (9.5, "inhale", 1), (13.4, "dust", 1)],
             keys: [
@@ -745,46 +747,65 @@
         "grab": (
             len: 38, active: [(7, 8)], fx: [(6, "dust", 0.5)], trail: [(pt: "far", t: (4.4, 8), w: 26, ink: true, rate: 5)],
             keys: [
-                (3.6, (like: "ready", px: -50, py: -334, a1: -90, a2: -82, a3: -70, tw: 0.6, nA: 122, fg: 0, sA: -166, fA: 150, fR: 0.6), out),
-                (6.4, (px: 60, py: -312, a1: -68, a2: -52, a3: -40, k1: -34, k2: -26, hd: 10, tw: -1.1, nA: 140, nR: 0.88, sA: -160, fA: 4, fR: 1.04, lx: 180, rx: -120, ra: 26, ear: 0.7), in2),
-                (12, (nA: 144, nR: 0.88, sA: -162, px: 58, fA: 10, fR: 0.94)),
-                (20, (px: 10, py: -330, a1: -80, a2: -70, a3: -60, fA: 40, fR: 0.7, tw: -0.4, lx: 110)),
-                (29, (like: "ready")),
-                (38, (like: "stand")),
+                // He sits back with the point low in front, then the sword swings behind him as the hand goes out.
+                (3.6, (like: "ready", px: -56, py: -318, a1: -92, a2: -86, a3: -75, tw: 0.7, gd: 1, nA: 66, nR: 0.88, fg: 0, sA: 14, fA: 152, fR: 0.6, rx: -166, sy: 0.9), out),
+                (6.4, (px: 60, py: -312, a1: -68, a2: -52, a3: -40, k1: -34, k2: -26, hd: 10, tw: -1.1, nA: 148, nR: 0.92, sA: 170, fA: 4, fR: 1.04, lx: 180, rx: -120, ra: 26, ear: 0.7, sy: 0.93), in2),
+                (8, (px: 60, fA: 6, fR: 1.02)),
+                // The hand closes on what it finds, even on nothing, and comes back to his chest.
+                (9, (nA: 160, sA: 202, fh: "fist"), out2),
+                (13, (px: 40, py: -300, a1: -76, a2: -64, a3: -54, fA: 16, fR: 0.72, tw: -0.5, nA: 156, sA: 194)),
+                // The sword falls back like a pendulum and pulls him upright.
+                (20, (px: 2, py: -322, a1: -84, a2: -74, a3: -64, fA: 60, fR: 0.62, tw: -0.4, nA: 118, nR: 0.86, sA: 126, lx: 150, ly: -20)),
+                (23, (lx: 116, ly: 0)),
+                (27, (px: -14, nA: 66, sA: 36, fA: 130, fR: 0.74, rx: -140)),
+                (31, (like: "ready", gd: 1, nA: 42, sA: -46)),
+                (38, (like: "stand", gd: 0)),
             ],
         ),
         "dash_grab": (
             len: 44, active: [(9, 10)], fx: [(3, "dust", 1), (9, "dust", 0.8)], trail: [(pt: "far", t: (6.4, 10), w: 30, ink: true, rate: 5)],
             keys: [
-                (0, (like: "gallop", lx: 60, ly: -10, rx: -120, ry: -60, ra: 60)),
-                (5, (px: -10, py: -300, a1: -72, a2: -58, a3: -46, tw: 0.8, fA: 150, fR: 0.7, lx: 150, ly: -40, la: -14, rx: -130, ry: 0, ra: 30), out),
-                (8.4, (px: 80, py: -296, a1: -60, a2: -44, a3: -32, k1: -28, k2: -18, hd: 10, tw: -1.2, fA: 2, fR: 1.05, lx: 220, ly: 0, la: 0, rx: -120, ra: 40), in2),
-                (15, (nA: 150, nR: 0.88, sA: -166, px: 74, fA: 14, fR: 0.92)),
-                (25, (px: 10, py: -330, a1: -80, a2: -70, a3: -60, fA: 44, fR: 0.7, tw: -0.4, lx: 110, ra: 0)),
-                (34, (like: "ready")),
-                (44, (like: "stand")),
+                (0, (like: "gallop", gd: 1, sA: 190, lx: 60, ly: -10, rx: -120, ry: -60, ra: 60)),
+                // The front hoof plants and the sword drops as he gathers.
+                (5, (px: -14, py: -290, a1: -76, a2: -62, a3: -50, tw: 0.8, nA: 128, nR: 0.86, sA: 140, fA: 150, fR: 0.7, lx: 150, ly: -40, la: -14, rx: -130, ry: 0, ra: 30), out),
+                (8.4, (px: 80, py: -296, a1: -60, a2: -44, a3: -32, k1: -28, k2: -18, hd: 10, tw: -1.2, nA: 156, nR: 0.92, sA: 184, fA: 2, fR: 1.05, lx: 220, ly: 0, la: 0, rx: -120, ra: 40), in2),
+                (10, (px: 82, fA: 5, fR: 1.03)),
+                (11, (nA: 166, sA: 210, fh: "fist"), out2),
+                // He skids over the front leg, and the sword goes by underneath with what is left of the run.
+                (17, (px: 66, py: -274, a1: -72, a2: -58, a3: -48, fA: 20, fR: 0.72, tw: -0.5, nA: 146, sA: 172, rx: -150)),
+                (24, (px: 34, py: -290, a1: -78, a2: -66, a3: -56, fA: 80, fR: 0.62, nA: 88, nR: 0.86, sA: 74, rx: -120, ry: -30)),
+                (28, (rx: -90, ry: 0, ra: 0)),
+                (30, (px: 26, py: -304, nA: 34, nR: 0.92, sA: -12, tw: -0.8, fA: 140, fR: 0.8, lx: 190)),
+                (37, (like: "ready", gd: 1, nA: 46, sA: -50, lx: 120, rx: -150)),
+                (44, (like: "stand", gd: 0)),
             ],
         ),
         "pivot_grab": (
             len: 40, active: [(9, 10)], fx: [(3, "dust", 1.1)], trail: [(pt: "far", t: (6.4, 10), w: 34, ink: true, rate: 5)],
             keys: [
                 (0, (yaw: -1)),
-                (3, (like: "brake", yaw: -1), out),
-                (4.8, (yaw: -0.8, fA: 120, fR: 0.7), lin),
-                (5.8, (yaw: 0.8), lin),
-                (8.4, (px: 70, py: -306, a1: -66, a2: -50, a3: -38, k1: -32, k2: -24, hd: 10, tw: -1.1, nA: 140, nR: 0.88, sA: -160, fA: 2, fR: 1.05, lx: 190, la: 0, rx: -120, ra: 30, yaw: 1), in2),
-                (14, (nA: 144, nR: 0.88, sA: -162, fA: 12, fR: 0.94)),
-                (22, (px: 10, py: -330, a1: -80, a2: -70, a3: -60, fA: 40, fR: 0.7, tw: -0.4, lx: 110, ra: 0)),
-                (31, (like: "ready")),
-                (40, (like: "stand")),
+                (3, (like: "brake", yaw: -1, gd: 1, nA: 40, sA: -30), out),
+                // The body turns first. The sword comes round last, and wide.
+                (4.8, (yaw: -0.8, nA: 60, sA: 20, fA: 120, fR: 0.7), lin),
+                (5.8, (yaw: 0.8, nA: 96, sA: 84), lin),
+                (8.4, (px: 70, py: -306, a1: -66, a2: -50, a3: -38, k1: -32, k2: -24, hd: 10, tw: -1.1, nA: 150, nR: 0.94, sA: 166, fA: 2, fR: 1.05, lx: 190, la: 0, rx: -120, ra: 30, yaw: 1), in2),
+                (10, (px: 71, fA: 5, fR: 1.03)),
+                (11, (nA: 166, sA: 208, fh: "fist"), out2),
+                (15, (px: 50, py: -290, a1: -74, a2: -60, a3: -50, fA: 16, fR: 0.72, tw: -0.5, nA: 160, sA: 198)),
+                (22, (px: 6, py: -320, a1: -84, a2: -74, a3: -64, fA: 60, fR: 0.62, tw: -0.4, nA: 118, nR: 0.86, sA: 124, lx: 150, ly: -20, ra: 0)),
+                (25, (lx: 116, ly: 0)),
+                (29, (px: -14, nA: 66, sA: 36, fA: 130, fR: 0.74, rx: -140)),
+                (33, (like: "ready", gd: 1, nA: 42, sA: -46)),
+                (40, (like: "stand", gd: 0)),
             ],
         ),
         "pummel": (
             len: 7, active: [(2, 2)],
             keys: [
-                // A short nod, all antler.
-                (0, (like: "grip", px: -10, a2: -80, a3: -72, k1: -64, k2: -60, hd: -4)),
-                (2, (like: "grip", px: 40, py: -322, a1: -70, a2: -54, a3: -42, k1: -18, k2: 0, hd: 46, fR: 0.84, sx: 0.96), out),
+                // A short nod, all antler. The sword kicks up behind to throw the head forward.
+                (0, (like: "grip", px: -10, a2: -80, a3: -72, k1: -64, k2: -60, hd: -4, nA: 128, sA: 138)),
+                (2, (like: "grip", px: 40, py: -322, a1: -70, a2: -54, a3: -42, k1: -18, k2: 0, hd: 46, fA: 6, fR: 1.02, nA: 164, nR: 0.92, sA: 212, rx: -166, ra: 24, sx: 0.96), out),
+                (4.4, (px: 30, py: -300, k1: -30, k2: -14, hd: 38, nA: 158, sA: 196)),
                 (7, (like: "grip")),
             ],
         ),
@@ -793,12 +814,16 @@
             keys: [
                 // Held at arm's length, then the whole crown.
                 (0, (like: "grip")),
-                (7, (px: -20, py: -346, a1: -92, a2: -88, a3: -80, k1: -66, k2: -56, hd: 4, fA: -10, fR: 0.96, lx: 90), out),
-                (14, (px: -70, py: -306, a1: -78, a2: -56, a3: -36, k1: -10, k2: 14, hd: 60, fA: -2, fR: 1.04, lx: 60, rx: -170, ra: 20, ear: 1), io),
-                (16, (px: -76)),
-                (19.4, (px: 96, py: -310, a1: -60, a2: -46, a3: -34, k1: -20, k2: -6, hd: 44, tw: 0.6, fA: 20, fR: 0.8, lx: 210, rx: -140, ra: 44, jw: 0.8, sx: 0.98, nA: 158, nR: 0.92, sA: -178), in),
-                (24, (px: 90, py: -330, a2: -60, a3: -52, k1: -50, k2: -44, hd: 8, fA: 30, fR: 0.9, sx: 0.93), out),
-                (33, (like: "ready")),
+                (6, (px: -24, py: -352, a1: -94, a2: -91, a3: -84, k1: -70, k2: -60, hd: 0, fA: -12, fR: 1.02, lx: 90, tw: -0.2, nA: 122, nR: 0.9, sA: 130), out),
+                // He sinks on the back leg, head down, and the sword climbs behind him.
+                (14, (px: -88, py: -276, a1: -80, a2: -58, a3: -38, k1: -10, k2: 14, hd: 62, fA: -4, fR: 1.05, lx: 46, rx: -190, ra: 22, ear: 1, tw: 1.1, nA: 190, nR: 0.96, sA: 246, sy: 0.89), io),
+                (16.4, (px: -94, py: -268, hd: 66, sA: 254)),
+                // The legs push, the sword comes down behind, the hand lets go.
+                (19.4, (px: 104, py: -312, a1: -58, a2: -44, a3: -32, k1: -20, k2: -8, hd: 42, tw: -0.6, fA: 6, fR: 1.02, fh: "open", lx: 226, rx: -150, ra: 48, jw: 0.8, sx: 0.98, sy: 0.93, nA: 156, nR: 0.98, sA: 168), in),
+                (22.6, (px: 116, py: -324, a2: -58, a3: -50, k1: -48, k2: -48, hd: -4, fA: -10, fR: 1, sx: 0.93, nA: 146, sA: 150), out),
+                (30, (px: 108, py: -304, a2: -60, a3: -52, k2: -42, hd: 8, fA: 8, fR: 0.9, jw: 0.2, nA: 150, sA: 172)),
+                (35, (px: 50, py: -300, fA: 90, fR: 0.7, nA: 100, nR: 0.86, sA: 96, gd: 1, lx: 176, ly: -24, ra: 20)),
+                (38, (px: 10, nA: 62, sA: 26, lx: 122, ly: 0)),
                 (44, (like: "stand")),
             ],
         ),
@@ -807,12 +832,16 @@
             keys: [
                 // Over his shoulder, like a cloak he no longer needs.
                 (0, (like: "grip")),
-                (7, (px: 30, py: -300, a1: -72, a2: -58, a3: -46, fA: 16, fR: 0.92, tw: -1.2, sy: 0.9), out),
-                (13, (px: 0, py: -370, a1: -92, a2: -94, a3: -92, k1: -76, k2: -66, hd: -8, fA: -50, fR: 1.04, tw: 0.2, sy: 0.96), io),
-                (17, (px: -20, a2: -104, a3: -110, k1: -96, k2: -88, hd: -10, fA: -100, tw: 1)),
-                (21.4, (px: -60, py: -310, a1: -106, a2: -120, a3: -134, k1: -128, k2: -120, hd: -30, fA: -176, fR: 1.05, tw: 1.3, lx: 60, rx: -190, jw: 0.7), in2),
-                (27, (nA: 128, nR: 0.8, sA: -150, px: -62, py: -300, fA: -196, fR: 0.98)),
-                (36, (like: "ready", px: -40, a2: -86, a3: -78)),
+                // Under the load first, the sword up behind to balance it.
+                (7, (px: 36, py: -278, a1: -72, a2: -56, a3: -42, k1: -38, k2: -28, hd: 20, fA: 18, fR: 0.92, tw: -1.2, nA: 162, nR: 0.92, sA: 214, sy: 0.89), out),
+                (13, (px: -4, py: -376, a1: -92, a2: -94, a3: -92, k1: -76, k2: -66, hd: -8, fA: -50, fR: 1.04, tw: 0.2, nA: 124, sA: 136, sy: 0.97), io),
+                // As the load goes over, the sword comes forward under him.
+                (17, (px: -24, a2: -104, a3: -110, k1: -96, k2: -88, hd: -10, fA: -100, tw: 1, gd: 1, nA: 84, sA: 64)),
+                (21.4, (px: -66, py: -304, a1: -106, a2: -120, a3: -134, k1: -128, k2: -120, hd: -30, fA: -176, fR: 1.05, fh: "open", tw: 1.3, nA: 34, nR: 0.98, sA: 4, lx: 84, ly: -46, la: -20, rx: -190, jw: 0.7, sy: 0.91), in2),
+                (24.4, (px: -76, py: -286, fA: -190, nA: 18, sA: -26, k1: -122, k2: -112, hd: -18), out),
+                (32, (px: -70, py: -296, fA: -194, fR: 0.96, a2: -114, a3: -122, k1: -108, k2: -94, hd: -8, nA: 26, sA: -14, lx: 92, ly: -20, la: -10, jw: 0.1)),
+                (36, (lx: 104, ly: 0, la: 0)),
+                (39, (like: "ready", px: -40, a2: -86, a3: -78)),
                 (46, (like: "stand")),
             ],
         ),
@@ -821,12 +850,14 @@
             keys: [
                 // He drops his head under them and tosses.
                 (0, (like: "grip")),
-                (9, (px: 10, py: -284, a1: -74, a2: -46, a3: -26, k1: 0, k2: 26, hd: 72, ear: 1, fA: 10, fR: 0.86, sy: 0.9, lx: 100), out),
-                (13, (py: -276, k2: 30, hd: 76)),
-                (15.4, (px: 20, py: -350, a1: -78, a2: -66, a3: -52, k1: -34, k2: -20, hd: 30, sy: 0.96, jw: 0.5, fA: 60), in2),
-                (18, (px: 0, py: -424, a1: -92, a2: -98, a3: -102, k1: -100, k2: -112, hd: -50, la: 40, ra: 42, sy: 0.98, jw: 1, tw: 0.3, fA: 110, fR: 0.9), lin),
-                (22, (nA: 140, nR: 0.9, sA: -172, px: -14, py: -414, a2: -104, a3: -112, k1: -116, k2: -132, hd: -72), out),
-                (31, (like: "ready", a1: -94, a2: -92, a3: -86, k1: -76, k2: -72, hd: -18)),
+                (9, (px: 8, py: -262, a1: -74, a2: -46, a3: -26, k1: 0, k2: 26, hd: 72, ear: 1, fA: 10, fR: 0.86, tw: 1.1, nA: 184, nR: 0.94, sA: 232, sy: 0.88, lx: 112, rx: -166), out),
+                (13, (py: -250, k2: 30, hd: 76, sA: 242)),
+                // The legs open, the crown goes up and the sword comes down.
+                (15.4, (px: 20, py: -350, a1: -78, a2: -66, a3: -52, k1: -34, k2: -20, hd: 30, sy: 0.96, jw: 0.5, fA: -20, fR: 0.9, nA: 150, sA: 180), in2),
+                (18, (px: 0, py: -424, a1: -92, a2: -98, a3: -102, k1: -100, k2: -112, hd: -50, la: 40, ra: 42, sy: 0.98, jw: 1, tw: -0.4, fA: -64, fR: 1, fh: "open", nA: 112, nR: 0.98, sA: 124), lin),
+                (22, (px: -14, py: -416, a2: -104, a3: -112, k1: -116, k2: -132, hd: -72, fA: -76, nA: 104, sA: 114), out),
+                (30, (py: -392, a2: -100, a3: -104, k1: -104, k2: -112, hd: -54, fA: -58, fR: 0.92, la: 24, ra: 26, jw: 0.2, nA: 112, sA: 128)),
+                (36, (like: "ready", px: -34, py: -276, a1: -86, a2: -78, a3: -70, hd: 6, gd: 1, fA: 60, fR: 0.7, nA: 82, nR: 0.84, sA: 66)),
                 (46, (like: "stand")),
             ],
         ),
@@ -835,13 +866,17 @@
             keys: [
                 // Down, then a hoof.
                 (0, (like: "grip")),
-                (7, (px: 0, py: -372, a1: -90, a2: -86, a3: -78, k1: -62, k2: -50, hd: 10, fA: -44, fR: 1, sy: 0.97), out),
-                (12, (px: 30, py: -262, a1: -66, a2: -46, a3: -30, k1: -20, k2: -4, hd: 34, fA: 40, fR: 1.04, lx: 130, sy: 0.88), in),
-                (14, (py: -268, sy: 0.93)),
-                (19.6, (px: -6, py: -366, a1: -90, a2: -84, a3: -76, k1: -58, k2: -40, hd: 24, tw: 0.4, fA: 70, fR: 0.7, lx: 190, ly: -210, la: 10, sy: 0.96), io),
-                (22.4, (px: 50, py: -320, a1: -78, a2: -64, a3: -50, k1: -34, k2: -16, hd: 34, lx: 330, ly: -30, la: 0, rx: -100, ra: 16, jw: 0.7, sy: 0.9, nA: 162, nR: 0.92, sA: -180), in),
-                (26, (px: 46, sy: 0.93)),
-                (33, (like: "ready", px: 0, lx: 110)),
+                (7, (px: -6, py: -378, a1: -92, a2: -90, a3: -84, k1: -68, k2: -56, hd: 6, fA: -46, fR: 1, tw: -0.4, nA: 118, nR: 0.94, sA: 124, sy: 0.97), out),
+                (9, (py: -382)),
+                // His whole weight follows the arm, and the sword goes up as it comes down.
+                (12, (px: 38, py: -236, a1: -62, a2: -40, a3: -24, k1: -18, k2: -2, hd: 36, fA: 44, fR: 1.04, tw: 1.1, nA: 188, nR: 0.98, sA: 238, lx: 140, rx: -170, ra: 26, sy: 0.86), in),
+                (14.6, (py: -248, sA: 252, fh: "open", sy: 0.92)),
+                (19.6, (px: -16, py: -368, a1: -92, a2: -88, a3: -80, k1: -58, k2: -38, hd: 26, tw: 0.9, fA: 70, fR: 0.7, nA: 200, sA: 262, lx: 190, ly: -220, la: 10, rx: -110, ra: 0, sy: 0.97), io),
+                (22.4, (px: 56, py: -308, a1: -78, a2: -62, a3: -46, k1: -30, k2: -12, hd: 36, tw: -0.5, lx: 330, ly: -30, la: 0, rx: -110, ra: 18, jw: 0.7, sy: 0.89, fA: 110, fR: 0.86, nA: 150, nR: 0.98, sA: 160), in),
+                (25, (px: 62, py: -300, sy: 0.92, nA: 144, sA: 146), out),
+                (31, (px: 56, py: -306, hd: 28, jw: 0.1, nA: 146, sA: 162, fA: 120)),
+                (35, (px: 26, py: -304, lx: 210, ly: -46, nA: 104, nR: 0.86, sA: 98, gd: 1)),
+                (39, (like: "ready", px: -6, gd: 1, lx: 116, ly: 0, nA: 60, sA: 0)),
                 (44, (like: "stand")),
             ],
         ),

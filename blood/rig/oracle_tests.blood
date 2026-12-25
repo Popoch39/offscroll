@@ -126,7 +126,7 @@ test "every clip of every fighter keeps its bits" {
 
         assert fingerprints("istra")? == [0xe8a1_aa21_bc51_f046, 0x64dd_a99b_2e35_9465, 0xef85_a663_9003_54d4]
 
-        assert fingerprints("brame")? == [0x1ce9_8965_8677_36cf, 0xaca5_c96e_3a47_7969, 0xd441_5b0e_8262_24c1]
+        assert fingerprints("brame")? == [0x1ce9_8965_8677_36cf, 0xdab8_fbe6_59ce_7223, 0x3944_b1f3_d49f_98fe]
 
         assert fingerprints("kawara")? == [12260475838601589092, 6505537911804069173, 16308274306770496203]
     }
