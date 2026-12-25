@@ -12,12 +12,12 @@ pub struct SelectPage {
 
 pub fn SelectPage.new(shared: Shared) -> SelectPage {
     let page = SelectPage { portraits: [[], [], [], []] }
-    if shared.lobby is .Some(lobby) { page.follow(shared.content, lobby) }
+    if shared.lobby is .Some(lobby) { page.follow(shared, lobby) }
     page
 }
 
 /// Shows the fighter of each slot, and salutes when a player is ready.
-priv fn SelectPage.follow(mut p: SelectPage, content: content.Content, lobby: Lobby) {
+priv fn SelectPage.follow(mut p: SelectPage, shared: Shared, lobby: Lobby) {
     for i in 0..PLAYERS {
         let slot = lobby.slots[i]
         let fighter = slot.fighter.to_u64()
@@ -25,7 +25,7 @@ priv fn SelectPage.follow(mut p: SelectPage, content: content.Content, lobby: Lo
             p.portraits[i].clear()
         } else if p.portraits[i].is_empty() || p.portraits[i][0].fighter != fighter {
             p.portraits[i].clear()
-            p.portraits[i].push(Portrait.new(content, fighter, .Idle))
+            p.portraits[i].push(Portrait.new(shared, fighter, .Idle))
         }
         if slot.ready && !p.ready[i] && !p.portraits[i].is_empty() { p.portraits[i][0].play(.Taunt) }
         p.ready[i] = slot.ready
@@ -57,7 +57,7 @@ pub fn SelectPage.update(mut p: SelectPage, mut shared: Shared, time: Time) -> G
             },
         }
     }
-    p.follow(shared.content, lobby)
+    p.follow(shared, lobby)
     for i in 0..PLAYERS { if !p.portraits[i].is_empty() { p.portraits[i][0].update(shared.content, time.dt) } }
     shared.lobby = .Some(lobby)
     if start { .Stages } else if leave { .Menu } else { .Stay }

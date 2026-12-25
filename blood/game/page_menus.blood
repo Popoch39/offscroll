@@ -3,9 +3,12 @@ namespace game
 
 pub struct TitlePage { pub fighters: Vec<Portrait> }
 
-pub fn TitlePage.new(content: content.Content) -> TitlePage {
+/// How many fighters it shows.
+fn TitlePage.cast(content: content.Content) -> u64 { std.num.min(content.fighters.len(), 2) }
+
+pub fn TitlePage.new(shared: Shared) -> TitlePage {
     let fighters: Vec<Portrait> = []
-    for f in 0..std.num.min(content.fighters.len(), 2) { fighters.push(Portrait.new(content, f, .Idle)) }
+    for f in 0..TitlePage.cast(shared.content) { fighters.push(Portrait.new(shared, f, .Idle)) }
     TitlePage { fighters }
 }
 
@@ -59,7 +62,7 @@ pub struct MainMenu { pub list: List, pub fighter: Portrait }
 
 pub fn MainMenu.new(shared: Shared) -> MainMenu {
     let fighter = shared.seed % std.num.max(shared.content.fighters.len(), 1)
-    MainMenu { list: List.new(ENTRIES.len), fighter: Portrait.new(shared.content, fighter, .Idle) }
+    MainMenu { list: List.new(ENTRIES.len), fighter: Portrait.new(shared, fighter, .Idle) }
 }
 
 pub fn MainMenu.update(mut p: MainMenu, mut shared: Shared, time: Time) -> Go {
