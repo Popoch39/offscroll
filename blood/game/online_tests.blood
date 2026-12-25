@@ -16,10 +16,10 @@ priv fn seats_of(app: App) -> [u64; 2] {
 
 linear struct Pair { host: App, guest: App }
 
-priv fn online_app(port: u16) -> App needs { System, Pump } fails { Failure } {
+priv fn online_app() -> App needs { System, Pump } fails { Failure } {
     let app = test_app()?
-    app.shared.port = port
-    app.shared.store.settings.address = "127.0.0.1:${port}"
+    // The system gives a free port, so that several copies of these tests can run at once.
+    app.shared.port = 0
     // Short matches: one fall ends them.
     app.shared.store.settings.rules.stocks = 1
     app.open(.Online)
@@ -27,16 +27,29 @@ priv fn online_app(port: u16) -> App needs { System, Pump } fails { Failure } {
     app
 }
 
-/// Both in the same lobby. Each test has its own port, as they run at the same time.
-priv fn Pair.meet(port: u16) -> Pair needs { System, Pump, platform.Sdl } fails { Failure } {
-    let host = online_app(port)?
-    match move (try online_app(port)) {
+/// Opens a lobby from the online page, and returns its address. A rematch opens at the same one.
+priv fn open_lobby(mut app: App) -> str needs { System, Pump } {
+    press(mut app, .South)
+    app.shared.port = app.shared.meeting[0].port() ?? 0
+    "127.0.0.1:${app.shared.port}"
+}
+
+/// Joins from the online page.
+priv fn join_lobby(mut app: App, address: str) needs { System, Pump } {
+    app.shared.store.settings.address = address.clone()
+    press(mut app, .DpadDown)
+    press(mut app, .South)
+    press(mut app, .Start)
+}
+
+/// Both in the same lobby.
+priv fn Pair.meet() -> Pair needs { System, Pump, platform.Sdl } fails { Failure } {
+    let host = online_app()?
+    match move (try online_app()) {
         .Ok(guest) => {
             let pair = Pair { host: move host, guest: move guest }
-            press(mut pair.host, .South)
-            press(mut pair.guest, .DpadDown)
-            press(mut pair.guest, .South)
-            press(mut pair.guest, .Start)
+            let address = open_lobby(mut pair.host)
+            join_lobby(mut pair.guest, address)
             pair.seats(2, 0)
             pair
         },
@@ -127,7 +140,7 @@ priv fn saved_replay(mut app: App, folder: str) -> Vec<u8> needs { System, Pump 
 test "an online match ends the same for both and makes a replay" {
     provide { TestWorld } {
         let folder = test_folder("online")
-        let pair = Pair.meet(41_001)?
+        let pair = Pair.meet()?
         pair.start()
         pair.play_to_the_end()
         let first = try saved_replay(mut pair.host, join_path(folder, "host"))
@@ -140,7 +153,7 @@ test "an online match ends the same for both and makes a replay" {
 
 test "an online rematch starts from a new lobby" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_002)?
+        let pair = Pair.meet()?
         pair.start()
         pair.play_to_the_end()
         // The guest is faster: it waits for the host to open the new lobby.
@@ -162,14 +175,12 @@ test "an online rematch starts from a new lobby" {
 
 test "a guest with other data reads why the host refuses" {
     provide { TestWorld } {
-        let host = online_app(41_015)?
-        press(mut host, .South)
-        match move (try online_app(41_015)) {
+        let host = online_app()?
+        let address = open_lobby(mut host)
+        match move (try online_app()) {
             .Ok(guest) => {
                 guest.shared.content.game.fighters[0].attributes.weight += 1.0
-                press(mut guest, .DpadDown)
-                press(mut guest, .South)
-                press(mut guest, .Start)
+                join_lobby(mut guest, address)
                 let pair = Pair { host: move host, guest: move guest }
                 pair.until { _, guest => page_message(guest.page).is_some() }
                 assert seats_of(pair.host) == [1, 0]
@@ -186,7 +197,7 @@ test "a guest with other data reads why the host refuses" {
 
 test "a player leaves the lobby" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_003)?
+        let pair = Pair.meet()?
         press(mut pair.guest, .East)
         pair.until { host, _ => seats_of(host) == [1, 0] }
         assert page_message(pair.host.page) == .Some("A player left the lobby")
@@ -206,7 +217,7 @@ test "a player leaves the lobby" {
 
 test "a player leaves the match" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_004)?
+        let pair = Pair.meet()?
         pair.start()
         press(mut pair.guest, .Start)
         press(mut pair.guest, .DpadUp)
@@ -229,7 +240,7 @@ priv fn play_alone(mut app: App) needs { System, Pump } {
 
 test "a silent player is given up" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_005)?
+        let pair = Pair.meet()?
         pair.start()
         let start = std.perf.now_ns()
         play_alone(mut pair.host)
@@ -248,7 +259,7 @@ priv fn shown_moment(app: App) -> f32 { moment(shown_play(app), app.shared) }
 
 test "nothing shakes while an online match waits" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_009)?
+        let pair = Pair.meet()?
         pair.start()
         pair.until { host, _ => shown_state(host).tick > 200 }
         // Resuming with a button does not press it in the match.
@@ -280,7 +291,7 @@ test "nothing shakes while an online match waits" {
 
 test "a random stage works online and a refusal keeps the lobby" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_010)?
+        let pair = Pair.meet()?
         // From the first stage back to the last choice.
         for button in [input.PadButton.DpadDown, input.PadButton.DpadDown, input.PadButton.DpadLeft] {
             press(mut pair.host, button)
@@ -305,7 +316,7 @@ test "a random stage works online and a refusal keeps the lobby" {
 
 test "an online player has the options of the device in hand" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_011)?
+        let pair = Pair.meet()?
         press(mut pair.guest, .South)
         pair.seats(2, 1)
         press_key(mut pair.host, .Enter)
@@ -320,7 +331,7 @@ test "an online player has the options of the device in hand" {
 
 test "cancel comes after what the network brought" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_012)?
+        let pair = Pair.meet()?
         press(mut pair.guest, .South)
         pair.seats(2, 1)
         press(mut pair.host, .South)
@@ -339,7 +350,7 @@ test "cancel comes after what the network brought" {
         pair.both_on("match")
         pair.close()
 
-        let other = Pair.meet(41_013)?
+        let other = Pair.meet()?
         press(mut other.host, .East)
         std.sys.Clock.sleep(std.time.millis(50))
         hold(mut other.guest, .East, true)
@@ -351,7 +362,7 @@ test "cancel comes after what the network brought" {
 
 test "a new controller takes over an online match" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_006)?
+        let pair = Pair.meet()?
         pair.start()
         pair.host.shared.devices.unplug(1)
         frames(mut pair.host, 5)
@@ -365,7 +376,7 @@ test "a new controller takes over an online match" {
 
 test "a controller that takes over does not leave the online match" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_014)?
+        let pair = Pair.meet()?
         pair.start()
         press(mut pair.host, .Start)
         press(mut pair.host, .DpadDown)
@@ -382,7 +393,7 @@ test "a controller that takes over does not leave the online match" {
 
 test "an online match ignores a lost focus" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_007)?
+        let pair = Pair.meet()?
         pair.start()
         pair.host.shared.devices.axis(1, .LeftX, -32768)
         frames(mut pair.host, 2)
@@ -413,15 +424,14 @@ priv fn wait_for(mut apps: Vec<App>, seats: [u64; 2]) needs { System, Pump } {
 test "four online players never share a pigment" {
     provide { TestWorld } {
         let apps = Vec.new_linear<App>()
+        let address = ""
         for i in 0..4u64 {
-            let made = try online_app(41_008)
+            let made = try online_app()
             match move made {
                 .Ok(app) => apps.push_linear(move app),
                 .Err(_) => { assert false },
             }
-            if i > 0 { press(mut apps[i], .DpadDown) }
-            press(mut apps[i], .South)
-            if i > 0 { press(mut apps[i], .Start) }
+            if i == 0 { address = open_lobby(mut apps[i]) } else { join_lobby(mut apps[i], address) }
             wait_for(mut apps, [i + 1, 0])
         }
         // Everyone changes fighter and colour without waiting for the others.
@@ -459,7 +469,7 @@ test "four online players never share a pigment" {
 
 test "both sides of an online match hear the music of its stage" {
     provide { TestWorld } {
-        let pair = Pair.meet(41_016)?
+        let pair = Pair.meet()?
         let (host_control, host_mixer) = audio.mixer(RATE)
         let (guest_control, guest_mixer) = audio.mixer(RATE)
         std.mem.replace(mut pair.host.shared.sound, move host_control).release()

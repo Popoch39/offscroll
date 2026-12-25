@@ -17,7 +17,7 @@ pub struct Portrait {
 
 /// A clip of `data/clips/<fighter>_life.ron`, which only menus show, and the one that follows it for as long as the page
 /// is open.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Act {
     pub clip: rig.ClipId
     pub next: Option<rig.ClipId>
@@ -28,28 +28,30 @@ priv const NEXT: str = "_on"
 /// Ticks the body takes to flow from one clip into the next.
 priv const FLOW: f32 = 12.0
 
-pub fn Portrait.new(content: content.Content, fighter: u64, anim: sim.Anim) -> Portrait {
-    Portrait.ready(content, Portrait.at_rest(content, fighter, anim), Portrait.at_rest(content, fighter, anim))
+pub fn Portrait.new(shared: Shared, fighter: u64, anim: sim.Anim) -> Portrait {
+    Portrait.ready(shared, Portrait.at_rest(shared.content, fighter, anim))
 }
 
 /// A fighter that plays its own clip of this name.
-pub fn Portrait.acting(content: content.Content, fighter: u64, name: str) -> Portrait {
-    let r: view rig.Rig = content.fighters[fighter].rig
-    let act: Option<Act> = if r.clip(name) is .Some(clip) { .Some(Act { clip, next: r.clip("$name${NEXT}") }) } else { .None }
-    let p = Portrait.at_rest(content, fighter, .Idle)
-    let measured = Portrait.at_rest(content, fighter, .Idle)
-    p.act = act
-    measured.act = act
-    Portrait.ready(content, move p, move measured)
+pub fn Portrait.acting(shared: Shared, fighter: u64, name: str) -> Portrait {
+    Portrait.ready(shared, Portrait.about_to(shared.content, fighter, name))
 }
 
-priv fn Portrait.ready(content: content.Content, move p: Portrait, move measured: Portrait) -> Portrait {
-    p.reach = measured.measure(content)
-    p.update(content, 0.0)
+priv fn Portrait.ready(shared: Shared, move p: Portrait) -> Portrait {
+    p.reach = shared.reaches.of(shared.content, p)
+    p.update(shared.content, 0.0)
     p
 }
 
-priv fn Portrait.at_rest(content: content.Content, fighter: u64, anim: sim.Anim) -> Portrait {
+/// Before its first frame, like `at_rest`.
+fn Portrait.about_to(content: content.Content, fighter: u64, name: str) -> Portrait {
+    let r: view rig.Rig = content.fighters[fighter].rig
+    let p = Portrait.at_rest(content, fighter, .Idle)
+    p.act = if r.clip(name) is .Some(clip) { .Some(Act { clip, next: r.clip("$name${NEXT}") }) } else { .None }
+    p
+}
+
+fn Portrait.at_rest(content: content.Content, fighter: u64, anim: sim.Anim) -> Portrait {
     Portrait {
         fighter,
         anim,
@@ -60,8 +62,9 @@ priv fn Portrait.at_rest(content: content.Content, fighter: u64, anim: sim.Anim)
     }
 }
 
-/// Plays the whole animation, so the portrait is of no use afterwards.
-priv fn Portrait.measure(mut p: Portrait, content: content.Content) -> [f32; 3] {
+/// Plays the whole animation of a portrait that has not moved yet.
+fn Reach.measure(content: content.Content, still: Portrait) -> Reach {
+    let p = still.clone()
     let step: f32 = 4.0
     let frames = content.game.fighters[p.fighter].animations[p.anim.index()].frames
     if p.act is .Some(act) {
@@ -70,19 +73,19 @@ priv fn Portrait.measure(mut p: Portrait, content: content.Content) -> [f32; 3] 
         if act.next is .Some(next) { frames += r.clip_info(next).len }
     }
     let list = draw.DrawList.new()
-    // Far enough back that nothing is outside the view.
-    list.begin(draw.View { center: [0.0, 0.0], zoom: 0.1, size: [2560.0, 1440.0], time: 0.0 })
+    let edges: [f32; 3] = [std.f32.MAX, std.f32.MAX, -std.f32.MAX]
     for _ in 0..(frames.to_f32() / step).to_u32() + 1 {
         p.update(content, step / 60.0)
+        // Far enough back that nothing is outside the view.
+        list.begin(draw.View { center: [0.0, 0.0], zoom: 0.1, size: [2560.0, 1440.0], time: 0.0 })
         p.draw(content, mut list, [0.0, 0.0], 1.0, 1.0, 0)
+        for v in list.vertices() {
+            edges[0] = edges[0].min(v.pos[0])
+            edges[1] = edges[1].min(v.pos[1])
+            edges[2] = edges[2].max(v.pos[0])
+        }
     }
-    let reach: [f32; 3] = [std.f32.MAX, std.f32.MAX, -std.f32.MAX]
-    for v in list.vertices() {
-        reach[0] = reach[0].min(v.pos[0])
-        reach[1] = reach[1].min(v.pos[1])
-        reach[2] = reach[2].max(v.pos[0])
-    }
-    reach
+    Reach { fighter: still.fighter, anim: still.anim, act: still.act, edges }
 }
 
 /// Largest scale at which the whole animation stays inside a box.

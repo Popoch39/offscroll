@@ -45,7 +45,7 @@ priv fn Play.moves_of(p: Play, shared: Shared, player: u64, page: u64) -> MoveLi
         rows: move_rows(shared.content, fighter, labels),
         facts: mechanic_facts(shared.content.game.fighters[fighter]),
         facing: labels.facing.clone(),
-        portrait: Portrait.new(shared.content, fighter.to_u64(), .Idle),
+        portrait: Portrait.new(shared, fighter.to_u64(), .Idle),
     }
 }
 

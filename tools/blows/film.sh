@@ -22,7 +22,7 @@ for fighter in zibel ghanta brame istra kawara; do
     (cd blood && "$program" "$data" "$root/$frames" "$fighter" "${3:-}")
     for blow in "$frames"/*/; do
         cat "$blow"*.rgba | ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s 560x480 -framerate 60 -i - \
-            -c:v libx264 -crf 16 -pix_fmt yuv420p "$out/$fighter-$(basename "$blow").mp4"
+            -c:v libx264 -preset veryfast -crf 14 -pix_fmt yuv420p "$out/$fighter-$(basename "$blow").mp4"
     done
     rm -r "$frames"
 done

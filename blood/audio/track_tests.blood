@@ -17,8 +17,8 @@ test "a track asked for is the one that plays" {
 }
 
 /// Mean loudness of two minutes, in LUFS. The music never stops, so the standard's gates would change little.
-priv fn loudness_of(track: Track) -> f32 needs { std.tasks.Tasks } {
-    let (control, mixer) = mixer(LOW_RATE)
+priv fn loudness_of(recordings: [u8], track: Track) -> f32 {
+    let (control, mixer) = mixer_with(recordings)
     control.music(.Some(track))
     let stereo = seconds(mut mixer, 120.0, 256)
     control.release()
@@ -41,8 +41,9 @@ test "every track is as loud as the others, and leaves the limiter alone" {
     provide { std.tasks.PoolTasks } {
         let least = std.f32.INFINITY
         let most = -std.f32.INFINITY
+        let made = recordings()
         for track in Track.ALL {
-            let loud = loudness_of(track)
+            let loud = loudness_of(made.view_of(), track)
             least = least.min(loud)
             most = most.max(loud)
         }
@@ -66,8 +67,9 @@ priv fn went_on(before: [Voice], after: [Voice]) -> bool {
 /// Every recording begins and ends at zero, so only a note that is cut or moved could click.
 test "every track starts again under the notes that still ring, and never lacks a voice" {
     provide { std.tasks.PoolTasks } {
+        let made = recordings()
         for track in Track.ALL {
-            let (control, mixer) = mixer(LOW_RATE)
+            let (control, mixer) = mixer_with(made.view_of())
             control.music(.Some(track))
             let block: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
             let blocks = (track.first_pass() * LOW_RATE.to_f64() / BLOCK.to_f64()).to_u64()
