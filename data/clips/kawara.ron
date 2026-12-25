@@ -207,18 +207,18 @@
         "fall": (
             len: 16, air: true,
             keys: [
-                // The hips drop first, the back and the limbs follow one after the other, and the scales lift last.
+                // He folds at the top, the hips drop first, then the back opens from the hips to the head, and the scales lift last.
                 (1, (like: "apex")),
-                (4, (a1: -74, py: -194)),
-                (6, (a2: -40, lx: 58, ly: -54, la: 26)),
-                (7, (a3: -10, rx: -52, ry: -44, ra: 46)),
-                (7, (nA: 30, nR: 0.7, tA: 164, tB: 6, kn: 6, hd: 26, fl: 0.05)),
-                (9, (a1: -84, fA: -6, fR: 0.7)),
-                (11, (a2: -66, lx: 44, ly: -34, la: 6)),
-                (12, (a3: -40, nA: -8, nR: 0.92, rx: -72, ry: -22, ra: 24)),
-                (12, (kn: -20, hd: 8, tA: 192, tB: 52, fl: 0.5)),
-                (13, (fA: -36, fR: 0.92)),
-                (16, (like: "drop", a1: -82, a2: -58, a3: -30, nA: 4, fA: -26, tA: 204, fl: 0.6)),
+                (4, (a1: -66, py: -196, lx: 62, ly: -60, la: 34)),
+                (5, (a2: -33, rx: -50, ry: -52, ra: 52)),
+                (6, (a3: 2, nA: 48, nR: 0.62, fA: 14, fR: 0.62)),
+                (7, (tA: 156, tB: -8, kn: 16, hd: 33, fl: 0)),
+                (9, (a1: -88)),
+                (11, (a2: -70, lx: 44, ly: -34, la: 6)),
+                (12, (a3: -50, nA: -16, nR: 0.96, rx: -76, ry: -20, ra: 20)),
+                (12, (kn: -36, hd: -4, tA: 196, tB: 58, fl: 0.5)),
+                (13, (fA: -46, fR: 0.96)),
+                (16, (like: "drop", a1: -86, a2: -64, a3: -40, kn: -22, hd: 10, nA: -4, nR: 1, fA: -36, fR: 1, tA: 210, tB: 50, fl: 0.7)),
             ],
         ),
         "air_jump": (
@@ -352,12 +352,12 @@
             len: 40, loop: true, lift: true, air: true,
             keys: [
                 // Upside down like a tortoise: the back whips open, then curls shut, and the limbs row at the air behind it.
-                (0, (like: "flung", px: 0, py: -100, a1: -156, a2: -168, a3: -156, kn: -146, hd: -74, nA: -26, nR: 1, fA: -140, fR: 0.94, tA: -20, tB: -70, fl: 0.7, lx: 172, ly: -88, la: -54, rx: 60, ry: -200, ra: -98)),
-                (5, (fl: 0.4)),
-                (10, (py: -92, a1: -168, a2: -132, a3: -102, kn: -78, hd: -14, nA: -74, nR: 0.78, fA: -98, fR: 0.82, tA: -2, tB: -30, lx: 120, ly: -172, la: -78, rx: 100, ry: -150, ra: -76)),
-                (15, (fl: 0.65)),
-                (20, (py: -106, a1: -158, a2: -166, a3: -152, kn: -140, hd: -68, nA: -140, nR: 1, fA: -30, fR: 1, tA: -34, tB: -66, fl: 0.4, lx: 54, ly: -204, la: -100, rx: 170, ry: -88, ra: -54)),
-                (30, (py: -92, a1: -170, a2: -130, a3: -98, kn: -74, hd: -8, nA: -84, nR: 0.8, fA: -88, fR: 0.76, tA: -48, tB: -34, fl: 0.65, lx: 104, ly: -150, la: -78, rx: 112, ry: -176, ra: -80)),
+                (0, (like: "flung", px: 0, py: -100, a1: -150, a2: -174, a3: -174, kn: -168, hd: -104, nA: -14, nR: 1, fA: -156, fR: 1, tA: -4, tB: -86, fl: 0.8, lx: 164, ly: -100, la: -54, rx: 60, ry: -200, ra: -98)),
+                (5, (fl: 0.35)),
+                (10, (py: -92, a1: -172, a2: -122, a3: -84, kn: -54, hd: 8, nA: -74, nR: 0.72, fA: -98, fR: 0.76, tA: -40, tB: 0, lx: 124, ly: -176, la: -78, rx: 100, ry: -150, ra: -76)),
+                (15, (fl: 0.7)),
+                (20, (py: -106, a1: -152, a2: -172, a3: -170, kn: -162, hd: -98, nA: -152, nR: 1, fA: -18, fR: 1, tA: -8, tB: -82, fl: 0.35, lx: 54, ly: -204, la: -100, rx: 170, ry: -88, ra: -54)),
+                (30, (py: -92, a1: -174, a2: -120, a3: -80, kn: -50, hd: 14, nA: -84, nR: 0.74, fA: -88, fR: 0.7, tA: -54, tB: -4, fl: 0.7, lx: 106, ly: -152, la: -78, rx: 112, ry: -176, ra: -80)),
             ],
         ),
         "bounce": (
