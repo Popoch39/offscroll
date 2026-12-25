@@ -297,8 +297,8 @@
                 release: 20,
                 holds: [
                     (1, (offset: (9.75, 0))),
-                    (7, (by: Some("far"), offset: (2.25, -0.75), grip: Carried, turn: 6, ease: out)),
-                    (16, (by: Some("far"), offset: (2.25, -0.75), grip: Carried, turn: 14)),
+                    (7, (by: Some("far"), offset: (0.5, -0.75), grip: Carried, turn: 6, ease: out)),
+                    (16, (by: Some("far"), offset: (0.75, -0.75), grip: Carried, turn: 14)),
                     (20, (offset: (14.25, 7.5), grip: Carried, turn: 50, ease: in2)),
                 ],
                 blows: [(19, (damage: 4, hitlag: 1.3))],
@@ -312,7 +312,7 @@
                 release: 22,
                 holds: [
                     (1, (offset: (9.75, 0))),
-                    (7, (by: Some("far"), offset: (2.25, -0.75), grip: Carried, turn: -10, ease: out)),
+                    (7, (by: Some("far"), offset: (0.75, -0.75), grip: Carried, turn: -10, ease: out)),
                     (13, (by: Some("far"), offset: (0.75, 2.25), grip: Carried, turn: -50)),
                     (17, (by: Some("far"), offset: (0, 3), grip: Carried, turn: -90)),
                     (22, (by: Some("far"), offset: (-2.25, 1.5), grip: Carried, turn: -190)),
@@ -343,7 +343,7 @@
                 release: 23,
                 holds: [
                     (1, (offset: (9.75, 0))),
-                    (7, (by: Some("far"), offset: (1.5, 0.75), grip: Carried, turn: 40, ease: out)),
+                    (7, (by: Some("far"), offset: (0.5, 0), grip: Carried, turn: 40, ease: out)),
                     (12, (offset: (9.75, 0), grip: Crushed, turn: 90, ease: in2)),
                 ],
                 blows: [(12, (damage: 2, hitlag: 0.8)), (22, (damage: 2, hitlag: 1.2))],

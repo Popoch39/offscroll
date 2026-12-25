@@ -105,6 +105,9 @@ struct BrameSprings {
     /// How far the point of the sword bends behind its hilt, in degrees.
     flex: Swing = Swing {}
     sword_angle: f32 = 0.0
+    /// How much the sword follows its own weight instead of the clip, from 0 to 1, and where it points then, in degrees.
+    loose: f32 = 0.0
+    dangle: Swing = Swing {}
     twist: f32 = 0.0
     /// What a turn of the chest does to the mantle.
     whirl: f32 = 0.0
@@ -150,6 +153,31 @@ priv fn lag(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air) {
     s.whirl += (turning.abs().min(40.0) * -900.0 - s.whirl) * (1.0 - num.expf(-h * 9.0))
 }
 
+/// The closest direction to `angle` that keeps a blade of this length above the floor: its point comes to rest there.
+priv fn grounded(angle: f32, hand: [f32; 2], length: f32, floor: f32) -> f32 {
+    let drop = ((floor - hand[1]) / length).max(-0.5)
+    if drop >= 1.0 { return angle }
+    let off = near_zero(angle - 90.0)
+    let least = 90.0 - direction((1.0 - drop * drop).sqrt(), drop)
+    if off.abs() >= least { return angle }
+    angle - off + (if off < 0.0 { -least } else { least })
+}
+
+priv fn blade_length(j: BrameJoints) -> f32 { BLADE + j.opening * OPENING }
+
+/// A sword that he hardly holds any more hangs from his hand, trails behind it, and drags its point on the ground.
+priv fn dangle(mut s: BrameSprings, q: Pose, j: BrameJoints, air: Air) {
+    let wanted = q.get(.Lo)
+    s.loose = if air.first { wanted } else { lerp(s.loose, wanted, 1.0 - num.expf(-air.h * 16.0)) }
+    if s.loose < 0.005 { s.loose = 0.0 }
+    let still = air.first || s.loose == 0.0
+    if still { s.dangle.snap(j.sword_angle) }
+    let now = s.dangle.s[0]
+    if !still { s.dangle.step(brame_blown(s.wind, 90.0, 0.0005, 0.0, now), 1.5, 0.2, air.h) }
+    let held = grounded(s.dangle.s[0], j.grip, blade_length(j), s.floor)
+    if held != s.dangle.s[0] { s.dangle.s = [held, 0.0, if still { held } else { now }] }
+}
+
 priv fn thigh_angle(leg: BrameLeg) -> f32 { angle_between(leg.joints[0], leg.joints[1]) }
 
 pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, posed: BrameJoints, air: Air) {
@@ -188,6 +216,7 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, posed: BrameJoints, air: 
     s.floor = if j.spine[0][1] > air.floor { std.f32.MAX } else { air.floor - DRAG }
     let frame = j.chest()
     if air.first { s.mantle.hang(frame, s.floor) }
+    dangle(mut s, q, posed, air)
     let blow = q.get(.Wd)
     let weather = Weather {
         h,
@@ -256,7 +285,7 @@ pub fn BrameSprings.step(mut s: BrameSprings, q: Pose, posed: BrameJoints, air: 
 
 /// The joints as they are drawn. Hitboxes and hurtboxes stay those of the clip.
 pub fn BrameSprings.loosened(s: BrameSprings, j: BrameJoints, blend: f32) -> BrameJoints {
-    let out = j.nodded(s.nod[0].at(blend), s.nod[1].at(blend))
+    let out = s.dangled(j, blend).nodded(s.nod[0].at(blend), s.nod[1].at(blend))
     out.near_arm = bowed(s.bows[0], j.near_arm, blend)
     out.far_arm = bowed(s.bows[1], j.far_arm, blend)
     out.near_leg.joints[1] = s.bows[2].joint(j.near_leg.joints[0], j.near_leg.joints[1], j.near_leg.joints[2], blend)
@@ -264,6 +293,16 @@ pub fn BrameSprings.loosened(s: BrameSprings, j: BrameJoints, blend: f32) -> Bra
     out
 }
 
+/// The same body with its sword where it really hangs.
+priv fn BrameSprings.dangled(s: BrameSprings, j: BrameJoints, blend: f32) -> BrameJoints {
+    let out = j
+    if s.loose == 0.0 { return out }
+    let angle = j.sword_angle + near_zero(s.dangle.at(blend) - j.sword_angle) * s.loose
+    out.sword_angle = grounded(angle, j.grip, blade_length(j), s.floor)
+    out.shown = lerp(j.shown, 1.0, s.loose)
+    out
+}
+
 pub fn BrameSprings.point(s: BrameSprings, q: Pose, j: BrameJoints, name: str, blend: f32) -> Option<[f32; 2]> {
-    brame_point(q, j, name)
+    brame_point(q, s.dangled(j, blend), name)
 }

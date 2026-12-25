@@ -215,6 +215,11 @@ pub fn Springs.ring(mut s: Springs, strength: f32) {
     for springs in mut s.ghanta { springs.ring(strength) }
 }
 
+/// The body went down by this much since the last step, and the ground did not: the sword has to stay above it.
+pub fn Springs.sink(mut s: Springs, depth: f32) {
+    for springs in mut s.brame { springs.floor -= depth }
+}
+
 /// How many threaded quills the crest shows.
 pub fn Springs.arm(mut s: Springs, quills: u8) {
     for springs in mut s.istra { springs.quills = quills }

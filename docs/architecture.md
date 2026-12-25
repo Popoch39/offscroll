@@ -57,8 +57,9 @@ draw ─> render ─> platform ────────┴─> game
   which any input ends). Only in the actions of `view.watches`: it is gone on the first frame of any other. The same file
   has the clips of the menus, which `game.Portrait` plays: `versus` before a match, and the victories `win_a` and `win_b`, each
   followed by its loop, `win_a_on` or `win_b_on`. `rig.Neck` and `rig.Sag` say how each skeleton turns its head and gives in to
-  fatigue, and a test keeps the drawn head and trunk close to their hurtboxes. `tools/motion/film.sh` films the same inputs before and
-  after a change, and `tools/motion/index.html` plays both side by side.
+  fatigue, and a test keeps the drawn head and trunk close to their hurtboxes. `lo: 1` in a clip of Brame says
+  that he barely holds his sword: it hangs and drags under its own weight, and never goes under the floor.
+  `tools/motion/film.sh` films the same inputs before and after a change, and `tools/motion/index.html` plays both side by side.
 - **Reactions**: `sim.Reaction` keeps where the last blow landed, which side it came from and where it sends its victim, and
   `sim.pose` turns it into one of the 28 clips of `data/clips/<fighter>_hurt.ron`: 6 for light blows and 8 for strong ones, each
   in two versions that take turns. Hurtboxes follow the clip, so a pose decides whether the next blow of a combo lands: keep the

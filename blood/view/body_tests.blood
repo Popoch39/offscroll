@@ -59,36 +59,41 @@ fn crash(data: content.Content, fighter: u64, launch: sim.Vec2) {
 
 /// Plays the four throws of two fighters on each other, and shows the victim before and after each quarter of a tick.
 fn each_throw(data: content.Content, look_at: |View, sim.MatchState| -> ()) {
+    for thrower in 0u8..2 { throws_on(data, [thrower, 1 - thrower], 30, look_at) }
+}
+
+/// The four throws of the first fighter on the second, after some ticks spent in its hands. Every pause is long enough
+/// for a pummel, so a long one is full of them.
+fn throws_on(data: content.Content, pair: [u8; 2], throw_at: u32, look_at: |View, sim.MatchState| -> ()) {
     let sticks: [[i8; 2]; 4] = [[127, 0], [-127, 0], [0, 127], [0, -127]]
-    for thrower in 0u8..2 {
-        for stick in sticks {
-            let state = new_match_of(data, 0, [thrower, 1 - thrower], sim.Rules {})
-            state.phase = .Fight
-            state.fighters[0].pos = sim.vec2(-6.0, 0.0)
-            state.fighters[0].last_pos = state.fighters[0].pos
-            state.fighters[0].facing = 1.0
-            state.fighters[1].pos = sim.vec2(4.0, 0.0)
-            state.fighters[1].last_pos = state.fighters[1].pos
-            state.fighters[1].facing = -1.0
-            state.fighters[1].percent = 60.0
-            let view = View.new(data, state, plain_looks())
-            let list = draw.DrawList.new()
-            let events = sim.Events {}
-            let released = false
-            for tick in 0u32..140 {
-                let held = sim.Input {}
-                if tick == 3 { held.buttons = sim.button.GRAB }
-                if tick >= 30 && tick < 34 { held.stick = stick }
-                sim.step(data.game, mut state, [held, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
-                view.tick(data, state, events.as_slice())
-                if is_thrown(state.fighters[1]) { released = true }
-                for alpha in [0.25f32, 0.5, 0.75, 1.0] {
-                    view.frame(data, alpha, 1.0 / 240.0, SMALL, Overlay {}, mut list)
-                    look_at(view, state)
-                }
+    for stick in sticks {
+        let state = new_match_of(data, 0, pair, sim.Rules {})
+        state.phase = .Fight
+        state.fighters[0].pos = sim.vec2(-6.0, 0.0)
+        state.fighters[0].last_pos = state.fighters[0].pos
+        state.fighters[0].facing = 1.0
+        state.fighters[1].pos = sim.vec2(4.0, 0.0)
+        state.fighters[1].last_pos = state.fighters[1].pos
+        state.fighters[1].facing = -1.0
+        state.fighters[1].percent = 60.0
+        let view = View.new(data, state, plain_looks())
+        let list = draw.DrawList.new()
+        let events = sim.Events {}
+        let released = false
+        for tick in 0u32..throw_at + 110 {
+            let held = sim.Input {}
+            if tick == 3 { held.buttons = sim.button.GRAB }
+            if tick >= 30 && tick + 25 <= throw_at && tick % 25 == 5 { held.buttons = sim.button.ATTACK }
+            if tick >= throw_at && tick < throw_at + 4 { held.stick = stick }
+            sim.step(data.game, mut state, [held, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
+            view.tick(data, state, events.as_slice())
+            if is_thrown(state.fighters[1]) { released = true }
+            for alpha in [0.25f32, 0.5, 0.75, 1.0] {
+                view.frame(data, alpha, 1.0 / 240.0, SMALL, Overlay {}, mut list)
+                look_at(view, state)
             }
-            assert released
         }
+        assert released
     }
 }
 
@@ -138,6 +143,32 @@ test "a held body stays above the floor" {
             }
         }
         assert carried > 0
+    }
+}
+
+/// The blade is longer than his hand is high, in somebody's hands as in his own throws.
+test "the sword of Brame stays above the floor in a grab" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let brame: u64 = 2
+        assert data.fighters[brame].rig.skeleton.name() == "Brame"
+        for other in 0..data.fighters.len() {
+            // Held by each of the others, then holding.
+            let pair = if other == brame { [brame.to_u8(), 0] } else { [other.to_u8(), brame.to_u8()] }
+            let held = if other == brame { 0u64 } else { 1 }
+            let deepest = std.f32.MIN
+            let seen: u64 = 0
+            throws_on(data, pair, 80) { view, state =>
+                if held == 0 || state.fighters[1].action == sim.Action.Grabbed {
+                    seen += 1
+                    // The floor of this stage is at height 0.
+                    let tip = view.actors[held].point(data.fighters[brame], "tip").unwrap_or([0.0, std.f32.MAX])
+                    deepest = deepest.max(tip[1])
+                }
+            }
+            assert seen > 0
+            assert deepest < 4.0
+        }
     }
 }
 
