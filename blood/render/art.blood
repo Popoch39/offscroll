@@ -41,7 +41,7 @@ pub fn Art.new(device: u64, queue: u64, layout: u64, globals: u64, image: AtlasI
     let usage = render.texture_use.TEXTURE_BINDING | render.texture_use.COPY_DST
     let atlas = Gpu.texture(device, c"atlas", image.texels[0], image.texels[1], image.layers, image.levels, render.format.BC7_UNORM, usage)
     // Without the memory for it wgpu reports a fault, which `check` sees.
-    let _ = Gpu.write_tiles(device, queue, atlas, TILE, image.places, image.blocks)
+    let _ = Gpu.write_tiles(device, queue, atlas, TILE, image.places, image.blocks())
     let views: [u64; 3] = [Gpu.view(atlas, 0, VIEW_2D_ARRAY, 0, ALL, 0, ALL), whole_view(sheets.noise), whole_view(sheets.paper)]
     // Turning bodies and bent ribbons squeeze parts along one axis, which plain mip levels would blur along both.
     let clamp = Gpu.sampler(device, c"atlas", CLAMP_TO_EDGE, LINEAR, LINEAR, 8)
