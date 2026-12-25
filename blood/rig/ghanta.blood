@@ -101,7 +101,8 @@ priv fn ghanta_named(q: Pose, j: GhantaJoints, rope: f32, bell_angle: f32, floor
         "bellLip" => .Some(polar(bell_at(q, j, rope, bell_angle, floor), bell_angle, 262.0)),
         "bellCrown" => .Some(bell_at(q, j, rope, bell_angle, floor)),
         "near" | "tail" => .Some(j.fist),
-        "far" => .Some(j.far_arm[2]),
+        // "grip": the hand that holds a victim, which the view hangs from it.
+        "far" | "grip" => .Some(j.far_arm[2]),
         "elbow" => .Some(j.near_arm[1]),
         "farElbow" => .Some(j.far_arm[1]),
         "foot" => .Some(j.near_leg[2]),
