@@ -17,6 +17,8 @@ on:
       - blood/tools/fetch*.sh
       - blood/**/package.blood
       - blood/**/*.c
+      # The development tools are not in the game. The fetch scripts beside them serve the build, and stay matched above.
+      - '!blood/tools/*/**'
   workflow_dispatch:
 
 permissions:
