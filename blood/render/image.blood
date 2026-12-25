@@ -32,5 +32,6 @@ priv fn decode_png(path: str, bytes: [u8]) -> Image fails { Error } {
 pub fn Image.write_png(move picture: Image, path: str) needs { std.sys.Fs } fails { Error } {
     let source = image.Image { w: picture.size[0], h: picture.size[1], pixels: move picture.rgba }
     let bytes = image.png_encode(source) catch { e => fail Error.Image("$path: $e") }
-    std.sys.Fs.write(path, bytes) catch { e => fail Error.Image("$path: $e") }
+    // `Fs.write` would wait for the disk, which takes longer than painting and packing the picture.
+    std.sys.Fs.write_atomic(path, bytes) catch { e => fail Error.Image("$path: $e") }
 }
