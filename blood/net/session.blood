@@ -4,6 +4,14 @@ namespace net
 /// Longest input delay, in ticks.
 pub const MAX_DELAY: u8 = 8
 
+/// Longest input delay that a far opponent gives the player, in ticks. Each one hides 33 ms of round trip, and puts 17 ms
+/// between a press and what it does. Lower it for sharper controls against far opponents, and more pauses.
+const MAX_FAR_DELAY: u32 = 7
+/// Tick of the countdown at which the delay is chosen: long enough to know the line, and over before anybody can act.
+priv const MEASURED_FOR: u16 = 120
+/// Fewer round trips than this say nothing.
+priv const FEWEST_TRIPS: u64 = 20
+
 /// Silence before the player is told that a connection is in trouble, then before going on without that peer.
 priv const INTERRUPTED_AFTER: u64 = 700 * MILLI
 priv const LOST_AFTER: u64 = 5000 * MILLI
@@ -90,6 +98,10 @@ struct Ping {
     theirs: Option<(u32, u64)> = .None
     /// Smoothed, in seconds.
     smooth: Option<f32> = .None
+    /// The last measure alone, until somebody takes it.
+    fresh: Option<f32> = .None
+    /// The clock value it came from. A peer that hears nothing new repeats the same, which measures nothing new.
+    echoed: u32 = 0
 }
 
 /// What to put in the next packet.
@@ -110,6 +122,10 @@ fn Ping.read(mut p: Ping, stamp: Stamp, now: u64) -> bool {
         // Also throws away a forged echo.
         if trip < 10_000_000 {
             let seconds = trip.to_f32() / 1000000.0
+            if echo.0 != p.echoed {
+                p.echoed = echo.0
+                p.fresh = .Some(seconds)
+            }
             p.smooth = .Some(if p.smooth is .Some(old) { old + (seconds - old) * 0.1 } else { seconds })
         }
     }
@@ -170,6 +186,34 @@ struct Peer {
     gone: u8 = 0
 }
 
+/// The first round trips to a player, in seconds, from the shortest to the longest.
+struct Trips {
+    sorted: [f32; 120] = [0.0; 120]
+    count: u64 = 0
+}
+
+fn Trips.add(mut t: Trips, trip: f32) {
+    if t.count == t.sorted.len { return }
+    let at = t.count
+    while at > 0 && t.sorted[at - 1] > trip {
+        t.sorted[at] = t.sorted[at - 1]
+        at -= 1
+    }
+    t.sorted[at] = trip
+    t.count += 1
+}
+
+/// The least input delay with which this player does not wait for us.
+fn Trips.delay(t: Trips) -> u32 {
+    let usual = t.sorted[t.count / 2]
+    // The longest tenth may be accidents.
+    let late = t.sorted[t.count * 9 / 10]
+    // Inputs go one way, half of a round trip, but whatever holds a packet back may do it on that way.
+    let ticks = ((usual / 2.0 + (late - usual)) * sim.TICKS_PER_SECOND.to_f32()).ceil().to_u32()
+    // An input is in time if it arrives less than `MAX_ROLLBACK` ticks after the one it is for.
+    std.num.min(ticks.saturating_sub(MAX_ROLLBACK - 1), MAX_FAR_DELAY)
+}
+
 /// Has given up on `player` too, with the same last input.
 fn Peer.agrees_on(p: Peer, player: u64, have: u32) -> bool { (p.gone & bit(player)) != 0 && p.have[player] == have }
 
@@ -193,6 +237,9 @@ pub linear struct Session {
     /// Lost players whose last input everyone agrees on.
     retired: u8 = 0
     waiting_since: Option<u64> = .None
+    /// To choose the input delay, once for the whole match.
+    trips: [Trips; 4] = [Trips {}, Trips {}, Trips {}, Trips {}]
+    delay_chosen: bool = false
     /// Presses that came while the match was waiting.
     missed: u16 = 0
     last_buttons: u16 = 0
@@ -330,6 +377,7 @@ fn Session.advance_at(
     s.watch_silence(now)
     s.give_up_waiting(now)
     s.retire_the_gone()
+    if !s.delay_chosen && s.state().phase is .Countdown { s.choose_delay()? }
 
     // A press during a wait counts on the next tick, however short it was.
     s.missed = s.missed | (local.buttons & ~s.last_buttons)
@@ -359,6 +407,28 @@ fn Session.advance_at(
         pace: 1.0 + (ahead * PACE_PER_TICK).clamp(0.0, MAX_STRETCH),
         waiting_for: if done is .Some(_) { .None } else { s.shortest_history() },
     }
+}
+
+/// Once in the countdown, when nobody can act: raises the input delay to what the farthest player needs, so that the match
+/// does not stop to wait for our inputs. Never lowers it.
+priv fn Session.choose_delay(mut s: Session) needs { std.sys.Clock } fails { Error } {
+    let longest: u32 = 0
+    let known = true
+    for player in 0..sim.MAX_FIGHTERS {
+        if s.connected(player) is .Some(before) {
+            // One per tick, the newest: what piled up during a hitch says nothing about the distance.
+            if before.ping.fresh is .Some(trip) {
+                s.trips[player].add(trip)
+                let peer: Peer = before
+                peer.ping.fresh = .None
+                s.peers[player] = .Some(peer)
+            }
+            if s.trips[player].count >= FEWEST_TRIPS { longest = std.num.max(longest, s.trips[player].delay()) } else { known = false }
+        }
+    }
+    if !known || s.state().phase_ticks < MEASURED_FOR { return }
+    s.delay_chosen = true
+    s.rollback.raise_delay(longest)?
 }
 
 /// The player whose inputs are missing the most.
