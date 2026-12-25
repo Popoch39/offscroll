@@ -14,7 +14,7 @@ fn slam_with(force: Force) -> Slam {
 
 fn plain_style() -> TrailStyle { TrailStyle { width: 60.0, tint: Tint {}, core: .None, dry: 0.0, rate: 2.0 } }
 
-fn capacities(fx: Effects) -> [u64; 16] {
+fn capacities(fx: Effects) -> [u64; 17] {
     let rows: u64 = 0
     for t in fx.trails { rows += t.rows.cap() }
     [
@@ -32,6 +32,7 @@ fn capacities(fx: Effects) -> [u64; 16] {
         fx.flashes.items.cap(),
         fx.slashes.items.cap(),
         fx.swells.items.cap(),
+        fx.spills.items.cap(),
         fx.strands.items.cap(),
         rows,
     ]
@@ -43,7 +44,7 @@ fn marks_left(fx: Effects) -> u64 {
     rows + fx.drops.items.len() + fx.motes.items.len() + fx.smokes.items.len() + fx.splats.items.len()
         + fx.shocks.items.len() + fx.glints.items.len() + fx.stains.items.len() + fx.spikes.items.len()
         + fx.blooms.items.len() + fx.rings.items.len() + fx.puffs.items.len() + fx.flashes.items.len()
-        + fx.slashes.items.len() + fx.swells.items.len() + fx.strands.items.len()
+        + fx.slashes.items.len() + fx.swells.items.len() + fx.spills.items.len() + fx.strands.items.len()
 }
 
 test "nothing grows past its first size" {
@@ -60,6 +61,11 @@ test "nothing grows past its first size" {
         fx.dust([0.0, 0.0], 1.0, 0.0)
         fx.surge([0.0, 0.0], 1.0, 0)
         fx.toll([0.0, -300.0], 1.0, 0)
+        fx.spill([0.0, 0.0], 1.0, 1.0, 0)
+        fx.upstroke([-600.0, -50.0], [0.0, 0.0], 1.0, 0)
+        fx.underline([0.0, 0.0], 1.0, 1.0, 0)
+        fx.letter(0.0, [200.0, -600.0], 1.0, 1.0, 0)
+        fx.stems([0.0, 0.0], 1.0, 1.0, 0)
         fx.snap([0.0, 0.0], [900.0, -400.0], 60.0, true, i % 5, 1.0, 0)
         if i % 10 == 0 { trails.push(fx.start_trail(plain_style())) }
         for id in trails { fx.extend_trail(id, [i.to_f32() * 10.0, 0.0]) }
@@ -97,6 +103,7 @@ test "everything fades away" {
     fx.tide([0.0, 0.0], -1.0, 1.0, 0)
     fx.spout([0.0, 0.0], 1.0, 0)
     fx.ebb([0.0, -200.0], 0.0, 0)
+    fx.spill([0.0, 0.0], -1.0, 1.0, 0)
     let id = fx.start_trail(plain_style())
     fx.extend_trail(id, [0.0, 0.0])
     fx.end_trail(id)

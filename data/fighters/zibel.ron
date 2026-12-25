@@ -254,9 +254,10 @@
                 release: 24,
                 holds: [
                     (1, (offset: (9.38, 0))),
-                    (7, (offset: (13.88, 7.13), grip: Carried, turn: 6, ease: out)),
-                    (12, (offset: (14.25, 9.75), grip: Carried, turn: 26, ease: out)),
-                    (17, (offset: (14.63, 8.63), grip: Carried, turn: -10, ease: out)),
+                    (7, (offset: (11.6, 7.13), grip: Carried, turn: 12, ease: out)),
+                    (12, (offset: (12.4, 10.5), grip: Carried, turn: 30, ease: out)),
+                    (17, (offset: (12.8, 8.25), grip: Carried, turn: -14, ease: out)),
+                    (21, (offset: (10.2, 7.13), grip: Carried, turn: -8, ease: out)),
                     (24, (offset: (13.5, 7.13), grip: Carried, turn: 20)),
                 ],
                 blows: [(7, (damage: 1, hitlag: 0.7, effect: Slash)), (12, (damage: 1, hitlag: 0.7, effect: Slash)), (17, (damage: 1, hitlag: 0.9, effect: Slash))],

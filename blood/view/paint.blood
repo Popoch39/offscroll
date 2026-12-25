@@ -146,6 +146,7 @@ pub fn Effects.draw_behind(fx: Effects, mut list: draw.DrawList, atlas: draw.Atl
     }
     fx.draw_smokes(mut list)
     fx.draw_swells(mut list, mut brush)
+    fx.draw_spills(mut list, mut brush)
     for p in fx.slips.items {
         draw_slip(mut list, mut brush, p)
     }

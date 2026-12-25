@@ -122,7 +122,7 @@ priv fn find_stray(content: Content, f: u64, i: u64, mut stray: str) {
 priv const PINS: [(str, u64); 8] = [
     (
         "Zibel",
-        12459740925572112733,
+        11949937632159790715,
     ),
     (
         "Ghanta",

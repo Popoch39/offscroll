@@ -32,6 +32,8 @@ enum Paint {
     Water,
     /// The body itself, a ball or an open crest, however big: nothing to add.
     Body,
+    /// The ink that the clip spills or writes over the whole hitbox.
+    Written,
 }
 
 /// How far into a move its hitboxes have been looked at.
@@ -71,6 +73,7 @@ priv fn painted_by(content: content.Content, f: sim.Fighter, frame: u16) -> Pain
         .Downhill(_) | .Threads(_) => Paint.Body,
         _ => Paint.Bare,
     }
+    if is_written(content, f, frame) { return .Written }
     let paint = bare
     for e in content.game.fighters[def].moves[f.mv.to_u64()].events {
         if e.frame <= frame && e.kind is .Cue(cue) {
@@ -79,6 +82,20 @@ priv fn painted_by(content: content.Content, f: sim.Fighter, frame: u16) -> Pain
         }
     }
     paint
+}
+
+/// Whether the clip of a move has already covered its hitboxes with ink on a frame.
+priv fn is_written(content: content.Content, f: sim.Fighter, frame: u16) -> bool {
+    let def = f.def.to_u64()
+    let look: view content.FighterLook = content.fighters[def]
+    let clip = look.clips[content.game.fighters[def].move_animation(f.mv)]
+    // Bound first: a loop over the call itself would copy the list.
+    let info = look.rig.clip_info(clip)
+    for cue in info.cues {
+        if cue.tick > frame.to_f32() { continue }
+        if cue.name == "spill" || cue.name == "upstroke" || cue.name == "letter" || cue.name == "underline" { return true }
+    }
+    false
 }
 
 fn View.show_strikes(mut v: View, content: content.Content) {
@@ -91,6 +108,7 @@ fn View.show_strikes(mut v: View, content: content.Content) {
             continue
         }
         match strike.paint {
+            Paint.Written => { continue }
             Paint.Bare | Paint.Body => {}
             Paint.Water => {
                 if shape.r >= BLAST {

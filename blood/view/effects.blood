@@ -252,6 +252,7 @@ pub struct Effects {
     pub flashes: Pool<Flash>
     pub slashes: Pool<Slash>
     pub swells: Pool<Swell>
+    pub spills: Pool<Spill>
     pub slips: Pool<Slip>
     pub strands: Pool<Strand>
     pub tiles: Pool<Tile>
