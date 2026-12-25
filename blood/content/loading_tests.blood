@@ -158,7 +158,7 @@ priv const PINS: [(str, u64); 8] = [
 test "the fingerprints only change with the data" {
     provide { std.sys.Host } {
         let first = shipped()?
-        assert first.hash() == shipped()?.hash()
+        assert data_hash(first.game) == data_hash(shipped()?.game)
         let changed = ""
         for d in first.game.fighters {
             let f = Fnv {}

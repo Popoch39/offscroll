@@ -16,9 +16,6 @@ pub struct Content {
     pub routes: Vec<Vec<Route>>
 }
 
-/// Fingerprint of `game`. Two players can only fight if theirs are equal. It takes 20 ms: ask when it is needed.
-pub fn Content.hash(c: Content) -> u64 { data_hash(c.game) }
-
 /// How many stages the roster has, whatever their forms.
 pub fn Content.worlds(c: Content) -> u64 { c.stages.len() / Form.COUNT }
 

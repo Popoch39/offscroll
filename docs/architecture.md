@@ -93,15 +93,20 @@ draw ─> render ─> platform ────────┴─> game
 The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 
 - Side by side: the data files with one task per fighter, the graphics card (`render.Studio`, which needs no atlas), and on
-  Linux the search for controllers. `Renderer.open` then brings the atlas into the studio.
-- Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
-  (0.1 s). The sound is silent until `audio.deliver`.
-- `cache_dir()` keeps files that the game can always make again. `atlas-<key>.bin` (47 MB) holds the pages compressed to
-  BC7, without their empty tiles. The key follows what the PNG files hold, so all the copies of the source with the same
-  pictures share one file, and the picture tools read it too (`tool_render_scene.pages`). The last three written are kept.
-  `sounds.bin` (90 MB) holds every sound, is mapped rather than read, and follows the executable. The first launch of a
-  build makes the sounds, and the first with new pictures the atlas: about a second of all cores, and no sound for the first
-  half second.
+  Linux the search for controllers. `Renderer.open` then brings the atlas into the studio. While the atlas is read, the
+  workers measure how far the two fighters of the title page reach (`game.Reaches`), which frames their portraits.
+- Behind the first page: the sounds, the fingerprint that replays carry, then the numbers that online play compares
+  (0.15 s), then the reach of everything else that the menus show (0.2 s). A page that opens before its turn measures what it
+  shows by itself. An animation that a page starts to show goes in `game/reach.blood`: a test finds the ones left out. The sound is silent until `audio.deliver`.
+- `atlas.bin` (47 MB) holds the pages compressed to BC7, without their empty tiles. A release carries it in `assets/`
+  instead of the PNG files: `tools/package.sh` makes it with `game --pack-atlas`, and it only suits the `atlas.ron` of the
+  same archive. In a checkout, which must not have one there, the first launch with new pictures makes
+  `atlas-<key>.bin` in `cache_dir()`. The key follows what the PNG files hold, so all the copies of the source with the
+  same pictures share one file, and the picture tools read it too (`tool_render_scene.pages`). The last three written are
+  kept.
+- `cache_dir()` also keeps `sounds.bin` (90 MB), which holds every sound, is mapped rather than read, and follows the
+  executable. The first launch of a build makes it behind the first page, and plays no sound until then. The game can
+  always make again what is in this folder.
 - A change to `render/bc7.blood` or `render/atlas_image.blood` that gives other bytes needs another `VERSION` there.
 
 The graphics card must read BC7, as every desktop one does. Vulkan is tried alone first, except on macOS: loading OpenGL
@@ -118,7 +123,7 @@ checks them in this order, and the guest reads why it was refused.
 | Number | Covers | Changes |
 |---|---|---|
 | `net.PROTOCOL` | Packets, what they mean, the lobby, the rollback | By hand: raise it with any of these |
-| `Content.hash()` | Every number of `sim.GameData` | By itself, with `data/` or the baking |
+| `content.data_hash()` | Every number of `sim.GameData` | By itself, with `data/` or the baking |
 | `net.simulation_print()` | What the code does with these numbers, on this machine | By itself, with the rules, the compiler or the processor |
 
 The simulation print is the state hash of reference matches, taken every 20 ticks: on each stage, four players driven by
