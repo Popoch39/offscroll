@@ -25,7 +25,9 @@ out/game --bench 20                         # only to measure frame times
 - **Conventional Commits**: `type(scope): what changes`, imperative, lower case, no final full stop. The title becomes a changelog line, so write what a player notices. The scope is optional: a package or a fighter (`sim`, `net`, `zibel`).
 - In the changelog: `feat`, `fix`, `balance` (tuning of existing moves), `art`, `perf`. Left out: `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`. Mark a breaking change with `!`.
 - `.githooks/commit-msg` enforces it. Enable it once per clone: `git config core.hooksPath .githooks`.
-- **There is no CI**: run `blood check`, `blood lint` and the tests before committing. `tools/release.sh` runs them again.
+- **There is no CI**: run `blood check`, `blood lint` and the tests of the packages you touched before committing. Run the
+  whole suite once, after the last rebase and before the push: it takes 4 minutes, and as long again on the same tree. After
+  a red run, `blood test --failed --release --timeout 400` reruns only what failed. `tools/release.sh` runs everything again.
   `.github/workflows/release.yml` only builds and packages: on a version tag, and on a pull request that touches C, the
   `package.blood` of a game package or the packaging.
 - `tools/release.sh` makes a release: version, `CHANGELOG.md`, commit and tag. `--dry-run` previews it. It pushes nothing: publishing is the user's call. Pushing the tag publishes: GitHub builds the three archives and creates the release.
