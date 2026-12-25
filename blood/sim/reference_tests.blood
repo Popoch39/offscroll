@@ -1,0 +1,184 @@
+/// Formulas and borders of `docs/mechanics.md` that the other tests do not cover.
+namespace sim
+
+priv fn near_to(got: f32, expected: f32) -> bool { (got - expected).abs() < 0.0005 }
+
+/// A hit without growth, so its knockback is its base.
+priv fn fixed(base: f32, set: f32, modifiers: f32) -> KnockbackInput {
+    KnockbackInput { percent: 50.0, base_damage: 10.0, stale: 1.0, weight: 100.0, growth: 100.0, base, set, modifiers }
+}
+
+test "rage grows from 35 to 150 percent" {
+    for (percent, factor) in [(0.0f32, 1.0f32), (35.0, 1.0), (92.5, 1.05), (150.0, 1.1), (999.0, 1.1)] {
+        assert near_to(rage(percent), factor)
+    }
+}
+
+test "set knockback ignores percent damage and modifiers" {
+    // (1 + 90 / 2) * 200 / (100 + 100) * 1.4 + 18.
+    for modifiers in [0.5f32, 0.85, 1.0, 1.1] { assert near_to(knockback(fixed(0.0, 90.0, modifiers)), 82.4) }
+    let light = KnockbackInput { weight: 60.0, ..fixed(0.0, 90.0, 1.0) }
+    assert near_to(knockback(light), 46.0 * 200.0 / 160.0 * 1.4 + 18.0)
+}
+
+test "modifiers scale the whole knockback which stops at 2500" {
+    // (50 / 10 + 50 * 10 / 20) * 1.4 + 18 + 30.
+    assert near_to(knockback(fixed(30.0, 0.0, 1.0)), 90.0)
+    assert near_to(knockback(fixed(30.0, 0.0, 0.5)), 45.0)
+    assert near_to(knockback(fixed(30.0, 0.0, 2.0)), 180.0)
+    assert knockback(fixed(9000.0, 0.0, 1.0)) == 2500.0
+}
+
+test "tumble starts at 80 and hitstun never goes under four frames" {
+    assert !causes_tumble(79.9) && causes_tumble(80.0)
+    for (kb, stun) in [(0.1f32, 4u16), (12.4, 4), (15.0, 5), (79.9, 30)] { assert hitstun(kb, 0.0, false) == stun }
+    // Set knockback is not sped up.
+    assert (hitstun(200.0, 0.0, true), hitstun(200.0, 0.0, false)) == (79, 49)
+}
+
+test "a horizontal hit of 120 leaves the ground at 32 degrees" {
+    for (angle, low, high) in [(0u16, 0.0f32, 32.0f32), (180, 180.0, 148.0)] {
+        assert (launch_angle(angle, 119.9, true), launch_angle(angle, 120.0, true)) == (low, high)
+    }
+}
+
+test "the sakurai angle climbs from 60 to 88" {
+    assert launch_angle(361, 59.9, true) == 0.0
+    assert near_to(launch_angle(361, 60.0, true), 1.0)
+    assert near_to(launch_angle(361, 67.0, true), 10.5)
+    assert launch_angle(361, 87.9, true) == 38.0
+    assert launch_angle(361, 88.0, true) == 38.0
+}
+
+test "a slide is capped at 8.3 and a flat one loses a fifth" {
+    assert near_to(launch_velocity(100.0, 0.0, true, 0.075, false).x, 3.0 * 0.8)
+    assert near_to(launch_velocity(1000.0, 0.0, true, 0.075, false).x, 8.3 * 0.8)
+    assert near_to(launch_velocity(1000.0, 200.0, true, 0.075, false).length(), 8.3)
+    assert near_to(launch_velocity(1000.0, 45.0, false, 0.075, false).length(), 30.0)
+}
+
+test "gravity lifts a tumble launch unless it is vertical or weight independent" {
+    let boost: f32 = 5.0 * (0.23 - 0.075)
+    for (kb, angle, weightless, lift) in [
+        (100.0f32, 45.0f32, false, boost),
+        (100.0, 45.0, true, 0.0),
+        (79.9, 45.0, false, 0.0),
+        (100.0, 69.9, false, boost),
+        (100.0, 70.0, false, 0.0),
+        (100.0, 110.0, false, 0.0),
+        (100.0, 110.1, false, boost),
+    ] {
+        let v = launch_velocity(kb, angle, false, 0.23, weightless).sub(polar(angle, kb * 0.03))
+        assert near_to(v.y, lift) && near_to(v.x, 0.0)
+    }
+}
+
+test "a launch loses 0.051 along its direction and each axis stops at zero" {
+    for angle in [0.0f32, 30.0, 90.0, 215.0] {
+        let v = polar(angle, 3.0)
+        assert near_to(decay(v, launch_decay(v), 1.0).length(), 3.0 - 0.051)
+    }
+    assert decay(vec2(0.02, 3.0), vec2(0.04, 0.03), 1.0) == vec2(0.0, 2.97)
+}
+
+test "no di within 0.17 radians of horizontal" {
+    // 9.74 degrees.
+    for (angle, turned) in [(9.7f32, 9.7f32), (9.8, 9.8 + 9.7403)] {
+        let v = influence(polar(angle, 4.0), polar(angle + 90.0, 1.0))
+        assert near_to(angle_of(v), turned)
+    }
+}
+
+test "lsi follows the height of the stick" {
+    for (y, speed) in [(1.0f32, 1.095f32), (0.5, 1.0475), (0.0, 1.0), (-0.5, 0.96), (-1.0, 0.92)] {
+        assert near_to(influence(polar(5.0, 1.0), vec2(0.0, y)).length(), speed)
+    }
+}
+
+test "no lsi once di has made the launch vertical" {
+    // The angle is the one after DI: 60 degrees become 69.7.
+    for (angle, stick) in [(90.0f32, 90.0f32), (60.0, 150.0), (270.0, 270.0), (290.0, 270.0)] {
+        assert near_to(influence(polar(angle, 4.0), polar(stick, 1.0)).length(), 4.0)
+    }
+    assert near_to(influence(polar(50.0, 4.0), polar(140.0, 1.0)).length(), 4.0 * (1.0 + 0.095 * sin(140.0)))
+}
+
+test "hitlag multipliers and caps" {
+    // floor(10 * 0.65 + 6) = 12.
+    assert hitlag(10.0, 1.0, false, false, false, 2) == 12
+    assert hitlag(100.0, 1.0, false, false, false, 2) == 30
+    assert hitlag(10.0, 0.0, false, false, false, 2) == 0
+    assert hitlag(0.0, 1.0, false, false, false, 2) == 0
+    assert hitlag(10.0, 0.5, false, false, false, 2) == 6
+    assert hitlag(10.0, 1.0, true, false, false, 2) == 18
+    assert hitlag(10.0, 1.0, false, false, true, 2) == 8
+    // The crouch comes after the cap.
+    assert hitlag(100.0, 1.0, false, false, true, 2) == 20
+}
+
+test "a shield keeps two thirds of the hitlag and ignores a multiplier under one" {
+    for (multiplier, frames) in [(1.0f32, 8u16), (0.5, 8), (2.0, 16)] {
+        assert hitlag(10.0, multiplier, false, true, false, 2) == frames
+    }
+}
+
+test "more than two players shorten a hitlag of more than ten frames" {
+    // 10, 20 and 30 frames in one against one.
+    for (damage, two, three, four) in [(6.5f32, 10u16, 10u16, 10u16), (21.6, 20, 19, 18), (60.0, 30, 27, 25)] {
+        for (players, frames) in [(2u64, two), (3, three), (4, four)] {
+            assert hitlag(damage, 1.0, false, false, false, players) == frames
+        }
+    }
+}
+
+test "shieldstun stops at sixty and a multiplier replaces the projectile share" {
+    assert shieldstun(72.4, .Normal, 1.0) == 59
+    assert shieldstun(72.5, .Normal, 1.0) == 60
+    assert shieldstun(200.0, .Normal, 1.0) == 60
+    assert shieldstun(10.0, .Projectile, 2.0) == 18
+}
+
+test "shield pushback stops at 1.3 and a parry keeps 0.15 of it" {
+    let (defender, attacker) = shield_pushback(10.0, .Normal, 1.0, false)
+    assert near_to(defender, 0.99) && near_to(attacker, 0.425)
+    let (defender, attacker) = shield_pushback(100.0, .Normal, 1.0, false)
+    assert near_to(defender, 1.3) && near_to(attacker, 4.025)
+    let (defender, _) = shield_pushback(10.0, .Normal, 1.0, true)
+    assert near_to(defender, 0.99 * 0.15)
+}
+
+test "a meteor goes from 230 to 310 degrees" {
+    for (angle, meteor) in [(229.9f32, false), (230.0, true), (270.0, true), (310.0, true), (310.1, false)] {
+        assert is_meteor(angle) == meteor
+    }
+}
+
+test "smash flicks last six frames sideways and four up or down" {
+    for before in 0..9u64 {
+        for (x, y, window) in [(1.0f32, 0.0f32, 6u64), (-1.0, 0.0, 6), (0.0, 1.0, 4), (0.0, -1.0, 4)] {
+            let b = InputBuffer {}
+            for _ in 0..before { feed(mut b, x * 0.5, y * 0.5, 0) }
+            feed(mut b, x, y, button.ATTACK)
+            assert b.peek(.Attack).smash == (before + 1 <= window)
+        }
+    }
+}
+
+test "a tap jump and a dash take three frames at most" {
+    for before in 0..6u64 {
+        let up = InputBuffer {}
+        let side = InputBuffer {}
+        for _ in 0..before {
+            feed(mut up, 0.0, 0.5, 0)
+            feed(mut side, 0.5, 0.0, 0)
+        }
+        feed(mut up, 0.0, 0.71, 0)
+        feed(mut side, 0.86, 0.0, 0)
+        assert (up.wants(.Jump), side.wants(.Dash)) == (before + 1 <= 3, before + 1 <= 3)
+    }
+    let b = InputBuffer {}
+    feed(mut b, 0.0, 0.69, 0)
+    assert !b.wants(.Jump)
+    feed(mut b, 0.84, 0.0, 0)
+    assert !b.wants(.Dash)
+}
