@@ -1,6 +1,8 @@
-// What Zibel does on her own, over the idle pose: two gestures for a long wait, one for a stock she took, one for a return from
-// far away. `view.Life` plays them. They are drawn only: the simulation never reads this file. Each one leaves the idle pose and
-// comes back to it, and keeps the head and the trunk close to it, since the fighter is still hit where it stands.
+// What Zibel does on her own. Over the idle pose, `view.Life` plays two gestures for a long wait, one for a stock she took,
+// one for a return from far away, and her entrance during the countdown. In the menus, `game.Portrait` plays the pose before a
+// match and two victories, each followed by the loop of the same name and `_on`. They are drawn only: the simulation never
+// reads this file. A gesture leaves the idle pose and comes back to it, and keeps the head and the trunk close to it, since the
+// fighter is still hit where it stands. The entrance may go further, as nobody can be hit yet.
 (
     skeleton: zibel,
     clips: {
@@ -61,6 +63,124 @@
                 (50, (nA: -58, nR: 0.62, hd: -4)),
                 (56, (face: "head")),
                 (76, (like: "stand"), io),
+            ],
+        ),
+        // ------------------------------------------------------------ before and after a match
+        // She slides in along the floor like one long stroke, whips the brush up to stop, and signs the air.
+        "enter": (
+            len: 160, fx: [(4, "dust", 0.8), (16, "dust", 1), (28, "dust", 1.2)],
+            keys: [
+                (0, (like: "slide", mx: -1100, tA: 176, tB: 178, tC: 182, tD: 180, rot: 0)),
+                (30, (mx: 0, tA: 190, tB: 200, tC: 214, tD: 220), out2),
+                (36, (like: "low", lx: -112, rx: 92, ly: -26, ry: -26, a2: -40, tA: 220, tB: 260, tC: 300, tD: 330, tk: 0.9, tf: 1, face: "headFocus"), out),
+                (48, (hx: -30, hy: -292, a1: -92, a2: -76, a3: -90, hd: -8, sx: 1, sy: 1, nA: 120, nR: 0.6, fA: 70, fR: 0.7, tA: 258, tB: 300, tC: 340, tD: 356, tk: 0.8), out),
+                (58, (tA: 246, tB: 282, tC: 306, tD: 318, hd: -14)),
+                (66, (tA: 262, tB: 304, tC: 362, tD: 414, hd: 6, a2: -66, nA: 100), in2),
+                (76, (tA: 248, tB: 286, tC: 318, tD: 330, hd: -10)),
+                (84, (tA: 264, tB: 308, tC: 356, tD: 396, hd: 4), in2),
+                (92, (tA: 252, tB: 300, tC: 370, tD: 440, hd: 8)),
+                (101, (tA: 240, tB: 270, tC: 290, tD: 300, hd: -8, hy: -284, face: "head"), out),
+                (112, (hx: -40, a1: -94, a2: -78, hd: -14, tf: 0, tk: 0.4)),
+                (124, (hd: 2, hx: -24, tA: 200, tB: 236, tC: 296, tD: 260)),
+                (160, (like: "stand"), io),
+            ],
+        ),
+        // Low on her heels, the brush over her head like a sting: she is choosing where to sign.
+        "versus": (
+            len: 150,
+            keys: [
+                (0, (like: "stand", face: "headFocus")),
+                (8, (hy: -306, a2: -72, hd: -6, tA: 200, tB: 230, tC: 250, tD: 250), out),
+                (22, (hx: -40, hy: -176, a1: -72, a2: -34, a3: -62, hd: 6, nA: 34, nR: 1, nH: -20, fA: 96, fR: 0.84, lx: -112, rx: 92, tA: 236, tB: 280, tC: 336, tD: 380, tk: 0.9, tf: 1, face: "headFierce"), out),
+                (34, (hy: -188, tD: 366, tC: 328)),
+                (46, (tA: 242, tB: 286, tC: 344, tD: 398, nH: -40, hd: 10)),
+                (58, (tA: 234, tB: 276, tC: 326, tD: 362, nH: -10, hy: -180, hd: 4)),
+                (70, (tA: 242, tB: 288, tC: 346, tD: 402, hy: -190)),
+                (84, (nA: 18, nR: 1.04, nH: 10, a2: -40, hd: 0, tA: 230, tB: 268, tC: 308, tD: 330), io),
+                (92, (nA: 44, nR: 0.92, nH: -40, hd: 10, tA: 246, tB: 296, tC: 360, tD: 420), in2),
+                (102, (tA: 238, tB: 284, tC: 340, tD: 390, face: "headBlink")),
+                (107, (face: "headFocus")),
+                (124, (nA: 30, nR: 1, nH: -10, hy: -184, tA: 232, tB: 272, tC: 320, tD: 352, hd: 2)),
+                (150, (nA: 36, nH: -26, hy: -190, tA: 242, tB: 286, tC: 342, tD: 394, hd: 8)),
+            ],
+        ),
+        // One turn in the air and the brush lands where it should.
+        "win_a": (
+            len: 130,
+            keys: [
+                (0, (like: "stand")),
+                (8, (like: "low", lx: -112, rx: 92, a2: -10, face: "headFocus", tA: 176, tB: 172, tC: 178, tD: 190, tk: 0.8, my: 0), out),
+                (16, (hx: 0, hy: -320, a1: -88, a2: -80, a3: -86, hd: -10, nA: -80, nR: 1, fA: -100, fR: 1, lx: -60, ly: -60, la: 60, rx: 40, ry: -110, ra: 30, my: -90, rot: 0, tA: 168, tB: 184, tC: 196, tD: 180, tk: 1, sx: 1, sy: 1.05), out),
+                (30, (my: -300, rot: 200, sy: 1), out2),
+                (44, (my: -40, rot: 360, lx: -100, ly: -40, la: 20, rx: 80, ry: -40, ra: 10), in2),
+                (47, (like: "low", lx: -100, rx: 80, rot: 360, my: 0, tA: 200, tB: 240, tC: 280, tD: 300, sy: 0.9, face: "headFocus"), out),
+                (62, (hx: -34, hy: -292, a1: -94, a2: -80, a3: -90, hd: -14, nA: 124, nR: 0.62, nH: -30, fA: -62, fR: 1, fH: 0, tA: 240, tB: 280, tC: 300, tD: 330, tk: 0.7, tf: 1, sx: 1, sy: 1, rot: 360, face: "headWide", fh: "fist"), out),
+                (72, (fA: -50, fR: 0.84, hy: -278, hd: -6, tC: 320, tD: 356)),
+                (82, (fA: -66, fR: 1, hy: -298, hd: -16, tC: 296, tD: 310)),
+                (92, (fA: -50, fR: 0.84, hy: -280, hd: -4, tC: 316, tD: 350, face: "head")),
+                (130, (like: "stand", lx: -100, rx: 80, rot: 360, tA: 238, tB: 280, tC: 310, tD: 330, tk: 0.5, tf: 1, nA: 60, nR: 0.6, fA: 14, fR: 0.62), io),
+            ],
+        ),
+        "win_a_on": (
+            len: 220, loop: true,
+            keys: [
+                (0, (like: "stand", lx: -100, rx: 80, tA: 238, tB: 280, tC: 310, tD: 330, tk: 0.5, tf: 1, nA: 60, nR: 0.6, fA: 14, fR: 0.62)),
+                (14, (tA: 246, tB: 290, tC: 336, tD: 372, hd: 8)),
+                (28, (tA: 230, tB: 266, tC: 290, tD: 298, hd: -2, hy: -280)),
+                (42, (tA: 246, tB: 290, tC: 340, tD: 380, hd: 8)),
+                (56, (tA: 230, tB: 268, tC: 292, tD: 300, hd: -2, hy: -290)),
+                (76, (hx: -26, a2: -66, a3: -88, hd: 12, nA: -34, nR: 0.62, nH: -60, fA: 60, fR: 0.6, tA: 240, tB: 284, tC: 320, tD: 340, face: "headBlink"), io),
+                (86, (nA: -22, nR: 0.72, nH: -80, hd: 16)),
+                (96, (nA: -36, nR: 0.62, nH: -56, hd: 10)),
+                (106, (nA: -22, nR: 0.72, nH: -80, hd: 15)),
+                (114, (face: "head")),
+                (134, (hx: -40, hy: -294, a1: -94, a2: -80, a3: -92, hd: -14, nA: 130, nR: 0.56, nH: -40, fA: -30, fR: 0.92, fH: -10, tA: 230, tB: 262, tC: 280, tD: 276, face: "headWide"), io),
+                (150, (fA: -40, hd: -10, tA: 238, tB: 276, tC: 304, tD: 320)),
+                (166, (fA: -26, hd: -14, tA: 230, tB: 264, tC: 286, tD: 290)),
+                (180, (face: "head", hy: -284, hd: 0)),
+                (220, (like: "stand", lx: -100, rx: 80, tA: 238, tB: 280, tC: 310, tD: 330, tk: 0.5, tf: 1, nA: 60, nR: 0.6, fA: 14, fR: 0.62)),
+            ],
+        ),
+        // Three strokes and a dot. She steps back to judge the page, and she is not displeased.
+        "win_b": (
+            len: 140, trail: [(pt: "tail", t: (1, 26), w: 40, rate: 0.8), (pt: "tail", t: (44, 49), w: 50, rate: 0.8)],
+            keys: [
+                (0, (like: "stand", tA: 236, tB: 270, tC: 300, tD: 310, tk: 1, tf: 1, face: "headFocus")),
+                (6, (tA: 262, tB: 310, tC: 366, tD: 410, hd: 10, a2: -52, hx: -6, nA: 90, nR: 0.7), in2),
+                (10, (tA: 240, tB: 276, tC: 306, tD: 320, hd: -4, a2: -66)),
+                (15, (tA: 266, tB: 316, tC: 372, tD: 424, hd: 12, a2: -50), in2),
+                (19, (tA: 244, tB: 280, tC: 318, tD: 336, hd: -4, a2: -68)),
+                (25, (tA: 268, tB: 320, tC: 380, tD: 440, hd: 14, a2: -46, hy: -266), in2),
+                (36, (tA: 226, tB: 250, tC: 262, tD: 262, hx: -36, hy: -306, a1: -96, a2: -84, hd: -14, nA: 130, nR: 0.7, fA: 90, fR: 0.7), io),
+                (43, (tA: 222, tB: 244, tC: 250, tD: 240)),
+                (47, (tA: 272, tB: 326, tC: 390, tD: 452, hx: 0, hy: -240, a1: -72, a2: -36, a3: -66, hd: 14, face: "headFierce"), in2),
+                (54, (hy: -246, tD: 440)),
+                (72, (like: "stand", hx: -52, hy: -290, a1: -98, a2: -84, a3: -92, hd: -10, nA: 70, nR: 0.5, nH: -70, fA: 96, fR: 0.62, tA: 200, tB: 240, tC: 290, tD: 280, tk: 0.4, tf: 1, face: "headFocus"), io),
+                (86, (hd: -18)),
+                (100, (hd: 4, tA: 214, tB: 256, tC: 306, tD: 310)),
+                (108, (face: "headWide", hd: -10)),
+                (140, (like: "stand", nA: 20, nR: 0.44, nH: -70, fA: 70, fR: 0.6, tA: 200, tB: 244, tC: 300, tD: 290, tf: 1), io),
+            ],
+        ),
+        "win_b_on": (
+            len: 220, loop: true,
+            keys: [
+                (0, (like: "stand", nA: 20, nR: 0.44, nH: -70, fA: 70, fR: 0.6, tA: 200, tB: 244, tC: 300, tD: 290, tf: 1)),
+                (18, (hd: -10, a3: -92, tA: 206, tB: 256, tC: 316, tD: 320, hx: -28)),
+                (36, (hd: -12, tA: 196, tB: 236, tC: 286, tD: 270)),
+                (54, (hd: 12, a3: -78, hx: -14, tA: 206, tB: 254, tC: 314, tD: 316)),
+                (72, (hd: 14, face: "headBlink", tA: 200, tB: 240, tC: 290, tD: 280)),
+                (78, (face: "headFocus")),
+                (92, (tA: 240, tB: 280, tC: 316, tD: 330, tk: 0.8, hd: 0, hy: -296, nA: 80, nR: 0.66), io),
+                (100, (tA: 268, tB: 320, tC: 380, tD: 436, hd: 12, a2: -48, hx: -6, hy: -272), in2),
+                (108, (tA: 256, tB: 300, tC: 350, tD: 390, a2: -56)),
+                (116, (tA: 268, tB: 322, tC: 384, tD: 444, hd: 14, a2: -46), in2),
+                (134, (tA: 220, tB: 256, tC: 300, tD: 300, tk: 0.4, hx: -40, hy: -294, a1: -94, a2: -78, a3: -92, hd: -14, nA: 30, nR: 0.5, face: "headWide"), io),
+                (150, (hd: -6)),
+                (160, (hd: -16)),
+                (170, (hd: -6, face: "head")),
+                (186, (hx: -24, a2: -64, hy: -284, tA: 210, tB: 256, tC: 316, tD: 318)),
+                (220, (like: "stand", nA: 20, nR: 0.44, nH: -70, fA: 70, fR: 0.6, tA: 200, tB: 244, tC: 300, tD: 290, tf: 1)),
             ],
         ),
     },

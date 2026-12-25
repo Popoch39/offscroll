@@ -26,14 +26,20 @@ priv const CHOICES: [str; 4] = ["Rematch", "Save replay", "Fighters", "Main menu
 pub fn ResultsPage.new(content: content.Content, move outcome: Outcome) -> ResultsPage {
     let ranking = standings(outcome.state)
     let portraits: Vec<Portrait> = []
+    // One seed out of two, so a rematch shows the other one.
+    let win = if outcome.plan.setup.seed % 2 == 0 { "win_a" } else { "win_b" }
     for placed in ranking {
+        let fighter = outcome.state.fighters[placed.player].def.to_u64()
+        if placed.rank == 1 {
+            portraits.push(Portrait.acting(content, fighter, win))
+            continue
+        }
         let pose: sim.Anim = match placed.rank {
-            1 => .Victory,
             2 => .Defeat,
             3 => .Dizzy,
             _ => .Crouch,
         }
-        portraits.push(Portrait.new(content, outcome.state.fighters[placed.player].def.to_u64(), pose))
+        portraits.push(Portrait.new(content, fighter, pose))
     }
     ResultsPage { outcome: move outcome, ranking, portraits, list: List.across(CHOICES.len) }
 }

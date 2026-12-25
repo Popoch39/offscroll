@@ -49,8 +49,10 @@ draw ─> render ─> platform ────────┴─> game
   thrown one, `rig.Bow` bends limbs behind their swing, and `Pose.blend` joins two animations from the hips outward. All of
   it firms up on active frames, so that the limb covers its hitbox. `view.Life` is what a fighter does on its own: it watches
   the nearest opponent, blinks, slumps with its percent, and plays the clips of `data/clips/<fighter>_life.ron` (two gestures
-  for a long wait, one reaction to a stock taken, one to a return from far away). Only in the actions of `view.watches`: it is
-  gone on the first frame of any other. `rig.Neck` and `rig.Sag` say how each skeleton turns its head and gives in to
+  for a long wait, one reaction to a stock taken, one to a return from far away, and the entrance while the match counts down,
+  which any input ends). Only in the actions of `view.watches`: it is gone on the first frame of any other. The same file
+  has the clips of the menus, which `game.Portrait` plays: `versus` before a match, and the victories `win_a` and `win_b`, each
+  followed by its loop, `win_a_on` or `win_b_on`. `rig.Neck` and `rig.Sag` say how each skeleton turns its head and gives in to
   fatigue, and a test keeps the drawn head and trunk close to their hurtboxes. `tools/motion/film.sh` films the same inputs before and
   after a change, and `tools/motion/index.html` plays both side by side.
 - **Reactions**: `sim.Reaction` keeps where the last blow landed, which side it came from and where it sends its victim, and

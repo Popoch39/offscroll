@@ -1,0 +1,152 @@
+/// The clips a fighter has for itself: its gestures, its entrance, its pose before a match and its victories.
+namespace view
+
+const PERSONAL: [str; 8] = ["wait_a", "wait_b", "enter", "versus", "win_a", "win_a_on", "win_b", "win_b_on"]
+const JOINTS: [str; 12] = ["head", "chest", "hip", "near", "far", "elbow", "knee", "foot", "farFoot", "tail", "blade", "tip"]
+const FEET: [u64; 2] = [7, 8]
+
+/// A body where no joint goes farther than this in half a second looks frozen, in paint units. A head is about 100 high.
+const ALIVE: f32 = 16.0
+const HALF_SECOND: u64 = 30
+/// Farthest that a foot on the ground may drift over a whole clip, in paint units.
+const DRIFT: f32 = 30.0
+/// A foot this close to the ground stands on it, in paint units.
+const STANDING: f32 = 45.0
+
+/// Where the joints are on each tick of a clip. A loop is followed by its first half second.
+fn follow(look: content.FighterLook, name: str) -> Vec<[[f32; 2]; 12]> {
+    let track: Vec<[[f32; 2]; 12]> = []
+    let .Some(clip) = look.rig.clip(name) else { return track }
+    let info = look.rig.clip_info(clip)
+    let last = info.len.to_u64() + (if info.looping { HALF_SECOND } else { 0 })
+    let pose = rig.Pose {}
+    for tick in 0..=last {
+        look.rig.sample(clip, tick.to_f32(), mut pose)
+        let row = [[0.0f32; 2]; 12]
+        for k in 0..JOINTS.len() { row[k] = look.rig.point(pose, JOINTS[k]).unwrap_or([0.0; 2]) }
+        track.push(row)
+    }
+    track
+}
+
+test "a clip of its own never freezes" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let frozen = ""
+        for fighter in 0..data.fighters.len() {
+            for name in PERSONAL {
+                let track = follow(data.fighters[fighter], name)
+                assert track.len() > HALF_SECOND
+                for start in 0..track.len() - HALF_SECOND {
+                    let most: f32 = 0.0
+                    for t in start..start + HALF_SECOND {
+                        for k in 0..JOINTS.len() { most = most.max(length(sub(track[t][k], track[start][k]))) }
+                    }
+                    if most < ALIVE { frozen.push("$fighter $name $start; ") }
+                }
+            }
+        }
+        assert frozen == ""
+    }
+}
+
+test "a foot on the ground stays there" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let sliding = ""
+        for fighter in 0..data.fighters.len() {
+            let who: view str = data.game.fighters[fighter].name
+            for name in PERSONAL {
+                // Zibel comes in on a slide, and Brame scrapes the ground with a hoof.
+                if who == "Zibel" && name == "enter" || who == "Brame" && (name == "versus" || name == "wait_b") { continue }
+                let track = follow(data.fighters[fighter], name)
+                for k in FEET {
+                    let gone: f32 = 0.0
+                    for t in 1..track.len() {
+                        let (a, b) = (track[t - 1][k], track[t][k])
+                        if a[1] > -STANDING && b[1] > -STANDING && (a[1] - b[1]).abs() < 1.0 { gone += (a[0] - b[0]).abs() }
+                    }
+                    if gone > DRIFT { sliding.push("$who $name $gone; ") }
+                }
+            }
+        }
+        assert sliding == ""
+    }
+}
+
+/// Without this, the winner would jump when its victory gives way to the loop.
+test "a victory ends where its loop starts" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for look in data.fighters {
+            for name in ["win_a", "win_b"] {
+                let loop_name = "${name}_on"
+                assert look.rig.clip(loop_name) is .Some(clip) && look.rig.clip_info(clip).looping
+                let (first, then) = (follow(look, name), follow(look, loop_name))
+                for k in 0..JOINTS.len() { assert length(sub(first[first.len() - 1][k], then[0][k])) < 4.0 }
+            }
+        }
+    }
+}
+
+fn enters(view: View) -> bool { view.actors[0].life.act is .Some(act) && act.which == ENTER }
+
+test "every fighter makes its entrance while the match counts down" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        for fighter in 0..data.fighters.len() {
+            let state = new_match_of(data, 0, [fighter.to_u8(), 0], sim.Rules {})
+            let view = View.new(data, state, plain_looks())
+            let shown: u32 = 0
+            while state.phase == sim.Phase.Countdown {
+                live_with(data, mut state, mut view, sim.Input {}, mut events)
+                if enters(view) { shown += 1 }
+                // Where it can be hit is still the wait.
+                assert state.fighters[0].action == sim.Action.Idle
+            }
+            assert shown > 120
+            assert !enters(view)
+        }
+    }
+}
+
+test "any input ends an entrance at once, and for good" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        let presses = [
+            sim.Input { buttons: sim.button.ATTACK },
+            sim.Input { buttons: sim.button.SHIELD },
+            sim.Input { stick: [60, 0] },
+            sim.Input { stick: [0, -60] },
+        ]
+        for fighter in 0..data.fighters.len() {
+            for press in presses {
+                let state = new_match_of(data, 0, [fighter.to_u8(), 0], sim.Rules {})
+                let view = View.new(data, state, plain_looks())
+                for _ in 0..60 { live_with(data, mut state, mut view, sim.Input {}, mut events) }
+                assert enters(view)
+                live_with(data, mut state, mut view, press, mut events)
+                assert !enters(view)
+                while state.phase == sim.Phase.Countdown {
+                    live_with(data, mut state, mut view, sim.Input {}, mut events)
+                    assert !enters(view)
+                }
+            }
+        }
+    }
+}
+
+test "nobody makes an entrance in training" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let events = sim.Events {}
+        let state = new_match_of(data, 0, [0, 1], training())
+        let view = View.new(data, state, plain_looks())
+        for _ in 0..180 {
+            live_with(data, mut state, mut view, sim.Input {}, mut events)
+            assert !enters(view)
+        }
+    }
+}

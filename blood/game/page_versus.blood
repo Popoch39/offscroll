@@ -18,7 +18,7 @@ pub struct Versus {
 pub fn Versus.new(content: content.Content, plan: Plan) -> Versus {
     let portraits: Vec<Portrait> = []
     for entrant in plan.setup.entrants {
-        if entrant is .Some(e) { portraits.push(Portrait.new(content, e.fighter.to_u64(), .Idle)) }
+        if entrant is .Some(e) { portraits.push(Portrait.acting(content, e.fighter.to_u64(), "versus")) }
     }
     Versus { plan, portraits }
 }

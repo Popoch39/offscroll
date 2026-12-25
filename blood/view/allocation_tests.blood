@@ -55,3 +55,23 @@ test "waiting never allocates" {
         assert allocated == 0
     }
 }
+
+test "an entrance never allocates" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let state = new_match_of(data, 0, [1, 2, 3, 4], sim.Rules {})
+        let view = View.new(data, state, plain_looks())
+        let list = draw.DrawList.new()
+        let events = sim.Events {}
+        let allocated: u64 = 0
+        while state.phase == sim.Phase.Countdown {
+            events.clear()
+            sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
+            let before = std.perf.heap_allocs()
+            view.tick(data, state, events.as_slice())
+            view.frame(data, 1.0, 1.0 / 60.0, SIZE, Overlay {}, mut list)
+            allocated += std.perf.heap_allocs() - before
+        }
+        assert allocated == 0
+    }
+}
