@@ -399,8 +399,9 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         strain.velocity = add(strain.velocity, [a.hung_speed[0] * a.facing, a.hung_speed[1]])
         a.supple.step(mut a.pose, strain, dt)
         a.live(m, look, to.anim, turned, dt)
-        let ground = ground_below(m.floors, a.at)
-        if ground is .Some(depth) && a.climbs(look, f, depth) { ground = .None }
+        // A hand may hang the body a little lower than the stage, which is still its floor.
+        let ground = ground_below(m.floors, sub(a.at, a.hung))
+        if ground is .Some(depth) { ground = if a.climbs(look, f, depth) { .None } else { .Some(depth - a.hung[1]) } }
         let motion = rig.Motion { position: a.at, facing: a.facing, ground }
         a.puppet.step(look.rig, a.pose, motion, dt)
     }
@@ -454,6 +455,7 @@ fn Actor.hang(mut a: Actor, hand: Option<[f32; 2]>, dt: f32) {
     let last = a.hung
     a.hung = hand ?? mix([0.0; 2], a.hung, (-dt * 24.0).exp())
     a.at = add(a.at, sub(a.hung, last))
+    a.puppet.sink(a.hung[1] - last[1])
     a.hung_speed = [(a.hung[0] - last[0]) / dt, (a.hung[1] - last[1]) / dt]
 }
 
