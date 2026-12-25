@@ -260,6 +260,7 @@ fn Window.close(move w: Window) needs { Sdl }
 fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Failed }
 fn Window.show(w: Window) needs { Sdl }
 fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl }
+fn Window.is_seen(w: Window) -> bool needs { Sdl }
 fn Window.is_fullscreen(w: Window) -> bool needs { Sdl }
 fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed }
 fn Window.start_text(w: Window) needs { Sdl }

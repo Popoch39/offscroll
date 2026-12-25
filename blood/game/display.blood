@@ -6,6 +6,8 @@ pub linear struct Display {
     /// Empty only while the GPU starts again. A list, because what is in an `Option` cannot be changed in place.
     pub gpu: Vec<Graphics>
     pub window: platform.Window
+    /// Draws even when nobody would see it.
+    pub always: bool = false
 }
 
 pub linear struct Graphics {
@@ -95,6 +97,7 @@ pub fn Display.close(move d: Display) needs { platform.Sdl, render.Gpu } {
 
 /// Waits for a frame to draw on. False when there is none now: minimised, hidden or being rebuilt.
 pub fn Display.acquire(mut d: Display) -> bool needs { platform.Sdl, render.Gpu, std.sys.Stdio } fails { render.Error } {
+    if !d.always && !d.window.is_seen() { return false }
     d.gpu[0].screen.resize(d.window.pixels())
     if d.gpu[0].screen.is_lost() {
         match move (try d.window.surface(d.gpu[0].instance)) {

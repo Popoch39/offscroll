@@ -17,6 +17,16 @@ test "events keep what the game reads" {
     assert read(Flat { kind: 0x400 }, none) == .None
 }
 
+test "a window that nobody can see is not drawn" {
+    assert seen(0) && seen(FULLSCREEN | INPUT_FOCUS)
+    assert !seen(OCCLUDED) && !seen(HIDDEN) && !seen(MINIMIZED)
+    assert !seen(OCCLUDED | FULLSCREEN)
+    // A window in use is never left frozen, even when the system still says that it is covered.
+    assert seen(OCCLUDED | INPUT_FOCUS)
+    // Those two are certain, and some systems leave the focus on a minimised window.
+    assert !seen(MINIMIZED | INPUT_FOCUS) && !seen(HIDDEN | INPUT_FOCUS)
+}
+
 test "controllers carry the labels of their brand" {
     assert style_of(0) == .Xbox && style_of(3) == .Xbox
     assert style_of(4) == .PlayStation && style_of(6) == .PlayStation
@@ -95,10 +105,12 @@ test "a window, a controller and a sound device work without hardware" {
         defer quit()
         let window = Window.open("test", [800, 450], false)?
         defer (move window).close()
+        assert !window.is_seen()
         window.set_minimum_size([640, 360])?
         assert window.pixels() == [800, 450]
         assert !window.is_fullscreen()
         window.show()
+        assert window.is_seen()
         assert layout() == .Qwerty
 
         // Real controllers may be plugged in: only look at this one.

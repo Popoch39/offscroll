@@ -2,8 +2,11 @@ namespace platform
 
 /// Flags of SDL_WindowFlags.
 priv const FULLSCREEN: u64 = 0x1
+priv const OCCLUDED: u64 = 0x4
 priv const HIDDEN: u64 = 0x8
 priv const RESIZABLE: u64 = 0x20
+priv const MINIMIZED: u64 = 0x40
+priv const INPUT_FOCUS: u64 = 0x200
 priv const HIGH_PIXEL_DENSITY: u64 = 0x2000
 
 /// Give it back with `close`.
@@ -39,6 +42,15 @@ pub fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl } {
     let height: i32 = 0
     let _ = Sdl.size_in_pixels(w.handle, mut width, mut height)
     [std.num.max(width, 0).to_u32(), std.num.max(height, 0).to_u32()]
+}
+
+/// False when nobody can see the window: minimised, on another workspace, or behind other windows where the system tells.
+pub fn Window.is_seen(w: Window) -> bool needs { Sdl } { seen(Sdl.window_flags(w.handle)) }
+
+priv fn seen(flags: u64) -> bool {
+    if (flags & (HIDDEN | MINIMIZED)) != 0 { return false }
+    // Should the system forget to say that nothing covers it any more, the player who types in it has the last word.
+    (flags & OCCLUDED) == 0 || (flags & INPUT_FOCUS) != 0
 }
 
 pub fn Window.is_fullscreen(w: Window) -> bool needs { Sdl } { (Sdl.window_flags(w.handle) & FULLSCREEN) != 0 }
