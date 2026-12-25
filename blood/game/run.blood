@@ -217,7 +217,10 @@ priv fn loop_window(
     let begin: Option<u64> = .None
     let typing = false
     while !app.quit && !app.shared.devices.asked.quit {
-        limiter.wait(if bench.is_some() { 0 } else { app.shared.store.settings.video.frame_limit })
+        let live = app.page.is_live()
+        // A match that moves does not follow the display.
+        if !live { app.refresh_rate = display.window.refresh_rate() }
+        limiter.wait(if bench.is_some() { 0 } else { app.frame_limit() }, live)
         let ready = match (try display.acquire()) {
             .Ok(ready) => ready,
             .Err(.DeviceLost) => {

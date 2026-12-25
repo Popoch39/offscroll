@@ -151,7 +151,7 @@ music and effects are synthesised by the game.
 
 - **Deterministic simulation** at a fixed 60 ticks per second. The same inputs always give the same match, which is what
   rollback, replays and tests stand on.
-- **Uncapped rendering** that interpolates between ticks. The budget is 144 fps in 1% lows at 2560x1440, with four
+- **Uncapped rendering** of matches, which interpolates between ticks. The budget is 144 fps in 1% lows at 2560x1440, with four
   fighters, on integrated graphics.
 - **Ink in the shader**: textures store how much light ink and pigment let through, so a new palette costs nothing.
 - **Hitboxes from the animation**: the picture and the hitbox come from the same clip and cannot drift apart.

@@ -43,6 +43,9 @@ pub fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl } {
 
 pub fn Window.is_fullscreen(w: Window) -> bool needs { Sdl } { (Sdl.window_flags(w.handle) & FULLSCREEN) != 0 }
 
+/// Pictures per second of the display that shows the window now. 0 when the system does not say.
+pub fn Window.refresh_rate(w: Window) -> f32 needs { Sdl } { Sdl.refresh_rate(w.handle) }
+
 /// The window manager has the last word: an event says when it is done.
 pub fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed } {
     if !Sdl.set_fullscreen(w.handle, on) { fail failed() }

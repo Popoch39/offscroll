@@ -175,6 +175,8 @@ pub linear struct App {
     pub quit: bool = false
     /// Frames per second, shown when the player asks for it.
     pub frame_rate: f32 = 0.0
+    /// Pictures per second of the display, 0 when nobody knows.
+    pub refresh_rate: f32 = 0.0
 }
 
 priv const WIPE: f32 = 0.42
@@ -399,6 +401,21 @@ pub fn App.focus_lost(mut app: App) {
     app.shared.devices.release_all()
     app.page.focus_lost()
     app.unfocused = app.leaving.is_some()
+}
+
+/// A menu still answers quickly on a slower display.
+priv const LEAST: f32 = 60.0
+/// For a menu on a display that does not tell its rate: enough for nearly all of them.
+priv const UNKNOWN: f32 = 240.0
+
+/// The frame limit to follow, 0 for none. A match that moves keeps the player's. Anything else is drawn no more often than
+/// the display can show, unless the player asks for less.
+pub fn App.frame_limit(app: App) -> u32 {
+    let chosen = app.shared.store.settings.video.frame_limit
+    if app.page.is_live() { return chosen }
+    let rate = if app.refresh_rate > 0.0 { app.refresh_rate } else { UNKNOWN }
+    let shown = rate.max(LEAST).ceil().to_u32()
+    if chosen == 0 { shown } else { std.num.min(chosen, shown) }
 }
 
 pub fn App.draw(mut app: App, mut list: draw.DrawList, size: [f32; 2], dt: f32) needs { std.sys.Net } {

@@ -57,6 +57,12 @@ void platform_handles(SDL_Window *window, Handles *out) {
 #endif
 }
 
+// Of the display that shows the window now, which can change at any time. 0 when nobody knows.
+float platform_refresh_rate(SDL_Window *window) {
+    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+    return mode ? mode->refresh_rate : 0.0f;
+}
+
 // Looking for controllers takes a quarter of a second, spent in the drivers. On Linux another thread can do it.
 static SDL_Thread *search;
 static SDL_AtomicInt search_over;

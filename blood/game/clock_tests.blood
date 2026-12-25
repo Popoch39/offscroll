@@ -63,6 +63,18 @@ test "limiter spaces frames evenly and never bursts" {
     assert limiter.schedule(late, period) == late + period
 }
 
+test "a limiter that only sleeps keeps the pace" {
+    provide { std.sys.Host } {
+        let limiter = FrameLimiter {}
+        limiter.wait(200, false)
+        let begin = std.perf.now_ns()
+        for _ in 0..40u64 { limiter.wait(200, false) }
+        // A late frame is caught up, so the delays do not add up. Never faster than asked.
+        let spent = std.perf.now_ns() - begin
+        assert spent >= 39 * 5_000_000 && spent < 60 * 5_000_000
+    }
+}
+
 test "lows average the slowest frames" {
     let samples = Samples.new(1000)
     for i in 0..1000u64 { samples.push_micros(if i < 10 { 9000.0 } else { 4000.0 }) }

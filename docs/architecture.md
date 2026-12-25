@@ -115,6 +115,13 @@ beside it takes 30 MB. `WGPU_BACKEND` still decides when it is set.
 Each quad is drawn by one of three pipelines (`render.brush_of`), in painter's order. A list that switches between them
 often costs the processor more, so draw effects of one kind together.
 
+## How often a frame is drawn
+
+`App.frame_limit` decides, before each turn of `game.loop_window`. A match that moves, online or not, is drawn as often as the
+player's own limit allows, and by default there is none. Anything else (menus, results, a local pause, a frozen training) is
+drawn no more often than the display shows, unless the player asks for less: 60 times a second at least, and 240 when the
+display does not tell its rate. The rate is read again on each of these turns, because the window can move to another display.
+
 ## Who can play together online
 
 Not only identical executables: a guest joins when its `net.Identity` agrees with the host's on three numbers. The host
@@ -268,6 +275,7 @@ fn Window.set_minimum_size(w: Window, size: [u32; 2]) needs { Sdl } fails { Fail
 fn Window.show(w: Window) needs { Sdl }
 fn Window.pixels(w: Window) -> [u32; 2] needs { Sdl }
 fn Window.is_fullscreen(w: Window) -> bool needs { Sdl }
+fn Window.refresh_rate(w: Window) -> f32 needs { Sdl }   // of the display that shows it now, 0 when unknown
 fn Window.set_fullscreen(w: Window, on: bool) needs { Sdl } fails { Failed }
 fn Window.start_text(w: Window) needs { Sdl }
 fn Window.stop_text(w: Window) needs { Sdl }

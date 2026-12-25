@@ -24,6 +24,7 @@ pub extern service Sdl {
     fn show(window: u64) -> bool = "SDL_ShowWindow"
     fn size_in_pixels(window: u64, mut width: i32, mut height: i32) -> bool = "SDL_GetWindowSizeInPixels"
     fn window_flags(window: u64) -> u64 = "SDL_GetWindowFlags"
+    fn refresh_rate(window: u64) -> f32 = "platform_refresh_rate"
     fn set_fullscreen(window: u64, on: bool) -> bool = "SDL_SetWindowFullscreen"
     fn start_text(window: u64) -> bool = "SDL_StartTextInput"
     fn stop_text(window: u64) -> bool = "SDL_StopTextInput"

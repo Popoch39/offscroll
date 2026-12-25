@@ -98,6 +98,8 @@ test "a window, a controller and a sound device work without hardware" {
         window.set_minimum_size([640, 360])?
         assert window.pixels() == [800, 450]
         assert !window.is_fullscreen()
+        // The display of this driver does not tell it.
+        assert window.refresh_rate() == 0.0
         window.show()
         assert layout() == .Qwerty
 
