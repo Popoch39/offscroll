@@ -98,7 +98,7 @@ The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 - Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
   (0.1 s), then the reach of everything else that the menus show (0.2 s). A page that opens before its turn measures what it
   shows by itself. An animation that a page starts to show goes in `game/reach.blood`: a test finds the ones left out. The sound is silent until `audio.deliver`.
-- `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
+- `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (47 MB) holds the pages compressed to BC7,
   without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (90 MB) holds every sound, is
   mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
   of all cores, and plays no sound for the first half second.
