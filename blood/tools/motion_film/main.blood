@@ -9,11 +9,18 @@
 ///   > < ^ v   right stick             A S J G H   attack, special, jump, grab, shield
 /// `percents` is the damage of the fighter and of its opponent, "30,30" unless given. `answer` is the script of the opponent,
 /// who does nothing without one. It prints the contacts with the number of their picture.
+///
+/// blood run --release tool_motion_film.main -- route <root> <folder> <fighter> <name of the route>
+///
+/// films the demonstration of a combo trial instead, with the whole screen as a player sees it: see `tools/motion/film_routes.sh`.
 namespace tool_motion_film
 
 /// The match is painted at the size of a real screen, and only the part around the fighter is kept.
 const SIZE: [u32; 2] = [2560, 1440]
 const KEPT: [u32; 2] = [800, 600]
+/// Routes are kept whole, on a smaller screen, and for a while after their last input.
+const WHOLE: [u32; 2] = [1280, 720]
+const AFTERMATH: u64 = 100
 
 /// The name of an event where two bodies, or a body and the stage, touch.
 priv fn contact_name(event: sim.Event) -> Option<str> {
@@ -41,6 +48,12 @@ priv fn contact_name(event: sim.Event) -> Option<str> {
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
     let args = std.os.args()
+    if args.len() == 5 && args[0] == "route" {
+        let data = content.load(args[1])?
+        let .Some((state, steps)) = trial(data, args[3], args[4]) else { return 1 }
+        provide { render.Gpu, std.tasks.PoolTasks } { film(data, args[1], args[2], state, .None, steps, [])? }
+        return 0
+    }
     if args.len() < 6 {
         std.sys.Stdio.eprintln("usage: motion_film <root> <folder> <fighter> <opponent> <gap> <script>")
         return 2
@@ -56,8 +69,42 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { con
     }
     let steps = read_script(args[5])
     let answer = read_script(if args.len() > 7 { args[7] } else { "" })
-    provide { render.Gpu, std.tasks.PoolTasks } { film(data, args[0], args[1], [fighter, opponent], gap, percents, steps, answer)? }
+    let state = standing(data, [fighter, opponent], gap, percents)
+    provide { render.Gpu, std.tasks.PoolTasks } { film(data, args[0], args[1], state, .Some(gap), steps, answer)? }
     0
+}
+
+/// The demonstration of a combo trial: the match as the game sets it up, and what is held on each tick.
+priv fn trial(data: content.Content, name: str, wanted: str) -> Option<(sim.MatchState, Vec<sim.Input>)> {
+    let fighter = find(data, name) ?? 0
+    for i in 0..data.routes[fighter.to_u64()].len() {
+        let route: view content.Route = data.routes[fighter.to_u64()][i]
+        if route.name != wanted { continue }
+        let state = sim.new_match(data.game, data.route_setup(fighter, route))
+        route.place(mut state)
+        let steps = route.demo.clone()
+        for _ in 0..AFTERMATH { steps.push(sim.Input {}) }
+        return .Some((state, steps))
+    }
+    .None
+}
+
+/// Two fighters on the first stage, face to face, who have been fighting for a while.
+priv fn standing(data: content.Content, who: [u8; 2], gap: f32, percents: [f32; 2]) -> sim.MatchState {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    for i in 0..2u64 { entrants[i] = .Some(sim.Entrant { fighter: who[i] }) }
+    let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
+    state.phase = .Fight
+    state.phase_ticks = 500
+    for i in 0..2u64 {
+        state.fighters[i].start(.Idle, 0)
+        state.fighters[i].floor = 0
+        state.fighters[i].facing = if i == 0 { 1.0 } else { -1.0 }
+        state.fighters[i].pos = sim.vec2(if i == 0 { -gap / 2.0 } else { gap / 2.0 }, 0.0)
+        state.fighters[i].last_pos = state.fighters[i].pos
+        state.fighters[i].percent = percents[i]
+    }
+    state
 }
 
 /// What is held on each tick.
@@ -106,13 +153,13 @@ priv fn held_keys(keys: str) -> sim.Input {
     held
 }
 
+/// `close` is the distance of the opponent when only the part around the fighter is kept.
 priv fn film(
     data: content.Content,
     root: str,
     folder: str,
-    who: [u8; 2],
-    gap: f32,
-    percents: [f32; 2],
+    from: sim.MatchState,
+    close: Option<f32>,
     steps: [sim.Input],
     answer: [sim.Input],
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { render.Error, std.sys.IoError } {
@@ -120,21 +167,11 @@ priv fn film(
     let pages = tool_render_scene.pages(data.atlas, std.path.join(root, "assets"))?
     let instance = render.Instance.from_env()
     defer (move instance).destroy()
-    let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    let size = if close.is_some() { SIZE } else { WHOLE }
+    let gap = close ?? 0.0
+    let renderer = render.Renderer.new(instance, .None, size, pages)?
     defer (move renderer).destroy()
-    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
-    for i in 0..2u64 { entrants[i] = .Some(sim.Entrant { fighter: who[i] }) }
-    let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
-    state.phase = .Fight
-    state.phase_ticks = 500
-    for i in 0..2u64 {
-        state.fighters[i].start(.Idle, 0)
-        state.fighters[i].floor = 0
-        state.fighters[i].facing = if i == 0 { 1.0 } else { -1.0 }
-        state.fighters[i].pos = sim.vec2(if i == 0 { -gap / 2.0 } else { gap / 2.0 }, 0.0)
-        state.fighters[i].last_pos = state.fighters[i].pos
-        state.fighters[i].percent = percents[i]
-    }
+    let state = from
     let shown = view.View.new(data, state, [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}])
     let list = draw.DrawList.new()
     let events = sim.Events {}
@@ -145,7 +182,7 @@ priv fn film(
         events.clear()
         sim.step(data.game, mut state, [steps[i], other, sim.Input {}, sim.Input {}], mut events)
         shown.tick(data, state, events.as_slice())
-        shown.frame(data, 1.0, 1.0 / 60.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
+        shown.frame(data, 1.0, 1.0 / 60.0, [size[0].to_f32(), size[1].to_f32()], view.Overlay { no_hud: close.is_some(), combos: close.is_none() }, mut list)
         for event in events.as_slice() {
             if contact_name(event) is .Some(contact) { std.sys.Stdio.write_out("$count $contact\n")? }
         }
@@ -155,7 +192,8 @@ priv fn film(
         let wanted = middle(state, gap)
         for k in 0..2u64 { focus[k] += (wanted[k] - focus[k]) * 0.16 }
         // `Fs.write` would wait for the disk, for each picture.
-        std.sys.Fs.write_atomic(std.path.join(folder, "$name.rgba"), crop(picture, list.view(), focus))?
+        let kept = if close.is_some() { crop(picture, list.view(), focus) } else { picture.rgba.clone() }
+        std.sys.Fs.write_atomic(std.path.join(folder, "$name.rgba"), kept)?
         count += 1
     }
     renderer.check()?

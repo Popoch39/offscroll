@@ -6,7 +6,7 @@ const KEPT: u64 = 400
 
 /// The easiest line that lands the attacks of a route, or how many attacks the search got through.
 priv fn solve(content: content.Content, fighter: u8, route: content.Route) -> Result<Line, u64> needs { std.tasks.Tasks } {
-    let scene = Scene { fighter, victim: route.victim, percent: route.percent, at: route.at, gap: route.gap, plant: .Some(route.plant) }
+    let scene = Scene { fighter, victim: route.victim, percent: route.percent, at: route.at, gap: route.gap, plant: .Some(route.plant), bed: Bed.read(if route.steps.is_empty() { "" } else { route.steps[0].how }) }
     let lines: Vec<Line> = [opening(content, scene)]
     for i in 0..route.steps.len() {
         let all: Vec<Line> = []
@@ -46,6 +46,42 @@ priv fn finished(content: content.Content, l: Line) -> view.Combo {
     combos.all()[1]
 }
 
+/// The way back to the stage after a last hit over the void, so that nobody watches a fighter jump to her end. Empty when
+/// she comes down on the floor by herself.
+priv fn homeward(content: content.Content, l: Line) -> Vec<sim.Input> {
+    if returns(content, l.state, []) is .Some(_) { return [] }
+    for jump in [0u16, 8, 16, 26] {
+        for rise in [14u16, 22, 30, 40] {
+            if returns(content, l.state, [jump, rise]) is .Some(way) { return way }
+        }
+    }
+    []
+}
+
+/// Drifts to the middle, with a midair jump after `plan[0]` ticks in the air and the up special `plan[1]` ticks later. Nothing is
+/// pressed without a plan. The inputs up to the floor or the ledge, if it gets there.
+priv fn returns(content: content.Content, from: sim.MatchState, plan: [u16]) -> Option<Vec<sim.Input>> {
+    let (state, events, inputs, free) = (from, sim.Events {}, Vec.new<sim.Input>(), 0u16)
+    for _ in 0..180 {
+        let f = state.fighters[0]
+        if f.action.is_absent() { return .None }
+        if f.action.is_on_ledge() || f.grounded() && f.action != sim.Action.Move { return .Some(inputs) }
+        let input = sim.Input {}
+        if plan.len > 0 {
+            let home = -sign_of(f.pos.x)
+            input = sim.Input.new(sim.vec2(home, 0.0), 0)
+            if open_to_act(f) {
+                if free == plan[0] && f.jumps_left > 0 { input.buttons = sim.button.JUMP }
+                if free >= plan[0] + plan[1] { input = sim.Input.new(sim.vec2(0.0, 1.0), sim.button.SPECIAL) }
+                free += 1
+            }
+        }
+        inputs.push(input)
+        sim.step(content.game, mut state, [input, sim.Input {}, sim.Input {}, sim.Input {}], mut events)
+    }
+    .None
+}
+
 priv fn quoted(s: str) -> str { "\"$s\"" }
 
 /// The inputs, with equal ones in a row written once.
@@ -83,7 +119,9 @@ priv fn write_route(content: content.Content, fighter: u8, roster: [str], r: con
     out.push("            victim: ${quoted(roster[r.victim.to_u64()])}, percent: ${r.percent}, at: $at, gap: $gap,${if r.plant > 0 { " plant: ${r.plant}," } else { "" }}\n")
     out.push("            steps: [$steps\n            ],\n")
     out.push("            hits: ${combo.hits}, damage: $damage, ko: ${l.lethal},\n")
-    out.push("            demo: [${write_demo(l.inputs)}\n            ],\n")
+    let demo = l.inputs.clone()
+    for input in homeward(content, l) { demo.push(input) }
+    out.push("            demo: [${write_demo(demo)}\n            ],\n")
     out.push("        ),\n")
     out
 }

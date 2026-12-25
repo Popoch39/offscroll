@@ -1,12 +1,15 @@
-/// Searches for combos: `combo_lab explore <fighter index> <moves>` prints what it finds, and `combo_lab solve [fighter]`
+/// Searches for combos: `combo_lab explore <fighter index> <moves> [behind|far|beyond|sky] [from]` prints what it finds, with
+/// the quills of Istra left in one place or another and from one more starting place, such as 50, next to the edge, and `combo_lab solve [fighter]`
 /// refreshes the routes of the combo trials.
 namespace tool_combo_lab
 
-priv fn scenes(content: content.Content, fighter: u8) -> Vec<Scene> {
+priv fn scenes(content: content.Content, fighter: u8, bed: Bed, more: Option<f32>) -> Vec<Scene> {
     let out: Vec<Scene> = []
+    let places: Vec<f32> = [-30.0, 35.0]
+    if more is .Some(at) { places.push(at) }
     for victim in 0..content.game.fighters.len() {
         for percent in [0u16, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130] {
-            for at in [-30.0f32, 35.0] { out.push(Scene { fighter, victim: victim.to_u8(), percent, at, gap: 24.0 }) }
+            for at in places { out.push(Scene { fighter, victim: victim.to_u8(), percent, at, gap: 24.0, bed }) }
         }
     }
     out
@@ -17,7 +20,7 @@ fn describe(content: content.Content, l: Line) -> str {
     for i in 0..l.moves.len() {
         out.push(" ${content.fighters[l.scene.fighter.to_u64()].moves[l.moves[i].to_u64()]}(${l.slack[i]})")
     }
-    if l.how.len() > 0 && l.how[0].starts_with("plant") { out.push(" | ${l.how[0]}") }
+    out.push(" | ${std.text.join(l.how, " > ")}")
     out
 }
 
@@ -31,14 +34,23 @@ priv fn print_best(content: content.Content, lines: Vec<Line>, lethal: bool, mos
     }
 }
 
-priv fn explore(content: content.Content, fighter: u8, depth: u64) needs { std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn explore(content: content.Content, fighter: u8, depth: u64, bed: Bed, more: Option<f32>) needs { std.tasks.Tasks, std.sys.Stdio } fails { std.sys.IoError } {
     let lines: Vec<Line> = []
-    for scene in scenes(content, fighter) { lines.push(opening(content, scene)) }
+    for scene in scenes(content, fighter, bed, more) { lines.push(opening(content, scene)) }
     for n in 1..depth + 1 {
         lines = deepen(content, lines, .None)
         std.sys.Stdio.write_out("\n${content.game.fighters[fighter.to_u64()].name}, $n moves: ${lines.len()}\n")?
         print_best(content, lines, false, 150)?
         print_best(content, lines, true, 80)?
+    }
+}
+
+priv fn named_bed(name: str) -> Bed {
+    match name {
+        "far" => .Far,
+        "beyond" => .Beyond,
+        "sky" => .Sky,
+        _ => .Behind,
     }
 }
 
@@ -63,6 +75,8 @@ pub fn main() fails { std.sys.IoError, content.Error, std.Malformed, std.Overflo
             }
             return
         }
-        explore(all, std.num.parse_u64(args[1])?.to_u8(), std.num.parse_u64(args[2])?)?
+        let bed = if args.len() > 3 { named_bed(args[3]) } else { Bed.Behind }
+        let more: Option<f32> = if args.len() > 4 { .Some(std.num.parse_f32(args[4])?) } else { .None }
+        explore(all, std.num.parse_u64(args[1])?.to_u8(), std.num.parse_u64(args[2])?, bed, more)?
     }
 }
