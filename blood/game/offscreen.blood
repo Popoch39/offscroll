@@ -1,7 +1,7 @@
 /// Captures and benchmarks without a window.
 namespace game
 
-pub const SCENES: [str; 22] = [
+pub const SCENES: [str; 26] = [
     "title",
     "menu",
     "rules",
@@ -16,6 +16,10 @@ pub const SCENES: [str; 22] = [
     "versus",
     "match",
     "training",
+    "training-match",
+    "training-dummy",
+    "training-recordings",
+    "recording",
     "pause",
     "moves-ground",
     "moves-air",
@@ -161,6 +165,31 @@ priv fn stage_scene(mut app: App, mut list: draw.DrawList, scene: str, tick: Opt
             plan.setup.rules.training = true
             let page = Play.local(app.shared, plan)
             page.show_boxes()
+            app.show(Page { scene: .Play, play: [page] }, .None)
+        },
+        "training-match" | "training-dummy" | "training-recordings" | "recording" => {
+            // A player on a controller, against a dummy with a few recordings.
+            ticks = tick ?? 60
+            app.shared.devices.plug(1, "Pad", .Xbox)
+            app.shared.devices.last = .Some(.Pad(1))
+            let plan = demo(app, lineup, 2, 3, 0)?
+            plan.setup.rules.training = true
+            plan.drivers[0] = .Some(.Human { source: .Pad(1), profile: 0 })
+            plan.drivers[1] = .Some(.Dummy)
+            let page = Play.local(app.shared, plan)
+            play_page(mut app, mut page, mut list, size, 30)
+            for (slot, length) in [(0u64, 144u64), (1, 37), (2, 310)] {
+                for _ in 0..length { page.bout.dummy.takes[slot].inputs.push(sim.Input {}) }
+            }
+            page.bout.dummy.takes[1].enabled = false
+            if scene == "recording" {
+                page.record(mut app.shared, 3)
+                app.shared.devices.axis(1, .LeftX, 32767)
+            } else {
+                page.save_situation()
+                page.open_pause()
+                page.turn_to(if scene == "training-match" { 0 } else if scene == "training-dummy" { 1 } else { TAKES_PAGE })
+            }
             app.show(Page { scene: .Play, play: [page] }, .None)
         },
         "results" => {

@@ -1,0 +1,83 @@
+namespace ai
+
+/// A dummy whose takes each hold another button.
+priv fn dummy_with_takes(drill: Drill) -> Dummy {
+    let d = Dummy.new(drill, 5)
+    for i in 0..TAKES { d.takes[i].inputs.push(sim.Input { stick: [100, 0], buttons: 1 << i.to_u16() }) }
+    d
+}
+
+test "a random take is one of those that are enabled" {
+    let d = dummy_with_takes(Drill {})
+    d.takes[1].enabled = false
+    d.takes[3].inputs.clear()
+    let drawn = [0u32; 5]
+    for _ in 0..300u64 {
+        if pick_take(d.takes.view_of(), .Random, mut d.mind.rng) is .Some(slot) { drawn[slot] += 1 }
+    }
+    assert drawn[1] == 0 && drawn[3] == 0
+    assert drawn[0] > 50 && drawn[2] > 50 && drawn[4] > 50
+    // Chosen by name, a take is played even out of the random choice.
+    assert pick_take(d.takes.view_of(), .One(1), mut d.mind.rng) == .Some(1)
+    assert pick_take(d.takes.view_of(), .One(3), mut d.mind.rng) == .None
+}
+
+test "a take is played the way the dummy faces" {
+    let d = dummy_with_takes(Drill {})
+    let f = sim.Fighter { facing: -1.0 }
+    d.record(0)
+    // A stick that barely moves is not a first input.
+    assert d.follow(sim.Input { stick: [10, 0] }, f) == sim.Input {}
+    assert d.takes[0].inputs.len() == 1 && !d.started
+    let held = sim.Input { stick: [-120, 30], cstick: [40, 0], buttons: 5 }
+    assert d.follow(held, f) == held
+    d.stop_recording()
+    assert d.takes[0].inputs.len() == 1
+    assert begin_take(mut d, 0, -1.0) == held
+    assert begin_take(mut d, 0, 1.0) == sim.Input { stick: [120, 30], cstick: [-40, 0], buttons: 5 }
+}
+
+test "a recording stops by itself when the take is full" {
+    let d = Dummy.new(Drill {}, 5)
+    d.record(4)
+    let before = std.perf.heap_allocs()
+    for _ in 0..TAKE_TICKS + 50 { let _ = d.follow(sim.Input { buttons: 1 }, sim.Fighter {}) }
+    assert std.perf.heap_allocs() == before
+    assert !d.is_recording() && d.takes[4].inputs.len() == TAKE_TICKS
+}
+
+test "luck goes on after a reload" {
+    let d = dummy_with_takes(Drill { plays: .Random })
+    let saved = d.mind
+    let seen = [false; 5]
+    for _ in 0..60u64 {
+        d.recall(.Some(saved))
+        if pick_take(d.takes.view_of(), .Random, mut d.mind.rng) is .Some(slot) { seen[slot] = true }
+    }
+    for s in seen { assert s }
+}
+
+/// How often the dummy jumps in ten seconds, told to play a take that jumps.
+priv fn jumps(drill: Drill) -> u64 {
+    let data = arena.game()
+    let state = arena.versus(data, 1, [0, 0], sim.Rules { training: true }, 1)
+    let events = sim.Events {}
+    let d = Dummy.new(drill, 5)
+    for _ in 0..20u64 { d.takes[0].inputs.push(sim.Input { buttons: sim.button.JUMP }) }
+    d.play()
+    let n: u64 = 0
+    for _ in 0..600u64 {
+        let input = d.think(data, state, 1)
+        let before = state.fighters[1].action_serial
+        sim.step(data, mut state, [sim.Input {}, input, sim.Input {}, sim.Input {}], mut events)
+        if state.fighters[1].action is .JumpSquat && state.fighters[1].action_serial != before { n += 1 }
+    }
+    n
+}
+
+test "a dummy plays once, or again and again, whatever its stance" {
+    for stance in [Stance.Stand, Stance.Crouch, Stance.Shield] {
+        assert jumps(Drill { stance }) == 1
+        assert jumps(Drill { stance, repeats: true }) > 4
+    }
+}

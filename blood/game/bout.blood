@@ -51,6 +51,13 @@ pub fn Plan.with_seed(p: Plan, seed: u64) -> Plan {
     again
 }
 
+/// Training: a moment to come back to as often as the player wants.
+@derive(Copy)
+pub struct Situation {
+    pub state: sim.MatchState
+    pub mind: ai.DummyMind
+}
+
 pub struct Bout {
     pub plan: Plan
     pub state: sim.MatchState
@@ -58,6 +65,7 @@ pub struct Bout {
     /// One per fighter, used only when `plan` says a CPU drives it.
     pub cpus: Vec<ai.Cpu>
     pub dummy: ai.Dummy
+    pub situation: Option<Situation> = .None
     pub recording: Option<Replay> = .None
     pub played: Option<Replay> = .None
     /// Nanoseconds the last tick took: deciding for the CPUs, then the simulation.
@@ -149,6 +157,12 @@ pub fn Bout.tick_with(mut b: Bout, data: sim.GameData, human: |Source, u64| -> s
             inputs[i] = match driver {
                 .Human { source, profile } => human(source, profile),
                 .Cpu(_) => b.cpus[i].think(data, b.state, i.to_u8()),
+                // The player drives the dummy, and their own fighter waits.
+                .Dummy if b.dummy.is_recording() && i > 0 => {
+                    let held = inputs[0]
+                    inputs[0] = sim.Input {}
+                    b.dummy.follow(held, b.state.fighters[i])
+                },
                 .Dummy => b.dummy.think(data, b.state, i.to_u8()),
             }
         }
@@ -191,4 +205,28 @@ pub fn Bout.finished_replay(mut b: Bout) -> Option<Replay> {
 }
 
 /// Training: everyone back to their starting place. Keeps what drives them.
-pub fn Bout.restart(mut b: Bout, data: sim.GameData) { b.state = sim.new_match(data, b.plan.setup) }
+pub fn Bout.restart(mut b: Bout, data: sim.GameData) {
+    b.state = sim.new_match(data, b.plan.setup)
+    b.dummy.recall(.None)
+}
+
+/// Training: keeps the match as it is now. The state holds everything: projectiles, percents, and what only one
+/// fighter has.
+pub fn Bout.save_situation(mut b: Bout) { b.situation = .Some(Situation { state: b.state, mind: b.dummy.mind }) }
+
+/// Back to the situation that was saved. Returns false when there is none.
+pub fn Bout.load_situation(mut b: Bout) -> bool {
+    let .Some(saved) = b.situation else { return false }
+    b.state = saved.state
+    b.dummy.recall(.Some(saved.mind))
+    true
+}
+
+/// Training: the player drives the dummy from the next tick on, with their own options, and what they do goes into this
+/// slot.
+pub fn Bout.record_take(mut b: Bout, slot: u8) {
+    if b.plan.setup.entrants[0] is .Some(player) && b.plan.setup.entrants[1] is .Some(dummy) {
+        b.plan.setup.entrants[1] = .Some(sim.Entrant { fighter: dummy.fighter, controls: player.controls })
+    }
+    b.dummy.record(slot)
+}

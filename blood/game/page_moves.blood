@@ -105,7 +105,7 @@ fn Play.draw_moves(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared) {
         let after = MOVES_LEFT + ui.width(fighter_name(shared.content, m.fighter), 150.0) + 60.0
         let _ = ui.seal(mut list, [after, -560.0], "P${m.player + 1}", 60.0, .Pigment(m.player.to_u8()))
     }
-    m.draw_tabs(ui, mut list)
+    let _ = ui.tabs(mut list, MOVES_RIGHT, MOVE_PAGES, m.tabs)
     if m.tabs.cursor == STYLE_PAGE {
         let _ = m.draw_style(page, mut list, shared)
     } else {
@@ -116,19 +116,6 @@ fn Play.draw_moves(p: Play, ui: Ui, mut list: draw.DrawList, shared: Shared) {
         ui.prompts(mut list, shared.devices, [hint(.Right, "Page"), hint(.Next, "Player"), hint(.Cancel, "Back")])
     } else {
         ui.prompts(mut list, shared.devices, [hint(.Right, "Page"), hint(.Cancel, "Back")])
-    }
-}
-
-/// The names of the pages at the top right, the open one under the brush.
-priv fn MoveList.draw_tabs(m: MoveList, ui: Ui, mut list: draw.DrawList) {
-    let x = MOVES_RIGHT
-    for k in 0..MOVE_PAGES.len {
-        let i = MOVE_PAGES.len - 1 - k
-        let width = ui.width(MOVE_PAGES[i], 60.0)
-        let focus = m.tabs.focus_of(i)
-        if focus > 0.01 { stroke(mut list, [x - width - 26.0, -582.0], [x + 26.0, -582.0], 40.0, focus, 1.0 + i.to_f32() * 1.7, .Pigment(ACCENT), [0.0, 0.1]) }
-        let _ = ui.text(mut list, MOVE_PAGES[i], [x, -562.0], 60.0, .Right, if focus > 0.5 { .Paper } else { .Wash })
-        x -= width + 76.0
     }
 }
 

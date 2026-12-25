@@ -47,14 +47,13 @@ priv fn add_item(mut s: MenuSet, item: Menu, on: bool) { if on { s.bits |= 1 << 
 pub fn MenuSet.union(s: MenuSet, other: MenuSet) -> MenuSet { MenuSet { bits: s.bits | other.bits } }
 
 pub fn MenuSet.from_pad(pad: PadState, style: PadStyle) -> MenuSet {
-    let switched = style == PadStyle.Switch
     let set = set_from_stick(pad.left())
     add_item(mut set, .Up, pad.holds(.DpadUp))
     add_item(mut set, .Down, pad.holds(.DpadDown))
     add_item(mut set, .Left, pad.holds(.DpadLeft))
     add_item(mut set, .Right, pad.holds(.DpadRight))
     add_item(mut set, .Confirm, pad.holds(style.confirm_button()))
-    add_item(mut set, .Cancel, pad.holds(if switched { PadButton.South } else { PadButton.East }))
+    add_item(mut set, .Cancel, pad.holds(style.cancel_button()))
     add_item(mut set, .Previous, pad.holds(.LeftShoulder))
     add_item(mut set, .Next, pad.holds(.RightShoulder))
     add_item(mut set, .Start, pad.holds(.Start))

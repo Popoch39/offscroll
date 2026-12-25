@@ -163,7 +163,7 @@ test "a dodging dummy gets out exactly when the combo ends" {
         let data = load_game()?
         let state = new_match_of(data, 0, [0, 0], training())
         let cpu = ai.Cpu.new(9, 5)
-        let dummy = ai.Dummy.new(ai.Drill { air_dodge: true }, 7)
+        let dummy = ai.Dummy.new(ai.Drill {}.with_reply(.Hitstun, .Do(.AirDodge)), 7)
         let combos = Combos {}
         let events = sim.Events {}
         let dodges: u64 = 0

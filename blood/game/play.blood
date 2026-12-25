@@ -21,6 +21,8 @@ pub struct Play {
     pub missing: Option<u64> = .None
     /// Ticks since the training partner was last in trouble.
     pub calm: u16 = 0
+    /// Training: the page of the pause menu that was open last.
+    pub tab: u64 = 0
     /// One tick asked for while frozen.
     pub advance: bool = false
     /// That tick was played, and is still to be drawn.
@@ -33,7 +35,7 @@ pub struct Play {
     pub adrift: bool = false
     pub waiting_for: Option<u8> = .None
     pub pace: f32 = 1.0
-    /// Online: something to tell the player, and the seconds it stays.
+    /// Something to tell the player, and the seconds it stays.
     pub notice: Option<str> = .None
     pub notice_left: f32 = 0.0
     /// Seconds of slow motion left, after the hit that decides the match. Never online: the others would not wait.
@@ -220,10 +222,52 @@ fn Play.begin(mut p: Play, mut shared: Shared, demo: bool) {
         let choice = p.trial[0].choice
         shared.content.routes[choice.fighter][choice.route].place(mut p.bout.state)
     } else if p.training is .Some(options) { p.bout.state.fighters[1].percent = options.percent.to_f32() }
+    p.settle_in(mut shared)
+}
+
+/// After a jump to another moment of the match: nothing on screen or in the hands comes from the one before.
+priv fn Play.settle_in(mut p: Play, mut shared: Shared) {
     p.view.reset(p.bout.state)
     p.slow = 0.0
     p.clock.restart()
     p.leave_menu(mut shared)
+}
+
+/// Training, but not a trial: its routes have their own start.
+pub fn Play.has_lab(p: Play) -> bool { p.training.is_some() && p.trial.is_empty() }
+
+fn Play.save_situation(mut p: Play) {
+    if !p.has_lab() { return }
+    p.bout.save_situation()
+    p.tell("Situation saved")
+}
+
+/// Back to the saved situation, or to the starting places without one.
+fn Play.reload(mut p: Play, mut shared: Shared) {
+    if !p.has_lab() || !p.bout.load_situation() {
+        p.restart(mut shared)
+        return
+    }
+    shared.sound.silence()
+    p.calm = 0
+    p.settle_in(mut shared)
+}
+
+/// The player drives the dummy until they stop, and it learns what they do.
+fn Play.record(mut p: Play, mut shared: Shared, slot: u8) {
+    let .Some(options) = p.training else { return }
+    options.frozen = false
+    if options.partner != Partner.Dummy {
+        options.partner = .Dummy
+        set_partner(mut p.bout, shared, .Dummy)
+    }
+    p.training = .Some(options)
+    p.bout.record_take(slot)
+}
+
+priv fn Play.tell(mut p: Play, text: str) {
+    p.notice = .Some(text.clone())
+    p.notice_left = 1.5
 }
 
 /// The buttons that closed a menu must not act in the match.
@@ -249,37 +293,41 @@ priv fn Play.is_free_key(p: Play, shared: Shared, key: input.Key) -> bool {
     if p.online { return true }
     for driver in p.bout.plan.drivers {
         if driver is .Some(.Human { source: .Keys(seat), profile }) {
-            if shared.store.settings.profiles[profile].keys_bindings(seat).uses_key(key) { return false }
+            // Not `keys_bindings`, which makes a copy: this runs during the match.
+            let own = own_keys(shared.store.settings.profiles[profile], seat)
+            let used = if own is .Some(b) { b.uses_key(key) } else { shared.devices.usual.keys[seat.index()].uses_key(key) }
+            if used { return false }
         }
     }
     true
 }
 
-/// The same for the Back button of this controller.
-priv fn Play.is_free_button(p: Play, shared: Shared, pad: Pad) -> bool {
+/// The same for a button of this controller.
+priv fn Play.is_free_button(p: Play, shared: Shared, pad: Pad, button: input.PadButton) -> bool {
     if p.online { return true }
     for driver in p.bout.plan.drivers {
         if driver is .Some(.Human { source: .Pad(id), profile }) {
-            if id == pad.id && shared.store.settings.profiles[profile].pad_bindings(pad.style).uses_button(.Back) { return false }
+            if id != pad.id { continue }
+            let used = if shared.store.settings.profiles[profile].pad is .Some(b) { b.uses_button(button) } else { shared.devices.usual.pads[pad.style.index()].uses_button(button) }
+            if used { return false }
         }
     }
     true
 }
 
-/// Both shoulder buttons and the attack button together, in any order: the training reset of the genre. No match needs
-/// the three at once, so it works whatever they are bound to.
-priv fn resets_position(pad: Pad) -> bool {
-    let confirm = pad.style.confirm_button()
-    if !(pad.state.holds(.LeftShoulder) && pad.state.holds(.RightShoulder) && pad.state.holds(confirm)) { return false }
+/// Both shoulder buttons and this one together, in any order. With the attack button it is the training reset of the
+/// genre. No match needs the three at once, so it works whatever they are bound to.
+priv fn completes_chord(pad: Pad, button: input.PadButton) -> bool {
+    if !(pad.state.holds(.LeftShoulder) && pad.state.holds(.RightShoulder) && pad.state.holds(button)) { return false }
     let .Some(last) = pad.state.just_pressed() else { return false }
-    last == confirm || last == input.PadButton.LeftShoulder || last == input.PadButton.RightShoulder
+    last == button || last == input.PadButton.LeftShoulder || last == input.PadButton.RightShoulder
 }
 
 /// The name of that shortcut, such as "LB+RB+A".
-priv fn reset_label(style: input.PadStyle) -> str {
+priv fn chord_label(style: input.PadStyle, button: input.PadButton) -> str {
     let left = input.PadButton.LeftShoulder.label(style)
     let right = input.PadButton.RightShoulder.label(style)
-    "${left}+${right}+${style.confirm_button().label(style)}"
+    "${left}+${right}+${button.label(style)}"
 }
 
 /// A key that only exists in training mode, and what it does.
@@ -294,11 +342,28 @@ pub const SHORTCUTS: [Shortcut; 6] = [
     Shortcut { key: .F6, what: "frame data" },
 ]
 
+/// Those of the situation and of the recordings.
+pub const LAB_SHORTCUTS: [Shortcut; 4] = [
+    Shortcut { key: .F7, what: "save the situation" },
+    Shortcut { key: .F4, what: "reload it" },
+    Shortcut { key: .F8, what: "record, then stop" },
+    Shortcut { key: .F9, what: "play, then stop" },
+]
+
+/// The button of a controller that does the same as this key, if any.
+priv fn pad_shortcut(key: input.Key) -> Option<input.PadButton> {
+    match key {
+        .F7 => .Some(.RightStick),
+        .F8 => .Some(.LeftStick),
+        _ => .None,
+    }
+}
+
 /// The shortcuts that work now, such as "F1 boxes · F2 freeze".
 pub fn Play.shortcut_help(p: Play, shared: Shared, wanted: [Shortcut]) -> str {
     let back: Option<str> = .None
     for pad in shared.devices.pads {
-        if back.is_none() && p.is_free_button(shared, pad) { back = .Some(input.PadButton.Back.label(pad.style)) }
+        if back.is_none() && p.is_free_button(shared, pad, .Back) { back = .Some(input.PadButton.Back.label(pad.style)) }
     }
     // What Back does: the next frame of a frozen match, otherwise a reset.
     let on_pad: input.Key = if p.is_frozen() { .F3 } else { .F4 }
@@ -315,7 +380,19 @@ pub fn Play.shortcut_help(p: Play, shared: Shared, wanted: [Shortcut]) -> str {
         }
         if shortcut.key == input.Key.F4 && !shared.devices.pads.is_empty() {
             if !names.is_empty() { names.push(" or ") }
-            names.push(reset_label(shared.devices.pads[0].style))
+            names.push(chord_label(shared.devices.pads[0].style, shared.devices.pads[0].style.confirm_button()))
+        }
+        if shortcut.key == input.Key.F9 && !shared.devices.pads.is_empty() {
+            if !names.is_empty() { names.push(" or ") }
+            names.push(chord_label(shared.devices.pads[0].style, shared.devices.pads[0].style.cancel_button()))
+        }
+        if pad_shortcut(shortcut.key) is .Some(button) {
+            for pad in shared.devices.pads {
+                if !p.is_free_button(shared, pad, button) { continue }
+                if !names.is_empty() { names.push(" or ") }
+                names.push(button.label(pad.style))
+                break
+            }
         }
         if names.is_empty() { continue }
         if !help.is_empty() { help.push(" · ") }
@@ -331,14 +408,25 @@ priv fn Play.shortcuts(mut p: Play, mut shared: Shared) {
     let .Some(options) = p.training else { return }
     let back = false
     let reset = false
+    let save = false
+    let record = false
+    let play = false
     for pad in shared.devices.pads {
-        if resets_position(pad) { reset = true }
-        if pad.state.just_pressed() == .Some(input.PadButton.Back) && p.is_free_button(shared, pad) { back = true }
+        if completes_chord(pad, pad.style.confirm_button()) { reset = true }
+        if completes_chord(pad, pad.style.cancel_button()) { play = true }
+        let .Some(button) = pad.state.just_pressed() else { continue }
+        if !p.is_free_button(shared, pad, button) { continue }
+        match button {
+            .Back => { back = true },
+            .RightStick => { save = true },
+            .LeftStick => { record = true },
+            _ => {},
+        }
     }
     let key = shared.devices.keys.just_pressed()
     if key is .Some(k) { if !p.is_free_key(shared, k) { key = .None } }
-    // Only F2 ends a freeze: without it, there is none.
-    let stuck = (options.frozen || key == .Some(input.Key.F3)) && !p.is_free_key(shared, .F2)
+    // Only F2 and the menu end a freeze: without F2, F3 begins none.
+    let stuck = key == .Some(input.Key.F3) && !options.frozen && !p.is_free_key(shared, .F2)
     if back && !options.frozen { reset = true }
     if back && options.frozen { p.advance = true }
     match key {
@@ -351,11 +439,34 @@ priv fn Play.shortcuts(mut p: Play, mut shared: Shared) {
         .Some(.F4) => { reset = true },
         .Some(.F5) => { options.speed = next_speed(options.speed, 1) },
         .Some(.F6) => { options.frame_data = !options.frame_data },
+        .Some(.F7) => { save = true },
+        .Some(.F8) => { record = true },
+        .Some(.F9) => { play = true },
         _ => {},
     }
     if stuck { options.frozen = false }
     p.training = .Some(options)
-    if reset { p.restart(mut shared) }
+    if save { p.save_situation() }
+    if reset { p.reload(mut shared) }
+    if record { p.toggle_recording(mut shared) }
+    if play { p.toggle_playing() }
+}
+
+/// The shortcut only records where nothing would be lost. The menu can record again over a take.
+priv fn Play.toggle_recording(mut p: Play, mut shared: Shared) {
+    if !p.has_lab() { return }
+    if p.bout.dummy.is_recording() {
+        p.bout.dummy.stop_recording()
+    } else if p.bout.dummy.empty_slot() is .Some(slot) {
+        p.record(mut shared, slot)
+    } else {
+        p.tell("No empty recording")
+    }
+}
+
+fn Play.toggle_playing(mut p: Play) {
+    if !p.has_lab() || p.bout.dummy.is_recording() { return }
+    if p.bout.dummy.is_playing() { p.bout.dummy.halt() } else { p.bout.dummy.play() }
 }
 
 /// A speed that is not in the list counts as the first one.
