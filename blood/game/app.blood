@@ -406,17 +406,23 @@ pub fn App.focus_lost(mut app: App) {
     app.unfocused = app.leaving.is_some()
 }
 
-/// A menu still answers quickly on a slower display.
+/// A menu still answers quickly on a slower display, and still moves behind another window.
 priv const LEAST: f32 = 60.0
 /// For a menu on a display that does not tell its rate: enough for nearly all of them.
 priv const UNKNOWN: f32 = 240.0
 
 /// The frame limit to follow, 0 for none. A match that moves keeps the player's. Anything else is drawn no more often than
-/// the display can show, unless the player asks for less.
+/// the display can show, and no more than `LEAST` while the player works in another window, unless the player asks for less.
 pub fn App.frame_limit(app: App) -> u32 {
     let chosen = app.shared.store.settings.video.frame_limit
     if app.page.is_live() { return chosen }
-    let rate = if app.refresh_rate > 0.0 { app.refresh_rate } else { UNKNOWN }
+    let rate = if !app.shared.devices.focused {
+        LEAST
+    } else if app.refresh_rate > 0.0 {
+        app.refresh_rate
+    } else {
+        UNKNOWN
+    }
     let shown = rate.max(LEAST).ceil().to_u32()
     if chosen == 0 { shown } else { std.num.min(chosen, shown) }
 }

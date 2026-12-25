@@ -5,6 +5,7 @@ namespace platform
 pub enum Event {
     Quit
     CloseRequested
+    FocusGained
     FocusLost
     Minimized
     /// The window went full screen or came back, whoever did it.
@@ -47,6 +48,7 @@ priv fn read(f: Flat, text: [u8]) -> Option<Event> {
     match f.kind {
         0x100 => .Some(.Quit),
         0x209 => .Some(.Minimized),
+        0x20e => .Some(.FocusGained),
         0x20f => .Some(.FocusLost),
         0x210 => .Some(.CloseRequested),
         0x217 => .Some(.EnterFullscreen),

@@ -11,6 +11,8 @@ test "events keep what the game reads" {
         == .Some(Event.PadAxis { pad: 3, axis: .RightTrigger, value: -32768 })
     assert read(Flat { kind: 0x651, which: 3, code: 17, down: 1 }, none)
         == .Some(Event.PadButton { pad: 3, button: .LeftPaddle1, down: true })
+    assert read(Flat { kind: 0x20e }, none) == .Some(Event.FocusGained)
+    assert read(Flat { kind: 0x20f }, none) == .Some(Event.FocusLost)
     // The guide button belongs to the system.
     assert read(Flat { kind: 0x651, which: 3, code: 5, down: 1 }, none) == .None
     // The mouse.
@@ -84,7 +86,7 @@ priv fn calls(user: u64) -> u64 { std.hot.try_with_box_mut<Calls, u64>(user) { m
 priv fn next() -> Option<Event> needs { Sdl } {
     while poll() is .Some(event) {
         match event {
-            .FocusLost | .Minimized | .EnterFullscreen | .LeaveFullscreen => {},
+            .FocusGained | .FocusLost | .Minimized | .EnterFullscreen | .LeaveFullscreen => {},
             _ => return .Some(event),
         }
     }

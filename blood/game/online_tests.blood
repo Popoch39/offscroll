@@ -398,6 +398,7 @@ test "an online match ignores a lost focus" {
         pair.host.shared.devices.axis(1, .LeftX, -32768)
         frames(mut pair.host, 2)
         pair.host.focus_lost()
+        pair.host.shared.devices.focused = false
         assert pair.host.page.reads_ticks()
         // Not even behind its menu.
         press(mut pair.host, .Start)

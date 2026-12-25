@@ -152,7 +152,12 @@ test "a match ends on the results and starts again" {
         let plan = pair_plan(.Cpu(9), .Cpu(9), sim.Controls {})
         plan.setup.rules.time = 3
         app.open(.Watch(std.Box.new(recorded(app, plan))))
-        frames(mut app, 60 * 20)
+        frames(mut app, 60)
+        app.focus_lost()
+        app.shared.devices.focused = false
+        // Someone may watch it beside another window.
+        assert app.page.reads_ticks() && app.frame_limit() == 0
+        frames(mut app, 60 * 19)
         assert page_name(app.page) == "replays"
         app.open(.Fight(plan))
         let left: u64 = 60 * 60
@@ -307,6 +312,28 @@ test "a frame played by hand moves the whole picture" {
         for _ in 0..4u64 { moved = draw_once(mut app) }
         assert moved.0 == still.0 + 1
         assert (moved.1 - still.1 - to_seconds(TEST_FRAME)).abs() < 0.001
+        app.close()
+    }
+}
+
+test "menus and paused matches slow down behind another window" {
+    provide { TestWorld } {
+        let app = test_app()?
+        app.refresh_rate = 144.0
+        for (chosen, front, behind) in [(0u32, 144u32, 60u32), (120, 120, 60), (30, 30, 30)] {
+            app.shared.store.settings.video.frame_limit = chosen
+            app.shared.devices.focused = true
+            assert app.frame_limit() == front
+            app.shared.devices.focused = false
+            assert app.frame_limit() == behind
+        }
+        app.shared.store.settings.video.frame_limit = 0
+        fight(mut app, false)
+        assert app.frame_limit() == 0
+        app.focus_lost()
+        assert app.frame_limit() == 60
+        app.shared.devices.focused = true
+        assert app.frame_limit() == 144
         app.close()
     }
 }

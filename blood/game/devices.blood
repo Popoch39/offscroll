@@ -49,6 +49,8 @@ pub linear struct OpenPad { pub id: u32, pub pad: platform.Gamepad }
 /// Give it back with `close`.
 pub linear struct Devices {
     pub asked: Asked = Asked {}
+    /// The keyboard talks to the window. Stays true where no keyboard says otherwise.
+    pub focused: bool = true
     pub opened: Vec<OpenPad>
     pub keys: input.KeyState = input.KeyState {}
     pub pads: Vec<Pad> = []
