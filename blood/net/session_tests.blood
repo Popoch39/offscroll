@@ -170,6 +170,76 @@ test "a quiet network never waits" {
     }
 }
 
+/// Ticks between a press and its effect.
+priv fn Table.delay(t: Table, player: u64) -> u32 { t.have(player)[player] - t.frame(player) }
+
+/// Plays the countdown and what follows it, and counts the waits of everyone once the fight has begun.
+priv fn Table.waits_of_fight(mut t: Table, ticks: u64) -> u32 needs { std.sys.Net, std.sys.Clock } {
+    while t.sessions[0][0].state().phase is .Countdown { t.tick(true) }
+    let waits: u32 = 0
+    for _ in 0..ticks {
+        t.tick(true)
+        for seat in t.seats { if !seat.status.ticked { waits += 1 } }
+    }
+    waits
+}
+
+/// Packets land on whole ticks here, which adds about two to a real way.
+test "a far opponent lengthens the delay, and the match does not stop" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        for (players, latency, delay) in [(2u64, 150u32, 5u32), (4, 150, 5), (2, 200, 7)] {
+            let table = sit(players, Weather { latency }, 2, 11)
+            defer (move table).close()
+            assert table.waits_of_fight(1200) == 0
+            for player in 0..players { assert table.delay(player) == delay }
+            table.settle()
+        }
+    }
+}
+
+test "the delay stops at its limit, and is never shortened" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        for (latency, before, after) in [(400u32, 2u8, MAX_FAR_DELAY), (400, 8, 8), (150, 5, 5), (20, 0, 0)] {
+            let table = sit(2, Weather { latency }, before, 12)
+            defer (move table).close()
+            let _ = table.waits_of_fight(60)
+            for player in 0..2u64 { assert table.delay(player) == after }
+            table.settle()
+        }
+    }
+}
+
+test "a bad line that is not far keeps its delay" {
+    provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
+        for weather in [
+            Weather { latency: 115 },
+            Weather { latency: 75, loss: 30 },
+            Weather { latency: 100, loss: 5 },
+            Weather { latency: 25, jitter: 100, loss: 5, twice: 20 },
+            STORM,
+        ] {
+            let table = sit(2, weather, 2, 13)
+            defer (move table).close()
+            // Everything stops for a quarter of a second while the distance is being measured.
+            for _ in 0..20u32 { table.tick(true) }
+            table.relay.cut = [ALL_CUT; 4]
+            for _ in 0..15u32 { table.tick(true) }
+            table.relay.cut = [NONE_CUT; 4]
+            let _ = table.waits_of_fight(60)
+            for player in 0..2u64 { assert table.sessions[player][0].delay_chosen && table.delay(player) == 2 }
+        }
+    }
+}
+
+test "late packets do not make a player far" {
+    let trips = Trips {}
+    for i in 0..100u32 { trips.add(if i % 11 == 5 { 1.05 } else { 0.05 }) }
+    assert trips.delay() == 0
+    // A line that is slow half of the time is.
+    for _ in 0..20u32 { trips.add(0.45) }
+    assert trips.delay() == MAX_FAR_DELAY
+}
+
 test "every event is given once" {
     provide { std.sim.SimTapeStore, std.sim.SimClockStore, std.sim.SimNetStore, std.sim.NetEnv, std.sim.SimRandom, NoNames } {
         let hits: u32 = 0

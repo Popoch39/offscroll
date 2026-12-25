@@ -97,7 +97,8 @@ pub linear struct Lobby {
     meeting: Option<Meeting> = .None
     next_send: u64 = 0
     /// Ticks before a local input takes effect, up to `MAX_DELAY`. Each tick of delay hides 17 ms of latency, and is
-    /// felt by the player. Can be changed until the match starts, and may differ between players.
+    /// felt by the player. Can be changed until the match starts, and may differ between players. The match raises it by
+    /// itself for a far opponent, up to `MAX_FAR_DELAY`.
     pub delay: u8 = 2
 }
 

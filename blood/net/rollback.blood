@@ -166,6 +166,16 @@ fn Rollback.receive(mut r: Rollback, player: u64, first: u32, inputs: PackedInpu
 /// From now on this player stands still. Everyone left must have the same inputs for them.
 fn Rollback.retire(mut r: Rollback, player: u64) { r.leaving[player] = true }
 
+/// More ticks before a local input takes effect. The last input fills the gap. Does nothing if the delay is that long.
+fn Rollback.raise_delay(mut r: Rollback, delay: u32) needs { std.sys.Clock } fails { Error } {
+    let count = r.histories[r.me].count
+    let now = count - r.runner.frame
+    if delay <= now { return }
+    r.session.set_input_delay(r.me, delay.to_u64()) catch { e => fail Error.Internal("$e") }
+    let last = if count > 0 { r.histories[r.me].get(count - 1) ?? 0 } else { 0 }
+    for _ in now..delay { r.histories[r.me].push(last) }
+}
+
 /// Simulates one more tick, correcting the past if needed. `None` if another player is too far behind. In that case
 /// `local` is not used.
 fn Rollback.advance(
