@@ -370,6 +370,21 @@ test "a spike has its own sound once" {
     assert same(heard, [.Guard])
 }
 
+test "a blocked smash is heard lower and louder than a blocked jab" {
+    let s = plain_scene()
+    let heard: Vec<Play> = []
+    for damage in [3.0f32, 16.0] {
+        s.state.tick += 1
+        s.look([sim.Event.Shielded { attacker: 1, victim: 0, at: sim.Vec2.ZERO, damage }])
+        let plays = s.plays()
+        assert plays.len() == 1 && plays[0].sound == .Guard
+        heard.push(plays[0])
+    }
+    s.end()
+    // More than a fifth apart, whatever the wander of the pitch.
+    assert heard[0].rate > heard[1].rate * 1.5 && heard[1].gain > heard[0].gain * 1.6
+}
+
 test "striking the bell does not ring it" {
     let s = cast_scene()
     s.control.cues(1, ["toll"])

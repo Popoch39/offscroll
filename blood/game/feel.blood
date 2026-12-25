@@ -1,0 +1,139 @@
+/// What a controller plays for each contact.
+///
+/// The strength of a feel is the sum of both motors, and it says how much the contact matters, from weak to strong:
+/// - a smash that charges, a ledge, a wall jump, a foot on a head, a landing: weaker than any blow, given or taken;
+/// - a shield, a clank: weaker than the same blow on a body;
+/// - an armor, a broken grab, a tech: weaker than any blow taken;
+/// - a grab, a counter: strong, but weaker than a tilt taken for the first, and than a parry for the second;
+/// - the blows, the parry, a broken shield and a KO.
+///
+/// The heavy motor is for weight, taken or stopped. The sharp one is for what the player did well, or let go of.
+namespace game
+
+/// A smash that charges speaks again every this many ticks, a little before it goes silent.
+priv const CHARGE_EVERY: u32 = 5
+priv const CHARGE_LASTS: u32 = 100
+/// Below this, the player only tapped the button.
+priv const CHARGE_FROM: u16 = 5
+
+pub fn Feel.strength(f: Feel) -> f32 { f.heavy + f.sharp }
+
+/// A controller plays one thing at a time, so only the strongest of the tick is kept.
+priv fn feel(mut devices: Devices, source: Source, me: u8, state: sim.MatchState, events: [sim.Event]) {
+    let best = charge_feel(state, me)
+    for event in events {
+        let felt = felt_in(state, event, me)
+        if felt.strength() > best.strength() { best = felt }
+    }
+    if best.milliseconds > 0 { devices.rumble(source, best) }
+}
+
+/// The hum of a smash held back: it climbs with the charge, and stays at the top once the charge is full.
+fn charge_feel(state: sim.MatchState, me: u8) -> Feel {
+    let f: view sim.Fighter = state.fighters[me.to_u64()]
+    if !f.charging || f.charge < CHARGE_FROM || state.tick % CHARGE_EVERY != 0 { return Feel {} }
+    let full = (f.charge.to_f32() / sim.CHARGE_FRAMES.to_f32()).min(1.0)
+    Feel { heavy: 0.05 + 0.15 * full, sharp: 0.07 * full * full, milliseconds: CHARGE_LASTS, blow: false }
+}
+
+/// A fighter that this very tick put in this action.
+priv fn has_just(f: sim.Fighter, action: sim.Action) -> bool { f.action == action && f.frame == 0 }
+
+/// The same as `feel_of`, with the events that do not name everyone they touch.
+fn felt_in(state: sim.MatchState, event: sim.Event, me: u8) -> Feel {
+    let mine: view sim.Fighter = state.fighters[me.to_u64()]
+    match event {
+        // Only felt by those it stops: an aerial or a shot goes on.
+        .Clanked { damage, .. } => {
+            let x = (damage / 20.0).clamp(0.0, 1.0)
+            if has_just(mine, .Rebound) { contact(0.1 + 0.3 * x, 0.12 + 0.3 * x, 70) } else { Feel {} }
+        },
+        // The hand that lost its grip.
+        .GrabBroken { fighter, .. } if fighter != me => {
+            if has_just(mine, .GrabRelease) { contact(0.1, 0.25, 50) } else { Feel {} }
+        },
+        _ => feel_of(event, me),
+    }
+}
+
+/// A contact that is not a blow: it never cuts a stronger one short.
+priv fn contact(heavy: f32, sharp: f32, milliseconds: u32) -> Feel { Feel { heavy, sharp, milliseconds, blow: false } }
+
+/// Blows given are sharp, blows taken are heavy, and both last as long as the freeze.
+fn feel_of(event: sim.Event, me: u8) -> Feel {
+    match event {
+        .Hit { attacker, victim, damage, hitlag, lethal, .. } => {
+            if victim != me && attacker != me { return Feel {} }
+            let freeze = hitlag.to_u32() * 1000 / sim.TICKS_PER_SECOND
+            if lethal { return Feel { heavy: 1.0, sharp: 1.0, milliseconds: freeze + 120 } }
+            let x = (damage / 20.0).clamp(0.0, 1.0)
+            if victim == me {
+                Feel { heavy: 0.3 + 0.7 * x, sharp: 0.2 + 0.5 * x, milliseconds: freeze + 60 }
+            } else {
+                Feel { heavy: 0.65 * x * x, sharp: 0.25 + 0.6 * x, milliseconds: freeze + 30 }
+            }
+        },
+        .Parried { attacker, victim, .. } => {
+            if victim == me {
+                Feel { heavy: 0.25, sharp: 1.0, milliseconds: 90 }
+            } else if attacker == me {
+                Feel { heavy: 0.5, sharp: 0.2, milliseconds: 90 }
+            } else {
+                Feel {}
+            }
+        },
+        // A tick for a jab, a long push for a smash. Whoever struck feels a dull stop, where a hit would be sharp.
+        .Shielded { attacker, victim, damage, .. } => {
+            let x = (damage / 20.0).clamp(0.0, 1.0)
+            if victim == me {
+                contact(0.05 + 0.5 * x, 0.16 * (1.0 - x), 35 + (110.0 * x).to_u32())
+            } else if attacker == me {
+                contact(0.08 + 0.22 * x, 0.0, 40)
+            } else {
+                Feel {}
+            }
+        },
+        // Both feel the grip: it snaps in the hand, and closes on the other.
+        .Grabbed { attacker, victim, .. } => {
+            if attacker == me {
+                contact(0.2, 0.55, 70)
+            } else if victim == me {
+                contact(0.55, 0.2, 110)
+            } else {
+                Feel {}
+            }
+        },
+        .GrabBroken { fighter, .. } => of(fighter, me, contact(0.12, 0.38, 60)),
+        // The weight of the body, that the arms stop.
+        .LedgeGrabbed { fighter, .. } => of(fighter, me, contact(0.27, 0.0, 80)),
+        .WallJumped { fighter, .. } => of(fighter, me, contact(0.05, 0.2, 40)),
+        .Footstooled { fighter, victim, .. } => {
+            if fighter == me { contact(0.06, 0.2, 45) } else { of(victim, me, contact(0.27, 0.0, 90)) }
+        },
+        .Landed { fighter, hard, .. } => if hard { of(fighter, me, contact(0.22, 0.0, 50)) } else { Feel {} },
+        .Teched { fighter, .. } => of(fighter, me, contact(0.12, 0.4, 50)),
+        // Taken without a flinch: weight, and nothing sharp.
+        .Armored { victim, .. } => of(victim, me, contact(0.42, 0.0, 70)),
+        .Stopped { fighter, .. } => of(fighter, me, contact(0.36, 0.08, 60)),
+        .Countered { fighter, .. } => of(fighter, me, contact(0.3, 0.8, 110)),
+        .Reflected { fighter, .. } => of(fighter, me, contact(0.12, 0.5, 60)),
+        .Caught { fighter, .. } => of(fighter, me, contact(0.0, 0.16, 30)),
+        .Bounced { fighter, speed, .. } => {
+            of(fighter, me, Feel { heavy: (speed / 5.0).min(1.0), sharp: 0.3, milliseconds: 110 })
+        },
+        .Knockout { fighter, by, .. } => {
+            if fighter == me {
+                Feel { heavy: 1.0, sharp: 0.8, milliseconds: 420 }
+            } else if by == me {
+                Feel { heavy: 0.7, sharp: 0.4, milliseconds: 220 }
+            } else {
+                Feel {}
+            }
+        },
+        .ShieldBroken { fighter, .. } => of(fighter, me, Feel { heavy: 0.9, sharp: 0.9, milliseconds: 350 }),
+        // Movement, which would buzz all match long, and what comes with a blow that is already felt.
+        _ => Feel {},
+    }
+}
+
+priv fn of(fighter: u8, me: u8, felt: Feel) -> Feel { if fighter == me { felt } else { Feel {} } }
