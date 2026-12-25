@@ -132,9 +132,9 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
     let data = content.game.clone()
     let print: std.sync.Channel<u64> = std.sync.Channel.new(1)
     let printed = print.sink()
-    let simulation: std.sync.Channel<u64> = std.sync.Channel.new(1)
-    let simulated = simulation.sink()
-    let app = App.new(content, move print, move simulation, store, move Devices.new(platform.layout()), move control, seed)
+    let identity: std.sync.Channel<net.Identity> = std.sync.Channel.new(1)
+    let identified = identity.sink()
+    let app = App.new(content, move print, move identity, store, move Devices.new(platform.layout()), move control, seed)
     scope {
         // Nobody waits for them: the first launch of a build is silent for half a second.
         let sounds = fork { fetch_sounds(ready.share(), folder) }
@@ -143,8 +143,8 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
             let _ = to.try_send(fingerprint(data))
             to.release()
             // Only online play waits for this one.
-            let next = simulated.share()
-            let _ = next.try_send(net.simulation_print(data))
+            let next = identified.share()
+            let _ = next.try_send(identity_of(data))
             next.release()
         }
         provide { Pump.Window } {
@@ -165,7 +165,7 @@ priv fn run_window(options: CliOptions, heard: bool, started: u64) needs { Syste
             std.tasks.Task.join_ok(move sounds)
             std.tasks.Task.join_ok(move hashing)
             printed.release()
-            simulated.release()
+            identified.release()
             ready.release()
             speaker.close()
             done?

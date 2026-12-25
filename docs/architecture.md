@@ -94,8 +94,8 @@ The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
 
 - Side by side: the data files with one task per fighter, the graphics card (`render.Studio`, which needs no atlas), and on
   Linux the search for controllers. `Renderer.open` then brings the atlas into the studio.
-- Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
-  (0.1 s). The sound is silent until `audio.deliver`.
+- Behind the first page: the sounds, the fingerprint that replays carry, then the numbers that online play compares
+  (0.15 s). The sound is silent until `audio.deliver`.
 - `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
   without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (90 MB) holds every sound, is
   mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
@@ -116,7 +116,7 @@ checks them in this order, and the guest reads why it was refused.
 | Number | Covers | Changes |
 |---|---|---|
 | `net.PROTOCOL` | Packets, what they mean, the lobby, the rollback | By hand: raise it with any of these |
-| `Content.hash()` | Every number of `sim.GameData` | By itself, with `data/` or the baking |
+| `content.data_hash()` | Every number of `sim.GameData` | By itself, with `data/` or the baking |
 | `net.simulation_print()` | What the code does with these numbers, on this machine | By itself, with the rules, the compiler or the processor |
 
 The simulation print is the state hash of reference matches, taken every 20 ticks: on each stage, four players driven by

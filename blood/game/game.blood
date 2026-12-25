@@ -38,5 +38,5 @@ priv fn follow_options(options: CliOptions) needs { System, platform.Sdl, render
 /// Needs neither a window nor a graphics card, so the release workflow can compare the systems.
 priv fn print_identity() needs { System } fails { Failure } {
     let (content, _) = load_content()?
-    print_text("${identity_of(content, net.simulation_print(content.game))}\n")
+    print_text("${identity_of(content.game)}\n")
 }
