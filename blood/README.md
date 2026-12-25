@@ -71,6 +71,7 @@ exit status is 1, when other programs kept the machine busy.
 
 ```
 blood check
+../tools/test_changed.sh                      # only the tests that have not passed yet with this code and data
 blood test game --release --timeout 400       # one package
 blood test --release --timeout 400            # everything
 ```
