@@ -321,6 +321,15 @@ priv fn scribe_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             splat(mut t, 0.002, 0.4, 0.9)
             t.finish(-18.0)
         }
+        .ScribeSpike => {
+            // A full stop: the loaded brush goes through the sheet, and the hole tears downward.
+            let t = recipe(sound, take, rate, 1.0)
+            slap(mut t, 0.0, 1050.0 + 40.0 * n, 1.4)
+            splat(mut t, 0.004, 1.3, 1.4)
+            t.air(Air { at: 0.02, path: [4600.0, 2100.0, 600.0], q: 1.2, length: 0.3, rise: 0.06, fall: 1.2, gain: 0.8, grain: (0.95, 210.0) })
+            t.pluck(0.0, D3 * pick([1.0, 1.122, 0.891], take), 0.9, 0.7, 0.7)
+            t.finish(-13.5)
+        }
         .ScribeEdge => {
             // The wet stroke first, then the sheet it opened.
             let t = recipe(sound, take, rate, 0.7)

@@ -1,6 +1,17 @@
 /// What happened during a tick, for sound, effects and statistics. Never read back by the simulation.
 namespace sim
 
+/// Whether a hit is a meteor smash, and on whom. The launch alone does not tell: a victim on the ground bounces up from a
+/// strong one, and does not move under a weak one.
+@derive(Copy, Eq)
+pub enum Meteor {
+    None,
+    /// The victim was in the air, and leaves downward.
+    Air,
+    /// The victim stood on the ground, which takes the blow with it.
+    Ground,
+}
+
 @derive(Copy, Eq)
 pub enum Event {
     Hit {
@@ -16,6 +27,8 @@ pub enum Event {
         lethal: bool,
         /// A `Mechanic` bonus was spent on this hit.
         signed: bool,
+        /// Never set for a shot, nor for a hit that only holds or carries its victim.
+        meteor: Meteor = Meteor.None,
     },
     Shielded {
         attacker: u8,

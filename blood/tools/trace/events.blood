@@ -3,7 +3,7 @@ namespace tool_trace
 
 priv fn digest_event(event: sim.Event, mut h: sim.Digester) {
     match event {
-        .Hit { attacker, victim, at, damage, knockback, angle, effect, hitlag, lethal, signed } => {
+        .Hit { attacker, victim, at, damage, knockback, angle, effect, hitlag, lethal, signed, meteor: _ } => {
             h.write(0)
             h.write(attacker.to_u64())
             h.write(victim.to_u64())

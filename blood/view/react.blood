@@ -32,6 +32,11 @@ fn View.bulk_of(v: View, content: content.Content, fighter: u8) -> f32 {
     bulk(content.game.fighters[def.to_u64()].attributes.weight)
 }
 
+/// The least a meteor smash shakes the picture, straight down: more than the same blow sent anywhere else.
+const SPIKE_SHAKE: f32 = 4800.0
+/// Stretch of a body torn down out of the air.
+const YANK: f32 = 0.34
+
 /// How far a combo has gone, from 0 for a single hit to 1. Everything that builds up with a combo follows it.
 pub fn rise(hits: u16) -> f32 {
     ((hits.to_f32() - 1.0) / 7.0).clamp(0.0, 1.0)
@@ -51,7 +56,7 @@ fn way_sign(angle: f32) -> f32 { if angle > 90.0 { -1.0 } else { 1.0 } }
 
 fn View.react(mut v: View, content: content.Content, event: sim.Event) {
     match event {
-        sim.Event.Hit { attacker, victim, at, damage, knockback, angle, effect, hitlag, lethal, signed } => {
+        sim.Event.Hit { attacker, victim, at, damage, knockback, angle, effect, hitlag, lethal, signed, meteor } => {
             let at = paint(at)
             let struck = v.now.fighters[victim.to_u64()]
             let held = struck.action == sim.Action.Grabbed
@@ -69,28 +74,46 @@ fn View.react(mut v: View, content: content.Content, event: sim.Event) {
                 if held { Force {} } else { force(knockback, (200.0, 400.0), struck.percent) }
             force.heat = force.heat.max(rise)
             let one_way = sim.rows_of(content.game.fighters[v.now.fighters[attacker.to_u64()].def.to_u64()]).is_some()
-            v.effects.impact(Impact { at, angle, power, slot: by, effect, freeze, force, one_way })
-            v.camera.shake(angle, 900.0 + power * 5200.0 + force.surge * 2400.0)
+            let impact = Impact { at, angle, power, slot: by, effect, freeze, force, one_way }
+            match meteor {
+                .None => {
+                    v.effects.impact(impact)
+                    v.camera.shake(angle, 900.0 + power * 5200.0 + force.surge * 2400.0)
+                }
+                .Air => {
+                    v.effects.meteor(impact)
+                    v.actors[victim.to_u64()].yank(YANK)
+                }
+                .Ground => v.effects.meteor_down(impact, paint(struck.pos), struck.untechable),
+            }
+            if meteor != .None {
+                let finish: f32 = if lethal { 1200.0 } else { 0.0 }
+                v.camera.shake(90.0, SPIKE_SHAKE + power * 2600.0 + force.surge * 400.0 + finish)
+            }
             if power > 0.3 { v.air.blow(polar(angle, power)[0] + 0.3 * power) }
             // Spiked while standing: the floor takes the blow first.
-            if struck.untechable && !held && sim.causes_tumble(knockback) {
+            if meteor == .None && struck.untechable && !held && sim.causes_tumble(knockback) {
                 let (at, strength) = (paint(struck.pos), 0.5 + 0.7 * power)
                 v.effects.slam(Slam { at, away: -90.0, lean: 0.0, strength, slot: victim, freeze, force })
             }
             v.actors[victim.to_u64()].hit(10.0 + power * 26.0)
-            if !held {
+            if meteor != .None {
+                v.actors[victim.to_u64()].crush(90.0, 0.22 + 0.1 * power)
+            } else if !held {
                 v.actors[victim.to_u64()].crush(angle, 0.06 + 0.16 * power)
             } else if struck.grip == sim.Grip.Upright && struck.partner == attacker && v.has_fist(content, attacker) {
                 // Nothing gives way behind the body: the fist holds it against the blow.
                 v.actors[victim.to_u64()].crush(90.0 - 90.0 * v.now.fighters[attacker.to_u64()].facing, 0.15)
             }
             // Not on every jab: it would only flicker.
-            if power > 0.35 && v.options.flash {
+            if (power > 0.35 || meteor != .None) && v.options.flash {
                 v.actors[victim.to_u64()].dye(by)
             }
             v.actors[victim.to_u64()].ring(power)
-            if sim.causes_tumble(knockback) {
+            if sim.causes_tumble(knockback) || meteor == .Air {
                 let bulk = v.bulk_of(content, victim)
+                // A broader stroke for the straight fall.
+                let bulk = if meteor == .Air { bulk * 1.35 } else { bulk }
                 v.actors[victim.to_u64()].launched_by(by, bulk, mut v.effects)
             }
             // Thrown to the floor: the ink splashes along it.

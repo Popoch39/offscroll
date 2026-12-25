@@ -1,0 +1,264 @@
+/// Films a spike as a match shows it and lets it be heard, next to the same blow when it does not spike.
+///
+/// blood run --release tool_spike_film.main -- [--quick] [--dry] <root> <folder> [scene]
+///
+/// The root holds `data` and `assets`, so an older copy can be filmed next to this one. Each scene gives `<scene>.rgba`, its
+/// pictures one after the other, and `<scene>.wav`. With `--quick`, only the sound. With `--dry`, no music under it.
+/// `tools/spikes/film.sh` turns them into videos.
+namespace tool_spike_film
+
+const SIZE: [u32; 2] = [1280, 720]
+const RATE: u32 = 48_000
+/// Ticks filmed, the last ones for the flight and the end of the sound.
+const LENGTH: u32 = 120
+/// Seconds of music before the scene, so that it is in full flow.
+const LEAD: u32 = 9
+/// Longest wait for a move to connect, in ticks.
+const PATIENCE: u32 = 40
+
+const NAMES: [str; 24] = [
+    "kawara-plain", "kawara-spike", "kawara-ground", "kawara-ko",
+    "kawara-tail-spike", "kawara-tail-ground", "kawara-tail-ko",
+    "zibel-plain", "zibel-spike", "zibel-ground", "zibel-ko",
+    "brame-plain", "brame-spike", "brame-ground", "brame-ko", "brame-oak-spike",
+    "istra-plain", "istra-spike", "istra-ground", "istra-ko",
+    "ghanta-plain", "ghanta-spike", "ghanta-ground", "ghanta-ko",
+]
+
+/// What a scene shows.
+@derive(Copy, Eq)
+enum Kind {
+    /// The same move where it does not spike.
+    Plain,
+    Spike,
+    /// On a victim who stands on the floor.
+    Ground,
+    Ko,
+}
+
+@derive(Copy)
+struct Mode { quick: bool = false, dry: bool = false }
+
+@derive(Copy)
+struct Scene { attacker: u8, victim: u8, mv: u8, kind: Kind }
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { content.Error, render.Error, std.sys.IoError } {
+    let args: Vec<str> = []
+    let mode = Mode {}
+    for arg in std.os.args() {
+        match arg {
+            "--quick" => mode.quick = true,
+            "--dry" => mode.dry = true,
+            _ => args.push(arg.clone()),
+        }
+    }
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: spike_film [--quick] [--dry] <root> <folder> [scene]")
+        return 2
+    }
+    std.sys.Fs.make_dir_all(args[1])?
+    // Every name contains the empty text.
+    let only = if args.len() > 2 { args[2].clone() } else { "" }
+    provide { render.Gpu, std.tasks.PoolTasks } { run(args[0], args[1], only, mode)? }
+    0
+}
+
+priv fn run(
+    root: str,
+    folder: str,
+    only: str,
+    mode: Mode,
+) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { content.Error, render.Error, std.sys.IoError } {
+    let data = content.load(root)?
+    let pages = tool_render_scene.pages(data.atlas, std.path.join(root, "assets"))?
+    let instance = render.Instance.from_env()
+    defer (move instance).destroy()
+    let renderer = render.Renderer.new(instance, .None, SIZE, pages)?
+    defer (move renderer).destroy()
+    let (control, mixer) = audio.mixer(RATE)
+    defer (move mixer).release()
+    defer (move control).release()
+    for i in 0..data.fighters.len() { control.cues(i, data.fighters[i].cues) }
+    for name in NAMES {
+        if !name.contains(only) { continue }
+        let told = film(data, mut renderer, mut control, mut mixer, scene_named(data, name), std.path.join(folder, name), mode)?
+        std.sys.Stdio.write_out("$name $told\n")?
+        renderer.check()?
+    }
+}
+
+/// What a name says.
+priv fn scene_named(data: content.Content, name: str) -> Scene {
+    let words = name.split("-")
+    let attacker = fighter_named(data, words[0])
+    let slot = if name.contains("oak") {
+        sim.Slot.SpecialDown
+    } else if words[0] == "kawara" && !name.contains("tail") {
+        sim.Slot.AirForward
+    } else {
+        sim.Slot.AirDown
+    }
+    let kind: Kind = match words[words.len() - 1] {
+        "plain" => .Plain,
+        "ground" => .Ground,
+        "ko" => .Ko,
+        _ => .Spike,
+    }
+    let victim = fighter_named(data, if words[0] == "zibel" { "istra" } else { "zibel" })
+    Scene { attacker, victim, mv: slot.index().to_u8(), kind }
+}
+
+priv fn fighter_named(data: content.Content, name: str) -> u8 {
+    for i in 0..data.game.fighters.len() { if data.game.fighters[i].name.eq_ignore_ascii_case(name) { return i.to_u8() } }
+    0
+}
+
+/// The attack on its first tick, with the victim this far from the attacker.
+priv fn set_up(data: content.Content, scene: Scene, gap: sim.Vec2) -> sim.MatchState {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    entrants[0] = .Some(sim.Entrant { fighter: scene.attacker })
+    entrants[1] = .Some(sim.Entrant { fighter: scene.victim })
+    let state = sim.new_match(data.game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
+    state.phase = .Fight
+    state.phase_ticks = 500
+    let standing = scene.kind == .Ground
+    let victim = match scene.kind {
+        .Ground => sim.vec2(0.0, 0.0),
+        .Ko => sim.vec2(128.0, 26.0),
+        // Between the platforms and the edge: a long way down to the floor.
+        _ => sim.vec2(70.0, 66.0),
+    }
+    let places: [sim.Vec2; 2] = [victim.sub(gap), victim]
+    for i in 0..2u64 {
+        let f = state.fighters[i]
+        let grounded = i == 1 && standing
+        f.start(if grounded { .Idle } else { .Air }, 0)
+        f.floor = if grounded { 0 } else { sim.NONE }
+        f.intangible = 0
+        f.invincible = 0
+        f.pos = places[i]
+        f.last_pos = places[i]
+        f.facing = if i == 0 { 1.0 } else { -1.0 }
+        f.percent = if i == 0 { 0.0 } else if scene.kind == .Ko { 120.0 } else { 45.0 }
+        state.fighters[i] = f
+    }
+    let events = sim.Events {}
+    state.fighters[0].start_move(scene.mv, data.game.fighters[scene.attacker.to_u64()], 0, mut events)
+    state
+}
+
+/// Whether the first hit from here is the one the scene shows.
+priv fn connects(data: content.Content, scene: Scene, gap: sim.Vec2) -> bool {
+    let state = set_up(data, scene, gap)
+    let events = sim.Events {}
+    for _ in 0..PATIENCE {
+        events.clear()
+        sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
+        if state.fighters[0].grounded() { return false }
+        for e in events.as_slice() {
+            if e is .Hit { lethal, .. } {
+                let v = state.fighters[1]
+                return match scene.kind {
+                    .Plain => !v.meteor && !lethal,
+                    .Spike => v.meteor && !lethal,
+                    .Ground => v.untechable,
+                    .Ko => v.meteor && lethal,
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The middle of all the places from which the scene plays.
+priv fn find_gap(data: content.Content, scene: Scene) -> Option<sim.Vec2> {
+    let found: Vec<sim.Vec2> = []
+    for x in 0..30u64 {
+        for y in 0..34u64 {
+            let gap = sim.vec2(x.to_f32() - 8.0, y.to_f32() - 26.0)
+            if connects(data, scene, gap) { found.push(gap) }
+        }
+    }
+    if found.is_empty() { return .None }
+    let middle = sim.Vec2.ZERO
+    for gap in found { middle = middle.add(gap.scale(1.0 / found.len().to_f32())) }
+    let best = found[0]
+    for gap in found { if gap.sub(middle).length() < best.sub(middle).length() { best = gap } }
+    .Some(best)
+}
+
+priv fn film(
+    data: content.Content,
+    mut renderer: render.Renderer,
+    mut control: audio.Control,
+    mut mixer: audio.Mixer,
+    scene: Scene,
+    path: str,
+    mode: Mode,
+) -> str needs { render.Gpu, std.sys.Fs } fails { render.Error, std.sys.IoError } {
+    let .Some(gap) = find_gap(data, scene) else { return "never connects" }
+    let state = set_up(data, scene, gap)
+    let shown = view.View.new(data, state, [view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}, view.PlayerLook {}])
+    let list = draw.DrawList.new()
+    let events = sim.Events {}
+    let out: Vec<f32> = []
+    control.silence()
+    control.music(.None)
+    for _ in 0..60u32 { mix(mut mixer, mut out) }
+    if !mode.dry {
+        control.music(.Some(.Scroll))
+        for _ in 0..LEAD * 60 { mix(mut mixer, mut out) }
+    }
+    out.clear()
+    let pictures = std.bytes.Bytes.new()
+    let told = "gap ${gap.x} ${gap.y}"
+    for tick in 0..LENGTH {
+        events.clear()
+        sim.step(data.game, mut state, [sim.Input {}; 4], mut events)
+        for e in events.as_slice() {
+            if e is .Hit { hitlag, knockback, damage, lethal, .. } {
+                told.push(" | tick $tick damage $damage hitlag $hitlag knockback $knockback lethal $lethal")
+            }
+        }
+        shown.tick(data, state, events.as_slice())
+        control.chains(shown.chains())
+        control.events(data.game, state, events.as_slice())
+        mix(mut mixer, mut out)
+        // Four pictures a tick, as on a fast screen, of which the last one is kept.
+        for k in 0..4u64 {
+            let alpha = (k + 1).to_f32() / 4.0
+            shown.frame(data, alpha, 1.0 / 240.0, [SIZE[0].to_f32(), SIZE[1].to_f32()], view.Overlay { no_hud: true }, mut list)
+        }
+        if !mode.quick { pictures.push_bytes(renderer.capture(list)?.rgba) }
+    }
+    save("$path.wav", out)?
+    if !mode.quick { std.sys.Fs.write_atomic("$path.rgba", std.bytes.Bytes.into_vec(move pictures))? }
+    told
+}
+
+/// Mixes one tick more at the end of `out`.
+priv fn mix(mut mixer: audio.Mixer, mut out: Vec<f32>) {
+    let from = out.len()
+    for _ in 0..RATE.to_u64() / 60 * 2 { out.push(0.0) }
+    mixer.fill(mut out[from..])
+}
+
+/// 32-bit floats, two channels.
+priv fn save(path: str, stereo: [f32]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size = stereo.len().to_u32() * 4
+    let wav = std.bytes.Bytes.with_capacity(44 + size.to_u64())
+    wav.push_str("RIFF")
+    wav.push_u32_le(36 + size)
+    wav.push_str("WAVEfmt ")
+    wav.push_u32_le(16)
+    wav.push_u16_le(3)
+    wav.push_u16_le(2)
+    wav.push_u32_le(RATE)
+    wav.push_u32_le(RATE * 8)
+    wav.push_u16_le(8)
+    wav.push_u16_le(32)
+    wav.push_str("data")
+    wav.push_u32_le(size)
+    for x in stereo { wav.push_u32_le(x.to_bits()) }
+    std.sys.Fs.write_atomic(path, std.bytes.Bytes.into_vec(move wav))?
+}

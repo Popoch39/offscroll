@@ -1,0 +1,105 @@
+/// The marks of a meteor smash. Everything goes down: nothing here is round, and nothing leaves sideways but what the
+/// floor turns away.
+namespace view
+
+/// Degrees from the way of the blow, length, width and ink of each stroke that goes through the victim.
+priv const PLUNGE: [(f32, f32, f32, bool); 5] = [
+    (0.0, 1.0, 120.0, false),
+    (-6.0, 0.74, 58.0, true),
+    (7.0, 0.82, 64.0, false),
+    (-13.0, 0.5, 36.0, true),
+    (14.0, 0.46, 32.0, false),
+]
+
+/// In the air: strokes that run through the victim and point where it goes, a chevron where the blow came in, then, when
+/// the freeze ends, a jet that the body drags along.
+pub fn Effects.meteor(mut fx: Effects, hit: Impact) {
+    let Impact { at, angle, power, slot, freeze, force, .. } = hit
+    let held = Timing { beat: Beat.frozen(freeze), delay: 0.0 }
+    fx.shine(at, [46.0, 300.0 + 160.0 * power], angle - 90.0, freeze * 0.6 + 0.1, slot)
+    let reach = 900.0 + 700.0 * power
+    for (off, share, width, ink) in PLUNGE {
+        let from = sub(at, polar(angle + off * 0.5, 130.0))
+        let to = add(at, polar(angle + off, reach * share))
+        fx.dart(from, to, width * (0.7 + 0.5 * power), freeze + 0.24, Tint { slot, ink }, 0.0)
+    }
+    fx.chevron(at, angle, power, slot, freeze)
+    let shards = Burst { count: (8.0 + 8.0 * power).to_u64(), radius: 380.0 + 300.0 * power, power: 1.0, slot, hold: freeze * 0.7, fan: 44.0 }
+    fx.spikes_around(at, angle, shards)
+    let down = Spray {
+        count: force.count(12.0 + 22.0 * power),
+        speed: force.speed(2300.0 + 2600.0 * power),
+        spread: 17.0,
+        radius: 12.0 + 9.0 * power,
+        tint: .None,
+        slot,
+    }
+    fx.spray_in(at, angle, down, held)
+    // The release.
+    for i in 0..3 {
+        let along = (i + 1).to_f32() / 3.0
+        let billow = Billow {
+            radius: (46.0, 150.0 + 60.0 * power),
+            speed: force.speed((1500.0 + 3600.0 * power) * along),
+            stretch: 2.6,
+            density: 0.65,
+            life: 0.34 + 0.16 * power,
+            tint: Tint { slot, ink: i == 1 },
+        }
+        fx.smoke(at, angle, billow, freeze + 0.02 * along)
+    }
+    let jet = Spray { count: force.count(12.0 + 20.0 * power), speed: force.speed(3400.0 + 3400.0 * power), spread: 9.0, ..down }
+    fx.spray_in(at, angle, jet, Timing.after(freeze))
+    fx.streaks(at, angle, 9.0, (0.5 + 0.4 * power + 0.3 * force.surge).min(1.0), slot, freeze)
+}
+
+/// On a victim who stands: the strokes come down on it, and the floor takes the blow. `bounces` when the victim will leave
+/// it.
+pub fn Effects.meteor_down(mut fx: Effects, hit: Impact, floor: [f32; 2], bounces: bool) {
+    let Impact { at, power, slot, freeze, force, .. } = hit
+    fx.shine(at, [46.0, 300.0 + 160.0 * power], 0.0, freeze * 0.6 + 0.1, slot)
+    let size = 0.7 + 0.5 * power
+    for (side, share, width, ink) in [(0.0f32, 1.0f32, 130.0f32, false), (-150.0, 0.7, 58.0, true), (165.0, 0.78, 62.0, false)] {
+        let to = [at[0] + side, floor[1]]
+        fx.dart([to[0], to[1] - 1250.0 * share * size], to, width * size, freeze + 0.2, Tint { slot, ink }, 0.0)
+    }
+    for side in [-1.0f32, 1.0] {
+        // Along the floor, both ways.
+        for (height, long, width, ink) in [(10.0f32, 980.0f32, 60.0f32, false), (34.0, 620.0, 34.0, true)] {
+            let from = [floor[0] + side * 70.0, floor[1] - height]
+            fx.dart(from, [floor[0] + side * long * size, floor[1] - height * 0.4], width * size, freeze + 0.22, Tint { slot, ink }, 0.0)
+        }
+        let billow = Billow {
+            radius: (40.0 * size, 150.0 * size),
+            speed: 2600.0 * size,
+            stretch: 2.0,
+            density: 0.5,
+            life: 0.45,
+            tint: Tint { slot, ink: side < 0.0 },
+        }
+        fx.smoke([floor[0] + side * 60.0, floor[1] - 30.0], -90.0 + side * 84.0, billow, 0.0)
+        let chips = Spray { count: force.count(6.0 + 8.0 * power), speed: force.speed(2100.0 * size), spread: 14.0, radius: 13.0, tint: .None, slot }
+        fx.spray(floor, -90.0 + side * 66.0, chips)
+        // The floor splits under the feet.
+        for (turn, long) in [(16.0f32, 300.0f32), (44.0, 210.0)] {
+            let from = [floor[0] + side * 24.0, floor[1] + 4.0]
+            fx.dart(from, add(from, polar(90.0 - side * turn, long * size)), 26.0 * size, freeze + 0.35, Tint.ink(slot), 0.0)
+        }
+    }
+    if bounces {
+        let gush = Spray { count: force.count(8.0 + 12.0 * power), speed: force.speed(2600.0 + 1800.0 * power), spread: 14.0, radius: 12.0, tint: .None, slot }
+        fx.spray_in(floor, -90.0, gush, Timing.after(freeze))
+        fx.streaks(floor, -90.0, 12.0, 0.3 + 0.3 * power, slot, freeze)
+    }
+}
+
+/// Two strokes thrown back from the blow, on either side of it: they open away from where the victim goes.
+priv fn Effects.chevron(mut fx: Effects, at: [f32; 2], angle: f32, power: f32, slot: u8, freeze: f32) {
+    let long = 380.0 + 200.0 * power
+    for side in [-1.0f32, 1.0] {
+        let back = angle + 180.0 + side * 38.0
+        let from = add(at, polar(back, 50.0))
+        fx.dart(from, add(at, polar(back, long)), 40.0 + 16.0 * power, freeze + 0.14, Tint.ink(slot), 0.0)
+        fx.spray(at, back, Spray { count: 4, speed: 1300.0, spread: 8.0, radius: 9.0, tint: .None, slot })
+    }
+}

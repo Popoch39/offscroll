@@ -34,7 +34,7 @@ pub struct Kit {
     pub cleave: Option<Sound> = .None
     /// The same for a bell used as a hammer, held so it does not ring.
     pub clang: Sound = Sound.Splat
-    /// What a blow adds instead when it sends its victim down through the air.
+    /// What a meteor smash adds instead, on top of the body that all of them share.
     pub spike: Option<Sound> = .None
     /// The great bell tolls when a hit of this fighter will KO, and at no other time.
     pub knell: bool = false
@@ -189,6 +189,7 @@ const SCRIBE: Kit = Kit {
     blow: Sound.ScribePat,
     edge: Sound.ScribeEdge,
     clang: Sound.ScribePat,
+    spike: .Some(Sound.ScribeSpike),
     knell: false,
     shot_hit: .Some(Sound.ScribeSplash),
     charge: Sound.ScribeCharge,
@@ -274,6 +275,7 @@ const KING: Kit = Kit {
     edge: Sound.KingEdge,
     cleave: .Some(Sound.KingCleave),
     clang: Sound.KingBlow,
+    spike: .Some(Sound.KingSpike),
     knell: false,
     charge: Sound.KingCharge,
     release: Sound.KingRelease,
@@ -312,6 +314,7 @@ const DOCTOR: Kit = Kit {
     edge: Sound.NeedleEdge,
     cleave: .Some(Sound.NeedleCleave),
     clang: Sound.NeedleBlow,
+    spike: .Some(Sound.NeedleSpike),
     knell: false,
     charge: Sound.NeedleCharge,
     release: Sound.NeedleRelease,
@@ -353,6 +356,7 @@ const ROOF: Kit = Kit {
     blow: Sound.TileBlow,
     edge: Sound.TileEdge,
     clang: Sound.TileBlow,
+    spike: .Some(Sound.TileSpike),
     knell: false,
     charge: Sound.TileCharge,
     release: Sound.TileRelease,

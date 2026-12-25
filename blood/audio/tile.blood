@@ -245,6 +245,19 @@ priv fn tile_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             tile(mut t, 0.004, 1020.0, 0.5)
             t.finish(-15.5)
         }
+        .TileSpike => {
+            // The mallet comes down flat: one great tile that splits, then the roof slides after it, lower and lower.
+            let t = recipe(sound, take, rate, 1.1)
+            taiko(mut t, 0.0, 74.0 + 2.0 * n, 0.12, 0.2, 1.0)
+            t.drive(1.6)
+            tile(mut t, 0.0, 520.0 + 14.0 * n, 1.6)
+            tile(mut t, 0.009, 840.0, 1.1)
+            for i in 0..11u64 {
+                let u = i.to_f32() / 11.0
+                tile(mut t, 0.04 + 0.3 * u * (0.9 + 0.2 * t.unit()), 1350.0 - 760.0 * u, 0.75 * (1.0 - 0.6 * u))
+            }
+            t.finish(-13.5)
+        }
         .TileEdge => {
             let t = recipe(sound, take, rate, 0.45)
             // Four claws, a hair apart, through paper.

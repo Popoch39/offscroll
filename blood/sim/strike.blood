@@ -258,7 +258,14 @@ priv fn strike(data: GameData, stage: StageDef, mut state: MatchState, mut event
         state.fighters[v].reaction = reaction
         lethal = will_die(stage, state.fighters[v], victim_def)
     }
-    events.push(hit_event(hit, damage, force, angle_of(launch), lag, lethal))
+    let meteor: Meteor = if !thrown.meteor || hit.pulls || hit.source is .Projectile(_) {
+        .None
+    } else if thrown.grounded {
+        .Ground
+    } else {
+        .Air
+    }
+    events.push(hit_event(hit, damage, force, angle_of(launch), lag, lethal, meteor))
     freeze_source(mut state, hit.source, lag)
     echo(data, mut state, hit)
     sew(data, mut state, hit, damage, mut events)
@@ -294,7 +301,7 @@ priv fn resists(mut f: Fighter, hit: Hit, damage: f32, force: f32, lag: u16, mut
     if armored {
         events.push(.Armored { victim: hit.victim, at: hit.at })
     } else {
-        events.push(hit_event(hit, damage, 0.0, 0.0, lag, false))
+        events.push(hit_event(hit, damage, 0.0, 0.0, lag, false, .None))
     }
     true
 }
@@ -310,7 +317,7 @@ priv fn locked_down(mut f: Fighter, hit: Hit, damage: f32, force: f32, lag: u16,
     f.vel = vec2(hit.direction * force * LAUNCH_SPEED * JAB_LOCK_SLIDE, 0.0)
     f.hitlag = lag
     f.hitlag_total = lag
-    events.push(hit_event(hit, damage, force, 0.0, lag, false))
+    events.push(hit_event(hit, damage, force, 0.0, lag, false, .None))
     true
 }
 
@@ -419,7 +426,7 @@ priv fn launch_body(mut f: Fighter, thrown: Thrown, hit: Hit, force: f32) {
     }
 }
 
-priv fn hit_event(hit: Hit, damage: f32, force: f32, angle: f32, lag: u16, lethal: bool) -> Event {
+priv fn hit_event(hit: Hit, damage: f32, force: f32, angle: f32, lag: u16, lethal: bool, meteor: Meteor) -> Event {
     .Hit {
         attacker: hit.owner,
         victim: hit.victim,
@@ -431,6 +438,7 @@ priv fn hit_event(hit: Hit, damage: f32, force: f32, angle: f32, lag: u16, letha
         hitlag: lag,
         lethal,
         signed: hit.signed,
+        meteor,
     }
 }
 

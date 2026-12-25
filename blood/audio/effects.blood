@@ -54,6 +54,33 @@ priv fn blow_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             crack(mut t, 0.007, 2400.0, 0.9)
             t.finish(-9.5)
         }
+        .Meteor => {
+            // Dry first, with nothing under it for a hundredth of a second, then the floor of the world drops out.
+            let t = recipe(sound, take, rate, 1.5)
+            taiko(mut t, 0.01, 60.0 + n, 0.3, 0.1, 1.3)
+            sub(mut t, 0.01, 250.0, 44.0, 0.55, 2.2)
+            // The fall itself: a skin that slides down two octaves.
+            t.tone(Tone { at: 0.012, from: 560.0, to: 90.0, glide: 0.07, attack: 0.002, decay: 0.13, gain: 0.6 })
+            t.drive(2.1)
+            wood(mut t, 0.0, 640.0, 1.5)
+            crack(mut t, 0.0, 1700.0, 3.2)
+            crack(mut t, 0.006, 3300.0, 1.5)
+            t.air(Air { at: 0.02, path: [3800.0, 1300.0, 260.0], q: 1.3, length: 0.34, rise: 0.04, fall: 1.6, gain: 0.7 })
+            t.finish(-7.5)
+        }
+        .MeteorGround => {
+            // The same crack, then the slab: shorter, wider, and it leaves rubble.
+            let t = recipe(sound, take, rate, 1.4)
+            taiko(mut t, 0.01, 54.0 + n, 0.22, 0.5, 1.6)
+            sub(mut t, 0.01, 190.0, 46.0, 0.4, 2.2)
+            t.air(Air { at: 0.01, band: .Low, path: [1300.0, 420.0, 110.0], length: 0.3, rise: 0.03, fall: 1.8, gain: 1.2, grain: (0.8, 42.0) })
+            t.drive(2.2)
+            wood(mut t, 0.0, 640.0, 1.5)
+            crack(mut t, 0.0, 1700.0, 3.2)
+            crack(mut t, 0.012, 900.0, 1.8)
+            t.crackle(0.03, 0.4, 34, (420.0, 2600.0), 0.5)
+            t.finish(-7.5)
+        }
         .Splat => {
             let t = recipe(sound, take, rate, 0.5)
             let size = 0.35 + 0.14 * n

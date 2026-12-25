@@ -14,7 +14,7 @@ const TWINS: [f32; 4] = [1.0, 0.92, 1.08, 0.85]
 
 priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: sim.Event) {
     match event {
-        .Hit { attacker, victim, at, damage, knockback, effect, lethal, signed, .. } => {
+        .Hit { attacker, victim, at, damage, knockback, effect, lethal, signed, meteor, .. } => {
             let shape = Shape { pitch: fighter_size(data, state, attacker).sqrt(), pan: side_of(data, state, at) }
             if damage <= 0.0 {
                 emit(mut c, .Gust, Shape { gain: 0.6, ..shape })
@@ -29,7 +29,7 @@ priv fn hear(mut c: Control, data: sim.GameData, state: sim.MatchState, event: s
             let bell: Option<u8> = if knell { .Some(attacker) } else { .None }
             let fresh = count_hit(mut c, state, attacker, victim)
             let part = part_of(c, data, state, attacker, victim, damage)
-            hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker, victim), bell, part)
+            hear_hit(mut c, shape, power, effect, lethal, touch_of(data, state, attacker, meteor), bell, part, meteor)
             hurt(mut c, data, state, victim, power, lethal)
             // A finishing hit has its own ending.
             if !lethal && fresh {
@@ -368,16 +368,13 @@ priv struct Touch {
 priv fn own_touch(s: Sound) -> Touch { Touch { blow: s, edge: s, cleave: s, clang: s, own: true } }
 
 /// A limb stops when it connects. Its owner goes on moving when a projectile does.
-priv fn touch_of(data: sim.GameData, state: sim.MatchState, attacker: u8, victim: u8) -> Touch {
+priv fn touch_of(data: sim.GameData, state: sim.MatchState, attacker: u8, meteor: sim.Meteor) -> Touch {
     let kit = kit_of(data, state, attacker)
     let i = attacker.to_u64()
-    let v = victim.to_u64()
+    if meteor != .None && kit.spike is .Some(s) { return own_touch(s) }
     if i < sim.MAX_FIGHTERS {
         if state.fighters[i].hitlag == 0 && !throwing(data, state, attacker) {
             if kit.shot_hit is .Some(s) { return own_touch(s) }
-        }
-        if v < sim.MAX_FIGHTERS && state.fighters[v].meteor {
-            if kit.spike is .Some(s) { return own_touch(s) }
         }
     }
     Touch {
@@ -389,7 +386,8 @@ priv fn touch_of(data: sim.GameData, state: sim.MatchState, attacker: u8, victim
     }
 }
 
-/// A hit is a body chosen by its power, plus a layer for its effect. `bell` is the owner of the bell that tolls.
+/// A hit is a body chosen by its power, plus a layer for its effect. `bell` is the owner of the bell that tolls. Every
+/// meteor smash has the same body, whoever strikes, so that it is known without looking.
 priv fn hear_hit(
     mut c: Control,
     plain: Shape,
@@ -399,11 +397,12 @@ priv fn hear_hit(
     touch: Touch,
     bell: Option<u8>,
     part: Part,
+    meteor: sim.Meteor,
 ) {
     let shape = Shape { lethal, ..plain }
     let size = shape.pitch
     let power = if part == .Last { power.max(LAST_POWER) } else { power }
-    let linked: Option<u16> = if part is .Link(n) && !lethal { .Some(n) } else { .None }
+    let linked: Option<u16> = if part is .Link(n) && !lethal && meteor == .None { .Some(n) } else { .None }
     if bell is .Some(owner) {
         // One note whatever the hit, in tune with the music, which almost stops to let it ring.
         let pan = shape.pan * 0.5
@@ -413,6 +412,14 @@ priv fn hear_hit(
     let room: f32 = if bell.is_some() { 0.7 } else { 1.0 }
     if lethal {
         emit(mut c, .Finish, Shape { gain: room, pan: shape.pan * 0.5, duck: 0.65, ..shape })
+    }
+    if meteor != .None {
+        let body: Sound = if meteor == .Ground { .MeteorGround } else { .Meteor }
+        // Under the finishing hit, which keeps the last word.
+        let gain: f32 = if lethal { 0.95 * room } else if meteor == .Ground { 0.88 } else { 1.0 }
+        emit(mut c, body, Shape { gain, pitch: 1.0, pan: shape.pan * 0.7, duck: 0.55, ..shape })
+    } else if lethal {
+        // The finishing hit is the body.
     } else if linked is .Some(n) {
         emit(mut c, .HitLight, Shape { gain: LINK_GAIN, pitch: size * ROLL[n.to_u64() % ROLL.len], ..shape })
     } else {

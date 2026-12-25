@@ -1,6 +1,8 @@
 namespace game
 
-priv fn blow(attacker: u8, victim: u8, damage: f32, lethal: bool) -> sim.Event {
+priv fn blow(attacker: u8, victim: u8, damage: f32, lethal: bool) -> sim.Event { spike(attacker, victim, damage, lethal, .None) }
+
+priv fn spike(attacker: u8, victim: u8, damage: f32, lethal: bool, meteor: sim.Meteor) -> sim.Event {
     sim.Event.Hit {
         attacker,
         victim,
@@ -12,6 +14,7 @@ priv fn blow(attacker: u8, victim: u8, damage: f32, lethal: bool) -> sim.Event {
         hitlag: 12,
         lethal,
         signed: false,
+        meteor,
     }
 }
 
