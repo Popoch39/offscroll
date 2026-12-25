@@ -17,3 +17,24 @@ test "names and numbers are found" {
     }
     assert e.why.contains("Zibel, Ghanta, Brame")
 }
+
+test "the pictures of a release need no cache, and say what to do when they are damaged" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let text = "(size: (128, 128), padding: 16, pages: [\"0\"], parts: {})"
+        let atlas = draw.Atlas.parse(text)?
+        std.sys.Fs.make_dir_all("/game/assets")?
+        std.sys.Fs.write("/game/assets/atlas.ron", std.bytes.of_str(text))?
+        render.Image { size: [128, 128], rgba: Vec.filled(128 * 128 * 4, 90u8) }.write_png("/game/assets/0")?
+        pack_atlas("/game/assets")?
+        std.sys.Fs.remove("/game/assets/0")?
+        let _ = load_atlas(atlas, "/game", .Some("/cache"))?
+        assert !std.sys.Fs.exists("/cache")?
+
+        std.sys.Fs.write("/game/assets/atlas.bin", [1, 2, 3])?
+        let .Err(cut) = try load_atlas(atlas, "/game", .Some("/cache")) else { return assert false }
+        assert cut.why.contains("unpack the download again")
+        std.sys.Fs.remove("/game/assets/atlas.bin")?
+        let .Err(gone) = try load_atlas(atlas, "/game", .Some("/cache")) else { return assert false }
+        assert gone.why.contains("unpack the download again")
+    }
+}

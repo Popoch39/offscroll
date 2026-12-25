@@ -208,6 +208,33 @@ priv fn compressed(t: Tile) -> Vec<u8> {
     out
 }
 
+/// The file of a release, which carries it instead of the pages.
+priv const PACKED: str = "atlas.bin"
+
+/// Compresses the pages of an assets folder into one file beside them. Only for a folder that players get: once there,
+/// the file comes before the pages.
+pub fn AtlasImage.pack_folder(atlas: draw.Atlas, directory: str) needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let file = pack(AtlasImage.load(atlas, directory)?, layout_key(directory)?)
+    std.sys.Fs.write_atomic(std.path.join(directory, PACKED), file) catch { e => fail Error.Image("$e") }
+}
+
+/// The file of `pack_folder`, or nothing in a folder without one. There is no way back to the pages from a file that
+/// does not suit: the ones beside it, if any, were left by an older version.
+pub fn AtlasImage.load_packed(atlas: draw.Atlas, directory: str) -> Option<AtlasImage> needs { std.sys.Fs } fails { Error } {
+    let path = std.path.join(directory, PACKED)
+    let there = std.sys.Fs.exists(path) catch { e => fail Error.Image("$e") }
+    if !there { return .None }
+    let bytes = std.sys.Fs.read(path) catch { e => fail Error.Image("$e") }
+    let image = unpack(atlas, layout_key(directory)?, bytes)
+    if image.is_none() { fail Error.Image("$path is damaged or comes from another version") }
+    image
+}
+
+/// Follows the text of `atlas.ron`, where `tools/package.sh` also writes the checksums of the pages.
+priv fn layout_key(directory: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    std.hash.wyhash(std.sys.Fs.read(std.path.join(directory, "atlas.ron")) catch { e => fail Error.Image("$e") }, 0)
+}
+
 /// How many mip levels keep neighbours apart. Parts are 2 * padding texels from each other, a quad may reach one
 /// pixel out of its part, and filtering reads up to one and a half texels further.
 priv fn mip_levels(atlas: draw.Atlas) -> u32 {
