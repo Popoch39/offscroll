@@ -255,7 +255,9 @@ void gpu_write_texture(WGPUQueue queue, WGPUTexture texture, uint32_t layer, con
 bool gpu_write_tiles(WGPUDevice device, WGPUQueue queue, WGPUTexture texture, uint32_t side, const uint64_t *places,
                      size_t count, const uint8_t *blocks, size_t size) {
     if (count == 0) return true;
-    WGPUBuffer buffer = gpu_buffer(device, "tiles", size, WGPUBufferUsage_CopySrc, true);
+    // Without MapWrite, wgpu fills a staging buffer and copies it to a second one on the GPU. That one does not fit beside
+    // the atlas in the first 128 MB wgpu reserves, so it reserves 256 MB more, which the vertices then hold for good.
+    WGPUBuffer buffer = gpu_buffer(device, "tiles", size, WGPUBufferUsage_CopySrc | WGPUBufferUsage_MapWrite, true);
     void *to = wgpuBufferGetMappedRange(buffer, 0, size);
     if (to) memcpy(to, blocks, size);
     wgpuBufferUnmap(buffer);
