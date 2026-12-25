@@ -35,6 +35,31 @@ test "a kept atlas comes back, unless the pages changed or the file is damaged" 
     }
 }
 
+test "a packed folder needs no page, and refuses a file that is not its own" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let atlas = draw.Atlas.parse(SMALL)?
+        std.sys.Fs.make_dir_all("/a")?
+        std.sys.Fs.write("/a/atlas.ron", std.bytes.of_str(SMALL))?
+        for name in ["0", "1"] { Image { size: [256, 128], rgba: Vec.filled(256 * 128 * 4, 90u8) }.write_png("/a/$name")? }
+        assert AtlasImage.load_packed(atlas, "/a")?.is_none()
+        let made = AtlasImage.load(atlas, "/a")?
+        AtlasImage.pack_folder(atlas, "/a")?
+        for name in ["0", "1"] { std.sys.Fs.remove("/a/$name")? }
+        let .Some(back) = AtlasImage.load_packed(atlas, "/a")? else { return assert false }
+        assert back.places == made.places && back.blocks() == made.blocks()
+
+        let file = std.sys.Fs.read("/a/atlas.bin")?
+        for length in [0u64, 100, file.len() - 1] {
+            std.sys.Fs.write("/a/atlas.bin", file.slice(0, length))?
+            assert (try AtlasImage.load_packed(atlas, "/a")).is_err()
+        }
+        // The same layout around other pictures: only the checksums differ.
+        std.sys.Fs.write("/a/atlas.bin", file)?
+        std.sys.Fs.write("/a/atlas.ron", std.bytes.of_str("$SMALL// 1 2 0"))?
+        assert (try AtlasImage.load_packed(atlas, "/a")).is_err()
+    }
+}
+
 test "a kept atlas is read without a second copy, and made again when it is damaged" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks } {
         let folder = std.r#test.TempDir.with_prefix("atlas")?

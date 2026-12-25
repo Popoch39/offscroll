@@ -10,6 +10,7 @@ test "reads every mode" {
     assert read_cli("--bench-offscreen --bench 5")?.mode == Mode.Bench { seconds: 5, offscreen: true }
     assert read_cli("--replay a.inkr --windowed")?.mode == Mode.Replay("a.inkr")
     assert read_cli("--identity")?.mode == Mode.Identity
+    assert read_cli("--pack-atlas dist/assets")?.mode == Mode.PackAtlas("dist/assets")
     let shot = read_cli("--screenshot a.png --scene match --tick 300 --size 1280x720")?
     assert shot.size == [1280, 720]
     assert shot.mode == Mode.Screenshot { path: "a.png", scene: "match", tick: .Some(300), lineup: .None }
@@ -44,6 +45,7 @@ test "refuses nonsense" {
         "--bench",
         "--bench soon",
         "--bench 0",
+        "--pack-atlas",
         "--size 12",
         "--scene title",
         "--tick 4",

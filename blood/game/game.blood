@@ -29,6 +29,7 @@ priv fn follow_options(options: CliOptions) needs { System, platform.Sdl, render
         .Help => print_text(HELP),
         .ListScenes => print_text("${scene_list("\n")}\n"),
         .Identity => print_identity()?,
+        .PackAtlas(folder) => pack_atlas(folder)?,
         .Screenshot { path, scene, tick, lineup } => screenshot(path, scene, tick, lineup, options.size)?,
         .Bench { seconds, offscreen } => if offscreen { bench_offscreen(seconds, options.size)? } else { run(options)? },
         _ => run(options)?,
