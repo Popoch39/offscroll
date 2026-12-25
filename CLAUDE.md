@@ -13,11 +13,14 @@ cd blood                                    # every command runs from here
 blood build game.main -o out/game           # then out/game: run the game, check a change
 blood check && blood lint
 blood test sim --release --timeout 400      # tests of one package; without a name, all of them
-out/game --bench 20                         # only to measure frame times
+../tools/bench.sh                           # only to measure frame times: 1% lows without a window
 ```
 
 - **`blood build` optimises by default** and rebuilds in about two seconds, so there is one build for playing, checking and measuring. `--dev` does not optimise: never report frame times from it.
 - **Test with `--release`**: in a dev build, the tests that play whole matches exceed the 30 s limit of `blood test`.
+- **Several sessions share this machine.** Measure with `tools/bench.sh`, never with a loop of your own around `--bench`:
+  it waits for a quiet machine, runs one benchmark at a time and redoes a disturbed one. From the root, `make build`,
+  `make check` and `make test PKG=sim` run the commands above, but never start during a benchmark: prefer them.
 - Once per clone: `tools/fetch_wgpu.sh` and `blood pkg fetch`.
 
 ## Commits and releases
