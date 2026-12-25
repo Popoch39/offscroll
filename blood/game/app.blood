@@ -398,6 +398,17 @@ pub fn App.focus_lost(mut app: App) {
     app.unfocused = app.leaving.is_some()
 }
 
+/// Frames per second when the player works in another window: a menu still moves, for little.
+priv const ASIDE: u32 = 60
+
+/// The frame limit to follow, 0 for none. A match that runs without the focus is online, or a replay someone watches: it
+/// keeps the player's.
+pub fn App.frame_limit(app: App) -> u32 {
+    let chosen = app.shared.store.settings.video.frame_limit
+    if app.shared.devices.focused || app.page.reads_ticks() { return chosen }
+    if chosen == 0 { ASIDE } else { std.num.min(chosen, ASIDE) }
+}
+
 pub fn App.draw(mut app: App, mut list: draw.DrawList, size: [f32; 2], dt: f32) needs { std.sys.Net } {
     app.page.draw(app.shared, mut list, Canvas { size, age: app.age, clock: app.clock, dt })
     overlay(mut list)

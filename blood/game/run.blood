@@ -12,7 +12,12 @@ priv fn read_window(mut devices: Devices) needs { platform.Sdl, std.sys.Stdio } 
     while platform.poll() is .Some(event) {
         match event {
             .Quit | .CloseRequested => { devices.asked.quit = true },
-            .FocusLost | .Minimized => { devices.asked.focus_lost = true },
+            .FocusGained => { devices.focused = true },
+            .FocusLost => {
+                devices.focused = false
+                devices.asked.focus_lost = true
+            },
+            .Minimized => { devices.asked.focus_lost = true },
             .EnterFullscreen | .LeaveFullscreen => { devices.asked.resized = true },
             .KeyDown { scancode: code, alt, repeat } => {
                 let wanted = code == scancode.F11 || (code == scancode.RETURN && alt)
@@ -208,7 +213,7 @@ priv fn loop_window(
     let begin: Option<u64> = .None
     let typing = false
     while !app.quit && !app.shared.devices.asked.quit {
-        limiter.wait(if bench.is_some() { 0 } else { app.shared.store.settings.video.frame_limit })
+        limiter.wait(if bench.is_some() { 0 } else { app.frame_limit() })
         let ready = match (try display.acquire()) {
             .Ok(ready) => ready,
             .Err(.DeviceLost) => {
