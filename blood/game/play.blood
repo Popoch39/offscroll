@@ -107,8 +107,9 @@ pub fn Play.online(shared: Shared) -> Play {
 /// Everything training mode can show.
 pub fn Play.show_boxes(mut p: Play) {
     if p.training is .Some(options) {
-        options.boxes = true
-        p.training = .Some(options)
+        let shown = options
+        shown.boxes = true
+        p.training = .Some(shown)
     }
 }
 
