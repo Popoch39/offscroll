@@ -359,8 +359,9 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
     // Some clips turn the body themselves, others start on the new side. Halfway between two sides a body is
     // edge-on, which hides it, so the old pose always joins the side the new one is on.
     if (turned || fresh) && a.fade is .Some(fade) && side(fade.from) * side(a.pose) < 0.0 {
-        fade.from.turn_around()
-        a.fade = .Some(fade)
+        let turned_fade = fade
+        turned_fade.from.turn_around()
+        a.fade = .Some(turned_fade)
     }
     if a.fade is .Some(fade) {
         let t = fade_share(m.tick.wrapping_sub(fade.start), alpha, fade.ticks, fade.at_once)
