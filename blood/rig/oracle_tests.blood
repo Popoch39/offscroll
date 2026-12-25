@@ -122,7 +122,7 @@ test "every clip of every fighter keeps its bits" {
     provide { std.sys.Host } {
         assert fingerprints("zibel")? == [0x3233_8362_e5d8_50fd, 0x78df_621e_711c_717b, 0xf64c_c9ba_8105_79ec]
 
-        assert fingerprints("ghanta")? == [0xbc80_f9e4_df1d_4ebd, 0xbd63_9367_ae69_5eb0, 0xf8e3_2c13_24ae_d2bb]
+        assert fingerprints("ghanta")? == [0x40f8_c265_6555_1526, 0xb0f7_3e9d_b8c9_187f, 0xdf7e_69ff_7753_474c]
 
         assert fingerprints("istra")? == [0xe8a1_aa21_bc51_f046, 0x64dd_a99b_2e35_9465, 0xef85_a663_9003_54d4]
 

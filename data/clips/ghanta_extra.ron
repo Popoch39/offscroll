@@ -826,17 +826,17 @@
                 (40, (like: "stand", nA: -301, bA: -270)),
             ],
         ),
-        // A stomp: the knee comes up to the chest and the whole ferry goes down with the hoof. Her back stays clear of the leg,
-        // which lands straight and far in front of the skirt before the weight bends it.
+        // A stomp: the knee comes up to the chest and the whole ferry drops onto the hoof, which lands in front of the skirt.
+        // Her head stays up, to leave the victim in sight.
         "tilt_down": (
-            len: 29, active: [(9, 11)], fx: [(9, "splinter", 1), (24, "scuff", 0.4)], trail: [(pt: "foot", t: (6, 9.6), w: 72, ink: true, rate: 3)],
+            len: 29, active: [(9, 11)], fx: [(9, "splinter", 1.5), (9, "scuff", 1), (24, "scuff", 0.4)], trail: [(pt: "foot", t: (6, 9.6), w: 72, ink: true, rate: 3)],
             keys: [
                 (3, (px: -100, py: -312, body: -82, headAng: 22, lx: 70, ly: -170, la: 6, nA: 104, nR: 0.56, bp: 0, bo: 1, bA: 124, rl: 60, fA: 6, fR: 0.72, cape: 6, face: "headGrit"), out),
                 (6.4, (px: -114, py: -344, body: -106, nx: 104, ny: -50, headAng: -8, lx: 200, ly: -336, la: -38, rx: -10, nA: 146, bA: 164, fA: -60, fR: 0.9, cape: -20, sy: 1.06, sx: 0.98), out2),
-                (8.7, (px: -6, py: -238, body: -100, nx: 112, ny: -30, headAng: 24, lx: 244, ly: -32, la: 0, rx: -150, ry: -50, ra: 30, nA: 168, nR: 0.86, bA: 184, rl: 76, fA: 26, fR: 0.8, cape: 40, tail: 150, sy: 0.97, sx: 1.02, face: "headRoar"), in),
-                (11, (px: 4, py: -232, body: -94, headAng: 30, bA: 192)),
-                (14, (px: 18, py: -240, body: -80, headAng: 30, sy: 0.99, sx: 1, bA: 180, cape: 24)),
-                (16, (px: 6, py: -266, body: -60, ry: -36, ra: 6, nA: 126, nR: 0.6, bA: 140, cape: 12, face: "headGrit")),
+                (8.7, (px: -16, py: -244, body: -66, nx: 124, ny: -14, headAng: 2, lx: 244, ly: -32, la: 0, rx: -190, ry: -40, ra: 26, nA: 150, nR: 0.86, bA: 184, rl: 76, fA: 196, fR: 0.86, cape: 58, tail: 168, sy: 0.95, sx: 1.04, face: "headRoar"), in),
+                (11, (px: 6, py: -228, body: -56, headAng: 12, bA: 194, sy: 0.93, sx: 1.05)),
+                (14, (px: 4, py: -236, body: -58, headAng: 18, sy: 0.98, sx: 1.01, bA: 180, cape: 30)),
+                (16, (px: -6, py: -258, body: -58, ry: -36, ra: 6, nA: 126, nR: 0.6, bA: 140, cape: 14, sy: 1, sx: 1, face: "headGrit")),
                 (19, (px: -50, py: -304, lx: 60, ly: -70, la: 10, rx: 60, bA: 110), io),
                 (23.5, (px: -62, py: -312, lx: -150, ly: -32, la: 0, rx: 86, bo: 0, bp: 1, bA: 90, nA: 56, nR: 0.53, fA: 58, cape: 14, sy: 1), io),
                 (29, (like: "stand")),
