@@ -28,7 +28,7 @@ priv fn run(
     showings: u64,
 ) needs { render.Gpu, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { content.Error, render.Error, std.sys.IoError } {
     let data = content.load("..")?
-    let pages = render.AtlasImage.load(data.atlas, "../assets")?
+    let pages = tool_render_scene.pages(data.atlas, "../assets")?
     let instance = render.Instance.from_env()
     defer (move instance).destroy()
     let renderer = render.Renderer.new(instance, .None, SIZE, pages)?

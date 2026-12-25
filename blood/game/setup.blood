@@ -28,7 +28,7 @@ pub fn load_atlas(atlas: draw.Atlas, root: str, cache: Option<str>) -> render.At
     }
     // Without the folder nothing is kept, and the next launch compresses again.
     let _ = try std.sys.Fs.make_dir_all(dir)
-    render.AtlasImage.load_kept(atlas, folder, join_path(dir, "atlas.bin")) catch { e => fail Failure { why: e.message() } }
+    render.AtlasImage.load_kept(atlas, folder, dir) catch { e => fail Failure { why: e.message() } }
 }
 
 /// A number, or a title whatever its case.

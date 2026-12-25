@@ -9,9 +9,11 @@ const TILE_ROW: u64 = 256
 /// "INKATLAS".
 priv const MAGIC: u64 = 0x5341_4c54_414b_4e49
 /// Change it with anything here or in `bc7.blood` that gives other bytes.
-priv const VERSION: u64 = 2
-/// Words before the table of tiles.
-priv const HEAD: u64 = 7
+priv const VERSION: u64 = 3
+/// Words after the table of tiles.
+priv const TAIL: u64 = 8
+/// Atlases kept side by side: copies of the game with other pictures take turns on a development machine.
+priv const KEPT: u64 = 3
 
 /// The pages of an atlas with their smaller levels, compressed and ready to upload.
 pub struct AtlasImage {
@@ -47,62 +49,84 @@ pub fn AtlasImage.load(atlas: draw.Atlas, directory: str) -> AtlasImage needs { 
     AtlasImage.from_pages(atlas, move pages)?
 }
 
-/// Like `load`, but compresses only once: `kept` is a file for the result, made again when the pages change.
+/// Like `load`, but compresses only once: the result stays in the folder `kept`, under a name that follows what the pages
+/// hold. Copies of the game with the same pictures share it, whatever the dates of their files.
 pub fn AtlasImage.load_kept(atlas: draw.Atlas, directory: str, kept: str) -> AtlasImage needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
     let key = pages_key(atlas, directory)
-    if (try std.sys.Fs.read(kept)) is .Ok(bytes) { if unpack(atlas, key, bytes) is .Some(image) { return image } }
+    let path = std.path.join(kept, "atlas-$key.bin")
+    match move (try std.sys.Fs.read(path)) {
+        .Ok(bytes) => { if move unpack(atlas, key, move bytes) is .Some(image) { return image } },
+        .Err(_) => {},
+    }
     let image = AtlasImage.load(atlas, directory)?
-    if (try std.sys.Fs.write_atomic(kept, pack(image, key))) is .Err(_) {
+    make_room(kept)
+    if (try std.sys.Fs.write_atomic(path, pack(image, key))) is .Err(_) {
         // The next launch compresses again.
     }
     image
 }
 
-/// Changes when a page is written again.
+/// Changes with any byte of a page, and with `VERSION`.
 priv fn pages_key(atlas: draw.Atlas, directory: str) -> u64 needs { std.sys.Fs } {
-    let key: u64 = 0xcbf2_9ce4_8422_2325
+    let key = VERSION
     for name in atlas.pages() {
-        if (try std.sys.Fs.stat(std.path.join(directory, name))) is .Ok(s) {
-            for word in [s.len, s.modified.ns.to_u64()] {
-                key = (key ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29)
-            }
-        }
+        if (try std.sys.Fs.read(std.path.join(directory, name))) is .Ok(bytes) { key = std.hash.wyhash(bytes, key) }
     }
     key
 }
 
-priv fn head_of(a: AtlasImage, key: u64) -> [u64; 7] {
-    [MAGIC, VERSION, key, a.texels[0].to_u64() << 32 | a.texels[1].to_u64(), a.layers.to_u64(), a.levels.to_u64(), a.places.len()]
+/// Removes the oldest atlases until one more can be kept.
+priv fn make_room(kept: str) needs { std.sys.Fs } {
+    let .Ok(entries) = (try std.sys.Fs.list(kept)) else { return }
+    let old: Vec<(u64, str)> = []
+    for e in entries {
+        if !(e.name.starts_with("atlas-") && e.name.ends_with(".bin")) { continue }
+        let path = std.path.join(kept, e.name)
+        if (try std.sys.Fs.stat(path)) is .Ok(s) { old.push((s.modified.ns.to_u64(), path)) }
+    }
+    old.sort()
+    for i in 0..(old.len() + 1).saturating_sub(KEPT) {
+        // Another process may have removed it first, or may still read it.
+        let _ = try std.sys.Fs.remove(old[i].1)
+    }
 }
 
+/// `content` is a hash of everything before it: the blocks, the table and its length.
+priv fn tail_of(a: AtlasImage, key: u64, content: u64) -> [u64; 8] {
+    let texels = a.texels[0].to_u64() << 32 | a.texels[1].to_u64()
+    [a.places.len(), content, a.levels.to_u64(), a.layers.to_u64(), texels, key, VERSION, MAGIC]
+}
+
+/// The blocks come first, so that reading the file gives them without a copy.
 priv fn pack(a: AtlasImage, key: u64) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity((HEAD + a.places.len()) * 8 + a.blocks.len())
-    for word in head_of(a, key) { out.push_u64_le(word) }
-    for place in a.places { out.push_u64_le(place) }
+    let out: Vec<u8> = Vec.with_capacity(a.blocks.len() + (a.places.len() + TAIL) * 8)
     out.append_copy(a.blocks)
+    for place in a.places { out.push_u64_le(place) }
+    out.push_u64_le(a.places.len())
+    let tail = tail_of(a, key, std.hash.wyhash(out, 0))
+    for i in 1..TAIL { out.push_u64_le(tail[i]) }
     out
 }
 
-/// `.None` for a file that `pack` did not make from these pages.
-priv fn unpack(atlas: draw.Atlas, key: u64, bytes: [u8]) -> Option<AtlasImage> {
-    if bytes.len() < HEAD * 8 { return .None }
-    let count = std.bytes.load_u64_le(bytes, (HEAD - 1) * 8)
-    if count > bytes.len() / TILE_BYTES { return .None }
-    let blocks = (HEAD + count) * 8
-    if bytes.len() < blocks { return .None }
-    let tiles: u64 = 0
-    for i in 0..count { tiles += std.bytes.load_u64_le(bytes, (HEAD + i) * 8) & 0xffff }
-    if bytes.len() != blocks + tiles * TILE_BYTES { return .None }
+/// `.None` for a file that `pack` did not make from these pages, or that was damaged since.
+priv fn unpack(atlas: draw.Atlas, key: u64, move bytes: Vec<u8>) -> Option<AtlasImage> {
+    if bytes.len() < TAIL * 8 { return .None }
+    let tail = bytes.len() - TAIL * 8
+    let count = std.bytes.load_u64_le(bytes, tail)
+    if count > tail / 8 { return .None }
+    let table = tail - count * 8
     let out = AtlasImage {
         texels: atlas.size(),
         layers: atlas.pages().len().to_u32(),
         levels: mip_levels(atlas),
         places: Vec.with_capacity(count),
-        blocks: bytes[blocks..].to_vec(),
+        blocks: [],
     }
-    for i in 0..count { out.places.push(std.bytes.load_u64_le(bytes, (HEAD + i) * 8)) }
-    let head = head_of(out, key)
-    for i in 0..HEAD { if std.bytes.load_u64_le(bytes, i * 8) != head[i] { return .None } }
+    for i in 0..count { out.places.push(std.bytes.load_u64_le(bytes, table + i * 8)) }
+    let expected = tail_of(out, key, std.hash.wyhash(bytes.view_of()[..tail + 8], 0))
+    for i in 0..TAIL { if std.bytes.load_u64_le(bytes, tail + i * 8) != expected[i] { return .None } }
+    bytes.truncate(table)
+    out.blocks = move bytes
     .Some(out)
 }
 

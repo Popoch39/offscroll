@@ -96,10 +96,12 @@ The game is on screen in about 130 ms. What makes it so, in `game.run_window`:
   Linux the search for controllers. `Renderer.open` then brings the atlas into the studio.
 - Behind the first page: the sounds, the fingerprint that replays carry, then the reference matches that online play compares
   (0.1 s). The sound is silent until `audio.deliver`.
-- `cache_dir()` keeps two files that the game can always make again. `atlas.bin` (30 MB) holds the pages compressed to BC7,
-  without their empty tiles, and follows the size and date of the PNG files. `sounds.bin` (90 MB) holds every sound, is
-  mapped rather than read, and follows the executable. The first launch of a build makes both, which takes about a second
-  of all cores, and plays no sound for the first half second.
+- `cache_dir()` keeps files that the game can always make again. `atlas-<key>.bin` (47 MB) holds the pages compressed to
+  BC7, without their empty tiles. The key follows what the PNG files hold, so all the copies of the source with the same
+  pictures share one file, and the picture tools read it too (`tool_render_scene.pages`). The last three written are kept.
+  `sounds.bin` (90 MB) holds every sound, is mapped rather than read, and follows the executable. The first launch of a
+  build makes the sounds, and the first with new pictures the atlas: about a second of all cores, and no sound for the first
+  half second.
 - A change to `render/bc7.blood` or `render/atlas_image.blood` that gives other bytes needs another `VERSION` there.
 
 The graphics card must read BC7, as every desktop one does. Vulkan is tried alone first, except on macOS: loading OpenGL

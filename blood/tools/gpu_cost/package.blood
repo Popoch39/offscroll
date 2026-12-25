@@ -8,5 +8,6 @@ Package {
         Dep { name: "ai" }
         Dep { name: "view" }
         Dep { name: "render", allow_ffi: true }
+        Dep { name: "tool_render_scene" }
     ]
 }

@@ -27,11 +27,37 @@ test "a kept atlas comes back, unless the pages changed or the file is damaged" 
         let atlas = draw.Atlas.parse(SMALL)?
         let image = small_atlas(atlas)?
         let file = pack(image, 7)
-        let .Some(back) = unpack(atlas, 7, file) else { return assert false }
+        let .Some(back) = unpack(atlas, 7, file.clone()) else { return assert false }
         assert back.places == image.places && back.blocks == image.blocks
-        assert unpack(atlas, 8, file).is_none()
-        assert unpack(atlas, 7, file.view_of()[..file.len() - 1]).is_none()
+        assert unpack(atlas, 8, file.clone()).is_none()
+        assert unpack(atlas, 7, file.view_of()[..file.len() - 1].to_vec()).is_none()
         assert unpack(atlas, 7, []).is_none()
+        // One wrong byte anywhere.
+        for at in [0u64, image.blocks.len(), file.len() - TAIL * 8, file.len() - 1] {
+            let damaged = file.clone()
+            damaged[at] = damaged[at] ^ 1
+            assert unpack(atlas, 7, move damaged).is_none()
+        }
+    }
+}
+
+test "the kept atlas follows what the pages hold, and the oldest ones go" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        let atlas = draw.Atlas.parse("(size: (64, 64), padding: 16, pages: [\"0.png\"], parts: {})")?
+        std.sys.Fs.make_dir_all("/kept")?
+        for shade in 1..=5u8 {
+            // The same picture in two folders, as in two copies of the source.
+            for folder in ["/one", "/two"] {
+                std.sys.Fs.make_dir_all(folder)?
+                Image { size: [64, 64], rgba: Vec.filled(64 * 64 * 4, shade) }.write_png("$folder/0.png")?
+            }
+            let first = AtlasImage.load_kept(atlas, "/one", "/kept")?
+            let count = std.sys.Fs.list("/kept")?.len()
+            let second = AtlasImage.load_kept(atlas, "/two", "/kept")?
+            assert first.blocks == second.blocks && first.places == second.places
+            assert count == std.num.min(shade.to_u64(), KEPT)
+            assert std.sys.Fs.list("/kept")?.len() == count
+        }
     }
 }
 
