@@ -15,11 +15,34 @@ enum Strike {
     Grab, ThrowForward, ThrowBack, ThrowUp, ThrowDown, Pummel,
 }
 
+/// Where the quills go before the first hit: thrown behind, as far behind as they fly, over the head of the victim, or
+/// the first one left in the sky by Lifeline and the others behind.
+@derive(Copy, Eq, std.arena.Ordinal)
+enum Bed { Behind, Far, Beyond, Sky }
+
+/// The words of the trial, for one quill and for several.
+fn Bed.describe(b: Bed, plant: u8) -> str {
+    match b {
+        .Behind => if plant == 1 { "plant a quill behind" } else { "plant $plant quills behind" },
+        .Far => if plant == 1 { "plant a quill far behind" } else { "plant $plant quills far behind" },
+        .Beyond => if plant == 1 { "throw a quill over their head" } else { "throw $plant quills over their head" },
+        .Sky => if plant == 1 { "hang a quill in the sky" } else { "hang a quill in the sky, plant ${plant - 1} behind" },
+    }
+}
+
+/// The one that the words of a route ask for.
+fn Bed.read(how: str) -> Bed {
+    if how.contains("sky") { .Sky } else if how.contains("over their head") { .Beyond } else if how.contains("far behind") { .Far } else { .Behind }
+}
+
 /// How to get from one hit to the next.
 @derive(Copy)
 struct Way {
-    /// Quills thrown behind before anything else, to be pulled back through the victim.
+    /// Quills left on the stage before anything else, to be pulled back through the victim.
     plant: u8 = 0
+    bed: Bed = Bed.Behind
+    /// Keeps attack held up to this last move of the string that has just hit.
+    until: Option<u8> = .None
     /// Still in the air after a hit: comes down first, as fast as it can.
     land: bool = false
     /// Ticks of dash toward the victim.
@@ -35,13 +58,16 @@ struct Way {
     wait: u16 = 0
     /// Stick held toward the victim in the air.
     drift: f32 = 1.0
+    /// Ticks a smash is held.
+    held: u16 = 0
     strike: Strike
 }
 
 /// What a player has to know of it, such as "Dash, short hop".
 fn Way.describe(w: Way, flies: bool) -> str {
     let parts: Vec<str> = []
-    if w.plant > 0 { parts.push(if w.plant == 1 { "plant a quill behind" } else { "plant ${w.plant} quills behind" }) }
+    if w.plant > 0 { parts.push(w.bed.describe(w.plant)) }
+    if w.until.is_some() { parts.push("finish the string") }
     if w.land && flies { parts.push("land") }
     if w.chase > 0 { parts.push(if w.settle { "dash, stop" } else { "dash" }) }
     if w.turn { parts.push("turn around") }
@@ -51,6 +77,7 @@ fn Way.describe(w: Way, flies: bool) -> str {
         .Full => parts.push("full hop"),
     }
     if w.second.is_some() { parts.push("double jump") }
+    if w.held > 0 { parts.push("hold the smash") }
     std.text.join(parts, ", ")
 }
 
@@ -82,10 +109,15 @@ fn Hand.next(mut h: Hand, state: sim.MatchState) -> sim.Input {
     let side = sign_of(state.fighters[1].pos.x - f.pos.x)
     let grounded = f.grounded()
     let toward = sim.Input.new(sim.vec2(side * h.way.drift, 0.0), 0)
+    if h.way.until is .Some(last) {
+        if h.pressed == 0 && f.action == sim.Action.Move && f.mv != last { return sim.Input.new(sim.Vec2.ZERO, sim.button.ATTACK) }
+        // A new string must not start.
+        if f.action == sim.Action.Move && f.mv == last { h.way.until = .None }
+    }
     if h.pressed > 0 {
-        // Two ticks on the button, then only the drift.
+        // Two ticks on the button, or as long as the smash is held, then only the drift.
         h.pressed += 1
-        if h.pressed == 2 { return press(h.way.strike, side, grounded, h.way.drift) }
+        if h.pressed <= 2 + h.way.held { return press(h.way.strike, side, grounded, h.way.drift) }
         return if grounded { sim.Input {} } else { toward }
     }
     if f.action == sim.Action.JumpSquat {
@@ -97,13 +129,23 @@ fn Hand.next(mut h: Hand, state: sim.MatchState) -> sim.Input {
         if falls && state.tick % 2 == 0 { return sim.Input.new(sim.vec2(0.0, -1.0), 0) }
         return if falls { sim.Input {} } else { toward }
     }
+    if h.planted > 0 && f.action == sim.Action.Move && f.frame < LETS_GO {
+        // The stick aims the throw, too slowly for a jump, and the button held sends it further.
+        if h.way.bed == Bed.Beyond { return sim.Input.new(sim.vec2(side * 0.4, 0.6), 0) }
+        if h.way.bed == Bed.Far { return sim.Input.new(sim.Vec2.ZERO, sim.button.SPECIAL) }
+    }
     if !open_to_act(f) { return if grounded { sim.Input {} } else { toward } }
     if h.late > 0 {
         h.late -= 1
         return if grounded { sim.Input {} } else { toward }
     }
     if grounded && h.planted < h.way.plant {
-        if f.facing == side { return sim.Input.new(sim.vec2(-side * 0.5, 0.0), 0) }
+        if h.way.bed == Bed.Sky && h.planted == 0 {
+            h.planted += 1
+            return sim.Input.new(sim.vec2(0.0, 1.0), sim.button.SPECIAL)
+        }
+        let away = if h.way.bed == Bed.Beyond { -side } else { side }
+        if f.facing == away { return sim.Input.new(sim.vec2(-away * 0.5, 0.0), 0) }
         // The stick comes back to the center first: held, it would make this a side special.
         h.planted += 1
         return sim.Input.new(sim.Vec2.ZERO, sim.button.SPECIAL)
@@ -164,13 +206,34 @@ fn press(strike: Strike, side: f32, grounded: bool, drift: f32) -> sim.Input {
 const GROUND: [Strike; 12] = [.Jab, .TiltSide, .TiltUp, .TiltDown, .SmashSide, .SmashUp, .SmashDown, .SpecialNeutral, .SpecialSide, .SpecialUp, .SpecialDown, .Grab]
 const AIR: [Strike; 8] = [.AirNeutral, .AirSide, .AirUp, .AirDown, .SpecialNeutral, .SpecialSide, .SpecialUp, .SpecialDown]
 
+/// Before this frame a throw can still be aimed and held.
+const LETS_GO: u16 = 14
+/// Ticks a smash is held, for the victims that take their time to fall.
+const HELD: [u16; 3] = [12, 25, 45]
+
+fn is_smash(s: Strike) -> bool { s is .SmashSide | .SmashUp | .SmashDown }
+
+/// The last move of the string that attack goes on with, if there is one.
+priv fn end_of_string(f: sim.Fighter, def: sim.FighterDef) -> Option<u8> {
+    if f.action != sim.Action.Move { return .None }
+    let last = f.mv
+    for _ in 0..4u64 {
+        let .Some(mv) = def.moves.get_view(last.to_u64()) else { break }
+        let .Some(next) = mv.follow_up else { break }
+        if next.trigger != sim.Trigger.Attack { break }
+        last = next.next
+    }
+    if last == f.mv { .None } else { .Some(last) }
+}
+
 fn is_special(s: Strike) -> bool { s is .SpecialNeutral | .SpecialSide | .SpecialUp | .SpecialDown }
 
 /// Every way worth a try from this state. `holding` is a victim in the hands, not yet thrown.
-fn ways(f: sim.Fighter, jumps: u8, holding: bool) -> Vec<Way> {
+fn ways(f: sim.Fighter, def: sim.FighterDef, holding: bool) -> Vec<Way> {
     let out: Vec<Way> = []
+    let jumps = def.attributes.air_jumps
     if holding {
-        for strike in [Strike.ThrowForward, .ThrowBack, .ThrowUp, .ThrowDown] { out.push(Way { strike }) }
+        for strike in [Strike.Pummel, .ThrowForward, .ThrowBack, .ThrowUp, .ThrowDown] { out.push(Way { strike }) }
         return out
     }
     let flies = !f.grounded()
@@ -194,6 +257,11 @@ fn ways(f: sim.Fighter, jumps: u8, holding: bool) -> Vec<Way> {
             out.push(Way { land, chase, strike })
             if !is_special(strike) && !(strike is .Grab | .SmashUp) { out.push(Way { land, chase, settle: true, strike }) }
         }
+        if is_smash(strike) {
+            for held in HELD {
+                for chase in [0u16, 5, 12, 19] { out.push(Way { land, chase, settle: chase > 0 && strike != Strike.SmashUp, held, strike }) }
+            }
+        }
     }
     for strike in AIR {
         for chase in [0u16, 3, 6, 9, 12, 16, 21] {
@@ -211,6 +279,10 @@ fn ways(f: sim.Fighter, jumps: u8, holding: bool) -> Vec<Way> {
                 }
             }
         }
+    }
+    if end_of_string(f, def) is .Some(last) {
+        let plain = out.clone()
+        for w in plain { if w.second.is_none() && w.wait <= 6 && w.chase <= 9 { out.push(Way { until: .Some(last), ..w }) } }
     }
     out
 }

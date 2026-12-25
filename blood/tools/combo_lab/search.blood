@@ -4,7 +4,9 @@ namespace tool_combo_lab
 /// Longest wait for the first hit.
 const PATIENCE: u64 = 90
 /// And how much longer for each quill planted before it.
-const PLANTING: u64 = 50
+const PLANTING: u64 = 70
+/// And for the way up to the sky and back.
+const RIDE: u64 = 90
 /// Most quills planted before the first hit.
 const MOST_PLANTED: u8 = 3
 /// Combos kept at each length, and how many of them may end on the same three attacks.
@@ -13,7 +15,7 @@ const ALIKE: u64 = 2
 
 /// Where a combo starts.
 @derive(Copy)
-struct Scene { fighter: u8, victim: u8, percent: u16, at: f32, gap: f32, plant: Option<u8> = .None }
+struct Scene { fighter: u8, victim: u8, percent: u16, at: f32, gap: f32, plant: Option<u8> = .None, bed: Bed = Bed.Behind }
 
 struct Line {
     scene: Scene
@@ -86,7 +88,7 @@ fn play(content: content.Content, from: Line, way: Way, late: u16) -> Option<Lin
     let events = sim.Events {}
     let lethal = from.lethal
     let first = from.moves.is_empty()
-    let patience = PATIENCE + PLANTING * way.plant.to_u64()
+    let patience = PATIENCE + PLANTING * way.plant.to_u64() + if way.bed == Bed.Sky { RIDE } else { 0 }
     for t in 0..(if first { patience + 1 } else { 200 }) {
         let before = state
         inputs[t] = hand.next(state)
@@ -188,13 +190,13 @@ fn extend(content: content.Content, from: Line, wanted: Option<u8>) -> Vec<Line>
     let def: view sim.FighterDef = content.game.fighters[from.scene.fighter.to_u64()]
     let me = from.state.fighters[0]
     let throws = me.action == sim.Action.Move && def.moves[me.mv.to_u64()].kind == sim.MoveKind.Throw
-    let list = ways(me, def.attributes.air_jumps, me.partner != sim.NONE && !throws)
+    let list = ways(me, def, me.partner != sim.NONE && !throws)
     if from.moves.is_empty() && def.mechanic is .Threads(_) {
         let plain = list.clone()
         let (least, most) = (from.scene.plant ?? 0, from.scene.plant ?? MOST_PLANTED)
         if least > 0 { list.clear() }
         for plant in std.num.max(least, 1)..=most {
-            for w in plain { if w.second.is_none() { list.push(Way { plant, ..w }) } }
+            for w in plain { if w.second.is_none() { list.push(Way { plant, bed: from.scene.bed, ..w }) } }
         }
     }
     for way in list {

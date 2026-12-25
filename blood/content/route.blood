@@ -24,7 +24,7 @@ pub struct Route {
     /// Where the player stands, and how far the victim is.
     pub at: f32
     pub gap: f32
-    /// Quills the demonstration plants behind the player before the first attack.
+    /// Quills the demonstration plants before the first attack: the first step says where.
     pub plant: u8
     pub steps: Vec<RouteStep>
     /// What the demonstration does, up to the end of the combo.
