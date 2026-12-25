@@ -389,7 +389,7 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
     let frozen = f.hitlag > 0 && !is_slammed(f)
     if frozen && a.frozen {
         a.supple.hold(mut a.pose)
-        a.live(m, look, to.anim, turned, 0.0)
+        a.live(m, look, to.anim, 0.0)
     } else {
         // The picture jumps to the moment of contact, and what hangs or whips has to get there too.
         let ticks_skipped = 2.0 - a.shown
@@ -399,7 +399,7 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
         let strain = strain(m.before, f, def)
         strain.velocity = add(strain.velocity, [a.hung_speed[0] * a.facing, a.hung_speed[1]])
         a.supple.step(mut a.pose, strain, dt)
-        a.live(m, look, to.anim, turned, dt)
+        a.live(m, look, to.anim, dt)
         // A hand may hang the body a little lower than the stage, which is still its floor.
         let ground = ground_below(m.floors, sub(a.at, a.hung))
         if ground is .Some(depth) { ground = if a.climbs(look, f, depth) { .None } else { .Some(depth - a.hung[1]) } }
@@ -428,12 +428,12 @@ pub fn Actor.step(mut a: Actor, m: Moment, mut fx: Effects) {
 }
 
 /// Adds what the fighter does on its own.
-fn Actor.live(mut a: Actor, m: Moment, look: content.FighterLook, anim: u64, turned: bool, dt: f32) {
+fn Actor.live(mut a: Actor, m: Moment, look: content.FighterLook, anim: u64, dt: f32) {
     a.plain = a.pose
     let rival: Option<[f32; 2]> = .None
     if m.rival is .Some(at) { rival = .Some([(at[0] - a.at[0]) * a.facing, at[1] - a.at[1]]) }
     let waits = m.now.action == sim.Action.Idle && anim == sim.Anim.Idle.index()
-    a.life.step(look, m.now, m.floors, Mood { rival, quiet: m.quiet, waits, turned, opening: m.opening }, mut a.pose, dt)
+    a.life.step(look, m.now, m.floors, Mood { rival, quiet: m.quiet, waits, opening: m.opening }, mut a.pose, dt)
     let head = look.rig.point(a.plain, "head").unwrap_or([0.0, -300.0])
     a.head = [a.at[0] + head[0] * a.facing, a.at[1] + head[1]]
 }

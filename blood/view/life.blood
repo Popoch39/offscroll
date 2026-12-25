@@ -23,7 +23,8 @@ const STRAY: [f32; 2] = [42.0, 32.0]
 const RESTING: i32 = 24
 /// Percent where fatigue starts to show, and where it is complete.
 const TIRING: (f32, f32) = (5.0, 150.0)
-/// Paint units behind the head from which it turns over the shoulder, and in front from which it comes back.
+/// Paint units behind the head from which it gives up on an opponent and looks straight ahead, and in front from which it
+/// watches again. It never turns over the shoulder.
 const SHOULDER: (f32, f32) = (70.0, 20.0)
 /// The same for hands on a ledge: who stands on the corner is above, not behind.
 const LEDGE_SHOULDER: f32 = 300.0
@@ -37,8 +38,6 @@ struct Mood {
     quiet: bool
     /// Standing in the pose of the wait.
     waits: bool
-    /// The facing changed on this frame.
-    turned: bool
     /// Ticks since the match began to count down, until it lets the players go.
     opening: Option<f32>
 }
@@ -60,10 +59,8 @@ pub struct Life {
     /// How much the gaze holds the head, 0 to 1.
     held: f32 = 0.0
     behind: bool = false
-    turn: f32 = 1.0
     nod: f32 = 0.0
     rise: f32 = 0.0
-    aside: f32 = 0.0
     /// 0 for a fresh body, 1 for a worn out one, as it shows. The phase of its breathing, in radians.
     tired: f32 = 0.0
     breath: f32 = 0.0
@@ -118,10 +115,8 @@ fn Life.reset(mut l: Life) {
 fn Life.look_ahead(mut l: Life) {
     l.held = 0.0
     l.behind = false
-    l.turn = 1.0
     l.nod = 0.0
     l.rise = 0.0
-    l.aside = 0.0
 }
 
 /// It took a stock.
@@ -249,37 +244,29 @@ fn Life.presence(l: Life) -> f32 {
 priv fn toward(rate: f32, dt: f32) -> f32 { 1.0 - (-rate * dt).exp() }
 
 priv fn Life.gaze(mut l: Life, look: content.FighterLook, f: sim.Fighter, mood: Mood, mut pose: rig.Pose, dt: f32) {
-    // The body turns around under a head that keeps looking at the same place.
-    if mood.turned {
-        l.turn = -l.turn
-        l.behind = !l.behind
-        l.aside = -l.aside
-    }
     let target = mood.rival
     // A body that spins shows nothing by its head.
     if l.act.is_some() || !look.rig.is_upright(pose) { target = .None }
-    let wants: f32 = if target.is_some() { 1.0 } else { 0.0 }
-    l.held += (wants - l.held) * toward(9.0, dt)
+    let wants: f32 = 0.0
     let nod: f32 = 0.0
-    let rise = l.rise
+    let rise: f32 = 0.0
     if target is .Some(at) {
         let sight = look.rig.sight(pose, at)
         let far = if f.action is .LedgeHang { LEDGE_SHOULDER } else { SHOULDER.0 }
         l.behind = sight.behind > (if l.behind { -SHOULDER.1 } else { far })
-        rise = sight.rise
-        nod = look.rig.nod_toward(pose, rise)
+        if !l.behind {
+            wants = 1.0
+            rise = sight.rise
+            nod = look.rig.nod_toward(pose, rise)
+        }
     } else {
         l.behind = false
-        rise = 0.0
     }
-    let side: f32 = if l.behind { -1.0 } else { 1.0 }
+    l.held += (wants - l.held) * toward(9.0, dt)
     // The eyes jump, and the head follows.
     l.rise += (rise - l.rise) * toward(34.0, dt)
-    l.aside += ((if side * l.turn < 0.4 { -1.0 } else { 0.0 }) - l.aside) * toward(40.0, dt)
     l.nod += (nod - l.nod) * toward(9.0, dt)
-    let step = 11.0 * dt
-    l.turn += (side - l.turn).clamp(-step, step)
-    look.rig.look(mut pose, l.nod * l.held, l.rise, l.held, l.turn, l.aside)
+    look.rig.look(mut pose, l.nod * l.held, l.rise, l.held, 1.0, 0.0)
 }
 
 priv fn Life.breathe(mut l: Life, look: content.FighterLook, f: sim.Fighter, mut pose: rig.Pose, dt: f32) {

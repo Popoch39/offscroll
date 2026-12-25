@@ -36,16 +36,35 @@ fn watch(data: content.Content, fighter: u64, action: sim.Action, at: sim.Vec2) 
 
 const WATCHING: [sim.Action; 5] = [.Idle, .Walk, .Shield, .Air, .LedgeHang]
 
-test "the head turns to the opponent, wherever it is" {
+test "the head follows an opponent in front, and never turns over the shoulder" {
     provide { std.sys.Host } {
         let data = load_game()?
         for fighter in 0..data.fighters.len() {
             for action in WATCHING {
                 let ahead = watch(data, fighter, action, sim.vec2(60.0, 0.0)).actors[0].life
                 let above = watch(data, fighter, action, sim.vec2(20.0, 60.0)).actors[0].life
-                let behind = watch(data, fighter, action, sim.vec2(-60.0, 0.0)).actors[0].life
-                assert ahead.turn == 1.0 && above.turn == 1.0 && behind.turn == -1.0
                 assert above.nod < ahead.nod - 8.0
+                for high in [0.0f32, 60.0] {
+                    let behind = watch(data, fighter, action, sim.vec2(-60.0, high)).actors[0]
+                    assert behind.pose.look.turn == 1.0
+                    assert behind.life.nod.abs() < 0.1 && behind.life.held < 0.01
+                }
+            }
+        }
+    }
+}
+
+test "a body that turns around takes its head along at once" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        for fighter in 0..data.fighters.len() {
+            let state = new_duel(data, fighter, -40.0, 0.0)
+            let view = View.new(data, state, plain_looks())
+            for i in 0..120 {
+                if i % 20 == 0 { state.fighters[0].facing = -state.fighters[0].facing }
+                state.tick += 1
+                show(mut view, data, state, [])
+                assert view.actors[0].pose.look.turn == 1.0
             }
         }
     }
