@@ -32,6 +32,15 @@ pub fn Page.reads_ticks(p: Page) -> bool {
     }
 }
 
+/// True while a match moves on screen, online or not.
+pub fn Page.is_live(p: Page) -> bool {
+    match p.scene {
+        .Play => p.play[0].is_live(),
+        .Versus => !p.versus[0].play.is_empty() && p.versus[0].play[0].is_live(),
+        _ => false,
+    }
+}
+
 /// True while the player types with a real keyboard.
 pub fn Page.wants_text(p: Page) -> bool { p.scene == Scene.Online && p.online[0].step == Step.Address }
 

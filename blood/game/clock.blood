@@ -54,15 +54,17 @@ pub fn FrameLimiter.schedule(mut l: FrameLimiter, now: u64, period: u64) -> u64 
     start
 }
 
-pub fn FrameLimiter.wait(mut l: FrameLimiter, frames_per_second: u32) needs { std.sys.Clock } {
+/// `exact` spends some processor on the end of the wait. Without it a frame can start a tenth of a millisecond late.
+pub fn FrameLimiter.wait(mut l: FrameLimiter, frames_per_second: u32, exact: bool) needs { std.sys.Clock } {
     if frames_per_second == 0 {
         l.next = .None
         return
     }
     let start = l.schedule(std.perf.now_ns(), SECOND / frames_per_second.to_u64())
     let left = start.saturating_sub(std.perf.now_ns())
-    if left > SPIN { std.sys.Clock.sleep(std.time.nanos(left - SPIN)) }
-    while std.perf.now_ns() < start {}
+    let spin = if exact { SPIN } else { 0 }
+    if left > spin { std.sys.Clock.sleep(std.time.nanos(left - spin)) }
+    if exact { while std.perf.now_ns() < start {} }
 }
 
 /// Durations recorded during a benchmark, in microseconds.

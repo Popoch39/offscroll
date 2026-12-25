@@ -311,6 +311,62 @@ test "a frame played by hand moves the whole picture" {
     }
 }
 
+/// With no limit chosen, on a 144 Hz display.
+priv fn limit_at_144(mut app: App) -> u32 {
+    app.refresh_rate = 144.0
+    app.shared.store.settings.video.frame_limit = 0
+    app.frame_limit()
+}
+
+test "only a match that moves is drawn more often than the display can show" {
+    provide { TestWorld } {
+        let app = test_app()?
+        let pages: Vec<Go> =
+            [.Title, .Menu, .Select { training: false }, .Stages, .Rules, .Options, .Controls, .Online, .Replays, .Combos]
+        while !pages.is_empty() {
+            app.open(move pages.pop() catch { std.NotFound { .. } => .Stay })
+            assert limit_at_144(mut app) == 144
+        }
+        app.open(.Fight(duel(app, true)))
+        // The loading card.
+        assert limit_at_144(mut app) == 144
+        frames(mut app, 200)
+        assert page_name(app.page) == "versus" && limit_at_144(mut app) == 0
+        press_key(mut app, .F2)
+        assert shown_play(app).is_frozen() && limit_at_144(mut app) == 144
+        press_key(mut app, .F2)
+        assert limit_at_144(mut app) == 0
+        app.focus_lost()
+        assert limit_at_144(mut app) == 144
+        press(mut app, .South)
+        assert limit_at_144(mut app) == 0
+        let outcome = played_out(app, short_plan(app))
+        app.open(.Results(std.Box.new(outcome)))
+        assert limit_at_144(mut app) == 144
+        app.close()
+    }
+}
+
+test "menus follow the display, and the player who asks for less" {
+    provide { TestWorld } {
+        let app = test_app()?
+        for (rate, shown) in [(60.0f32, 60u32), (59.94, 60), (143.98, 144), (240.0, 240), (24.0, 60), (0.0, 240)] {
+            app.refresh_rate = rate
+            for (chosen, limit) in [(0u32, shown), (30, 30), (1000, shown)] {
+                app.shared.store.settings.video.frame_limit = chosen
+                assert app.frame_limit() == limit
+            }
+        }
+        // A match keeps what the player chose, whatever the display.
+        fight(mut app, false)
+        for chosen in [0u32, 30, 1000] {
+            app.shared.store.settings.video.frame_limit = chosen
+            assert app.frame_limit() == chosen
+        }
+        app.close()
+    }
+}
+
 test "a pause does not move the picture" {
     provide { TestWorld } {
         let app = test_app()?

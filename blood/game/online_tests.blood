@@ -388,6 +388,10 @@ test "an online match ignores a lost focus" {
         frames(mut pair.host, 2)
         pair.host.focus_lost()
         assert pair.host.page.reads_ticks()
+        // Not even behind its menu.
+        press(mut pair.host, .Start)
+        assert pair.host.page.play[0].paused && pair.host.frame_limit() == 0
+        press(mut pair.host, .Start)
         let profile = pair.host.shared.store.settings.profiles[0]
         // Nothing stays pressed.
         assert pair.host.shared.devices.read(.Pad(1), profile) == sim.Input {}

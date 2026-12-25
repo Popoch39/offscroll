@@ -120,6 +120,9 @@ pub fn Play.state(p: Play, shared: Shared) -> view sim.MatchState from { p, shar
 
 pub fn Play.reads_ticks(p: Play) -> bool { !p.paused || p.online }
 
+/// Whether the match moves by itself, so that every frame counts.
+pub fn Play.is_live(p: Play) -> bool { p.reads_ticks() && !p.is_frozen() }
+
 pub fn Play.is_frozen(p: Play) -> bool { if p.training is .Some(options) { options.frozen } else { false } }
 
 /// Plays one tick, with everything that hangs on it. Allocates nothing. Returns false when the match is over.
