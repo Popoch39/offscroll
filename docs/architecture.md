@@ -48,6 +48,11 @@ draw ─> render ─> platform ────────┴─> game
   parts, a ledge pulls down, a tech lies flat, a guard stands up, an armor splits the blow. No ring and no even burst.
   `game/feel.blood` holds the rumble of every event, from the weakest to the strongest. A controller plays one thing at a
   time: only the strongest of a tick is kept, and a contact never cuts a stronger rumble short. Tests hold the order.
+- **Meteor smashes**: `sim.Event.Hit` says whether a hit is one, and whether its victim stood on the ground, as the launch alone does
+  not tell. In the air or on the ground, a spike then has the same signature for every fighter: a dry crack and a drop in the bass
+  (`Sound.Meteor`, `Sound.MeteorGround`) under a sound of its own (`Kit.spike`), strokes that all go down (`view/meteors.blood`), a
+  straight shake, and a rumble between the same blow and a KO. Tests hold that order, and a KO keeps its own signal on top.
+  `tools/spikes/film.sh` films them with their sound, next to the same move where it does not spike.
 - **Written strokes**: some of Zibel's moves cue a stroke of their own from their clip, in `view/writing.blood`: ink that spills one
   way, a stroke that climbs from the tail, a line under a low kick, a tall letter. `Paint.is_written` then leaves out the usual slash.
 - **Motion**: hitboxes and hurtboxes come from the clips alone. What makes a body supple is added when it is drawn, and never

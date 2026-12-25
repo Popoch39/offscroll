@@ -10,7 +10,7 @@ pub enum Bus {
 
 /// Everything that can be played outside the music.
 @derive(Copy, Eq, std.arena.Ordinal)
-@repr(u8)
+@repr(u16)
 pub enum Sound {
     // Bodies of a hit, by strength
     HitLight,
@@ -278,11 +278,19 @@ pub enum Sound {
     GorgeGutter,
     GorgeCatch,
     GorgeGlow,
+    // The meteor smashes, last for the same reason: the body they share, in the air and on the ground, then what each
+    // fighter adds.
+    Meteor,
+    MeteorGround,
+    ScribeSpike,
+    KingSpike,
+    NeedleSpike,
+    TileSpike,
 }
 
-pub const Sound.COUNT: u64 = 251
+pub const Sound.COUNT: u64 = 257
 
-pub const Sound.ALL: [Sound; 251] = [
+pub const Sound.ALL: [Sound; 257] = [
     Sound.HitLight,
     Sound.HitMedium,
     Sound.HitHeavy,
@@ -534,6 +542,12 @@ pub const Sound.ALL: [Sound; 251] = [
     Sound.GorgeGutter,
     Sound.GorgeCatch,
     Sound.GorgeGlow,
+    Sound.Meteor,
+    Sound.MeteorGround,
+    Sound.ScribeSpike,
+    Sound.KingSpike,
+    Sound.NeedleSpike,
+    Sound.TileSpike,
 ]
 
 @derive(Copy)
@@ -548,7 +562,7 @@ priv struct Traits {
 }
 
 /// By sound.
-priv const TRAITS: [Traits; 251] = [
+priv const TRAITS: [Traits; 257] = [
     Traits { bus: .Effects, priority: 5, send: 0.10, takes: 4 }, // HitLight
     Traits { bus: .Effects, priority: 6, send: 0.12, takes: 4 }, // HitMedium
     Traits { bus: .Effects, priority: 7, send: 0.16, takes: 4 }, // HitHeavy
@@ -800,6 +814,12 @@ priv const TRAITS: [Traits; 251] = [
     Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // GorgeGutter
     Traits { bus: .Effects, priority: 2, send: 0.30, takes: 3 }, // GorgeCatch
     Traits { bus: .Effects, priority: 2, send: 0.30, takes: 2 }, // GorgeGlow
+    Traits { bus: .Effects, priority: 8, send: 0.18, takes: 3 }, // Meteor
+    Traits { bus: .Effects, priority: 8, send: 0.18, takes: 3 }, // MeteorGround
+    Traits { bus: .Effects, priority: 7, send: 0.14, takes: 3 }, // ScribeSpike
+    Traits { bus: .Effects, priority: 7, send: 0.16, takes: 3 }, // KingSpike
+    Traits { bus: .Effects, priority: 7, send: 0.14, takes: 3 }, // NeedleSpike
+    Traits { bus: .Effects, priority: 7, send: 0.14, takes: 3 }, // TileSpike
 ]
 
 pub fn Sound.name(s: Sound) -> str {
@@ -1055,6 +1075,12 @@ pub fn Sound.name(s: Sound) -> str {
         .GorgeGutter => "GorgeGutter",
         .GorgeCatch => "GorgeCatch",
         .GorgeGlow => "GorgeGlow",
+        .Meteor => "Meteor",
+        .MeteorGround => "MeteorGround",
+        .ScribeSpike => "ScribeSpike",
+        .KingSpike => "KingSpike",
+        .NeedleSpike => "NeedleSpike",
+        .TileSpike => "TileSpike",
     }
 }
 
@@ -1089,6 +1115,8 @@ pub fn Sound.looseness(s: Sound) -> f32 {
         .NeedleEffort | .NeedleShout | .NeedleHurt | .NeedleCry | .NeedleFall => 0.02,
         .TileWhole | .TilePick | .TileCheer | .TileCharge | .TileLit => 0.0,
         .TileEffort | .TileShout | .TileHurt | .TileCry | .TileFall => 0.02,
+        // A signature: always the same.
+        .Meteor | .MeteorGround => 0.008,
         _ => 0.035,
     }
 }
@@ -1098,7 +1126,7 @@ pub fn Sound.yields(s: Sound) -> f32 {
     // What decides a match stays at full strength.
     if s.priority() >= 9 { return 0.0 }
     match s {
-        .HitLight | .HitMedium | .HitHeavy => 0.5,
+        .HitLight | .HitMedium | .HitHeavy | .Meteor | .MeteorGround => 0.5,
         // What a bell sends ahead comes often and adds up.
         .ShotToll | .FerryEcho | .FerryWave => 2.0,
         _ => 1.5,

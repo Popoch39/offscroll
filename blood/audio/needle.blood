@@ -273,6 +273,18 @@ priv fn needle_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             rattle(mut t, 0.02, 0.12, 6, 0.24)
             t.finish(-15.0)
         }
+        .NeedleSpike => {
+            // One quill driven home, and its thread that slackens as the body drops.
+            let t = recipe(sound, take, rate, 1.1)
+            taiko(mut t, 0.0, 78.0 + 2.0 * n, 0.1, 0.2, 0.9)
+            t.drive(1.6)
+            prick(mut t, 0.0, 3100.0, 1.6)
+            prick(mut t, 0.01, 1900.0, 1.2)
+            t.tone(Tone { at: 0.012, from: D5, to: D4, glide: 0.12, attack: 0.002, decay: 0.3, gain: 0.35 })
+            thread(mut t, 0.012, D4 * pick([1.0, 0.749, 0.891], take), 0.7, 0.45)
+            rattle(mut t, 0.05, 0.3, 14, 0.4)
+            t.finish(-13.5)
+        }
         .NeedleCleave => {
             // Every quill goes in, then the thread rings through all of them.
             let t = recipe(sound, take, rate, 1.2)

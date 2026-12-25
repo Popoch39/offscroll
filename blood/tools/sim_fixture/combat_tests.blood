@@ -605,6 +605,7 @@ test "a meteor sends an airborne target down" {
     g.start_move(0, sim.Slot.AirForward)
     let _ = g.until_hit()
     assert g.f(1).meteor && g.f(1).launch.y < -2.4 && !g.f(1).untechable
+    assert g.saw({ e => (e is .Hit { meteor: .Air, .. }) })
 }
 
 /// The bottom line is higher for a meteor: the hit must know it, or its KO passes for an ordinary blow.
@@ -636,6 +637,7 @@ test "a meteor bounces a grounded target that cannot tech" {
     assert g.f(1).length == sim.hitstun(knockback, 0.0, false)
     assert_close(g.f(1).launch.y, knockback * 0.03 * 0.95, 0.001)
     assert g.f(1).untechable && !g.f(1).grounded() && !g.f(1).meteor
+    assert event is .Hit { meteor: .Ground, .. }
 
     // Too weak to tumble: hitstun only.
     g = Game.new()
@@ -645,6 +647,26 @@ test "a meteor bounces a grounded target that cannot tech" {
     let _ = g.until_hit()
     assert (g.f(1).action, g.f(1).tumble, g.f(1).grounded()) == (sim.Action.Hitstun, false, true)
     assert_close(g.f(1).launch.length(), 0.0, 0.001)
+    // Nothing in its launch says it: only the event does.
+    assert g.saw({ e => (e is .Hit { meteor: .Ground, .. }) })
+}
+
+test "only a blow that spikes is announced as a meteor" {
+    let g = Game.new()
+    g.float(0, -5.0, 100.0, 1.0)
+    g.float(1, 5.0, 100.0, -1.0)
+    g.data.fighters[0].moves[sim.Slot.AirForward.index()].hitboxes[0].hit.angle = 229
+    g.start_move(0, sim.Slot.AirForward)
+    assert g.until_hit() is .Hit { meteor: .None, .. }
+
+    // On a shield, there is no hit at all.
+    let g = Game.new()
+    g.face_off()
+    g.held[1] = SHIELD
+    g.run(8)
+    g.start_move(0, sim.Slot.SmashDown)
+    assert g.until_hit() is .Shielded { .. }
+    assert !g.saw({ e => (e is .Hit { .. }) })
 }
 
 test "a hit without knockback only freezes the attacker" {

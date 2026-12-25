@@ -1,0 +1,77 @@
+namespace content
+
+/// Every aerial attack that spikes, by fighter.
+priv const SPIKES: [(str, sim.Slot); 7] = [
+    ("Kawara", sim.Slot.AirForward),
+    ("Kawara", sim.Slot.AirDown),
+    ("Zibel", sim.Slot.AirDown),
+    ("Brame", sim.Slot.AirDown),
+    ("Brame", sim.Slot.SpecialDown),
+    ("Istra", sim.Slot.AirDown),
+    ("Ghanta", sim.Slot.AirDown),
+]
+
+priv fn number_of(game: sim.GameData, name: str) -> u8 {
+    for i in 0..game.fighters.len() { if game.fighters[i].name == name { return i.to_u8() } }
+    assert false
+    0
+}
+
+/// What the first hit of an attack started in the air says, when the victim is this far from its user.
+priv fn announced(game: sim.GameData, who: u8, slot: sim.Slot, gap: sim.Vec2, standing: bool) -> Option<sim.Meteor> {
+    let entrants: [Option<sim.Entrant>; 4] = [.None; 4]
+    entrants[0] = .Some(sim.Entrant { fighter: who })
+    entrants[1] = .Some(sim.Entrant { fighter: 0 })
+    let state = sim.new_match(game, sim.MatchSetup { stage: 0, rules: sim.Rules { training: true }, entrants, seed: 3 })
+    state.phase = .Fight
+    state.phase_ticks = 500
+    let victim = if standing { sim.vec2(0.0, 0.0) } else { sim.vec2(70.0, 66.0) }
+    for i in 0..2u64 {
+        let f = state.fighters[i]
+        let grounded = i == 1 && standing
+        f.start(if grounded { .Idle } else { .Air }, 0)
+        f.floor = if grounded { 0 } else { sim.NONE }
+        f.intangible = 0
+        f.invincible = 0
+        f.pos = if i == 0 { victim.sub(gap) } else { victim }
+        f.last_pos = f.pos
+        f.facing = if i == 0 { 1.0 } else { -1.0 }
+        f.percent = 45.0
+        state.fighters[i] = f
+    }
+    let events = sim.Events {}
+    state.fighters[0].start_move(slot.index().to_u8(), game.fighters[who.to_u64()], 0, mut events)
+    for _ in 0..30u64 {
+        events.clear()
+        sim.step(game, mut state, [sim.Input {}; 4], mut events)
+        if state.fighters[0].grounded() { return .None }
+        for e in events.as_slice() { if e is .Hit { meteor, .. } { return .Some(meteor) } }
+    }
+    .None
+}
+
+test "every spike is announced in the air and on the ground, and the rest of the attack is not" {
+    provide { std.sys.Host } {
+        let data = load("..")?
+        for (name, slot) in SPIKES {
+            let who = number_of(data.game, name)
+            let (air, ground, plain): (u64, u64, u64) = (0, 0, 0)
+            for x in 0..14u64 {
+                for y in 0..15u64 {
+                    let gap = sim.vec2(x.to_f32() * 2.0 - 8.0, y.to_f32() * 2.0 - 26.0)
+                    if announced(data.game, who, slot, gap, false) is .Some(m) {
+                        assert m != .Ground
+                        if m == .Air { air += 1 } else { plain += 1 }
+                    }
+                    if announced(data.game, who, slot, gap, true) is .Some(m) {
+                        assert m != .Air
+                        if m == .Ground { ground += 1 }
+                    }
+                }
+            }
+            assert air > 0 && ground > 0
+            // The mallet of Kawara and the others have a part that does not spike. His tail always does.
+            if name != "Kawara" || slot == .AirForward { assert plain > 0 }
+        }
+    }
+}

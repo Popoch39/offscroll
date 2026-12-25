@@ -324,50 +324,93 @@ test "the bell tolls only for a KO" {
     }
 }
 
-/// Who hits, whether the victim is sent down through the air, whether the blow KOs, and whether it is a projectile.
-@derive(Copy)
-priv struct SpikeCase {
-    attacker: u8
-    meteor: bool
-    lethal: bool
-    shot: bool
+/// The spike of a fighter, and the sound that only it adds.
+priv const OWN_SPIKES: [(str, Sound); 5] = [
+    ("Zibel", Sound.ScribeSpike),
+    ("Ghanta", Sound.FerrySpike),
+    ("Brame", Sound.KingSpike),
+    ("Istra", Sound.NeedleSpike),
+    ("Kawara", Sound.TileSpike),
+]
+
+priv fn a_spike(attacker: u8, lethal: bool, meteor: sim.Meteor) -> sim.Event {
+    sim.Event.Hit {
+        attacker,
+        victim: 1 - attacker,
+        at: sim.Vec2.ZERO,
+        damage: 14.0,
+        knockback: 110.0,
+        angle: 270.0,
+        effect: .Normal,
+        hitlag: 20,
+        lethal,
+        signed: false,
+        meteor,
+    }
 }
 
-// Whoever she sends down through the air hears the bell from under water. Nothing else sounds like it.
-test "a spike has its own sound once" {
-    let cases = [
-        SpikeCase { attacker: 1, meteor: true, lethal: false, shot: false },
-        SpikeCase { attacker: 1, meteor: true, lethal: true, shot: false },
-        SpikeCase { attacker: 1, meteor: false, lethal: false, shot: false },
-        SpikeCase { attacker: 1, meteor: false, lethal: true, shot: false },
-        SpikeCase { attacker: 1, meteor: true, lethal: false, shot: true },
-        SpikeCase { attacker: 0, meteor: true, lethal: false, shot: false },
-    ]
-    for case in cases {
-        let s = moves_scene([])
-        let a = case.attacker.to_u64()
-        doing(mut s.state.fighters[a], .Move, .Some(.AirDown), 14)
-        s.state.fighters[a].hitlag = if case.shot { 0 } else { 5 }
-        s.state.fighters[1 - a].meteor = case.meteor
-        let event = a_hit(case.attacker, 15.0, 90.0, .Toll, case.lethal, false)
-        // The same tick twice, as a rollback plays it.
-        let heard: Vec<Sound> = []
-        for _ in 0..2u64 {
-            s.look([event])
-            for p in s.plays() { heard.push(p.sound) }
+test "every fighter adds its own matter to the spike they share" {
+    for (name, own) in OWN_SPIKES { assert kit(name).spike == .Some(own) }
+}
+
+test "a spike is heard once, in the air, on the ground and when it KOs" {
+    // Fighter 0 is Zibel and fighter 1 is Ghanta.
+    for (attacker, own) in [(0u8, Sound.ScribeSpike), (1u8, Sound.FerrySpike)] {
+        for meteor in [sim.Meteor.None, sim.Meteor.Air, sim.Meteor.Ground] {
+            for lethal in [false, true] {
+                let s = moves_scene([])
+                let a = attacker.to_u64()
+                doing(mut s.state.fighters[a], .Move, .Some(.AirDown), 14)
+                s.state.fighters[a].hitlag = 5
+                // A tick, the one after it, then a rollback that plays both again and moves the hit to the second one.
+                let heard: Vec<Play> = []
+                for (later, hits) in [(0u32, true), (1u32, false), (0u32, true), (1u32, true)] {
+                    s.state.tick = 100 + later
+                    if hits { s.look([a_spike(attacker, lethal, meteor)]) } else { s.look([]) }
+                    for p in s.plays() { heard.push(p) }
+                }
+                s.end()
+                let sounds = sounds_of(heard)
+                assert count_of(sounds, .Meteor) == if meteor == .Air { 1 } else { 0 }
+                assert count_of(sounds, .MeteorGround) == if meteor == .Ground { 1 } else { 0 }
+                assert count_of(sounds, own) == if meteor == .None { 0 } else { 1 }
+                // A KO keeps its own signal.
+                assert count_of(sounds, .Finish) == if lethal { 1 } else { 0 }
+                assert count_of(sounds, .Knell) == if lethal && attacker == 1 { 1 } else { 0 }
+                assert count_of(sounds, .HitHeavy) == if meteor == .None && !lethal { 1 } else { 0 }
+                // The music steps back, further for a spike, and further still for a KO.
+                let duck: f32 = 0.0
+                for p in heard { duck = duck.max(p.duck) }
+                if lethal { assert duck >= 0.65 } else if meteor != .None { assert duck == 0.55 } else { assert duck < 0.4 }
+            }
         }
-        s.end()
-        let spikes: u64 = if case.attacker == 1 && case.meteor && !case.shot { 1 } else { 0 }
-        let knells: u64 = if case.lethal { 1 } else { 0 }
-        assert count_of(heard, .FerrySpike) == spikes
-        assert count_of(heard, .Knell) == knells
     }
+}
+
+test "a blocked spike sounds like any blocked blow" {
     let s = moves_scene([])
     doing(mut s.state.fighters[1], .Move, .Some(.AirDown), 14)
     s.look([sim.Event.Shielded { attacker: 1, victim: 0, at: sim.Vec2.ZERO, damage: 15.0 }])
     let heard = sounds_of(s.plays())
     s.end()
     assert same(heard, [.Guard])
+}
+
+/// Energy of a recording under 150 Hz, through two poles.
+priv fn low_end(sound: Sound) -> f32 {
+    let clip = render_sound(sound, 0, 48_000.0)
+    let k = 1.0 - (-std.f32.TAU * 150.0 / 48_000.0).exp()
+    let (a, b, sum): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for x in clip.wave {
+        a += (x - a) * k
+        b += (a - b) * k
+        sum += b * b
+    }
+    sum
+}
+
+test "the body of a spike has far more low end than a heavy hit" {
+    for body in [Sound.Meteor, Sound.MeteorGround] { assert low_end(body) > low_end(.HitHeavy) * 2.0 }
 }
 
 test "a blocked smash is heard lower and louder than a blocked jab" {

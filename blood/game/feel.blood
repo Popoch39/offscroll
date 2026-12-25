@@ -5,7 +5,9 @@
 /// - a shield, a clank: weaker than the same blow on a body;
 /// - an armor, a broken grab, a tech: weaker than any blow taken;
 /// - a grab, a counter: strong, but weaker than a tilt taken for the first, and than a parry for the second;
-/// - the blows, the parry, a broken shield and a KO.
+/// - the blows, the parry, a broken shield;
+/// - a meteor smash: stronger than any other blow, given or taken;
+/// - a KO.
 ///
 /// The heavy motor is for weight, taken or stopped. The sharp one is for what the player did well, or let go of.
 namespace game
@@ -62,11 +64,19 @@ priv fn contact(heavy: f32, sharp: f32, milliseconds: u32) -> Feel { Feel { heav
 /// Blows given are sharp, blows taken are heavy, and both last as long as the freeze.
 fn feel_of(event: sim.Event, me: u8) -> Feel {
     match event {
-        .Hit { attacker, victim, damage, hitlag, lethal, .. } => {
+        .Hit { attacker, victim, damage, hitlag, lethal, meteor, .. } => {
             if victim != me && attacker != me { return Feel {} }
             let freeze = hitlag.to_u32() * 1000 / sim.TICKS_PER_SECOND
             if lethal { return Feel { heavy: 1.0, sharp: 1.0, milliseconds: freeze + 120 } }
             let x = (damage / 20.0).clamp(0.0, 1.0)
+            if meteor != .None {
+                // The one blow given that is as heavy as it is sharp: the hand drives the victim down.
+                return if victim == me {
+                    Feel { heavy: 1.0, sharp: 0.35 + 0.45 * x, milliseconds: freeze + 90 }
+                } else {
+                    Feel { heavy: 0.65 + 0.15 * x, sharp: 1.0, milliseconds: freeze + 70 }
+                }
+            }
             if victim == me {
                 Feel { heavy: 0.3 + 0.7 * x, sharp: 0.2 + 0.5 * x, milliseconds: freeze + 60 }
             } else {

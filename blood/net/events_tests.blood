@@ -26,6 +26,43 @@ test "an event found by a correction comes with the next tick" {
     assert show(mut ledger, 7, []).is_empty()
 }
 
+test "a hit that a correction turns into a spike is given once" {
+    let plain = sim.Event.Hit {
+        attacker: 0,
+        victim: 1,
+        at: sim.Vec2.ZERO,
+        damage: 14.0,
+        knockback: 100.0,
+        angle: 40.0,
+        effect: .Normal,
+        hitlag: 18,
+        lethal: false,
+        signed: false,
+    }
+    let spiked = sim.Event.Hit {
+        attacker: 0,
+        victim: 1,
+        at: sim.Vec2.ZERO,
+        damage: 14.0,
+        knockback: 100.0,
+        angle: 280.0,
+        effect: .Normal,
+        hitlag: 21,
+        lethal: false,
+        signed: false,
+        meteor: .Air,
+    }
+    for first in [plain, spiked] {
+        let ledger = Ledger {}
+        assert show(mut ledger, 1, [first]) == [first]
+        assert show(mut ledger, 2, []).is_empty()
+        ledger.rewind(0)
+        ledger.correct(1, list([]))
+        ledger.correct(2, list([spiked]))
+        assert show(mut ledger, 3, []).is_empty()
+    }
+}
+
 test "an event confirmed or moved by a correction is not repeated" {
     let ledger = Ledger {}
     assert show(mut ledger, 1, [MOVE]) == [MOVE]

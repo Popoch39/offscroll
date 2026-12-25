@@ -1,0 +1,13 @@
+Package {
+    name: "tool_spike_film"
+    entry: "tool_spike_film.main"
+    deps: [
+        Dep { name: "sim" }
+        Dep { name: "draw" }
+        Dep { name: "content" }
+        Dep { name: "view" }
+        Dep { name: "audio" }
+        Dep { name: "render", allow_ffi: true }
+        Dep { name: "tool_render_scene" }
+    ]
+}

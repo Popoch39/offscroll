@@ -1,0 +1,95 @@
+namespace view
+
+priv fn spiked(power: f32, ground: bool) -> Effects {
+    let fx = Effects.new()
+    strike_down(mut fx, power, ground)
+    fx
+}
+
+priv fn strike_down(mut fx: Effects, power: f32, ground: bool) {
+    let hit = Impact { at: [0.0, -400.0], angle: 80.0, power, slot: 1, effect: .Normal, freeze: 0.3, force: FULL }
+    if ground { fx.meteor_down(hit, [0.0, 0.0], true) } else { fx.meteor(hit) }
+}
+
+test "a spike is drawn downward and never round" {
+    for power in [0.3f32, 0.6, 1.0] {
+        for ground in [false, true] {
+            let fx = spiked(power, ground)
+            assert fx.rings.items.is_empty() && fx.shocks.items.is_empty() && fx.blooms.items.is_empty()
+            assert fx.splats.items.is_empty() && fx.flashes.items.is_empty() && fx.puffs.items.is_empty()
+            for s in fx.slashes.items { assert s.flick && s.bow.abs() < 0.11 * length(sub(s.to, s.from)) }
+        }
+        let fx = spiked(power, false)
+        let spans = spans(fx)
+        assert spans[1] > spans[0] * 3.0
+        // The ink goes with the victim, but for the little that the blow throws back.
+        let down: u64 = 0
+        for d in fx.drops.items { if d.velocity[1] > 0.0 { down += 1 } }
+        assert down * 10 > fx.drops.items.len() * 7
+        for s in fx.spikes.items { assert (s.angle - 80.0).abs() < 32.0 }
+    }
+}
+
+test "a spike keeps the pools at their first size and fades away" {
+    let fx = Effects.new()
+    let before = capacities(fx)
+    let floors = [ground()]
+    for i in 0u64..1500 {
+        strike_down(mut fx, 1.0, i % 2 == 0)
+        fx.step(floors, 5000.0, 1.0 / 144.0)
+    }
+    assert before == capacities(fx)
+    for _ in 0u64..144 * 8 { fx.step(floors, 5000.0, 1.0 / 144.0) }
+    assert marks_left(fx) == 0
+}
+
+/// Two fighters, one tick after the first hits the second.
+priv fn seen(data: content.Content, meteor: sim.Meteor, lethal: bool) -> View {
+    let state = new_match_of(data, 0, [0, 1], training())
+    for i in 0..2u64 {
+        state.fighters[i].start(.Air, 0)
+        state.fighters[i].floor = sim.NONE
+        state.fighters[i].pos = sim.vec2(if i == 0 { -6.0 } else { 6.0 }, 60.0)
+        state.fighters[i].last_pos = state.fighters[i].pos
+    }
+    state.fighters[1].start(.Hitstun, 40)
+    state.fighters[1].hitlag = 20
+    let angle: f32 = if meteor == .None { 40.0 } else if meteor == .Air { 280.0 } else { 80.0 }
+    let hit = sim.Event.Hit {
+        attacker: 0,
+        victim: 1,
+        at: sim.vec2(2.0, 66.0),
+        damage: 14.0,
+        knockback: 120.0,
+        angle,
+        effect: .Normal,
+        hitlag: 20,
+        lethal,
+        signed: false,
+        meteor,
+    }
+    let view = View.new(data, state, plain_looks())
+    view.tick(data, state, [hit])
+    view
+}
+
+test "a spike shakes the picture straight down, more than the same blow and less than a KO" {
+    provide { std.sys.Host } {
+        let data = load_game()?
+        let plain = seen(data, .None, false)
+        let plain = plain.camera.shake[0].speed.hypot(plain.camera.shake[1].speed)
+        for meteor in [sim.Meteor.Air, sim.Meteor.Ground] {
+            let spike = seen(data, meteor, false)
+            assert spike.camera.shake[0].speed.abs() < 1.0 && spike.camera.shake[1].speed > plain * 1.2
+            assert spike.negative <= 0.0
+            let killed = seen(data, meteor, true)
+            // The negative of a KO stays its own.
+            assert killed.camera.shake[1].speed > spike.camera.shake[1].speed && killed.negative > 0.0
+            // Flattened from above, whoever strikes.
+            let crush = spike.actors[1].crush
+            assert crush[0].abs() < 0.01 && crush[1] > 0.2
+            assert (spike.actors[1].yank > 0.0) == (meteor == .Air)
+        }
+        assert seen(data, .None, false).actors[1].yank == 0.0
+    }
+}

@@ -37,6 +37,26 @@ test "the blows, the parry and the KO feel as they always did" {
     assert feel_of(lost, 1) == Feel { heavy: 0.7, sharp: 0.4, milliseconds: 220 }
 }
 
+test "a spike is felt between the same blow and a KO, by both" {
+    for damage in [8.0f32, 12.0, 14.7, 20.0] {
+        for meteor in [sim.Meteor.Air, sim.Meteor.Ground] {
+            for me in [0u8, 1] {
+                let plain = feel_of(blow(0, 1, damage, false), me)
+                let spiked = feel_of(spike(0, 1, damage, false, meteor), me)
+                let killed = feel_of(spike(0, 1, damage, true, meteor), me)
+                assert spiked.strength() > plain.strength() + 0.09 && spiked.strength() < killed.strength() - 0.09
+                assert spiked.milliseconds > plain.milliseconds && spiked.milliseconds < killed.milliseconds
+                // The signal of a KO does not change.
+                assert killed == feel_of(blow(0, 1, damage, true), me)
+            }
+            let (hand, body) = (feel_of(spike(0, 1, damage, false, meteor), 0), feel_of(spike(0, 1, damage, false, meteor), 1))
+            assert hand.sharp == 1.0 && hand.heavy > given(damage).heavy * 1.2
+            assert body.heavy == 1.0 && body.sharp < hand.sharp
+            assert !is_felt(feel_of(spike(0, 1, damage, false, meteor), 2))
+        }
+    }
+}
+
 test "a light contact is weaker than the lightest blow" {
     let light: Vec<sim.Event> = [
         sim.Event.LedgeGrabbed { fighter: 0, at: NOWHERE },

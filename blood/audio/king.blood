@@ -309,6 +309,17 @@ priv fn king_clip(sound: Sound, take: u64, rate: f32) -> Option<Clip> {
             crack(mut t, 0.0, 1500.0 + 70.0 * n, 0.5)
             t.finish(-15.5)
         }
+        .KingSpike => {
+            // The whole weight of the sword, point down: steel, and the fire sucked in after it.
+            let t = recipe(sound, take, rate, 1.4)
+            taiko(mut t, 0.0, 66.0 + 2.0 * n, 0.13, 0.2, 1.0)
+            t.drive(1.8)
+            slice(mut t, 0.12, 0.9)
+            crack(mut t, 0.0, 1250.0, 1.2)
+            steel(mut t, 0.002, D4 * pick([1.0, 0.749, 0.891], take), 1.2, 0.3)
+            t.air(Air { at: 0.03, band: .Low, path: [2600.0, 900.0, 160.0], length: 0.5, rise: 0.06, fall: 1.7, gain: 1.4, grain: (0.6, 38.0) })
+            t.finish(-12.0)
+        }
         .KingCleave => {
             // The steel next to the guard: a deep blow, the cut, then the gold that catches fire and roars.
             let t = recipe(sound, take, rate, 1.3)
