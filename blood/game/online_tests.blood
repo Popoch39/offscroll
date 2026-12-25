@@ -228,15 +228,18 @@ test "a player leaves the match" {
     }
 }
 
-/// One side plays alone until its match is given up.
-priv fn play_alone(mut app: App) needs { System, Pump } {
+/// One side plays until something happens, for at most 20 seconds, while the others are frozen.
+priv fn alone_until(mut app: App, done: |App| -> bool) needs { System, Pump } {
     let end = std.perf.now_ns() + 20 * SECOND
-    while page_name(app.page) == "match" {
+    while !done(app) {
         assert std.perf.now_ns() < end
         frames(mut app, 1)
         std.sys.Clock.sleep(std.time.millis(2))
     }
 }
+
+/// One side plays alone until its match is given up.
+priv fn play_alone(mut app: App) needs { System, Pump } { alone_until(mut app) { a => page_name(a.page) != "match" } }
 
 test "a silent player is given up" {
     provide { TestWorld } {
@@ -340,23 +343,21 @@ test "cancel comes after what the network brought" {
         frames(mut pair.host, 1)
         hold(mut pair.host, .South, false)
         // The guest answers, and the host presses cancel on the frame that reads the answer.
-        for _ in 0..100u64 {
-            frames(mut pair.guest, 1)
-            std.sys.Clock.sleep(std.time.millis(2))
-        }
+        alone_until(mut pair.guest) { guest => guest.shared.meeting[0].stage() == net.Stage.Starting }
         hold(mut pair.host, .East, true)
         frames(mut pair.host, 1)
         hold(mut pair.host, .East, false)
         pair.both_on("match")
         pair.close()
 
-        let other = Pair.meet()?
-        press(mut other.host, .East)
-        std.sys.Clock.sleep(std.time.millis(50))
-        hold(mut other.guest, .East, true)
-        frames(mut other.guest, 1)
-        assert page_message(other.guest.page) == .Some("the connection to the host was lost")
-        other.close()
+        let apps = lobby_of(3)
+        press(mut apps[0], .East)
+        // The host tells the first guest first: once the other one knows, the news is there for both.
+        alone_until(mut apps[2]) { witness => page_message(witness.page).is_some() }
+        hold(mut apps[1], .East, true)
+        frames(mut apps[1], 1)
+        assert page_message(apps[1].page) == .Some("the connection to the host was lost")
+        (move apps).drain_with { move app => app.close() }
     }
 }
 
@@ -411,34 +412,45 @@ test "an online match ignores a lost focus" {
     }
 }
 
-priv fn all_apps(apps: Vec<App>, seats: [u64; 2]) -> bool {
-    for i in 0..apps.len_linear() { if seats_of(apps[i]) != seats { return false } }
+priv fn all_apps(apps: Vec<App>, done: |App| -> bool) -> bool {
+    for i in 0..apps.len_linear() { if !done(apps[i]) { return false } }
     true
 }
 
 /// Everyone in the lobby plays until it has these seats.
 priv fn wait_for(mut apps: Vec<App>, seats: [u64; 2]) needs { System, Pump } {
+    all_until(mut apps) { app => seats_of(app) == seats }
+}
+
+/// Everyone plays until something is true for all, for at most 40 seconds.
+priv fn all_until(mut apps: Vec<App>, done: |App| -> bool) needs { System, Pump } {
     let end = std.perf.now_ns() + 40 * SECOND
-    while !all_apps(apps, seats) {
+    while !all_apps(apps, done) {
         assert std.perf.now_ns() < end
         for i in 0..apps.len_linear() { frames(mut apps[i], 1) }
         std.sys.Clock.sleep(std.time.millis(2))
     }
 }
 
+/// The host, then its guests in the order they came.
+priv fn lobby_of(count: u64) -> Vec<App> needs { System, Pump } {
+    let apps = Vec.new_linear<App>()
+    let address = ""
+    for i in 0..count {
+        let made = try online_app()
+        match move made {
+            .Ok(app) => apps.push_linear(move app),
+            .Err(_) => { assert false },
+        }
+        if i == 0 { address = open_lobby(mut apps[i]) } else { join_lobby(mut apps[i], address) }
+        wait_for(mut apps, [i + 1, 0])
+    }
+    move apps
+}
+
 test "four online players never share a pigment" {
     provide { TestWorld } {
-        let apps = Vec.new_linear<App>()
-        let address = ""
-        for i in 0..4u64 {
-            let made = try online_app()
-            match move made {
-                .Ok(app) => apps.push_linear(move app),
-                .Err(_) => { assert false },
-            }
-            if i == 0 { address = open_lobby(mut apps[i]) } else { join_lobby(mut apps[i], address) }
-            wait_for(mut apps, [i + 1, 0])
-        }
+        let apps = lobby_of(4)
         // Everyone changes fighter and colour without waiting for the others.
         let buttons = [input.PadButton.DpadRight, input.PadButton.DpadDown, input.PadButton.DpadRight, input.PadButton.DpadUp]
         for round in 0..12u64 { for i in 0..4u64 { press(mut apps[i], buttons[(round + i) % 4]) } }
@@ -447,17 +459,7 @@ test "four online players never share a pigment" {
             wait_for(mut apps, [4, ready])
         }
         press(mut apps[0], .South)
-        let end = std.perf.now_ns() + 40 * SECOND
-        let playing: u64 = 0
-        while playing < 4 {
-            assert std.perf.now_ns() < end
-            playing = 0
-            for i in 0..4u64 {
-                frames(mut apps[i], 1)
-                if page_name(apps[i].page) == "match" { playing += 1 }
-            }
-            std.sys.Clock.sleep(std.time.millis(2))
-        }
+        all_until(mut apps) { app => page_name(app.page) == "match" }
         let list = draw.DrawList.new()
         apps[0].draw(mut list, [1280.0, 720.0], to_seconds(TEST_FRAME))
         let colours = list.pigments

@@ -26,6 +26,28 @@ test "a late device does not play what it missed" {
     }
 }
 
+/// Until the device has played every sound, for at most 10 seconds. It listens to 0.7 ms each time, too little to end a
+/// sound by itself.
+priv fn play_out(mut s: Speaker) needs { std.sys.Clock } {
+    let end = std.sys.Clock.now() + 10 * SECOND
+    let heard = false
+    let quiet: u64 = 0
+    // Sounds also cross zero, so silence has to last.
+    while !heard || quiet < 20 {
+        assert std.sys.Clock.now() < end
+        let part: [f32; 64] = [0.0; 64]
+        if fill_from(s.mixer, mut part) {
+            if part.any({ sample => sample.abs() > 0.001 }) {
+                heard = true
+                quiet = 0
+            } else {
+                quiet += 1
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
 // The pretend device of SDL calls from a thread, like a real one.
 test "a game that began without a device plays on the first that comes" {
     provide { std.sys.Host, std.tasks.PoolTasks, platform.Sdl, SoundThread } {
@@ -38,7 +60,7 @@ test "a game that began without a device plays on the first that comes" {
         assert !speaker.playing.is_empty()
         // It takes the samples: a sound is over after a while, without anybody else asking for it.
         for _ in 0..50u64 { control.play(.MenuConfirm) }
-        std.sys.Clock.sleep(std.time.millis(5100))
+        play_out(mut speaker)
         speaker.stop()
         assert speaker.playing.is_empty()
         assert loudest(mut speaker) < 0.001
